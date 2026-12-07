@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: inout
+          # Senha efêmera do banco do job; o app recebe os campos separados, sem URL
+          POSTGRES_PASSWORD: ci-${{ github.run_id }}-${{ github.run_attempt }}
+          POSTGRES_DB: inout
+        ports:
+          - 5432:5432
+        # Probe por TCP, como a migração: na inicialização da imagem o Postgres sobe antes um servidor que só aceita socket Unix
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U inout -d inout"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGUSER: inout
+      PGPASSWORD: ci-${{ github.run_id }}-${{ github.run_attempt }}
+      PGDATABASE: inout
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # A versão do pnpm vem do campo packageManager do package.json
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Prepara o banco efêmero do CI; a verificação é o pnpm verify, igual ao local
+      - run: pnpm db:migrate
+      - run: pnpm verify

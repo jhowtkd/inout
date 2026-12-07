@@ -11,7 +11,7 @@ function uniqueRoleName() {
   return `inout_health_${randomUUID().replaceAll("-", "")}`;
 }
 
-// Drops the role only when this call created it, so a role that already exists is left untouched
+// Drops the role only when this call created it and always closes the connection, even when the drop fails
 async function withTemporaryRole<T>(role: string, password: string, run: () => Promise<T>) {
   if (!ROLE_NAME.test(role)) throw new Error(`unexpected role name: ${role}`);
   const admin = createDb();
@@ -21,8 +21,11 @@ async function withTemporaryRole<T>(role: string, password: string, run: () => P
     created = true;
     return await run();
   } finally {
-    if (created) await admin.db.execute(sql.raw(`DROP ROLE ${role}`));
-    await admin.pool.end();
+    try {
+      if (created) await admin.db.execute(sql.raw(`DROP ROLE ${role}`));
+    } finally {
+      await admin.pool.end();
+    }
   }
 }
 
@@ -69,15 +72,20 @@ describe("GET /api/health", () => {
   it("does not drop a role it did not create", async () => {
     const role = uniqueRoleName();
     const admin = createDb();
+    let fixtureCreated = false;
     try {
       await admin.db.execute(sql.raw(`CREATE ROLE ${role} LOGIN`));
+      fixtureCreated = true;
       await expect(withTemporaryRole(role, "a/b@c:d", async () => undefined)).rejects.toThrow();
       const { rows } = await admin.db.execute(sql`SELECT rolname FROM pg_roles WHERE rolname = ${role}`);
       expect(rows).toEqual([{ rolname: role }]);
     } finally {
-      // The role is this test's own; IF EXISTS only keeps a regression from hiding the assertion above
-      await admin.db.execute(sql.raw(`DROP ROLE IF EXISTS ${role}`));
-      await admin.pool.end();
+      try {
+        // Only a role this test created is dropped; IF EXISTS keeps a regression in the helper from masking the assertion
+        if (fixtureCreated) await admin.db.execute(sql.raw(`DROP ROLE IF EXISTS ${role}`));
+      } finally {
+        await admin.pool.end();
+      }
     }
   });
 });

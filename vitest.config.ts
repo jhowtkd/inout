@@ -1,0 +1,13 @@
+import { fileURLToPath } from "node:url";
+import { defineConfig } from "vitest/config";
+
+try {
+  process.loadEnvFile();
+} catch {
+  // .env is optional: CI provides DATABASE_URL through the workflow
+}
+
+export default defineConfig({
+  resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
+  test: { include: ["test/**/*.test.ts"], environment: "node" },
+});

@@ -5,10 +5,7 @@ import { createDb } from "@/db/client";
 const HEARTBEAT_INTERVAL_MS = 30_000;
 const HEARTBEAT_FILE = "/tmp/inout-worker-alive";
 
-const connectionString = process.env.DATABASE_URL;
-if (!connectionString) throw new Error("DATABASE_URL is required");
-
-const { db, pool } = createDb(connectionString);
+const { db, pool } = createDb();
 
 async function beat() {
   await db.execute(sql`select 1`);

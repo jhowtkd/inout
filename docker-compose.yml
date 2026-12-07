@@ -1,21 +1,30 @@
+# Conexão com o banco para migrate, web e worker; a senha vai como campo separado, sem URL
+x-database: &database
+  PGHOST: db
+  PGUSER: ${PGUSER}
+  PGPASSWORD: ${PGPASSWORD}
+  PGDATABASE: ${PGDATABASE}
+
 services:
   db:
     image: postgres:17-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${PGUSER}
+      POSTGRES_PASSWORD: ${PGPASSWORD}
+      POSTGRES_DB: ${PGDATABASE}
     ports:
       # Só para o host alcançar o banco em pnpm verify e pnpm dev; não exposto na rede
       - "127.0.0.1:5432:5432"
     volumes:
       - db-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      # Por TCP: na inicialização de um volume novo o Postgres sobe antes um servidor que só aceita socket Unix
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 5s
       retries: 10
+      start_period: 30s
 
   # Job de uma execução: aplica as migrações e sai antes de web e worker subirem
   migrate:
@@ -23,8 +32,7 @@ services:
       context: .
       target: node
     restart: "no"
-    environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+    environment: *database
     command: ["node", "dist/db/migrate.js"]
     depends_on:
       db:
@@ -35,8 +43,7 @@ services:
       context: .
       target: web
     restart: unless-stopped
-    environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+    environment: *database
     ports:
       # Só o host alcança a web; na VPS, publique por um proxy reverso com TLS
       - "127.0.0.1:${WEB_PORT}:3000"
@@ -55,8 +62,7 @@ services:
       context: .
       target: node
     restart: unless-stopped
-    environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+    environment: *database
     depends_on:
       migrate:
         condition: service_completed_successfully

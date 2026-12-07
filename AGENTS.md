@@ -32,10 +32,11 @@ pnpm worker:dev   # worker
 pnpm verify
 ```
 
-Roda tipos, lint, testes e build, exatamente o que o CI roda em pull request e em push na `main`. Os testes precisam de um Postgres acessível em `DATABASE_URL` (o do Compose serve); nunca aponte `DATABASE_URL` para produção.
+Roda tipos, lint, testes e build, exatamente o que o CI roda em pull request e em push na `main`. Os testes precisam de um Postgres acessível pelas variáveis `PGHOST`, `PGUSER`, `PGPASSWORD` e `PGDATABASE` (o do Compose serve) e de um usuário que possa criar papéis; nunca aponte essas variáveis para produção.
 
 ## Banco e migrações
 
+- A conexão vem de `PGHOST`, `PGUSER`, `PGPASSWORD` e `PGDATABASE`, lidas pelo `pg`; a senha não passa por URL.
 - Esquema em `src/db/schema.ts`; migrações geradas em `drizzle/`.
 - `pnpm db:generate nome` gera a migração a partir do esquema, sem precisar de banco.
 - `pnpm db:migrate` aplica as migrações.

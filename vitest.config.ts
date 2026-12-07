@@ -4,7 +4,7 @@ import { defineConfig } from "vitest/config";
 try {
   process.loadEnvFile();
 } catch {
-  // .env is optional: CI provides DATABASE_URL through the workflow
+  // .env is optional: CI provides the PG* variables through the workflow
 }
 
 export default defineConfig({

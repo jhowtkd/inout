@@ -6,17 +6,16 @@ function databaseDown() {
 }
 
 export async function GET() {
-  const connectionString = process.env.DATABASE_URL;
-  if (!connectionString) return databaseDown();
-
-  const { db, pool } = createDb(connectionString);
   try {
-    await db.execute(sql`select 1`);
-    return Response.json({ status: "ok", database: "up" });
+    const { db, pool } = createDb();
+    try {
+      await db.execute(sql`select 1`);
+      return Response.json({ status: "ok", database: "up" });
+    } finally {
+      await pool.end();
+    }
   } catch (error) {
-    console.error("health check: database unreachable", error instanceof Error ? error.name : "unknown error");
+    console.error("health check failed:", error instanceof Error ? error.message : "unknown error");
     return databaseDown();
-  } finally {
-    await pool.end();
   }
 }

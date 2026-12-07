@@ -20,8 +20,9 @@ jobs:
           POSTGRES_DB: inout
         ports:
           - 5432:5432
+        # Probe por TCP, como a migração: na inicialização da imagem o Postgres sobe antes um servidor que só aceita socket Unix
         options: >-
-          --health-cmd pg_isready
+          --health-cmd "pg_isready -h 127.0.0.1 -U inout -d inout"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10

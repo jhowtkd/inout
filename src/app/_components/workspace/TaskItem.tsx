@@ -13,6 +13,7 @@ import { dueLabel } from "./dates";
 import { CHANNEL_LABELS, HEALTH_DOT_VARIANT, PRIORITY_DOT_VARIANT, PRIORITY_LABELS, STATUS_LABELS } from "./labels";
 import { SubtaskChecklist } from "./SubtaskList";
 import { TaskEditor } from "./TaskEditor";
+import { rowToggleDisabled } from "./taskItemState";
 import { useActionFeedback } from "./useActionFeedback";
 
 /** One task row (prototype): done checkbox, code + title, client and priority line, subtasks, "Editar". */
@@ -55,7 +56,15 @@ export function TaskItem({
   return (
     <ListItem
       align="start"
-      startContent={<CheckboxInput label={task.title} isLabelHidden value={isDone} onChange={setDone} />}
+      startContent={
+        <CheckboxInput
+          label={task.title}
+          isLabelHidden
+          value={isDone}
+          onChange={setDone}
+          isDisabled={rowToggleDisabled(isExpanded)}
+        />
+      }
       label={
         <HStack gap={2} vAlign="center" wrap="wrap">
           <Text type="code" color="secondary">

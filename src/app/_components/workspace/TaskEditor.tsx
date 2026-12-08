@@ -14,7 +14,7 @@ import type { TaskWithDetails } from "@/data/types";
 import { dayKeyToDueAt, formatDay } from "./dates";
 import { errorStatus, withoutError } from "./fieldErrors";
 import { PRIORITY_OPTIONS, STATUS_OPTIONS, isTaskPriority, isTaskStatus } from "./labels";
-import { buildTaskChanges, snapshotTask, type TaskEditorField } from "./taskEditorState";
+import { buildTaskChanges, editorFieldsDisabled, snapshotTask, type TaskEditorField } from "./taskEditorState";
 import { AddSubtaskInput } from "./SubtaskList";
 import { useActionFeedback } from "./useActionFeedback";
 
@@ -60,6 +60,7 @@ export function TaskEditor({ task, onClose }: { task: TaskWithDetails; onClose: 
 
   const changes = buildTaskChanges(original, { title, description, dueDay, status, priority }, touched);
   const hasChanges = Object.keys(changes).length > 0;
+  const fieldsDisabled = editorFieldsDisabled(isSaving);
 
   const save = async () => {
     if (isSaving || !hasChanges) return;
@@ -103,6 +104,7 @@ export function TaskEditor({ task, onClose }: { task: TaskWithDetails; onClose: 
             }
           }}
           width={150}
+          isDisabled={fieldsDisabled}
         />
         <Selector
           label="Prioridade"
@@ -116,6 +118,7 @@ export function TaskEditor({ task, onClose }: { task: TaskWithDetails; onClose: 
             }
           }}
           width={130}
+          isDisabled={fieldsDisabled}
         />
         <DateInput
           label="Prazo"
@@ -127,6 +130,7 @@ export function TaskEditor({ task, onClose }: { task: TaskWithDetails; onClose: 
             setFieldErrors((errors) => withoutError(errors, "dueAt"));
           }}
           hasClear
+          isDisabled={fieldsDisabled}
           format={(value) => formatDay(new Date(dayKeyToDueAt(value)))}
           placeholder="Sem prazo"
           status={errorStatus(fieldErrors.dueAt)}
@@ -144,6 +148,7 @@ export function TaskEditor({ task, onClose }: { task: TaskWithDetails; onClose: 
         onEnter={save}
         width="100%"
         status={errorStatus(fieldErrors.title)}
+        isDisabled={fieldsDisabled}
       />
       <TextArea
         label="Descrição"
@@ -157,6 +162,7 @@ export function TaskEditor({ task, onClose }: { task: TaskWithDetails; onClose: 
           setFieldErrors((errors) => withoutError(errors, "description"));
         }}
         status={errorStatus(fieldErrors.description)}
+        isDisabled={fieldsDisabled}
       />
       <AddSubtaskInput taskId={task.id} />
       <HStack gap={2} hAlign="between" vAlign="center" wrap="wrap">

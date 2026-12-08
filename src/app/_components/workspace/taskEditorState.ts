@@ -15,6 +15,14 @@ export interface TaskEditorValues {
   priority: TaskPriority;
 }
 
+/**
+ * Whether the editor fields are disabled: while a save is in flight the fields lock, because text typed during
+ * the wait would be discarded when the response rebaselines the session.
+ */
+export function editorFieldsDisabled(isSaving: boolean): boolean {
+  return isSaving;
+}
+
 /** A task as the editor session started (or last saved): title trimmed, description "" when absent. */
 export function snapshotTask(
   task: Pick<TaskWithDetails, "title" | "description" | "dueAt" | "status" | "priority">,

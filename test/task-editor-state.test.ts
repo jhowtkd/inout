@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildTaskChanges,
+  editorFieldsDisabled,
   snapshotTask,
   type TaskEditorField,
   type TaskEditorValues,
@@ -71,6 +72,13 @@ describe("buildTaskChanges", () => {
     const original: TaskEditorValues = { title: "T", description: "", dueDay: undefined, status: "todo", priority: "low" };
     const changes = buildTaskChanges(original, { ...original, dueDay: "2027-03-01" }, touched("dueAt"));
     expect(changes).toEqual({ dueAt: "2027-03-01T12:00:00.000Z" });
+  });
+});
+
+describe("editorFieldsDisabled", () => {
+  it("locks the fields while a save is in flight so typed text cannot be discarded", () => {
+    expect(editorFieldsDisabled(true)).toBe(true);
+    expect(editorFieldsDisabled(false)).toBe(false);
   });
 });
 

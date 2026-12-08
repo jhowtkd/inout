@@ -51,7 +51,9 @@ export default async function Login({
                   </VStack>
                   {message ? <Banner status="error" title={message} /> : null}
                   {configured ? (
-                    <Button variant="primary" label="Entrar com Google" href="/api/auth/google/login" />
+                    // A plain anchor on purpose: the router link would prefetch this route on sight and replace
+                    // the attempt cookie of a sign-in already in progress in another tab
+                    <Button variant="primary" label="Entrar com Google" href="/api/auth/google/login" as="a" />
                   ) : (
                     <Button variant="primary" label="Entrar com Google" isDisabled />
                   )}

@@ -14,9 +14,13 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint",
     "test": "vitest run",
-    "verify": "pnpm typecheck && pnpm lint && pnpm test && pnpm build"
+    "verify": "pnpm typecheck && pnpm lint && pnpm test && pnpm build",
+    "theme:build": "astryx theme build src/themes/conteudo-martech/conteudoMartechTheme.ts"
   },
   "dependencies": {
+    "@astryxdesign/core": "^0.7.20",
+    "@astryxdesign/theme-neutral": "^0.7.20",
+    "@stylexjs/stylex": "^0.19.2",
     "drizzle-orm": "^0.45.4",
     "next": "16.5.0",
     "pg": "^8.23.1",
@@ -24,6 +28,7 @@
     "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@astryxdesign/cli": "^0.7.20",
     "@types/node": "^24",
     "@types/pg": "^8.23.1",
     "@types/react": "^19",

@@ -1,264 +1,229 @@
 "use client";
 
 import { useState } from "react";
-import type { ClientAccount, PrototypeState, PrototypeTask, Severity } from "./data";
-
-export interface VariantProps {
-  state: PrototypeState;
-  showDirector: boolean;
-  onToggleDirector: () => void;
-  onReset: () => void;
-  onApplySuggestion: (taskId: string, suggestionId: string) => void;
-  onApplyAllSuggestions: (taskId: string) => void;
-  onToggleSubtask: (taskId: string, subtaskId: string) => void;
-  onToggleTaskDone: (taskId: string) => void;
-  onToggleEscalate: (taskId: string) => void;
-  onNotify: (taskId: string, channel: string) => void;
-}
-
-function severityLabel(sev: Severity, done: boolean) {
-  if (done) return { text: "● Resolvido", cls: "proto-tag proto-tag-ok" };
-  if (sev === "critical") return { text: "● Crítico", cls: "proto-tag proto-tag-critical" };
-  if (sev === "warning") return { text: "● Alerta", cls: "proto-tag proto-tag-warning" };
-  return { text: "● Em dia", cls: "proto-tag proto-tag-ok" };
-}
-
-function DirectorSummary({
-  clients,
-  tasks,
-  onClose,
-}: {
-  clients: ClientAccount[];
-  tasks: PrototypeTask[];
-  onClose: () => void;
-}) {
-  const active = tasks.filter((t) => t.status !== "done");
-  const critical = active.filter((t) => t.severity === "critical").length;
-  const warning = active.filter((t) => t.severity === "warning").length;
-  const escalated = active.filter((t) => t.escalated).length;
-  const done = tasks.filter((t) => t.status === "done").length;
-
-  return (
-    <section className="proto-card" style={{ marginBottom: 16 }}>
-      <div className="proto-header" style={{ marginBottom: 12, paddingBottom: 10 }}>
-        <div>
-          <h2 className="proto-title">Resumo Executivo · Diretoria</h2>
-          <p className="proto-sub">Saúde da carteira de mídia paga e SLAs de escalonamento</p>
-        </div>
-        <button type="button" className="proto-btn" onClick={onClose}>
-          Voltar para Gestor
-        </button>
-      </div>
-      <div className="proto-grid-4" style={{ marginBottom: 12 }}>
-        <div className="proto-card">
-          <div className="proto-sub">Críticas</div>
-          <strong style={{ fontSize: 20, color: "var(--error)" }}>{critical}</strong>
-        </div>
-        <div className="proto-card">
-          <div className="proto-sub">Alertas</div>
-          <strong style={{ fontSize: 20, color: "var(--warning)" }}>{warning}</strong>
-        </div>
-        <div className="proto-card">
-          <div className="proto-sub">Escalonados</div>
-          <strong style={{ fontSize: 20, color: "var(--primary)" }}>{escalated}</strong>
-        </div>
-        <div className="proto-card">
-          <div className="proto-sub">Resolvidos hoje</div>
-          <strong style={{ fontSize: 20, color: "var(--success)" }}>{done}</strong>
-        </div>
-      </div>
-      <table className="proto-table">
-        <thead>
-          <tr>
-            <th>Cliente</th>
-            <th>No ar</th>
-            <th>CPA ao vivo</th>
-            <th>SLA</th>
-          </tr>
-        </thead>
-        <tbody>
-          {clients.map((c) => {
-            const t = tasks.find((x) => x.clientId === c.id);
-            return (
-              <tr key={c.id}>
-                <td><strong>{c.name}</strong></td>
-                <td>{c.channel} · {c.campaignState}</td>
-                <td>{c.cpaLive}</td>
-                <td>{t?.escalated ? <strong style={{ color: "var(--error)" }}>Escalonado</strong> : c.slaRemaining}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </section>
-  );
-}
+import { TASK_STATUSES, type TaskStatus } from "./data";
+import { DirectorSummaryView, TaskDetailPanel, type VariantProps } from "./TaskDetail";
 
 export function VariantA(props: VariantProps) {
-  const { state } = props;
-  const [selectedId, setSelectedId] = useState(state.tasks[0]?.id ?? "t1");
-  const [filter, setFilter] = useState<"all" | Severity>("all");
+  const { state, navView, selectedClientId, searchQuery } = props;
+  const [drawerTaskId, setDrawerTaskId] = useState<string | null>(null);
+  const [quickByStatus, setQuickByStatus] = useState<Record<string, string>>({});
 
+  const alerts = state.tasks.filter((t) => t.status !== "done" && t.agentAlert);
   const filtered = state.tasks.filter((t) => {
-    if (filter === "all") return true;
-    if (filter === "ok") return t.status === "done" || t.severity === "ok";
-    return t.status !== "done" && t.severity === filter;
+    if (selectedClientId !== "all" && t.clientId !== selectedClientId) return false;
+    if (navView === "alerts" && !(t.status !== "done" && t.agentAlert)) return false;
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase();
+      if (!`${t.code} ${t.title}`.toLowerCase().includes(q)) return false;
+    }
+    return true;
   });
 
-  const selected = state.tasks.find((t) => t.id === selectedId) ?? state.tasks[0];
-  const client = state.clients.find((c) => c.id === selected.clientId) ?? state.clients[0];
-  const badge = severityLabel(selected.severity, selected.status === "done");
+  const drawerTask = drawerTaskId ? state.tasks.find((t) => t.id === drawerTaskId) ?? null : null;
+  const drawerClient = drawerTask ? state.clients.find((c) => c.id === drawerTask.clientId) ?? state.clients[0] : null;
+  const activeClient = selectedClientId === "all" ? null : state.clients.find((c) => c.id === selectedClientId);
 
   return (
-    <div className="proto-container">
-      <header className="proto-header">
-        <div>
-          <h1 className="proto-title">Inout · Central de Risco do Agente</h1>
-          <p className="proto-sub">Variante A (Triage Split-Pane) · fila priorizada pelo que pode quebrar primeiro no ar</p>
-        </div>
-        <div style={{ display: "flex", gap: 8 }}>
-          <button type="button" className="proto-btn" onClick={props.onToggleDirector}>
-            {props.showDirector ? "Fechar Diretoria" : "Resumo Diretoria"}
-          </button>
-          <button type="button" className="proto-btn" onClick={props.onReset}>
-            Reiniciar
-          </button>
-        </div>
-      </header>
-
-      {props.showDirector && (
-        <DirectorSummary clients={state.clients} tasks={state.tasks} onClose={props.onToggleDirector} />
-      )}
-
-      <div style={{ display: "flex", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
-        {(["all", "critical", "warning", "ok"] as const).map((k) => (
+    <div className="proto-app-layout">
+      <aside className="proto-sidebar">
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <div>
+            <strong style={{ fontSize: 15 }}>Inout</strong>
+            <div style={{ fontSize: 11, color: "var(--muted)" }}>Agência · Mídia Paga</div>
+          </div>
           <button
-            key={k}
             type="button"
-            className={filter === k ? "proto-btn proto-btn-primary" : "proto-btn"}
-            onClick={() => setFilter(k)}
+            className="proto-btn proto-btn-primary"
+            onClick={() =>
+              props.onCreateTask({
+                title: "Nova otimização de campanha",
+                clientId: selectedClientId === "all" ? "c1" : selectedClientId,
+                status: "todo",
+                priority: "normal",
+                due: "Hoje",
+              })
+            }
           >
-            {k === "all" ? "Todas" : k === "critical" ? "Crítico" : k === "warning" ? "Alerta" : "Em dia / Resolvidas"}
+            + Tarefa
           </button>
-        ))}
-      </div>
+        </div>
 
-      <div className="proto-grid-split">
-        <aside className="proto-card" style={{ padding: 0, overflow: "hidden" }}>
-          {filtered.map((t) => {
-            const c = state.clients.find((x) => x.id === t.clientId)!;
-            const b = severityLabel(t.severity, t.status === "done");
-            return (
-              <button
-                key={t.id}
-                type="button"
-                className="proto-list-btn"
-                data-active={t.id === selected.id}
-                onClick={() => setSelectedId(t.id)}
-              >
-                <div style={{ display: "flex", justifyContent: "space-between", gap: 8, marginBottom: 4 }}>
-                  <span className="proto-sub">{c.name} · {c.channel}</span>
-                  <span className={b.cls}>{b.text}</span>
-                </div>
-                <div className={t.status === "done" ? "proto-done" : ""} style={{ fontSize: 13, fontWeight: 600 }}>
-                  {t.title}
-                </div>
-                <div className="proto-sub" style={{ marginTop: 6 }}>
-                  {t.dueLabel} · {t.escalated ? "Escalonado" : c.slaRemaining}
-                </div>
-              </button>
-            );
-          })}
-        </aside>
+        <nav style={{ display: "grid", gap: 4 }}>
+          <button
+            type="button"
+            className="proto-nav-btn"
+            data-active={navView === "tasks" && selectedClientId === "all"}
+            onClick={() => {
+              props.onSetNavView("tasks");
+              props.onSetClient("all");
+            }}
+          >
+            <span>✓ Minhas Tarefas</span>
+            <span>{state.tasks.filter((t) => t.status !== "done").length}</span>
+          </button>
+          <button
+            type="button"
+            className="proto-nav-btn"
+            data-active={navView === "alerts"}
+            onClick={() => {
+              props.onSetNavView("alerts");
+              props.onSetClient("all");
+            }}
+          >
+            <span>⚡ Alertas do Agente</span>
+            <span className="proto-tag proto-tag-critical">{alerts.length}</span>
+          </button>
+          <button
+            type="button"
+            className="proto-nav-btn"
+            data-active={navView === "director"}
+            onClick={() => props.onSetNavView("director")}
+          >
+            <span>◈ Resumo Diretoria</span>
+          </button>
+        </nav>
 
-        <main className="proto-card" style={{ display: "grid", gap: 14 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "start" }}>
-            <div>
-              <div className="proto-sub">{client.name} · {client.channel} · {selected.notifiedChannel}</div>
-              <h2 className={selected.status === "done" ? "proto-title proto-done" : "proto-title"}>{selected.title}</h2>
-            </div>
-            <span className={badge.cls}>{badge.text}</span>
+        <div style={{ display: "grid", gap: 4 }}>
+          <div style={{ fontSize: 11, fontWeight: 700, color: "var(--muted)", padding: "0 8px", textTransform: "uppercase" }}>
+            Clientes (Espaços)
           </div>
-
-          <div className="proto-grid-2">
-            <div className="proto-card">
-              <div className="proto-sub"><strong>Combinado na tarefa</strong></div>
-              <p style={{ fontSize: 12, margin: "6px 0 0" }}>{selected.taskPromise}</p>
-            </div>
-            <div className="proto-card">
-              <div className="proto-sub" style={{ color: "var(--primary)" }}><strong>Lido ao vivo ({client.channel})</strong></div>
-              <p style={{ fontSize: 12, margin: "6px 0 0" }}>{selected.liveReality}</p>
-              <div className="proto-sub" style={{ marginTop: 8 }}>{client.spendToday} · {client.cpaLive}</div>
-            </div>
-          </div>
-
-          <div className="proto-card" style={{ background: "var(--sidebar)" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-              <strong style={{ fontSize: 12 }}>Diagnóstico do Agente Pessoal</strong>
-              {selected.suggestedSubtasks.some((s) => !s.applied) && (
-                <button
-                  type="button"
-                  className="proto-btn proto-btn-primary"
-                  onClick={() => props.onApplyAllSuggestions(selected.id)}
-                >
-                  Aceitar plano do agente
-                </button>
-              )}
-            </div>
-            <p className="proto-sub" style={{ marginTop: 6 }}>{selected.diagnosis}</p>
-            {selected.suggestedSubtasks.map((s) => (
-              <div
-                key={s.id}
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  gap: 8,
-                  marginTop: 8,
-                  fontSize: 12,
-                }}
-              >
-                <span>{s.label}</span>
-                {s.applied ? (
-                  <span className="proto-tag proto-tag-ok">Adicionada</span>
-                ) : (
-                  <button type="button" className="proto-btn" onClick={() => props.onApplySuggestion(selected.id, s.id)}>
-                    + Adicionar
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-
-          <div style={{ display: "grid", gap: 6 }}>
-            <div className="proto-sub">Checklist ({selected.subtasks.filter((s) => s.done).length}/{selected.subtasks.length})</div>
-            {selected.subtasks.map((sub) => (
-              <label key={sub.id} style={{ display: "flex", gap: 8, fontSize: 12, alignItems: "center" }}>
-                <input
-                  type="checkbox"
-                  checked={sub.done}
-                  onChange={() => props.onToggleSubtask(selected.id, sub.id)}
-                />
-                <span className={sub.done ? "proto-done" : ""}>{sub.label}</span>
-              </label>
-            ))}
-          </div>
-
-          <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", paddingTop: 10, borderTop: "1px solid var(--border)" }}>
-            <div style={{ display: "flex", gap: 8 }}>
-              <button type="button" className="proto-btn" onClick={() => props.onNotify(selected.id, "WhatsApp")}>
-                Avisar WhatsApp
-              </button>
-              <button type="button" className="proto-btn proto-btn-danger" onClick={() => props.onToggleEscalate(selected.id)}>
-                {selected.escalated ? "Cancelar escalonamento" : "Escalar p/ Diretoria"}
-              </button>
-            </div>
-            <button type="button" className="proto-btn proto-btn-primary" onClick={() => props.onToggleTaskDone(selected.id)}>
-              {selected.status === "done" ? "Reabrir tarefa" : "Marcar risco resolvido"}
+          {state.clients.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              className="proto-nav-btn"
+              data-active={navView === "tasks" && selectedClientId === c.id}
+              onClick={() => {
+                props.onSetNavView("tasks");
+                props.onSetClient(c.id);
+              }}
+            >
+              <span>● {c.name}</span>
+              <span>{state.tasks.filter((t) => t.clientId === c.id && t.status !== "done").length}</span>
             </button>
+          ))}
+        </div>
+
+        <div style={{ marginTop: "auto", paddingTop: 10, borderTop: "1px solid var(--border)", display: "flex", justifyContent: "space-between", fontSize: 12, color: "var(--muted)" }}>
+          <span>Lucas M.</span>
+          <button type="button" className="proto-btn" onClick={props.onReset}>Reiniciar</button>
+        </div>
+      </aside>
+
+      <main className="proto-main">
+        {navView === "director" ? (
+          <DirectorSummaryView props={props} />
+        ) : (
+          <div style={{ display: "grid", gap: 16 }}>
+            <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+              <div>
+                <h1 style={{ margin: 0, fontSize: 18 }}>
+                  {navView === "alerts" ? "Alertas Preventivos" : activeClient ? activeClient.name : "Minhas Tarefas"}
+                </h1>
+                <p style={{ margin: "2px 0 0", fontSize: 12, color: "var(--muted)" }}>
+                  Variante A · Lista agrupada por status (clique numa tarefa para abrir o drawer com o agente)
+                </p>
+              </div>
+              <input
+                className="proto-input"
+                placeholder="Buscar tarefa..."
+                value={searchQuery}
+                onChange={(e) => props.onSetSearch(e.target.value)}
+              />
+            </header>
+
+            {TASK_STATUSES.map((st) => {
+              const group = filtered.filter((t) => t.status === st.id);
+              return (
+                <section key={st.id} className="proto-card" style={{ padding: 0, overflow: "hidden" }}>
+                  <div style={{ padding: "8px 14px", background: "var(--sidebar)", borderBottom: "1px solid var(--border)", fontSize: 12, fontWeight: 700 }}>
+                    {st.label} ({group.length})
+                  </div>
+                  {group.map((t) => {
+                    const c = state.clients.find((x) => x.id === t.clientId)!;
+                    return (
+                      <div
+                        key={t.id}
+                        style={{
+                          padding: "10px 14px",
+                          borderBottom: "1px solid var(--border)",
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 10,
+                          flexWrap: "wrap",
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={t.status === "done"}
+                          onChange={() => props.onSetStatus(t.id, t.status === "done" ? "in_progress" : "done")}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setDrawerTaskId(t.id)}
+                          style={{ flex: 1, textAlign: "left", background: "transparent", border: 0, color: "inherit", cursor: "pointer" }}
+                        >
+                          <span style={{ fontSize: 11, color: "var(--muted)", marginRight: 8 }}>{t.code}</span>
+                          <span className={t.status === "done" ? "proto-done" : ""} style={{ fontSize: 13, fontWeight: 600 }}>
+                            {t.title}
+                          </span>
+                          {t.agentAlert && t.status !== "done" && (
+                            <span
+                              className={t.agentAlert.severity === "critical" ? "proto-tag proto-tag-critical" : "proto-tag proto-tag-warning"}
+                              style={{ marginLeft: 8 }}
+                            >
+                              ⚡ {t.agentAlert.severity === "critical" ? "Risco no ar" : "Alerta no ar"}
+                            </span>
+                          )}
+                        </button>
+                        <span className="proto-tag">{c.name}</span>
+                        <span style={{ fontSize: 12, color: "var(--muted)" }}>{t.due}</span>
+                      </div>
+                    );
+                  })}
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const val = (quickByStatus[st.id] ?? "").trim();
+                      if (!val) return;
+                      props.onCreateTask({
+                        title: val,
+                        clientId: selectedClientId === "all" ? "c1" : selectedClientId,
+                        status: st.id as TaskStatus,
+                        priority: "normal",
+                        due: "Hoje",
+                      });
+                      setQuickByStatus((prev) => ({ ...prev, [st.id]: "" }));
+                    }}
+                    style={{ padding: "8px 14px", background: "var(--bg)" }}
+                  >
+                    <input
+                      className="proto-input"
+                      style={{ width: "100%", border: 0, background: "transparent" }}
+                      placeholder={`+ Adicionar tarefa em ${st.label} e teclar Enter...`}
+                      value={quickByStatus[st.id] ?? ""}
+                      onChange={(e) => setQuickByStatus((prev) => ({ ...prev, [st.id]: e.target.value }))}
+                    />
+                  </form>
+                </section>
+              );
+            })}
           </div>
-        </main>
-      </div>
+        )}
+      </main>
+
+      {drawerTask && drawerClient && (
+        <div className="proto-drawer-backdrop" onClick={() => setDrawerTaskId(null)}>
+          <div className="proto-drawer" onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 14, paddingBottom: 10, borderBottom: "1px solid var(--border)" }}>
+              <strong style={{ fontSize: 12, color: "var(--muted)" }}>DETALHE DA TAREFA</strong>
+              <button type="button" className="proto-btn" onClick={() => setDrawerTaskId(null)}>Fechar ✕</button>
+            </div>
+            <TaskDetailPanel task={drawerTask} client={drawerClient} props={props} />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

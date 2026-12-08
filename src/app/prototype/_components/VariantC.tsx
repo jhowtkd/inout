@@ -1,130 +1,141 @@
 "use client";
 
-import type { VariantProps } from "./VariantA";
-
-const BUCKETS = [
-  { key: "agora" as const, label: "Agora · Intervenção imediata" },
-  { key: "proximas2h" as const, label: "Próximas 2 horas" },
-  { key: "hoje" as const, label: "Restante de hoje" },
-];
+import { useState } from "react";
+import { TASK_PRIORITIES, TASK_STATUSES, type TaskPriority, type TaskStatus } from "./data";
+import { DirectorSummaryView, TaskDetailPanel, type VariantProps } from "./TaskDetail";
 
 export function VariantC(props: VariantProps) {
-  const { state } = props;
-  const alerts = state.tasks.filter((t) => t.status !== "done" && t.severity !== "ok");
+  const { state, navView } = props;
+  const [selectedId, setSelectedId] = useState(state.tasks[0]?.id ?? "t1");
+  const [title, setTitle] = useState("");
+  const [clientId, setClientId] = useState("c1");
+  const [priority, setPriority] = useState<TaskPriority>("normal");
+
+  const filtered = state.tasks.filter((t) => {
+    if (navView === "alerts") return t.status !== "done" && Boolean(t.agentAlert);
+    return true;
+  });
+
+  const selected = state.tasks.find((t) => t.id === selectedId) ?? filtered[0] ?? state.tasks[0];
+  const selectedClient = state.clients.find((c) => c.id === selected.clientId) ?? state.clients[0];
 
   return (
-    <div className="proto-container">
-      <div className="proto-grid-focus">
-        <main style={{ display: "grid", gap: 16 }}>
-          <header className="proto-header" style={{ marginBottom: 0 }}>
-            <div>
-              <h1 className="proto-title">Hoje, sem surpresas no ar</h1>
-              <p className="proto-sub">Variante C (Foco Hoje + Copiloto) · execução calma à esquerda, agente vigiando à direita</p>
-            </div>
-            <button type="button" className="proto-btn" onClick={props.onReset}>
-              Reiniciar
+    <div className="proto-container" style={{ display: "grid", gap: 16 }}>
+      <header className="proto-card" style={{ display: "grid", gap: 12 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+          <div>
+            <h1 style={{ margin: 0, fontSize: 17 }}>Inout · Tabela Operacional + Inspector</h1>
+            <p style={{ margin: "2px 0 0", fontSize: 12, color: "var(--muted)" }}>
+              Variante C · Criação rápida em 1 linha, edição inline de status e painel fixo da tarefa com o agente
+            </p>
+          </div>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button type="button" className={navView === "tasks" ? "proto-btn proto-btn-primary" : "proto-btn"} onClick={() => props.onSetNavView("tasks")}>
+              Tarefas ({state.tasks.length})
             </button>
-          </header>
+            <button type="button" className={navView === "alerts" ? "proto-btn proto-btn-primary" : "proto-btn"} onClick={() => props.onSetNavView("alerts")}>
+              ⚡ Alertas
+            </button>
+            <button type="button" className={navView === "director" ? "proto-btn proto-btn-primary" : "proto-btn"} onClick={() => props.onSetNavView("director")}>
+              Diretoria
+            </button>
+            <button type="button" className="proto-btn" onClick={props.onReset}>Reiniciar</button>
+          </div>
+        </div>
 
-          {BUCKETS.map((bucket) => (
-            <section key={bucket.key} style={{ display: "grid", gap: 8 }}>
-              <div className="proto-sub" style={{ fontWeight: 700, textTransform: "uppercase" }}>
-                {bucket.label}
-              </div>
-              {state.tasks
-                .filter((t) => t.dueBucket === bucket.key)
-                .map((t) => {
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!title.trim()) return;
+            props.onCreateTask({ title: title.trim(), clientId, status: "todo", priority, due: "Hoje" });
+            setTitle("");
+          }}
+          style={{ display: "flex", gap: 8, flexWrap: "wrap", paddingTop: 10, borderTop: "1px solid var(--border)" }}
+        >
+          <input
+            className="proto-input"
+            style={{ flex: 1, minWidth: 200 }}
+            placeholder="+ Nova tarefa rápida e tecle Enter..."
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+          />
+          <select className="proto-select" value={clientId} onChange={(e) => setClientId(e.target.value)}>
+            {state.clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+          <select className="proto-select" value={priority} onChange={(e) => setPriority(e.target.value as TaskPriority)}>
+            {TASK_PRIORITIES.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+          </select>
+          <button type="submit" className="proto-btn proto-btn-primary">Criar tarefa</button>
+        </form>
+      </header>
+
+      {navView === "director" ? (
+        <DirectorSummaryView props={props} />
+      ) : (
+        <div className="proto-table-split">
+          <section className="proto-card" style={{ padding: 0, overflowX: "auto" }}>
+            <table className="proto-table">
+              <thead>
+                <tr>
+                  <th></th>
+                  <th>Tarefa</th>
+                  <th>Cliente</th>
+                  <th>Status</th>
+                  <th>Sinal no ar</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map((t) => {
                   const c = state.clients.find((x) => x.id === t.clientId)!;
+                  const active = selected.id === t.id;
                   return (
-                    <article key={t.id} className="proto-card" style={{ display: "grid", gap: 8 }}>
-                      <label style={{ display: "flex", gap: 10, alignItems: "start", cursor: "pointer" }}>
+                    <tr
+                      key={t.id}
+                      onClick={() => setSelectedId(t.id)}
+                      style={{ cursor: "pointer", background: active ? "var(--sidebar)" : "transparent" }}
+                    >
+                      <td onClick={(e) => e.stopPropagation()}>
                         <input
                           type="checkbox"
                           checked={t.status === "done"}
-                          onChange={() => props.onToggleTaskDone(t.id)}
-                          style={{ marginTop: 3 }}
+                          onChange={() => props.onSetStatus(t.id, t.status === "done" ? "in_progress" : "done")}
                         />
-                        <div>
-                          <div className={t.status === "done" ? "proto-done" : ""} style={{ fontSize: 14, fontWeight: 600 }}>
-                            {t.title}
-                          </div>
-                          <div className="proto-sub">
-                            {c.name} · {c.channel} · {c.cpaLive}
-                            {t.escalated ? " · ESCALONADO" : ""}
-                          </div>
-                        </div>
-                      </label>
-                      {t.subtasks.length > 0 && (
-                        <div style={{ paddingLeft: 24, display: "grid", gap: 4 }}>
-                          {t.subtasks.map((sub) => (
-                            <label key={sub.id} style={{ display: "flex", gap: 8, fontSize: 12 }}>
-                              <input
-                                type="checkbox"
-                                checked={sub.done}
-                                onChange={() => props.onToggleSubtask(t.id, sub.id)}
-                              />
-                              <span className={sub.done ? "proto-done" : ""}>{sub.label}</span>
-                            </label>
-                          ))}
-                        </div>
-                      )}
-                    </article>
+                      </td>
+                      <td>
+                        <div className={t.status === "done" ? "proto-done" : ""} style={{ fontWeight: 600 }}>{t.title}</div>
+                        <div style={{ fontSize: 11, color: "var(--muted)" }}>{t.code} · {t.due}</div>
+                      </td>
+                      <td>{c.name}</td>
+                      <td onClick={(e) => e.stopPropagation()}>
+                        <select
+                          className="proto-select"
+                          value={t.status}
+                          onChange={(e) => props.onSetStatus(t.id, e.target.value as TaskStatus)}
+                        >
+                          {TASK_STATUSES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+                        </select>
+                      </td>
+                      <td>
+                        {t.agentAlert && t.status !== "done" ? (
+                          <strong style={{ color: t.agentAlert.severity === "critical" ? "var(--error)" : "var(--warning)" }}>
+                            ⚡ {t.agentAlert.severity === "critical" ? "Crítico" : "Alerta"}
+                          </strong>
+                        ) : (
+                          <span style={{ color: "var(--success)" }}>● OK</span>
+                        )}
+                      </td>
+                    </tr>
                   );
                 })}
-            </section>
-          ))}
-        </main>
+              </tbody>
+            </table>
+          </section>
 
-        <aside className="proto-card" style={{ background: "var(--sidebar)", display: "grid", gap: 12 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <div>
-              <strong style={{ fontSize: 14 }}>Seu Agente Pessoal</strong>
-              <div className="proto-sub">{alerts.length} alerta(s) ativo(s) em Meta + Google Ads</div>
-            </div>
-            <span className="proto-tag proto-tag-ok">● Online</span>
-          </div>
-
-          {alerts.map((t) => {
-            const c = state.clients.find((x) => x.id === t.clientId)!;
-            const pending = t.suggestedSubtasks.filter((s) => !s.applied).length;
-            return (
-              <div key={t.id} className="proto-card" style={{ display: "grid", gap: 8 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
-                  <strong>{c.name}</strong>
-                  <span className="proto-sub">{c.slaRemaining}</span>
-                </div>
-                <p className="proto-sub" style={{ margin: 0 }}>{t.diagnosis}</p>
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                  {pending > 0 && (
-                    <button
-                      type="button"
-                      className="proto-btn proto-btn-primary"
-                      onClick={() => props.onApplyAllSuggestions(t.id)}
-                    >
-                      Criar {pending} subtarefa(s)
-                    </button>
-                  )}
-                  <button type="button" className="proto-btn" onClick={() => props.onNotify(t.id, "WhatsApp")}>
-                    WhatsApp
-                  </button>
-                  <button type="button" className="proto-btn proto-btn-danger" onClick={() => props.onToggleEscalate(t.id)}>
-                    {t.escalated ? "Desescalar" : "Escalar"}
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-
-          <div style={{ borderTop: "1px solid var(--border)", paddingTop: 10 }}>
-            <div className="proto-sub" style={{ marginBottom: 6 }}><strong>Eventos recentes</strong></div>
-            {state.activityLog.slice(0, 4).map((ev, i) => (
-              <div key={i} className="proto-sub" style={{ marginBottom: 4 }}>
-                <strong>{ev.time}</strong> {ev.text}
-              </div>
-            ))}
-          </div>
-        </aside>
-      </div>
+          <aside className="proto-card">
+            <TaskDetailPanel task={selected} client={selectedClient} props={props} />
+          </aside>
+        </div>
+      )}
     </div>
   );
 }

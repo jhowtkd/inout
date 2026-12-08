@@ -17,3 +17,15 @@ export function resolveQuickCreateClient(args: {
   if (args.chosenClientId && args.availableClientIds.includes(args.chosenClientId)) return args.chosenClientId;
   return null;
 }
+
+/**
+ * The client field error that has no field to sit under: on a client page the selector is hidden, so a
+ * "Cliente arquivado" failure surfaces as a general notice instead of an invisible inline error.
+ */
+export function hiddenClientErrorNotice(
+  selectorVisible: boolean,
+  fieldErrors: Record<string, string>,
+): string | null {
+  if (selectorVisible) return null;
+  return fieldErrors.clientId ?? null;
+}

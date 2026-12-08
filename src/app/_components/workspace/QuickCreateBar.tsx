@@ -6,11 +6,12 @@ import { Card } from "@astryxdesign/core/Card";
 import { HStack, StackItem } from "@astryxdesign/core/Layout";
 import { Selector } from "@astryxdesign/core/Selector";
 import { TextInput } from "@astryxdesign/core/TextInput";
+import { useToast } from "@astryxdesign/core/Toast";
 import { createTaskAction } from "@/app/actions";
 import type { ClientSummary, TaskPriority } from "@/data/types";
 import { PRIORITY_OPTIONS, isTaskPriority } from "./labels";
 import { errorStatus, withoutError } from "./fieldErrors";
-import { resolveQuickCreateClient } from "./quickCreateClient";
+import { hiddenClientErrorNotice, resolveQuickCreateClient } from "./quickCreateClient";
 import { useActionFeedback } from "./useActionFeedback";
 
 /**
@@ -25,6 +26,7 @@ export function QuickCreateBar({
   selectedClient: ClientSummary | null;
 }) {
   const runAction = useActionFeedback();
+  const showToast = useToast();
   const [title, setTitle] = useState("");
   const [chosenClientId, setChosenClientId] = useState<string | null>(null);
   const [hasChosen, setHasChosen] = useState(false);
@@ -58,6 +60,8 @@ export function QuickCreateBar({
       return;
     }
     setFieldErrors(result.fieldErrors);
+    const notice = hiddenClientErrorNotice(!selectedClient, result.fieldErrors);
+    if (notice) showToast({ body: notice, type: "error" });
   };
 
   return (

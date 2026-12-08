@@ -549,7 +549,7 @@ describe("GET /api/auth/google/login", () => {
     stubTestAuthEnv();
     const config = getAuthConfig();
     if (!config) throw new Error("expected a test configuration");
-    const response = await loginGET(new NextRequest(`${config.appUrl}/api/auth/google/login`));
+    const response = await loginGET();
     expect(response.status).toBe(307);
     const location = new URL(response.headers.get("location")!);
     expect(`${location.origin}${location.pathname}`).toBe("https://accounts.google.com/o/oauth2/v2/auth");
@@ -572,9 +572,9 @@ describe("GET /api/auth/google/login", () => {
   });
 
   it("redirects to the login screen when sign-in is not configured", async () => {
-    const response = await loginGET(new NextRequest("http://localhost:3000/api/auth/google/login"));
+    const response = await loginGET();
     expect(response.status).toBe(307);
-    expect(response.headers.get("location")).toBe("http://localhost:3000/login?error=config");
+    expect(response.headers.get("location")).toBe("/login?error=config");
   });
 });
 
@@ -585,7 +585,7 @@ describe("GET /api/auth/google/callback", () => {
       new NextRequest("http://localhost:3000/api/auth/google/callback?code=x&state=y"),
     );
     expect(response.status).toBe(307);
-    expect(response.headers.get("location")).toBe("http://localhost:3000/login?error=expired");
+    expect(response.headers.get("location")).toBe("/login?error=expired");
   });
 
   it("redirects to the login screen when sign-in is not configured", async () => {
@@ -593,6 +593,38 @@ describe("GET /api/auth/google/callback", () => {
       new NextRequest("http://localhost:3000/api/auth/google/callback?code=x&state=y"),
     );
     expect(response.status).toBe(307);
-    expect(response.headers.get("location")).toBe("http://localhost:3000/login?error=config");
+    expect(response.headers.get("location")).toBe("/login?error=config");
+  });
+
+  // Behind a reverse proxy the standalone server sees its internal listen address in request.url; internal
+  // redirects must never leak it into Location, or the browser lands on an unreachable host
+  it("keeps a relative Location behind a proxy, on error and when unconfigured", async () => {
+    stubTestAuthEnv();
+    const expired = await callbackGET(
+      new NextRequest("https://0.0.0.0:3301/api/auth/google/callback?code=x&state=y"),
+    );
+    expect(expired.status).toBe(307);
+    expect(expired.headers.get("location")).toBe("/login?error=expired");
+    expect(expired.headers.get("location")).not.toContain("0.0.0.0");
+
+    // Blanked explicitly so a configured process environment cannot mask the fail-closed behavior
+    vi.stubEnv("GOOGLE_CLIENT_ID", "");
+    const unconfigured = await callbackGET(
+      new NextRequest("https://0.0.0.0:3301/api/auth/google/callback?code=x&state=y"),
+    );
+    expect(unconfigured.status).toBe(307);
+    expect(unconfigured.headers.get("location")).toBe("/login?error=config");
+    expect(unconfigured.headers.get("location")).not.toContain("0.0.0.0");
+  });
+});
+
+describe("internalRedirect", () => {
+  it("returns status 307 with the fixed relative Location untouched", async () => {
+    const { internalRedirect } = await import("@/auth/redirect");
+    for (const location of ["/", "/login?error=config", "/login?error=expired"] as const) {
+      const response = internalRedirect(location);
+      expect(response.status).toBe(307);
+      expect(response.headers.get("location")).toBe(location);
+    }
   });
 });

@@ -10,6 +10,7 @@ import {
   createTask,
   deleteSubtask,
   deleteTask,
+  getCompanionSummary,
   getTask,
   listSubtasks,
   listTasks,
@@ -445,6 +446,71 @@ describe("listTasks", () => {
     const [listed] = await listTasks({ clientId: client.id });
     expect(listed.client).toEqual({ id: client.id, name: client.name, slug: client.slug, healthStatus: "ok" });
     expect(listed.subtasks).toEqual([subtask]);
+  });
+});
+
+describe("getCompanionSummary", () => {
+  // Noon on June 10 in São Paulo (UTC-3): fixes "today" for the assertions below
+  const NOW = new Date("2026-06-10T15:00:00.000Z");
+
+  it("returns the open count with only the first deadline warnings, in São Paulo days", async () => {
+    const client = await newClient();
+    const make = (
+      title: string,
+      dueAt: string | null,
+      priority: "normal" | "high" | "urgent" = "normal",
+      status: "todo" | "done" = "todo",
+    ) =>
+      createTask({
+        clientId: client.id,
+        title,
+        description: "Descrição longa que não viaja ao painel",
+        dueAt,
+        priority,
+        status,
+      });
+
+    const overdueUrgent = await make("Atrasada urgente", "2026-06-08T15:00:00.000Z", "urgent");
+    const overdue = await make("Atrasada", "2026-06-09T15:00:00.000Z");
+    // June 9, 23:59 in São Paulo (June 10 in UTC): still overdue
+    const boundaryOverdue = await make("Limite atrasada", "2026-06-10T02:59:00.000Z");
+    const todayUrgent = await make("Urgente de hoje", "2026-06-10T14:00:00.000Z", "urgent");
+    // June 10, 23:00 in São Paulo (June 11 in UTC): still today
+    const boundaryToday = await make("Limite hoje urgente", "2026-06-11T02:00:00.000Z", "urgent");
+    await make("Hoje sem urgência", "2026-06-10T14:00:00.000Z", "high");
+    await make("Amanhã urgente", "2026-06-11T15:00:00.000Z", "urgent");
+    await make("Sem prazo urgente", null, "urgent");
+    await make("Concluída atrasada", "2026-06-01T15:00:00.000Z", "normal", "done");
+
+    const archived = await newClient();
+    const archivedOverdue = await createTask({
+      clientId: archived.id,
+      title: "Arquivada atrasada",
+      dueAt: "2026-06-01T15:00:00.000Z",
+    });
+    await updateClient(archived.id, { archived: true });
+
+    const summary = await getCompanionSummary(NOW, 10);
+    // Other suites create tasks in the same database, so only our own warnings are compared exactly
+    const own = summary.warnings.filter((warning) => warning.clientName.startsWith(fx.run));
+    expect(own.map((warning) => warning.id)).toEqual([
+      overdueUrgent.id,
+      overdue.id,
+      boundaryOverdue.id,
+      todayUrgent.id,
+      boundaryToday.id,
+    ]);
+    expect(own.map((warning) => warning.state)).toEqual(["overdue", "overdue", "overdue", "today", "today"]);
+    expect(own[0]).toMatchObject({ code: overdueUrgent.code, title: "Atrasada urgente", clientName: client.name });
+    expect(own[0]?.dueAt).toEqual(new Date("2026-06-08T15:00:00.000Z"));
+    // The panel payload carries no description and no subtasks
+    expect(Object.keys(own[0]!).sort()).toEqual(["clientName", "code", "dueAt", "id", "state", "title"]);
+    expect(own.map((warning) => warning.id)).not.toContain(archivedOverdue.id);
+
+    const paged = await getCompanionSummary(NOW);
+    expect(paged.warnings.length).toBeLessThanOrEqual(3);
+    expect(paged.warningCount).toBeGreaterThanOrEqual(5);
+    expect(paged.openTaskCount).toBeGreaterThanOrEqual(8);
   });
 });
 

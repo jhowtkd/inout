@@ -34,6 +34,23 @@ export interface TaskWithDetails extends Task {
 /** Statuses counted as open (not finished) everywhere: side navigation counters and the Companion panel. */
 export const OPEN_TASK_STATUSES: readonly TaskStatus[] = ["todo", "in_progress", "review"];
 
+/** One deadline banner of the Companion panel: an overdue open task, or an urgent one due today. */
+export interface CompanionDeadlineWarning {
+  id: string;
+  code: string;
+  title: string;
+  clientName: string;
+  dueAt: Date;
+  state: "overdue" | "today";
+}
+
+/** Everything the Companion panel shows: the open count, the first warnings and how many warnings exist. */
+export interface CompanionSummary {
+  openTaskCount: number;
+  warnings: CompanionDeadlineWarning[];
+  warningCount: number;
+}
+
 // ---- Inputs (what the data layer accepts; everything arrives as unknown and is validated) ----
 
 export interface CreateClientInput {

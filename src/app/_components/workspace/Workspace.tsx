@@ -13,7 +13,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { useToast } from "@astryxdesign/core/Toast";
 import { workspaceFilterQuery, type WorkspaceFilter } from "@/app/workspace-filter";
-import type { Client, ClientSummary, TaskWithDetails } from "@/data/types";
+import type { Client, ClientSummary, CompanionSummary, TaskWithDetails } from "@/data/types";
 import { AppSideNav, type NavView } from "./AppSideNav";
 import { ClientActions } from "./ClientActions";
 import { ClientFormDialog } from "./ClientFormDialog";
@@ -42,12 +42,12 @@ type ClientDialog = { mode: "create" } | { mode: "edit"; client: Client } | null
 export function Workspace({
   clients,
   tasks,
-  openTasks,
+  summary,
   filter,
 }: {
   clients: ClientSummary[];
   tasks: TaskWithDetails[];
-  openTasks: TaskWithDetails[];
+  summary: CompanionSummary;
   filter: WorkspaceFilter;
 }) {
   const router = useRouter();
@@ -84,7 +84,7 @@ export function Workspace({
   }, [searchText, filter, router]);
 
   const selectedClient = clients.find((client) => client.slug === filter.clientSlug) ?? null;
-  const openTaskCount = openTasks.length;
+  const openTaskCount = summary.openTaskCount;
   const hasNarrowingFilter = Boolean(filter.status || filter.search);
 
   const showAllTasks = () => {
@@ -115,7 +115,7 @@ export function Workspace({
             .join(" · ")
         : `${openTaskCount} abertas · ${AGENT_ALERT_COUNT} alerta(s) em mídia paga`;
 
-  const companion = <CompanionPanel openTasks={openTasks} today={today} />;
+  const companion = <CompanionPanel summary={summary} today={today} />;
 
   const taskArea =
     clients.length === 0 ? (

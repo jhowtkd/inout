@@ -11,29 +11,21 @@ import { Section } from "@astryxdesign/core/Section";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { Text } from "@astryxdesign/core/Text";
 import { Token } from "@astryxdesign/core/Token";
-import type { TaskWithDetails } from "@/data/types";
-import { dueLabel, dueState } from "./dates";
+import type { CompanionSummary } from "@/data/types";
+import { dueLabel } from "./dates";
 import { plural } from "./labels";
 
 const MAX_DEADLINE_BANNERS = 3;
 
-/** Open tasks that need attention by their own data (no ads data yet): overdue, or urgent and due today. */
-function deadlineWarnings(openTasks: TaskWithDetails[], today: string) {
-  return openTasks
-    .map((task) => ({ task, state: dueState(task.dueAt, today) }))
-    .filter(({ task, state }) => state === "overdue" || (state === "today" && task.priority === "urgent"))
-    .sort((a, b) => (a.task.dueAt?.getTime() ?? 0) - (b.task.dueAt?.getTime() ?? 0));
-}
-
 /**
  * Right panel (prototype frame): agent header, queue of preventive banners, quick chips and the chat.
- * The agent and the ads connection arrive in PR 4: until then the frame shows real open-task deadlines and
- * the empty state "Conecte Meta Ads no próximo passo"; the chips and the composer stay disabled.
+ * The agent and the ads connection arrive in PR 4: until then the frame shows the server-computed deadline
+ * warnings (overdue, or urgent and due today) and the empty state "Conecte Meta Ads no próximo passo"; the
+ * chips and the composer stay disabled. The open tasks themselves never reach this component.
  */
-export function CompanionPanel({ openTasks, today }: { openTasks: TaskWithDetails[]; today: string }) {
-  const warnings = deadlineWarnings(openTasks, today);
-  const shown = warnings.slice(0, MAX_DEADLINE_BANNERS);
-  const hidden = warnings.length - shown.length;
+export function CompanionPanel({ summary, today }: { summary: CompanionSummary; today: string }) {
+  const shown = summary.warnings.slice(0, MAX_DEADLINE_BANNERS);
+  const hidden = summary.warningCount - shown.length;
 
   return (
     <VStack height="100%" gap={0}>
@@ -42,7 +34,7 @@ export function CompanionPanel({ openTasks, today }: { openTasks: TaskWithDetail
           <VStack gap={0.5}>
             <Heading level={3}>Seu Agente Pessoal</Heading>
             <Text type="supporting" color="secondary">
-              {plural(openTasks.length, "tarefa em aberto", "tarefas em aberto")}
+              {plural(summary.openTaskCount, "tarefa em aberto", "tarefas em aberto")}
             </Text>
           </VStack>
           <HStack gap={1.5} vAlign="center">
@@ -56,12 +48,12 @@ export function CompanionPanel({ openTasks, today }: { openTasks: TaskWithDetail
       </Section>
 
       <VStack paddingInline={5} paddingBlock={3} gap={3}>
-        {shown.map(({ task, state }) => (
+        {shown.map((warning) => (
           <Banner
-            key={task.id}
-            status={state === "overdue" ? "error" : "warning"}
-            title={`${task.client.name} · ${task.code}`}
-            description={`${task.title} · ${state === "overdue" ? dueLabel(task.dueAt, today) : "Urgente, vence hoje"}`}
+            key={warning.id}
+            status={warning.state === "overdue" ? "error" : "warning"}
+            title={`${warning.clientName} · ${warning.code}`}
+            description={`${warning.title} · ${warning.state === "overdue" ? dueLabel(warning.dueAt, today) : "Urgente, vence hoje"}`}
             collapsible={false}
           />
         ))}
@@ -74,8 +66,8 @@ export function CompanionPanel({ openTasks, today }: { openTasks: TaskWithDetail
           status="info"
           title="Conecte Meta Ads no próximo passo"
           description={
-            openTasks.length > 0
-              ? `Com a conta de anúncios conectada, o agente cruza ${plural(openTasks.length, "tarefa em aberto", "tarefas em aberto")} com as campanhas no ar e avisa antes da falha.`
+            summary.openTaskCount > 0
+              ? `Com a conta de anúncios conectada, o agente cruza ${plural(summary.openTaskCount, "tarefa em aberto", "tarefas em aberto")} com as campanhas no ar e avisa antes da falha.`
               : "Com a conta de anúncios conectada, o agente cruza suas tarefas com as campanhas no ar e avisa antes da falha."
           }
           collapsible={false}

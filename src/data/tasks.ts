@@ -5,8 +5,10 @@ import { clients, subtasks, tasks } from "@/db/schema";
 import { assertActiveClient } from "./clients";
 import { DataError, pgErrorCode } from "./errors";
 import {
+  OPEN_TASK_STATUSES,
   TASK_PRIORITIES,
   TASK_STATUSES,
+  type CompanionSummary,
   type Subtask,
   type Task,
   type TaskStatus,
@@ -221,6 +223,55 @@ export function setTaskStatus(id: unknown, status: unknown): Promise<Task> {
 
 export function setTaskPriority(id: unknown, priority: unknown): Promise<Task> {
   return updateTask(id, { priority });
+}
+
+// Same zone as the interface (APP_TIME_ZONE in the workspace dates module): the server and the browser
+// must agree on what "today" means. Kept as a literal because the data layer cannot import from the interface.
+const COMPANION_TIME_ZONE = "America/Sao_Paulo";
+const COMPANION_WARNING_LIMIT = 3;
+
+/**
+ * What the Companion panel shows, without sending the open tasks themselves: the open count plus the first
+ * deadline warnings (overdue open tasks, and urgent ones due today), oldest first, with the total warning
+ * count for the "+ N" line. Days are compared in São Paulo time; `now` is a parameter so tests can fix it.
+ */
+export async function getCompanionSummary(now: Date = new Date(), limit = COMPANION_WARNING_LIMIT): Promise<CompanionSummary> {
+  const { db } = getDb();
+  const dueDay = sql`(${tasks.dueAt} at time zone ${COMPANION_TIME_ZONE})::date`;
+  const today = sql`(${now.toISOString()}::timestamptz at time zone ${COMPANION_TIME_ZONE})::date`;
+  const open = inArray(tasks.status, [...OPEN_TASK_STATUSES]);
+  const activeClient = isNull(clients.archivedAt);
+  const warning = or(sql`${dueDay} < ${today}`, and(sql`${dueDay} = ${today}`, eq(tasks.priority, "urgent")))!;
+
+  const [openRow] = await db
+    .select({ value: sql<number>`count(*)::int` })
+    .from(tasks)
+    .innerJoin(clients, eq(tasks.clientId, clients.id))
+    .where(and(open, activeClient));
+  const [warningRow] = await db
+    .select({ value: sql<number>`count(*)::int` })
+    .from(tasks)
+    .innerJoin(clients, eq(tasks.clientId, clients.id))
+    .where(and(open, activeClient, warning));
+  const warnings = await db
+    .select({
+      id: tasks.id,
+      code: tasks.code,
+      title: tasks.title,
+      clientName: clients.name,
+      dueAt: tasks.dueAt,
+      state: sql<"overdue" | "today">`case when ${dueDay} < ${today} then 'overdue' else 'today' end`,
+    })
+    .from(tasks)
+    .innerJoin(clients, eq(tasks.clientId, clients.id))
+    .where(and(open, activeClient, warning))
+    .orderBy(asc(tasks.dueAt))
+    .limit(limit);
+  return {
+    openTaskCount: openRow.value,
+    warningCount: warningRow.value,
+    warnings: warnings.map((row) => ({ ...row, dueAt: row.dueAt! })),
+  };
 }
 
 /** Deletes a task; its subtasks go with it (ON DELETE CASCADE). */

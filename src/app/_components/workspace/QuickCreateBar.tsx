@@ -30,15 +30,19 @@ export function QuickCreateBar({
   const [title, setTitle] = useState("");
   const [chosenClientId, setChosenClientId] = useState<string | null>(null);
   const [hasChosen, setHasChosen] = useState(false);
+  // The default target while the person never chose: the first client shown, captured once so a reorder of
+  // the list never moves a draft to another client
+  const [initialClientId] = useState<string | null>(() => clients[0]?.id ?? null);
   const [priority, setPriority] = useState<TaskPriority>("normal");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [isSaving, setIsSaving] = useState(false);
 
-  // A choice that disappeared from the list leaves the selection blank and blocks creation until the person
-  // picks another client; the typed title stays so nothing they wrote is lost
+  // A choice or an initial client that disappeared from the list leaves the selection blank and blocks
+  // creation until the person picks another client; the typed title stays so nothing they wrote is lost
   const clientId = resolveQuickCreateClient({
     pageClientId: selectedClient?.id ?? null,
     chosenClientId,
+    initialClientId,
     availableClientIds: clients.map((client) => client.id),
     hasChosen,
   });

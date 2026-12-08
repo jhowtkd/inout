@@ -8,34 +8,56 @@ const LOJA = "loja-id";
 const CLINICA = "clinica-id";
 
 describe("resolveQuickCreateClient", () => {
-  it("keeps the automatic first client while the person never chose", () => {
+  it("keeps the first client shown while the person never chose", () => {
     expect(
-      resolveQuickCreateClient({ pageClientId: null, chosenClientId: null, availableClientIds: [LOJA, CLINICA], hasChosen: false }),
+      resolveQuickCreateClient({ pageClientId: null, chosenClientId: null, initialClientId: LOJA, availableClientIds: [LOJA, CLINICA], hasChosen: false }),
     ).toBe(LOJA);
     expect(
-      resolveQuickCreateClient({ pageClientId: null, chosenClientId: null, availableClientIds: [], hasChosen: false }),
+      resolveQuickCreateClient({ pageClientId: null, chosenClientId: null, initialClientId: null, availableClientIds: [], hasChosen: false }),
+    ).toBeNull();
+  });
+
+  it("does not move the target when the list is reordered between updates", () => {
+    // The bar opened on Clínica Horizonte; another person renamed Loja Vento Sul to "A Loja Vento Sul", so the
+    // next update lists the shop first. The draft still targets the clinic.
+    expect(
+      resolveQuickCreateClient({ pageClientId: null, chosenClientId: null, initialClientId: CLINICA, availableClientIds: [CLINICA, LOJA], hasChosen: false }),
+    ).toBe(CLINICA);
+    expect(
+      resolveQuickCreateClient({ pageClientId: null, chosenClientId: null, initialClientId: CLINICA, availableClientIds: [LOJA, CLINICA], hasChosen: false }),
+    ).toBe(CLINICA);
+  });
+
+  it("leaves the selection blank when the initial client disappeared instead of switching to another", () => {
+    // Clínica Horizonte was the first client shown and then was archived elsewhere: the bar must not silently
+    // target Loja Vento Sul; the person picks again and the typed title stays
+    expect(
+      resolveQuickCreateClient({ pageClientId: null, chosenClientId: null, initialClientId: CLINICA, availableClientIds: [LOJA], hasChosen: false }),
+    ).toBeNull();
+    expect(
+      resolveQuickCreateClient({ pageClientId: null, chosenClientId: null, initialClientId: CLINICA, availableClientIds: [], hasChosen: false }),
     ).toBeNull();
   });
 
   it("keeps the person's choice while it is still in the list", () => {
     expect(
-      resolveQuickCreateClient({ pageClientId: null, chosenClientId: CLINICA, availableClientIds: [LOJA, CLINICA], hasChosen: true }),
+      resolveQuickCreateClient({ pageClientId: null, chosenClientId: CLINICA, initialClientId: LOJA, availableClientIds: [LOJA, CLINICA], hasChosen: true }),
     ).toBe(CLINICA);
   });
 
   it("leaves the selection blank when the chosen client disappeared instead of switching to another", () => {
     // Loja Vento Sul was chosen and then archived elsewhere: the bar must not silently target Clínica Horizonte
     expect(
-      resolveQuickCreateClient({ pageClientId: null, chosenClientId: LOJA, availableClientIds: [CLINICA], hasChosen: true }),
+      resolveQuickCreateClient({ pageClientId: null, chosenClientId: LOJA, initialClientId: LOJA, availableClientIds: [CLINICA], hasChosen: true }),
     ).toBeNull();
     expect(
-      resolveQuickCreateClient({ pageClientId: null, chosenClientId: LOJA, availableClientIds: [], hasChosen: true }),
+      resolveQuickCreateClient({ pageClientId: null, chosenClientId: LOJA, initialClientId: LOJA, availableClientIds: [], hasChosen: true }),
     ).toBeNull();
   });
 
   it("uses the page client whenever the selector is hidden", () => {
     expect(
-      resolveQuickCreateClient({ pageClientId: LOJA, chosenClientId: CLINICA, availableClientIds: [CLINICA], hasChosen: true }),
+      resolveQuickCreateClient({ pageClientId: LOJA, chosenClientId: CLINICA, initialClientId: CLINICA, availableClientIds: [CLINICA], hasChosen: true }),
     ).toBe(LOJA);
   });
 });

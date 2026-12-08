@@ -1,0 +1,91 @@
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { refresh } from "next/cache";
+import {
+  createClientAction,
+  createSubtaskAction,
+  createTaskAction,
+  deleteClientAction,
+  setClientArchivedAction,
+  setTaskStatusAction,
+  toggleSubtaskAction,
+  updateClientAction,
+} from "@/app/actions";
+import { closeSharedDb } from "@/db/client";
+import { getClient } from "@/data";
+import { createFixtures } from "./fixtures";
+
+vi.mock("next/cache", () => ({ refresh: vi.fn() }));
+
+const fx = createFixtures();
+
+beforeEach(() => vi.mocked(refresh).mockClear());
+afterEach(() => fx.cleanup());
+afterAll(() => closeSharedDb());
+
+function expectOk<T>(result: { ok: true; data: T } | { ok: false }): T {
+  if (!result.ok) throw new Error(`expected ok, got ${JSON.stringify(result)}`);
+  return result.data;
+}
+
+describe("server actions", () => {
+  it("return the data and refresh the route on success", async () => {
+    const result = await createClientAction({ name: fx.name(), slug: fx.slug(), channel: "both" });
+    expect(result).toEqual({ ok: true, data: expect.objectContaining({ channel: "both" }) });
+    const client = expectOk(result);
+    await expect(getClient(client.id)).resolves.toEqual(client);
+    expect(refresh).toHaveBeenCalledTimes(1);
+
+    const task = expectOk(await createTaskAction({ clientId: client.id, title: "Pela action" }));
+    expect(expectOk(await setTaskStatusAction(task.id, "done"))).toMatchObject({ id: task.id, status: "done" });
+    const subtask = expectOk(await createSubtaskAction({ taskId: task.id, label: "Passo" }));
+    expect(expectOk(await toggleSubtaskAction(subtask.id))).toMatchObject({ done: true });
+    expect(expectOk(await setClientArchivedAction(client.id, true)).archivedAt).toBeInstanceOf(Date);
+    expect(refresh).toHaveBeenCalledTimes(6);
+  });
+
+  it("return null data for deletions", async () => {
+    const client = expectOk(await createClientAction({ name: fx.name(), slug: fx.slug() }));
+    await expect(deleteClientAction(client.id)).resolves.toEqual({ ok: true, data: null });
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("turn a validation error into a result with field errors, without throwing or refreshing", async () => {
+    const result = await createClientAction({ name: "  ", channel: "tiktok" } as never);
+    expect(result).toEqual({
+      ok: false,
+      error: expect.any(String),
+      fieldErrors: { name: expect.any(String), channel: expect.any(String) },
+    });
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("turn a conflict into a result with field errors, without throwing or refreshing", async () => {
+    const taken = expectOk(await createClientAction({ name: fx.name(), slug: fx.slug() }));
+    const other = expectOk(await createClientAction({ name: fx.name(), slug: fx.slug() }));
+    vi.mocked(refresh).mockClear();
+
+    await expect(updateClientAction(other.id, { slug: taken.slug })).resolves.toEqual({
+      ok: false,
+      error: expect.any(String),
+      fieldErrors: { slug: expect.any(String) },
+    });
+    await expect(createTaskAction({ clientId: taken.id, title: "Bloqueia exclusão" })).resolves.toMatchObject({ ok: true });
+    vi.mocked(refresh).mockClear();
+    await expect(deleteClientAction(taken.id)).resolves.toEqual({ ok: false, error: expect.any(String), fieldErrors: {} });
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("hide unexpected errors behind a generic message", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      vi.stubEnv("PGPORT", "1");
+      const result = await createClientAction({ name: fx.name(), slug: fx.slug() });
+      expect(result).toEqual({ ok: false, error: "Não foi possível salvar agora. Tente de novo.", fieldErrors: {} });
+      expect(consoleError).toHaveBeenCalled();
+      expect(refresh).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+      consoleError.mockRestore();
+    }
+  });
+});

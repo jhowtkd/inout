@@ -1,0 +1,60 @@
+// Due dates are calendar days. Every day comparison and every formatted date uses one fixed time zone, so the
+// server render and the browser agree (no hydration mismatch) whatever the machine's own zone is.
+// The team works in Brazil; when users get their own zone (PR 3), this becomes a user setting.
+export const APP_TIME_ZONE = "America/Sao_Paulo";
+
+const dayKeyFormat = new Intl.DateTimeFormat("en-CA", {
+  timeZone: APP_TIME_ZONE,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+const shortDateFormat = new Intl.DateTimeFormat("pt-BR", { timeZone: APP_TIME_ZONE, day: "numeric", month: "short" });
+
+/** The calendar day of an instant in the app time zone, as "YYYY-MM-DD" (comparable as text). */
+export function toDayKey(date: Date): string {
+  return dayKeyFormat.format(date);
+}
+
+export function todayKey(now: Date = new Date()): string {
+  return toDayKey(now);
+}
+
+/** A day key plus a number of days, as a day key. */
+export function addDays(dayKey: string, days: number): string {
+  const [year, month, day] = dayKey.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day + days, 12));
+  return date.toISOString().slice(0, 10);
+}
+
+/** What is sent to the server for a day picked in the interface: noon UTC, the same day in every zone of the Americas. */
+export function dayKeyToDueAt(dayKey: string): string {
+  return `${dayKey}T12:00:00.000Z`;
+}
+
+/** "10 de dez." */
+export function formatDay(date: Date): string {
+  return shortDateFormat.format(date);
+}
+
+export type DueState = "overdue" | "today" | "tomorrow" | "later";
+
+export function dueState(dueAt: Date | null, today: string): DueState | null {
+  if (!dueAt) return null;
+  const day = toDayKey(dueAt);
+  if (day < today) return "overdue";
+  if (day === today) return "today";
+  if (day === addDays(today, 1)) return "tomorrow";
+  return "later";
+}
+
+/** Due date as the task row shows it: "Hoje", "Amanhã", "Atrasada · 3 de dez.", "10 de dez." or "Sem prazo". */
+export function dueLabel(dueAt: Date | null, today: string): string {
+  const state = dueState(dueAt, today);
+  if (!dueAt || !state) return "Sem prazo";
+  if (state === "today") return "Hoje";
+  if (state === "tomorrow") return "Amanhã";
+  if (state === "overdue") return `Atrasada · ${formatDay(dueAt)}`;
+  return formatDay(dueAt);
+}

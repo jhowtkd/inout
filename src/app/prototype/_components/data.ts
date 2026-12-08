@@ -1,21 +1,9 @@
-// THROWAWAY PROTOTYPE DATA (v2 — Task-Manager-First)
-// Fictional agency accounts & tasks, in-memory only (no DB persistence).
+// THROWAWAY PROTOTYPE DATA (Astryx V2 + V3 Combined)
+// Fictional agency accounts, tasks, alerts, and companion chat in memory only (no DB persistence).
 
-export type VariantKey = "A" | "B" | "C";
-export type TaskStatus = "todo" | "in_progress" | "review" | "done";
+export type TaskStatus = "in_progress" | "todo" | "review" | "done";
 export type TaskPriority = "urgent" | "high" | "normal" | "low";
 export type Severity = "critical" | "warning" | "ok";
-
-export interface VariantMeta {
-  key: VariantKey;
-  name: string;
-}
-
-export const PROTOTYPE_VARIANTS: VariantMeta[] = [
-  { key: "A", name: "Lista por Status + Sidebar" },
-  { key: "B", name: "Quadro Kanban" },
-  { key: "C", name: "Tabela + Inspector" },
-];
 
 export const TASK_STATUSES: { id: TaskStatus; label: string }[] = [
   { id: "in_progress", label: "Em andamento" },
@@ -66,9 +54,24 @@ export interface PrototypeTask {
   agentAlert: AgentAlert | null;
 }
 
+export interface CompanionMessage {
+  id: string;
+  sender: "assistant" | "user";
+  text: string;
+  time: string;
+}
+
+export interface ActivityEntry {
+  id: string;
+  time: string;
+  text: string;
+}
+
 export interface PrototypeState {
   clients: ClientAccount[];
   tasks: PrototypeTask[];
+  companionMessages: CompanionMessage[];
+  activityLog: ActivityEntry[];
 }
 
 export function createInitialPrototypeState(): PrototypeState {
@@ -135,8 +138,10 @@ export function createInitialPrototypeState(): PrototypeState {
           headline: "CPA +48% acima da meta no Meta Ads",
           notified: "App + WhatsApp (09:12)",
           escalated: false,
-          liveCheck: "Frequência bateu 5,8 e CPA subiu para R$ 62 (meta R$ 42) nas últimas 18h enquanto a tarefa segue aberta há 3 dias.",
-          diagnosis: "Criativos saturaram antes da troca prevista. Mantendo o ritmo, R$ 580 serão desperdiçados hoje.",
+          liveCheck:
+            "Frequência bateu 5,8 e CPA subiu para R$ 62 (meta R$ 42) nas últimas 18h enquanto a tarefa segue aberta há 3 dias.",
+          diagnosis:
+            "Criativos saturaram antes da troca prevista. Mantendo o ritmo atual, R$ 580 serão desperdiçados hoje.",
           suggestedSubtasks: [
             { id: "sg1", label: 'Pausar conjunto "Lookalike 2%" com CPA > R$ 60', applied: false },
             { id: "sg2", label: "Subir 2 vídeos aprovados da pasta Q4 imediatamente", applied: false },
@@ -258,6 +263,20 @@ export function createInitialPrototypeState(): PrototypeState {
         subtasks: [],
         agentAlert: null,
       },
+    ],
+    companionMessages: [
+      {
+        id: "cm1",
+        sender: "assistant",
+        time: "09:12",
+        text: "Bom dia, Lucas! Cruzei suas 8 tarefas com Meta Ads e Google Ads. Clínica Aurora está com CPA +48% e Café Brasa zera saldo às 17h. Quer criar as subtarefas sugeridas acima ou priorizar o dia?",
+      },
+    ],
+    activityLog: [
+      { id: "al1", time: "09:12", text: "Agente detectou CPA +48% em Clínica Aurora (Meta Ads) e avisou no WhatsApp." },
+      { id: "al2", time: "09:05", text: "Agente sinalizou saldo acabando às 17h em Café Brasa (Google Ads)." },
+      { id: "al3", time: "08:48", text: "Divergência encontrada: remarketing do Studio Nômade pausado no ar." },
+      { id: "al4", time: "08:30", text: "Resumo matinal enviado para a diretoria (4 contas ativas)." },
     ],
   };
 }

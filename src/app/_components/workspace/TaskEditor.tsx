@@ -9,16 +9,11 @@ import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { Selector } from "@astryxdesign/core/Selector";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
-import {
-  deleteTaskAction,
-  setTaskPriorityAction,
-  setTaskStatusAction,
-  updateTaskAction,
-} from "@/app/actions";
+import { deleteTaskAction, updateTaskAction } from "@/app/actions";
 import type { TaskWithDetails } from "@/data/types";
 import { dayKeyToDueAt, formatDay } from "./dates";
 import { errorStatus, withoutError } from "./fieldErrors";
-import { PRIORITY_LABELS, PRIORITY_OPTIONS, STATUS_LABELS, STATUS_OPTIONS, isTaskPriority, isTaskStatus } from "./labels";
+import { PRIORITY_OPTIONS, STATUS_OPTIONS, isTaskPriority, isTaskStatus } from "./labels";
 import { buildTaskChanges, snapshotTask, type TaskEditorField } from "./taskEditorState";
 import { AddSubtaskInput } from "./SubtaskList";
 import { useActionFeedback } from "./useActionFeedback";
@@ -27,8 +22,8 @@ import { useActionFeedback } from "./useActionFeedback";
 type IsoDay = NonNullable<ComponentProps<typeof DateInput>["value"]>;
 
 /**
- * Inline editor opened by "Editar" on a task row. Status and priority save on change (prototype);
- * title, description and due date save with "Salvar".
+ * Inline editor opened by "Editar" on a task row. Status, priority, title, description and due date all save
+ * with "Salvar" in a single update, so changing the status never drops a title draft typed in the same session.
  */
 export function TaskEditor({ task, onClose }: { task: TaskWithDetails; onClose: () => void }) {
   const runAction = useActionFeedback();
@@ -36,6 +31,8 @@ export function TaskEditor({ task, onClose }: { task: TaskWithDetails; onClose: 
   const [title, setTitle] = useState(initial.title);
   const [description, setDescription] = useState(initial.description);
   const [dueDay, setDueDay] = useState<IsoDay | undefined>(initial.dueDay as IsoDay | undefined);
+  const [status, setStatus] = useState(initial.status);
+  const [priority, setPriority] = useState(initial.priority);
   const [touched, setTouched] = useState<ReadonlySet<TaskEditorField>>(new Set());
   // What "Salvar" compares against: the session start, then whatever the last save wrote
   const [original, setOriginal] = useState(initial);
@@ -53,13 +50,15 @@ export function TaskEditor({ task, onClose }: { task: TaskWithDetails; onClose: 
     if (!touched.has("title")) setTitle(fresh.title);
     if (!touched.has("description")) setDescription(fresh.description);
     if (!touched.has("dueAt")) setDueDay(fresh.dueDay as IsoDay | undefined);
+    if (!touched.has("status")) setStatus(fresh.status);
+    if (!touched.has("priority")) setPriority(fresh.priority);
   }
 
   const touch = (field: TaskEditorField) => {
     setTouched((previous) => (previous.has(field) ? previous : new Set(previous).add(field)));
   };
 
-  const changes = buildTaskChanges(original, { title, description, dueDay }, touched);
+  const changes = buildTaskChanges(original, { title, description, dueDay, status, priority }, touched);
   const hasChanges = Object.keys(changes).length > 0;
 
   const save = async () => {
@@ -76,7 +75,7 @@ export function TaskEditor({ task, onClose }: { task: TaskWithDetails; onClose: 
     }
     setFieldErrors({});
     // The draft is now the baseline: later server edits sync into every field again
-    setOriginal({ title: title.trim(), description: description.trim(), dueDay });
+    setOriginal({ title: title.trim(), description: description.trim(), dueDay, status, priority });
     setTouched(new Set());
   };
 
@@ -95,13 +94,12 @@ export function TaskEditor({ task, onClose }: { task: TaskWithDetails; onClose: 
         <Selector
           label="Status"
           size="sm"
-          value={task.status}
+          value={status}
           options={STATUS_OPTIONS}
           onChange={(value) => {
-            if (isTaskStatus(value) && value !== task.status) {
-              void runAction(setTaskStatusAction(task.id, value), {
-                success: `${task.code} → ${STATUS_LABELS[value]}`,
-              });
+            if (isTaskStatus(value)) {
+              setStatus(value);
+              touch("status");
             }
           }}
           width={150}
@@ -109,13 +107,12 @@ export function TaskEditor({ task, onClose }: { task: TaskWithDetails; onClose: 
         <Selector
           label="Prioridade"
           size="sm"
-          value={task.priority}
+          value={priority}
           options={PRIORITY_OPTIONS}
           onChange={(value) => {
-            if (isTaskPriority(value) && value !== task.priority) {
-              void runAction(setTaskPriorityAction(task.id, value), {
-                success: `${task.code}: prioridade ${PRIORITY_LABELS[value]}`,
-              });
+            if (isTaskPriority(value)) {
+              setPriority(value);
+              touch("priority");
             }
           }}
           width={130}

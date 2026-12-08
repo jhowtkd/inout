@@ -2,24 +2,25 @@
 
 import { useRouter } from "next/navigation";
 import { Button } from "@astryxdesign/core/Button";
+import { useToast } from "@astryxdesign/core/Toast";
 import { logoutAction } from "@/app/actions";
-import { useActionFeedback } from "./useActionFeedback";
-import { shouldShowLoginAfterLogout } from "./signOut";
+import { handleSignOutClick } from "./signOut";
 
 /** Signs out through the logout action, showing the login screen only once the session is really gone. */
 export function SignOutButton() {
   const router = useRouter();
-  const runAction = useActionFeedback();
+  const showToast = useToast();
   return (
     <Button
       size="sm"
       variant="ghost"
       label="Sair"
       onClick={() => {
-        void (async () => {
-          const result = await runAction(logoutAction());
-          if (shouldShowLoginAfterLogout(result)) router.push("/login");
-        })();
+        void handleSignOutClick({
+          signOut: () => logoutAction(),
+          showLogin: () => router.push("/login"),
+          notifyError: (body) => showToast({ body, type: "error" }),
+        });
       }}
     />
   );

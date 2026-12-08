@@ -234,6 +234,37 @@ describe("client archiving during a write", () => {
   });
 });
 
+describe("concurrent updates to one task", () => {
+  const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  it("decides the requested status after locking the task row", async () => {
+    const client = await newClient();
+    const task = await createTask({ clientId: client.id, title: "Concorrente", description: "A" });
+    // Another writer holds the task row, like an update that has not committed yet
+    const holder = await getDb().pool.connect();
+    await holder.query("BEGIN");
+    await holder.query("SELECT id FROM tasks WHERE id = $1 FOR UPDATE", [task.id]);
+    try {
+      // The update waits for the row instead of reading the status beforehand...
+      const pending = updateTask(task.id, { status: "todo", description: "B" });
+      const waited = await Promise.race([pending.then(
+        () => "finished",
+        () => "finished",
+      ), sleep(300).then(() => "waiting")]);
+      expect(waited).toBe("waiting");
+
+      // ...so when the other writer moves the task first, the requested status still applies
+      await holder.query("UPDATE tasks SET status = 'done' WHERE id = $1", [task.id]);
+      await holder.query("COMMIT");
+      await expect(pending).resolves.toMatchObject({ status: "todo", description: "B" });
+      await expect(getTask(task.id)).resolves.toMatchObject({ status: "todo", description: "B" });
+    } finally {
+      await holder.query("ROLLBACK").catch(() => undefined);
+      holder.release();
+    }
+  });
+});
+
 describe("status and priority", () => {
   it("moves a task to the end of the new status group", async () => {
     const client = await newClient();

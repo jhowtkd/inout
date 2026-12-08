@@ -184,30 +184,32 @@ export async function updateTask(id: unknown, input: unknown): Promise<Task> {
   reader.done();
 
   const { db } = getDb();
-  const [current] = await db.select({ status: tasks.status }).from(tasks).where(eq(tasks.id, taskId));
-  if (!current) throw new DataError("not_found", "Tarefa não encontrada.");
-
-  const changes: PgUpdateSetSource<typeof tasks> = {};
-  if (fields.clientId !== undefined) changes.clientId = fields.clientId;
-  if (fields.title !== undefined) changes.title = fields.title;
-  if (fields.description !== undefined) changes.description = fields.description;
-  if (fields.priority !== undefined) changes.priority = fields.priority;
-  if (fields.dueAt !== undefined) changes.dueAt = fields.dueAt;
-  if (fields.assigneeId !== undefined) changes.assigneeId = fields.assigneeId;
-  if (fields.status !== undefined && fields.status !== current.status) {
-    changes.status = fields.status;
-    changes.position = endOfStatus(fields.status);
-  }
-  if (Object.keys(changes).length === 0) {
-    const [task] = await db.select().from(tasks).where(eq(tasks.id, taskId));
-    return task;
-  }
-
   try {
     const [task] = await db.transaction(async (tx) => {
-      // Same order as createTask: the destination client row first, then the status group
+      // Lock order, same direction as createTask plus the task row last: the destination client row first, then
+      // the destination status group, then the task row itself. The group lock is taken whenever a status was
+      // requested (even one that turns out unchanged) so the lock order never inverts; the status decision below
+      // reads the row locked here, so a concurrent update that lands first is seen instead of overwritten.
       if (fields.clientId !== undefined) await assertActiveClient(fields.clientId, tx);
-      if (changes.status) await lockStatusGroup(tx, fields.status!);
+      if (fields.status !== undefined) await lockStatusGroup(tx, fields.status);
+      const [current] = await tx.select({ status: tasks.status }).from(tasks).where(eq(tasks.id, taskId)).for("update");
+      if (!current) throw new DataError("not_found", "Tarefa não encontrada.");
+
+      const changes: PgUpdateSetSource<typeof tasks> = {};
+      if (fields.clientId !== undefined) changes.clientId = fields.clientId;
+      if (fields.title !== undefined) changes.title = fields.title;
+      if (fields.description !== undefined) changes.description = fields.description;
+      if (fields.priority !== undefined) changes.priority = fields.priority;
+      if (fields.dueAt !== undefined) changes.dueAt = fields.dueAt;
+      if (fields.assigneeId !== undefined) changes.assigneeId = fields.assigneeId;
+      if (fields.status !== undefined && fields.status !== current.status) {
+        changes.status = fields.status;
+        changes.position = endOfStatus(fields.status);
+      }
+      if (Object.keys(changes).length === 0) {
+        const [unchanged] = await tx.select().from(tasks).where(eq(tasks.id, taskId));
+        return [unchanged];
+      }
       return tx.update(tasks).set(changes).where(eq(tasks.id, taskId)).returning();
     });
     if (!task) throw new DataError("not_found", "Tarefa não encontrada.");

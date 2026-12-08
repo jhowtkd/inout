@@ -10,6 +10,7 @@ import { createTaskAction } from "@/app/actions";
 import type { ClientSummary, TaskPriority } from "@/data/types";
 import { PRIORITY_OPTIONS, isTaskPriority } from "./labels";
 import { errorStatus, withoutError } from "./fieldErrors";
+import { resolveQuickCreateClient } from "./quickCreateClient";
 import { useActionFeedback } from "./useActionFeedback";
 
 /**
@@ -25,19 +26,25 @@ export function QuickCreateBar({
 }) {
   const runAction = useActionFeedback();
   const [title, setTitle] = useState("");
-  const [chosenClientId, setChosenClientId] = useState<string | null>(clients[0]?.id ?? null);
+  const [chosenClientId, setChosenClientId] = useState<string | null>(null);
+  const [hasChosen, setHasChosen] = useState(false);
   const [priority, setPriority] = useState<TaskPriority>("normal");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [isSaving, setIsSaving] = useState(false);
 
-  // The chosen client may have been archived or deleted since: fall back to the first one
-  const fallbackClientId = clients.some((client) => client.id === chosenClientId) ? chosenClientId : (clients[0]?.id ?? null);
-  const clientId = selectedClient?.id ?? fallbackClientId;
+  // A choice that disappeared from the list leaves the selection blank and blocks creation until the person
+  // picks another client; the typed title stays so nothing they wrote is lost
+  const clientId = resolveQuickCreateClient({
+    pageClientId: selectedClient?.id ?? null,
+    chosenClientId,
+    availableClientIds: clients.map((client) => client.id),
+    hasChosen,
+  });
 
   const create = async () => {
     if (isSaving) return;
     if (!clientId) {
-      setFieldErrors({ clientId: "Cadastre um cliente primeiro." });
+      setFieldErrors({ clientId: clients.length === 0 ? "Cadastre um cliente primeiro." : "Escolha um cliente." });
       return;
     }
     setIsSaving(true);
@@ -83,6 +90,7 @@ export function QuickCreateBar({
             value={clientId ?? undefined}
             onChange={(value) => {
               setChosenClientId(value);
+              setHasChosen(true);
               setFieldErrors((errors) => withoutError(errors, "clientId"));
             }}
             width={170}

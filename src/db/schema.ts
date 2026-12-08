@@ -32,7 +32,9 @@ const updatedAt = () =>
 
 export const users = pgTable("users", {
   id: uuid("id").defaultRandom().primaryKey(),
-  email: text("email").notNull().unique(),
+  // Not unique: Workspace administrators recycle addresses, so the same e-mail may belong to a new
+  // Google identity over time; google_sub below is the stable unique key
+  email: text("email").notNull(),
   // Google identity, filled on the first Google sign-in; nullable so rows created before sign-in keep working
   googleSub: text("google_sub").unique(),
   name: text("name"),

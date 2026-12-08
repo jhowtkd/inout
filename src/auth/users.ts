@@ -21,8 +21,9 @@ const PROFILE_COLUMNS = {
 
 /**
  * Finds the user behind a validated Google identity or creates them, refreshing the profile on every
- * sign-in. A row with the same verified e-mail but no Google identity yet (created before sign-in existed)
- * is linked to it; an e-mail already linked to a different Google identity is rejected without saying why.
+ * sign-in. Only the stable Google identifier (`sub`) decides: e-mails are recycled by Workspace
+ * administrators, so the same address may legitimately belong to a new identity, and rows created before
+ * sign-in existed are left untouched instead of being linked.
  */
 export async function findOrCreateUserByGoogleLogin(profile: GoogleProfile): Promise<AuthUser> {
   const { db } = getDb();
@@ -32,20 +33,6 @@ export async function findOrCreateUserByGoogleLogin(profile: GoogleProfile): Pro
       .update(users)
       .set({ email: profile.email, name: profile.name, avatarUrl: profile.avatarUrl })
       .where(eq(users.id, bySub[0].id))
-      .returning(PROFILE_COLUMNS);
-    return updated;
-  }
-
-  const byEmail = await db
-    .select({ id: users.id, googleSub: users.googleSub })
-    .from(users)
-    .where(eq(users.email, profile.email));
-  if (byEmail[0]) {
-    if (byEmail[0].googleSub) throw new Error("e-mail already linked to another Google identity");
-    const [updated] = await db
-      .update(users)
-      .set({ googleSub: profile.sub, name: profile.name, avatarUrl: profile.avatarUrl })
-      .where(eq(users.id, byEmail[0].id))
       .returning(PROFILE_COLUMNS);
     return updated;
   }

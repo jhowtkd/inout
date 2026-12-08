@@ -466,7 +466,7 @@ describe("completeGoogleLogin", () => {
     });
   });
 
-  it("links a pre-sign-in row with the same verified e-mail instead of duplicating it", async () => {
+  it("leaves a pre-sign-in row with the same e-mail untouched instead of linking it", async () => {
     const config = testConfig();
     const { callbackUrl, oauthCookie, oauth } = attempt(config);
     const email = `${fx.run}-antiga@example.test`;
@@ -478,10 +478,40 @@ describe("completeGoogleLogin", () => {
       exchangeCode: async () => mintIdToken({ ...validClaims(config, oauth.nonce), email }),
     });
     if (!result.ok) throw new Error(`expected success, got ${JSON.stringify(result)}`);
+    // The legacy row keeps no Google identity and its task links; the login created its own row for them
     const stored = await getDb().db.select().from(users).where(eq(users.id, legacy.id));
-    expect(stored[0].googleSub).toContain("google-sub-");
-    // The legacy row was linked, not duplicated; one session was created for it
-    expect(await userAndSessionCounts()).toEqual({ users: 1, sessions: 1 });
+    expect(stored[0].googleSub).toBeNull();
+    expect(await userAndSessionCounts()).toEqual({ users: 2, sessions: 1 });
+  });
+
+  it("signs a recycled e-mail in under its new Google identity", async () => {
+    const config = testConfig();
+    const email = `${fx.run}-reciclado@example.test`;
+
+    const first = attempt(config);
+    const firstLogin = await completeGoogleLogin({
+      callbackUrl: first.callbackUrl,
+      oauthCookie: first.oauthCookie,
+      config,
+      exchangeCode: async () =>
+        mintIdToken({ ...validClaims(config, first.oauth.nonce), sub: `sub-antigo-${fx.run}`, email }),
+    });
+    if (!firstLogin.ok) throw new Error(`expected the first login to succeed, got ${JSON.stringify(firstLogin)}`);
+
+    // The agency reassigned the address to a new Google account: same verified e-mail, another sub
+    const second = attempt(config);
+    const secondLogin = await completeGoogleLogin({
+      callbackUrl: second.callbackUrl,
+      oauthCookie: second.oauthCookie,
+      config,
+      exchangeCode: async () =>
+        mintIdToken({ ...validClaims(config, second.oauth.nonce), sub: `sub-novo-${fx.run}`, email }),
+    });
+    if (!secondLogin.ok) throw new Error(`expected success, got ${JSON.stringify(secondLogin)}`);
+
+    const rows = await getDb().db.select().from(users).where(eq(users.email, email));
+    expect(rows.map((row) => row.googleSub).sort()).toEqual([`sub-antigo-${fx.run}`, `sub-novo-${fx.run}`]);
+    expect(await userAndSessionCounts()).toEqual({ users: 2, sessions: 2 });
   });
 
   it.each<FailureCase>([

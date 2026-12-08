@@ -19,6 +19,8 @@ docker compose up --build
 
 O Compose sobe `db`, aplica as migrações no job `migrate` e depois sobe `web` (http://localhost:3000) e `worker`. `GET /api/health` responde 200 com o banco conectado e 503 com o banco fora.
 
+Publicar: enquanto não houver login, a web só pode ser exposta atrás de VPN ou de proxy reverso com autenticação — TLS sozinho deixa qualquer visitante que alcance o app ler e alterar dados. O `ports` da web ouve só o host (`127.0.0.1`) de propósito; não o abra para a rede.
+
 Para desenvolver com recarregamento automático, deixe só o banco do Compose de pé (`docker compose up -d db`) e rode:
 
 ```bash

@@ -87,17 +87,15 @@ export class InputReader {
       return new Date(value.getTime());
     }
     if (typeof value !== "string") return this.fail(key, `${label}: data inválida.`);
-    const calendarDay = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
-    if (!calendarDay) return this.fail(key, `${label}: data inválida.`);
+    const prefix = value.slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(prefix)) return this.fail(key, `${label}: data inválida.`);
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return this.fail(key, `${label}: data inválida.`);
     // new Date rolls a nonexistent day over (February 29 lands on March 1 outside leap years) instead of failing,
-    // so the stated year, month and day are checked against the calendar on their own, whatever the time or offset
-    const year = Number(calendarDay[1]);
-    const month = Number(calendarDay[2]);
-    const day = Number(calendarDay[3]);
-    const probe = new Date(Date.UTC(year, month - 1, day));
-    if (probe.getUTCFullYear() !== year || probe.getUTCMonth() !== month - 1 || probe.getUTCDate() !== day) {
+    // so the stated day is parsed back at midnight UTC and must round-trip to the same ten characters, whatever
+    // the time or offset. Comparing text also keeps years 0000-0099 literal, which Date.UTC would shift to 19xx.
+    const probe = new Date(`${prefix}T00:00:00.000Z`);
+    if (Number.isNaN(probe.getTime()) || probe.toISOString().slice(0, 10) !== prefix) {
       return this.fail(key, `${label}: data inválida.`);
     }
     return date;

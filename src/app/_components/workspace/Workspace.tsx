@@ -23,6 +23,7 @@ import { DirectorSummary } from "./DirectorSummary";
 import { NoAgentAlertsState, NoClientsState, NoResultsState, NoTasksState } from "./EmptyStates";
 import { CHANNEL_LABELS, HEALTH_LABELS, STATUS_OPTIONS, formatSla, isTaskStatus } from "./labels";
 import { QuickCreateBar } from "./QuickCreateBar";
+import { initialSearchSync, markSearchSubmitted, resolveSearchSync } from "./searchSync";
 import { TaskGroups } from "./TaskGroups";
 import { useIsCompact } from "./useViewport";
 
@@ -58,12 +59,14 @@ export function Workspace({
   const [clientDialog, setClientDialog] = useState<ClientDialog>(null);
   const [isCompanionSheetOpen, setIsCompanionSheetOpen] = useState(false);
 
-  // Search text is typed locally and reaches the URL after a short pause; a URL change (clear, back) wins
+  // Search text is typed locally and reaches the URL after a short pause; only a URL change from outside
+  // (clearing the filters, back/forward) rewrites the field, never one of our own late landings
   const [searchText, setSearchText] = useState(filter.search);
-  const [syncedSearch, setSyncedSearch] = useState(filter.search);
-  if (filter.search !== syncedSearch) {
-    setSyncedSearch(filter.search);
-    setSearchText(filter.search);
+  const [syncState, setSyncState] = useState(() => initialSearchSync(filter.search));
+  if (filter.search !== syncState.syncedSearch) {
+    const { state, fieldText } = resolveSearchSync(syncState, filter.search);
+    setSyncState(state);
+    if (fieldText !== null) setSearchText(fieldText);
   }
 
   const navigate = (next: WorkspaceFilter) => {
@@ -74,6 +77,7 @@ export function Workspace({
     const search = searchText.trim();
     if (search === filter.search) return;
     const timer = setTimeout(() => {
+      setSyncState((state) => markSearchSubmitted(state, search));
       startNavigation(() => router.replace(`/${workspaceFilterQuery({ ...filter, search })}`, { scroll: false }));
     }, SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
@@ -85,6 +89,8 @@ export function Workspace({
 
   const showAllTasks = () => {
     setNavView("tasks");
+    // Clear the field at once: our own late landing must not resurrect the search being cleared
+    setSearchText("");
     navigate({ clientSlug: null, status: null, search: "" });
   };
 
@@ -251,6 +257,7 @@ export function Workspace({
             showToast({ body: isNew ? `${client.name} cadastrado.` : `${client.name} atualizado.` });
             if (isNew || client.slug !== filter.clientSlug) {
               setNavView("tasks");
+              setSearchText("");
               navigate({ clientSlug: client.slug, status: null, search: "" });
             }
           }}

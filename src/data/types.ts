@@ -1,0 +1,85 @@
+import type { clients, subtasks, tasks } from "@/db/schema";
+import {
+  CLIENT_CHANNELS,
+  CLIENT_HEALTH_STATUSES,
+  SUBTASK_SOURCES,
+  TASK_PRIORITIES,
+  TASK_STATUSES,
+} from "@/db/schema";
+
+export { CLIENT_CHANNELS, CLIENT_HEALTH_STATUSES, SUBTASK_SOURCES, TASK_PRIORITIES, TASK_STATUSES };
+
+export type ClientChannel = (typeof CLIENT_CHANNELS)[number];
+export type ClientHealthStatus = (typeof CLIENT_HEALTH_STATUSES)[number];
+export type TaskStatus = (typeof TASK_STATUSES)[number];
+export type TaskPriority = (typeof TASK_PRIORITIES)[number];
+export type SubtaskSource = (typeof SUBTASK_SOURCES)[number];
+
+export type Client = typeof clients.$inferSelect;
+export type Task = typeof tasks.$inferSelect;
+export type Subtask = typeof subtasks.$inferSelect;
+
+/** A client with the counters shown in the side navigation. */
+export interface ClientSummary extends Client {
+  openTaskCount: number;
+  totalTaskCount: number;
+}
+
+/** A task as the work area shows it: its client and its subtasks in position order. */
+export interface TaskWithDetails extends Task {
+  client: Pick<Client, "id" | "name" | "slug" | "healthStatus">;
+  subtasks: Subtask[];
+}
+
+/** Statuses counted as open (not finished) everywhere: side navigation counters and the Companion panel. */
+export const OPEN_TASK_STATUSES: readonly TaskStatus[] = ["todo", "in_progress", "review"];
+
+// ---- Inputs (what the data layer accepts; everything arrives as unknown and is validated) ----
+
+export interface CreateClientInput {
+  name: string;
+  /** Derived from the name when omitted. */
+  slug?: string;
+  channel?: ClientChannel;
+  healthStatus?: ClientHealthStatus;
+  slaTargetMinutes?: number | null;
+}
+
+export type UpdateClientInput = Partial<CreateClientInput> & { archived?: boolean };
+
+export interface ListClientsOptions {
+  includeArchived?: boolean;
+}
+
+export interface CreateTaskInput {
+  clientId: string;
+  title: string;
+  description?: string | null;
+  status?: TaskStatus;
+  priority?: TaskPriority;
+  dueAt?: Date | string | null;
+  assigneeId?: string | null;
+}
+
+export type UpdateTaskInput = Partial<CreateTaskInput>;
+
+export interface TaskFilter {
+  clientId?: string;
+  /** One status or several; omitted means every status. */
+  status?: TaskStatus | TaskStatus[];
+  /** Case-insensitive substring over title, description and code (IN-101). */
+  search?: string;
+  /** Tasks of archived clients are hidden unless this is true. */
+  includeArchivedClients?: boolean;
+}
+
+export interface CreateSubtaskInput {
+  taskId: string;
+  label: string;
+  source?: SubtaskSource;
+}
+
+export interface UpdateSubtaskInput {
+  label?: string;
+  done?: boolean;
+}

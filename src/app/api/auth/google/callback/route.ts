@@ -16,9 +16,9 @@ export async function GET(request: NextRequest) {
     config,
   });
   if (!result.ok) {
-    const failure = internalRedirect(`/login?error=${result.code}`);
-    failure.cookies.set(config.oauthCookieName, "", expiredCookieAttributes(config));
-    return failure;
+    // The attempt cookie is left alone: a stale return must not kill the attempt in progress. It
+    // expires on its own in ten minutes, a new start replaces it, and success still clears it below.
+    return internalRedirect(`/login?error=${result.code}`);
   }
 
   const success = internalRedirect("/");

@@ -679,6 +679,28 @@ describe("GET /api/auth/google/login", () => {
 });
 
 describe("GET /api/auth/google/callback", () => {
+  it("keeps the current attempt cookie when an older attempt returns", async () => {
+    stubTestAuthEnv();
+    const config = getAuthConfig();
+    if (!config) throw new Error("expected a test configuration");
+    const current = {
+      state: `state-${randomToken(8)}`,
+      nonce: `nonce-${randomToken(8)}`,
+      codeVerifier: randomToken(64),
+    };
+    const response = await callbackGET(
+      new NextRequest(`https://0.0.0.0:3301/api/auth/google/callback?code=x&state=state-${randomToken(8)}`, {
+        headers: { cookie: `${config.oauthCookieName}=${encodeOAuthState(current)}` },
+      }),
+    );
+    expect(response.status).toBe(307);
+    expect(response.headers.get("location")).toBe("/login?error=expired");
+    // A stale return must not kill the attempt in progress: nothing emitted may clear its cookie
+    expect(
+      response.headers.getSetCookie().filter((cookie) => cookie.startsWith(`${config.oauthCookieName}=`)),
+    ).toHaveLength(0);
+  });
+
   it("redirects to the login screen when the OAuth cookie is missing", async () => {
     stubTestAuthEnv();
     const response = await callbackGET(

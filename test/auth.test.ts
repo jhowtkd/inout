@@ -687,6 +687,7 @@ describe("GET /api/auth/google/login", () => {
     expect(setCookie).toContain("HttpOnly");
     expect(setCookie).toContain("SameSite=lax");
     expect(setCookie).toContain("Path=/");
+    expect(setCookie).toContain("Max-Age=600");
     // The stored verifier behind the challenge never leaves the server in clear
     const stored = response.cookies.get(config.oauthCookieName)?.value;
     const decoded = stored ? decodeOAuthState(stored) : null;
@@ -783,6 +784,42 @@ describe("GET /api/auth/google/callback", () => {
     expect(cleared).toHaveLength(1);
     expect(cleared[0]).toMatch(/max-age=0/i);
     expect(await userAndSessionCounts()).toEqual({ users: before.users + 1, sessions: before.sessions + 1 });
+  });
+
+  it("sets Secure __Host- cookies over https on success", async () => {
+    stubTestAuthEnv();
+    vi.stubEnv("APP_URL", "https://app.example.test");
+    const config = getAuthConfig();
+    if (!config) throw new Error("expected a test configuration");
+    expect(config.sessionCookieName).toBe("__Host-inout-session");
+    expect(config.oauthCookieName).toBe("__Host-inout-oauth");
+    const oauth = {
+      state: `state-${randomToken(8)}`,
+      nonce: `nonce-${randomToken(8)}`,
+      codeVerifier: randomToken(64),
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ id_token: mintIdToken(validClaims(config, oauth.nonce)) }), { status: 200 })),
+    );
+    const response = await callbackGET(
+      new NextRequest(`https://0.0.0.0:3301/api/auth/google/callback?code=test-code&state=${oauth.state}`, {
+        headers: { cookie: `${config.oauthCookieName}=${encodeOAuthState(oauth)}` },
+      }),
+    );
+    expect(response.status).toBe(307);
+    expect(response.headers.get("location")).toBe("/");
+    const setCookies = response.headers.getSetCookie();
+    const session = setCookies.filter((cookie) => cookie.startsWith(`${config.sessionCookieName}=`));
+    expect(session).toHaveLength(1);
+    expect(session[0]).toContain("Secure");
+    expect(session[0]).toContain("HttpOnly");
+    const cleared = setCookies.filter((cookie) => cookie.startsWith(`${config.oauthCookieName}=`));
+    expect(cleared).toHaveLength(1);
+    expect(cleared[0]).toContain("Secure");
+    expect(cleared[0]).toMatch(/max-age=0/i);
+    // The session cookie authenticates through the configured name
+    expect(await findSessionByToken(response.cookies.get(config.sessionCookieName)?.value ?? "")).not.toBeNull();
   });
 
   // Behind a reverse proxy the standalone server sees its internal listen address in request.url; internal

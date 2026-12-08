@@ -1,0 +1,53 @@
+// Navigations of client, status and search base on the last filter asked for, not on the last one that
+// landed: a filter click or a debounced search sent while another navigation is still in flight must build on the
+// newest request, or a late response overwrites it and the view ends on a stale filter. Only a URL change that
+// matches no request (browser back/forward) adopts the URL.
+
+import type { WorkspaceFilter } from "@/app/workspace-filter";
+
+export interface FilterSyncState {
+  /** The last filter from the URL this component accounted for. */
+  syncedFilter: WorkspaceFilter;
+  /** Filters our own navigations sent that have not landed in the URL yet, oldest first. */
+  requested: readonly WorkspaceFilter[];
+}
+
+/** Whether two filters ask for the same view. */
+export function sameWorkspaceFilter(a: WorkspaceFilter, b: WorkspaceFilter): boolean {
+  return a.clientSlug === b.clientSlug && a.status === b.status && a.search === b.search;
+}
+
+export function initialFilterSync(filter: WorkspaceFilter): FilterSyncState {
+  return { syncedFilter: filter, requested: [] };
+}
+
+/** Records a filter at the moment our own navigation sends it to the URL. */
+export function markFilterRequested(state: FilterSyncState, filter: WorkspaceFilter): FilterSyncState {
+  const last = state.requested[state.requested.length - 1];
+  if (last && sameWorkspaceFilter(last, filter)) return state;
+  return { ...state, requested: [...state.requested, filter] };
+}
+
+/** The filter a navigation bases on: the last one asked for, or the landed one when nothing is in flight. */
+export function navigationBase(state: FilterSyncState, landed: WorkspaceFilter): WorkspaceFilter {
+  return state.requested.length > 0 ? state.requested[state.requested.length - 1] : landed;
+}
+
+/** Reconciles a landed filter: consumes our own landing (and whatever it superseded) or adopts an outside one. */
+export function resolveFilterLanding(state: FilterSyncState, landed: WorkspaceFilter): FilterSyncState {
+  if (sameWorkspaceFilter(landed, state.syncedFilter)) return state;
+  const index = state.requested.findIndex((filter) => sameWorkspaceFilter(filter, landed));
+  if (index >= 0) {
+    return { syncedFilter: landed, requested: state.requested.slice(index + 1) };
+  }
+  return { syncedFilter: landed, requested: [] };
+}
+
+/** A filter click carries the current search text, so the click never drops what was typed. */
+export function filterClickNavigation(
+  base: WorkspaceFilter,
+  patch: Partial<WorkspaceFilter>,
+  searchText: string,
+): WorkspaceFilter {
+  return { ...base, ...patch, search: searchText.trim() };
+}

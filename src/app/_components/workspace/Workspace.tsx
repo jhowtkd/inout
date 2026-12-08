@@ -21,6 +21,14 @@ import { CompanionPanel } from "./CompanionPanel";
 import { DirectorSummary } from "./DirectorSummary";
 import { NoAgentAlertsState, NoClientsState, NoResultsState, NoTasksState } from "./EmptyStates";
 import { CHANNEL_LABELS, HEALTH_LABELS, STATUS_OPTIONS, formatSla, isTaskStatus } from "./labels";
+import {
+  filterClickNavigation,
+  initialFilterSync,
+  markFilterRequested,
+  navigationBase,
+  resolveFilterLanding,
+  sameWorkspaceFilter,
+} from "./filterSync";
 import { QuickCreateBar } from "./QuickCreateBar";
 import { initialSearchSync, markSearchSubmitted, resolveSearchSync } from "./searchSync";
 import { TaskGroups } from "./TaskGroups";
@@ -69,19 +77,36 @@ export function Workspace({
     if (fieldText !== null) setSearchText(fieldText);
   }
 
+  // Navigations base on the last filter asked for, never on the last one that landed: while a navigation is
+  // still in flight, the next one builds on the newest request instead of the stale URL
+  const [filterSync, setFilterSync] = useState(() => initialFilterSync(filter));
+  if (!sameWorkspaceFilter(filter, filterSync.syncedFilter)) {
+    setFilterSync(resolveFilterLanding(filterSync, filter));
+  }
+
   const navigate = (next: WorkspaceFilter) => {
+    setFilterSync((state) => markFilterRequested(state, next));
     startNavigation(() => router.replace(`/${workspaceFilterQuery(next)}`, { scroll: false }));
   };
 
+  // A filter click carries the current search text, so the click never drops what was typed; the navigation it
+  // sends restarts this effect, which cancels the debounced send the click supersedes
+  const navigateFilter = (patch: Partial<WorkspaceFilter>) => {
+    navigate(filterClickNavigation(navigationBase(filterSync, filter), patch, searchText));
+  };
+
   useEffect(() => {
+    const base = navigationBase(filterSync, filter);
     const search = searchText.trim();
-    if (search === filter.search) return;
+    if (search === base.search) return;
     const timer = setTimeout(() => {
       setSyncState((state) => markSearchSubmitted(state, search));
-      startNavigation(() => router.replace(`/${workspaceFilterQuery({ ...filter, search })}`, { scroll: false }));
+      const next = { ...navigationBase(filterSync, filter), search };
+      setFilterSync((state) => markFilterRequested(state, next));
+      startNavigation(() => router.replace(`/${workspaceFilterQuery(next)}`, { scroll: false }));
     }, SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [searchText, filter, router]);
+  }, [searchText, filter, filterSync, router]);
 
   const selectedClient = clients.find((client) => client.slug === filter.clientSlug) ?? null;
   const openTaskCount = summary.openTaskCount;
@@ -151,7 +176,7 @@ export function Workspace({
           }}
           onSelectClient={(slug) => {
             setNavView("tasks");
-            navigate({ ...filter, clientSlug: slug });
+            navigateFilter({ clientSlug: slug });
           }}
           onCreateClient={() => setClientDialog({ mode: "create" })}
         />
@@ -187,7 +212,7 @@ export function Workspace({
                       size="md"
                       options={[{ value: ALL_STATUSES, label: "Todos os status" }, ...STATUS_OPTIONS]}
                       value={filter.status ?? ALL_STATUSES}
-                      onChange={(value) => navigate({ ...filter, status: isTaskStatus(value) ? value : null })}
+                      onChange={(value) => navigateFilter({ status: isTaskStatus(value) ? value : null })}
                       width={170}
                     />
                     <TextInput

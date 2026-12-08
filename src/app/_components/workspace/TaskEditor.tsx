@@ -15,10 +15,11 @@ import {
   setTaskStatusAction,
   updateTaskAction,
 } from "@/app/actions";
-import type { TaskWithDetails, UpdateTaskInput } from "@/data/types";
-import { dayKeyToDueAt, formatDay, toDayKey } from "./dates";
+import type { TaskWithDetails } from "@/data/types";
+import { dayKeyToDueAt, formatDay } from "./dates";
 import { errorStatus, withoutError } from "./fieldErrors";
 import { PRIORITY_LABELS, PRIORITY_OPTIONS, STATUS_LABELS, STATUS_OPTIONS, isTaskPriority, isTaskStatus } from "./labels";
+import { buildTaskChanges, snapshotTask, type TaskEditorField } from "./taskEditorState";
 import { AddSubtaskInput } from "./SubtaskList";
 import { useActionFeedback } from "./useActionFeedback";
 
@@ -31,32 +32,52 @@ type IsoDay = NonNullable<ComponentProps<typeof DateInput>["value"]>;
  */
 export function TaskEditor({ task, onClose }: { task: TaskWithDetails; onClose: () => void }) {
   const runAction = useActionFeedback();
-  const [title, setTitle] = useState(task.title);
-  const [description, setDescription] = useState(task.description ?? "");
-  const originalDueDay = task.dueAt ? (toDayKey(task.dueAt) as IsoDay) : undefined;
-  const [dueDay, setDueDay] = useState<IsoDay | undefined>(originalDueDay);
+  const [initial] = useState(() => snapshotTask(task));
+  const [title, setTitle] = useState(initial.title);
+  const [description, setDescription] = useState(initial.description);
+  const [dueDay, setDueDay] = useState<IsoDay | undefined>(initial.dueDay as IsoDay | undefined);
+  const [touched, setTouched] = useState<ReadonlySet<TaskEditorField>>(new Set());
+  // What "Salvar" compares against: the session start, then whatever the last save wrote
+  const [original, setOriginal] = useState(initial);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [isSaving, setIsSaving] = useState(false);
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
 
-  const isDirty =
-    title.trim() !== task.title || description.trim() !== (task.description ?? "") || dueDay !== originalDueDay;
+  // A server refresh (another person's edit, our own save echoing back) updates the fields this session
+  // did not touch; touched fields keep what the person typed so their draft is never clobbered
+  const [syncedTask, setSyncedTask] = useState(task);
+  if (task !== syncedTask) {
+    setSyncedTask(task);
+    const fresh = snapshotTask(task);
+    if (!touched.has("title")) setTitle(fresh.title);
+    if (!touched.has("description")) setDescription(fresh.description);
+    if (!touched.has("dueAt")) setDueDay(fresh.dueDay as IsoDay | undefined);
+  }
+
+  const touch = (field: TaskEditorField) => {
+    setTouched((previous) => (previous.has(field) ? previous : new Set(previous).add(field)));
+  };
+
+  const changes = buildTaskChanges(original, { title, description, dueDay }, touched);
+  const hasChanges = Object.keys(changes).length > 0;
 
   const save = async () => {
-    if (isSaving || !isDirty) return;
-    const changes: UpdateTaskInput = {};
-    if (title.trim() !== task.title) changes.title = title;
-    if (description.trim() !== (task.description ?? "")) changes.description = description;
-    if (dueDay !== originalDueDay) changes.dueAt = dueDay ? dayKeyToDueAt(dueDay) : null;
+    if (isSaving || !hasChanges) return;
     setIsSaving(true);
     const result = await runAction(updateTaskAction(task.id, changes), {
       hasInlineFieldErrors: true,
       success: `${task.code} atualizada.`,
     });
     setIsSaving(false);
-    if (result.ok) setFieldErrors({});
-    else setFieldErrors(result.fieldErrors);
+    if (!result.ok) {
+      setFieldErrors(result.fieldErrors);
+      return;
+    }
+    setFieldErrors({});
+    // The draft is now the baseline: later server edits sync into every field again
+    setOriginal({ title: title.trim(), description: description.trim(), dueDay });
+    setTouched(new Set());
   };
 
   const remove = async () => {
@@ -105,6 +126,7 @@ export function TaskEditor({ task, onClose }: { task: TaskWithDetails; onClose: 
           value={dueDay}
           onChange={(value) => {
             setDueDay(value);
+            touch("dueAt");
             setFieldErrors((errors) => withoutError(errors, "dueAt"));
           }}
           hasClear
@@ -119,6 +141,7 @@ export function TaskEditor({ task, onClose }: { task: TaskWithDetails; onClose: 
         value={title}
         onChange={(value) => {
           setTitle(value);
+          touch("title");
           setFieldErrors((errors) => withoutError(errors, "title"));
         }}
         onEnter={save}
@@ -133,6 +156,7 @@ export function TaskEditor({ task, onClose }: { task: TaskWithDetails; onClose: 
         value={description}
         onChange={(value) => {
           setDescription(value);
+          touch("description");
           setFieldErrors((errors) => withoutError(errors, "description"));
         }}
         status={errorStatus(fieldErrors.description)}
@@ -144,7 +168,7 @@ export function TaskEditor({ task, onClose }: { task: TaskWithDetails; onClose: 
           size="sm"
           variant="primary"
           label="Salvar"
-          isDisabled={!isDirty}
+          isDisabled={!hasChanges}
           isLoading={isSaving}
           onClick={save}
         />

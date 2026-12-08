@@ -2,7 +2,7 @@
 
 Gerenciador de tarefas para times de agência em que cada pessoa tem um agente que cruza as tarefas com o que está no ar e avisa antes da falha. Vai substituir o ClickUp do time e roda em uma VPS com Docker Compose. O repositório é público: nada de dado de cliente nem de segredo aqui.
 
-Hoje o repositório tem só a fundação: web em Next.js (App Router), worker em Node para a fila dos agentes, Postgres e o módulo de banco compartilhado em `src/db` (Drizzle).
+Hoje o repositório tem a fundação (web em Next.js com App Router, worker em Node para a fila dos agentes, Postgres e o módulo de banco compartilhado em `src/db`, com Drizzle) e o gerenciador de clientes e tarefas na rota `/`. Ainda não há login (PR 3) nem integração com Meta Ads (PR 4): o painel do agente é só a moldura.
 
 ## Pré-requisitos
 
@@ -40,6 +40,8 @@ Roda tipos, lint, testes e build, exatamente o que o CI roda em pull request e e
 - Esquema em `src/db/schema.ts`; migrações geradas em `drizzle/`.
 - `pnpm db:generate nome` gera a migração a partir do esquema, sem precisar de banco.
 - `pnpm db:migrate` aplica as migrações.
+- `pnpm db:seed` cria clientes e tarefas fictícios (slug `demo-*`) para desenvolver. Só para desenvolvimento: recusa rodar com `NODE_ENV=production`, e rodar de novo não duplica nada (cliente com o mesmo slug é mantido como está).
+- A web e a camada de dados usam um único pool por processo (`getDb()` em `src/db/client.ts`); `createDb()` abre um pool próprio, que quem chamou fecha (migração, worker, scripts).
 - Migração é aditiva e compatível com a versão que está no ar: primeiro adiciona, depois migra, por último remove.
 
 ## Dependências
@@ -57,12 +59,14 @@ Roda tipos, lint, testes e build, exatamente o que o CI roda em pull request e e
 ## Estrutura
 
 ```
-src/app       web (Next.js, App Router)
+src/app       web (Next.js, App Router): page.tsx lê os dados, actions.ts tem as Server Actions
+src/app/_components/workspace   interface da rota / (só apresentação; chama as actions)
+src/data      camada de dados: clientes, tarefas e subtarefas, com validação estrita e DataError
 src/worker    worker em Node
-src/db        cliente, esquema e migração do banco, compartilhado pela web e pelo worker
+src/db        cliente, esquema, migração e seed do banco, compartilhado pela web e pelo worker
 drizzle/      migrações geradas pelo drizzle-kit
 scripts/      build do worker e da migração (esbuild)
-test/         testes (Vitest)
+test/         testes (Vitest); os de integração usam o Postgres e apagam o que criam
 ```
 
 <!-- BEGIN:nextjs-agent-rules -->

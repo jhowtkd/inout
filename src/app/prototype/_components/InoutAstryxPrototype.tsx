@@ -48,6 +48,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Theme } from "@astryxdesign/core/theme";
 import { useToast } from "@astryxdesign/core/Toast";
+import { Token } from "@astryxdesign/core/Token";
 import { conteudoMartechTheme, useThemeMode } from "@/app/providers";
 import {
   TASK_PRIORITIES,
@@ -537,8 +538,8 @@ export function InoutAstryxPrototype() {
 
   const companionContent = (
     <VStack height="100%" gap={0}>
-      <Section padding={3} dividers={["bottom"]}>
-        <HStack hAlign="between" vAlign="center" gap={2}>
+      <Section paddingInline={5} paddingBlock={4} dividers={["bottom"]}>
+        <HStack hAlign="between" vAlign="center" gap={3}>
           <VStack gap={0.5}>
             <Heading level={3}>Seu Agente Pessoal</Heading>
             <Text type="supporting" color="secondary">
@@ -556,10 +557,11 @@ export function InoutAstryxPrototype() {
       </Section>
 
       <VStack
-        padding={3}
-        gap={2}
+        paddingInline={5}
+        paddingBlock={3}
+        gap={3}
         isScrollable
-        style={{ maxHeight: "42%", flexShrink: 0 }}
+        style={{ maxHeight: "39%", flexShrink: 0 }}
       >
         {activeAlerts.length === 0 ? (
           <Banner
@@ -582,16 +584,16 @@ export function InoutAstryxPrototype() {
                 description={`${alert.headline} · ${client?.slaRemaining ?? ""}`}
                 collapsible={{ defaultIsOpen: alert.severity === "critical" }}
               >
-                <VStack gap={2}>
+                <VStack gap={3}>
                   <Text type="supporting" color="secondary">
                     {alert.diagnosis}
                   </Text>
-                  <HStack gap={1.5} wrap="wrap" vAlign="center">
+                  <HStack gap={2} wrap="wrap" vAlign="center">
                     {pendingCount > 0 ? (
                       <Button
                         size="sm"
                         variant="primary"
-                        label={`+ Criar ${pendingCount} subtarefa(s)`}
+                        label={`+ ${pendingCount} subtarefa(s)`}
                         onClick={() => handleApplySuggestedSubtasks(t.id)}
                       />
                     ) : (
@@ -617,24 +619,26 @@ export function InoutAstryxPrototype() {
         )}
       </VStack>
 
-      <Divider label="Conversar com o agente" />
+      <Section paddingInline={5} paddingBlock={0} variant="transparent">
+        <Divider label="Conversar com o agente" />
+      </Section>
 
-      <HStack paddingInline={3} paddingBlock={2} gap={1.5} wrap="wrap">
-        <Button
+      <HStack paddingInline={5} paddingBlock={2} gap={2} wrap="wrap">
+        <Token
           size="sm"
-          variant="ghost"
-          label="Priorizar meu dia"
+          color="purple"
+          label="Priorizar dia"
           onClick={() => handleSendChat("Priorizar meu dia agora")}
         />
-        <Button
+        <Token
           size="sm"
-          variant="ghost"
-          label="Mensagem p/ cliente"
+          color="purple"
+          label="Msg p/ cliente"
           onClick={() => handleSendChat("Gerar mensagem para o cliente")}
         />
-        <Button
+        <Token
           size="sm"
-          variant="ghost"
+          color="purple"
           label="Resumo diretoria"
           onClick={() => handleSendChat("Gerar resumo da diretoria")}
         />
@@ -668,7 +672,7 @@ export function InoutAstryxPrototype() {
                 key={msg.id}
                 sender={msg.sender}
                 avatar={
-                  msg.sender === "assistant" ? <Avatar name="Inout IA" size="xsm" /> : undefined
+                  msg.sender === "assistant" ? <Avatar name="Inout IA" size="sm" /> : undefined
                 }
               >
                 <ChatMessageBubble
@@ -701,7 +705,7 @@ export function InoutAstryxPrototype() {
         />
       }
       topContent={
-        <HStack hAlign="between" vAlign="center" gap={2}>
+        <HStack hAlign="between" vAlign="center" gap={2} paddingInline={2} paddingBlock={1}>
           <Text type="supporting" color="secondary">
             Agência · Mídia Paga
           </Text>
@@ -709,7 +713,7 @@ export function InoutAstryxPrototype() {
         </HStack>
       }
       footer={
-        <HStack hAlign="between" vAlign="center" gap={2}>
+        <HStack hAlign="between" vAlign="center" gap={2} paddingInline={2} paddingBlock={1}>
           <HStack gap={2} vAlign="center">
             <Avatar name="Lucas M." size="sm" />
             <VStack gap={0}>
@@ -793,7 +797,7 @@ export function InoutAstryxPrototype() {
       <Layout
         height="fill"
         header={
-          <LayoutHeader hasDivider>
+          <LayoutHeader hasDivider padding={6} paddingBlockEnd={5}>
             <HStack hAlign="between" vAlign="center" gap={3} wrap="wrap" width="100%">
               <VStack gap={0.5}>
                 <Heading level={2}>{headerTitle}</Heading>
@@ -807,11 +811,11 @@ export function InoutAstryxPrototype() {
                     label="Buscar tarefa"
                     isLabelHidden
                     type="search"
-                    size="sm"
+                    size="md"
                     startIcon="search"
                     placeholder="Buscar tarefa..."
                     hasClear
-                    width={220}
+                    width={240}
                     value={searchQuery}
                     onChange={setSearchQuery}
                   />
@@ -829,9 +833,9 @@ export function InoutAstryxPrototype() {
           </LayoutHeader>
         }
         content={
-          <LayoutContent padding={4} isScrollable>
+          <LayoutContent padding={6} isScrollable>
             {navView === "director" ? (
-              <VStack gap={4}>
+              <VStack gap={5} paddingBlockEnd={6}>
                 <HStack hAlign="between" vAlign="center" wrap="wrap" gap={2}>
                   <Text type="body" color="secondary">
                     Consolidado por cliente · riscos, entregas em aberto e SLAs monitorados pelo agente.
@@ -844,8 +848,8 @@ export function InoutAstryxPrototype() {
                   />
                 </HStack>
 
-                <Grid columns={{ minWidth: 160, max: 4 }} gap={3}>
-                  <Card padding={4}>
+                <Grid columns={{ minWidth: 160, max: 4 }} gap={4}>
+                  <Card padding={5}>
                     <VStack gap={1}>
                       <Text type="supporting" color="secondary">
                         Riscos críticos
@@ -855,7 +859,7 @@ export function InoutAstryxPrototype() {
                       </Heading>
                     </VStack>
                   </Card>
-                  <Card padding={4}>
+                  <Card padding={5}>
                     <VStack gap={1}>
                       <Text type="supporting" color="secondary">
                         Alertas preventivos
@@ -865,7 +869,7 @@ export function InoutAstryxPrototype() {
                       </Heading>
                     </VStack>
                   </Card>
-                  <Card padding={4}>
+                  <Card padding={5}>
                     <VStack gap={1}>
                       <Text type="supporting" color="secondary">
                         Escalonados (SLA)
@@ -875,7 +879,7 @@ export function InoutAstryxPrototype() {
                       </Heading>
                     </VStack>
                   </Card>
-                  <Card padding={4}>
+                  <Card padding={5}>
                     <VStack gap={1}>
                       <Text type="supporting" color="secondary">
                         Tarefas concluídas
@@ -898,15 +902,15 @@ export function InoutAstryxPrototype() {
                 </Card>
               </VStack>
             ) : (
-              <VStack gap={4}>
+              <VStack gap={5} paddingBlockEnd={6}>
                 {/* Quick Create 1-line Bar */}
-                <Card padding={3}>
-                  <HStack gap={2} wrap="wrap" vAlign="center">
+                <Card padding={4}>
+                  <HStack gap={3} wrap="wrap" vAlign="center">
                     <StackItem size="fill" style={{ minWidth: 200 }}>
                       <TextInput
                         label="Nova tarefa"
                         isLabelHidden
-                        size="sm"
+                        size="md"
                         placeholder="+ Nova tarefa e tecle Enter..."
                         value={newTaskTitle}
                         onChange={setNewTaskTitle}
@@ -918,24 +922,24 @@ export function InoutAstryxPrototype() {
                       <Selector
                         label="Cliente"
                         isLabelHidden
-                        size="sm"
+                        size="md"
                         value={newTaskClientId}
                         onChange={(val) => val && setNewTaskClientId(val)}
                         options={clientOptions}
-                        width={160}
+                        width={170}
                       />
                     )}
                     <Selector
                       label="Prioridade"
                       isLabelHidden
-                      size="sm"
+                      size="md"
                       value={newTaskPriority}
                       onChange={(val) => val && setNewTaskPriority(val as TaskPriority)}
                       options={priorityOptions}
-                      width={120}
+                      width={130}
                     />
                     <Button
-                      size="sm"
+                      size="md"
                       variant="primary"
                       label="Adicionar"
                       onClick={handleCreateTask}
@@ -962,7 +966,7 @@ export function InoutAstryxPrototype() {
                     }
                   />
                 ) : (
-                  <VStack gap={3}>
+                  <VStack gap={5}>
                     {TASK_STATUSES.map((st) => {
                       const groupTasks = filteredTasks.filter((t) => t.status === st.id);
                       if (groupTasks.length === 0) return null;
@@ -983,7 +987,7 @@ export function InoutAstryxPrototype() {
                           }
                         >
                           <Card padding={0}>
-                            <List hasDividers edge="bleed" density="compact">
+                            <List hasDividers edge="bleed" density="balanced">
                               {groupTasks.map((t) => {
                                 const client = clientMap.get(t.clientId);
                                 const isExpanded = expandedTaskId === t.id;
@@ -1038,7 +1042,7 @@ export function InoutAstryxPrototype() {
                                       </HStack>
                                     }
                                     description={
-                                      <VStack gap={2}>
+                                      <VStack gap={2} paddingBlockStart={1}>
                                         <HStack gap={2} vAlign="center" wrap="wrap">
                                           <StatusDot
                                             variant={HEALTH_DOT_VARIANT[client?.health ?? "ok"]}
@@ -1060,7 +1064,7 @@ export function InoutAstryxPrototype() {
                                         </HStack>
 
                                         {t.subtasks.length > 0 && (
-                                          <VStack gap={1} paddingInlineStart={3}>
+                                          <VStack gap={1.5} paddingBlockStart={1} paddingInlineStart={1}>
                                             {t.subtasks.map((sub) => (
                                               <CheckboxInput
                                                 key={sub.id}
@@ -1078,9 +1082,9 @@ export function InoutAstryxPrototype() {
                                         )}
 
                                         {isExpanded && (
-                                          <VStack gap={2} paddingBlockStart={2}>
+                                          <VStack gap={3} paddingBlockStart={3}>
                                             <Divider />
-                                            <HStack gap={2} wrap="wrap" vAlign="center">
+                                            <HStack gap={3} wrap="wrap" vAlign="center">
                                               <Selector
                                                 label="Status"
                                                 size="sm"
@@ -1104,7 +1108,7 @@ export function InoutAstryxPrototype() {
                                                 width={130}
                                               />
                                             </HStack>
-                                            <HStack gap={2} vAlign="center">
+                                            <HStack gap={3} vAlign="center">
                                               <StackItem size="fill">
                                                 <TextInput
                                                   label="Adicionar subtarefa"
@@ -1160,7 +1164,7 @@ export function InoutAstryxPrototype() {
         end={
           isCompactViewport ? undefined : (
             <LayoutPanel
-              width={380}
+              width={408}
               hasDivider
               padding={0}
               isScrollable={false}

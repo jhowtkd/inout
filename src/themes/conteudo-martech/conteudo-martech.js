@@ -217,7 +217,10 @@ export const conteudoMartechTheme = {
     "--shadow-inset-success": "inset 0px 0px 0px 2px #2f7d334D",
     "--shadow-inset-warning": "inset 0px 0px 0px 2px #f8d36a4D",
     "--shadow-inset-error": "inset 0px 0px 0px 2px #de47454D",
-    "--focus-outline-color": "#44C5FF"
+    "--focus-outline-color": "#44C5FF",
+    "--size-element-sm": "32px",
+    "--size-element-md": "36px",
+    "--size-element-lg": "44px"
   },
   localTokens: {
     "--astryx-theme-neutral-color-status-fill-accent": "light-dark(#0074e2, #6d9cfe)"
@@ -349,7 +352,11 @@ export const conteudoMartechTheme = {
       },
       "base": {
         "borderRadius": "var(--radius-element)",
-        "fontWeight": "var(--font-weight-medium)"
+        "fontWeight": "var(--font-weight-medium)",
+        "paddingInline": "var(--spacing-3)"
+      },
+      "size:md": {
+        "paddingInline": "var(--spacing-4)"
       },
       "variant:primary": {
         "backgroundColor": "#44C5FF",
@@ -459,7 +466,8 @@ export const conteudoMartechTheme = {
       "base": {
         "padding": "var(--spacing-3)",
         "borderRadius": "var(--radius-container)",
-        "boxShadow": "var(--shadow-low)"
+        "boxShadow": "var(--shadow-low)",
+        "--astryx-card-padding": "var(--spacing-5)"
       },
       "variant:blue": {
         "--color-text-secondary": "light-dark(#474747, #b9b9b9)"
@@ -491,13 +499,68 @@ export const conteudoMartechTheme = {
     },
     "section": {
       "base": {
-        "padding": "var(--spacing-3)"
+        "padding": "var(--spacing-3)",
+        "--astryx-section-padding": "var(--spacing-5)"
       }
     },
     "side-nav": {
       "base": {
         "backgroundColor": "var(--color-background-body)",
-        "minHeight": "100%"
+        "minHeight": "100%",
+        "paddingBlock": "var(--spacing-3)",
+        "paddingInline": "var(--spacing-2)"
+      },
+      "mode:topbar": {
+        "paddingBlock": "0",
+        "paddingInline": "var(--spacing-4)",
+        "minHeight": "auto"
+      }
+    },
+    "side-nav-section": {
+      "base": {
+        "paddingBlock": "var(--spacing-2)"
+      }
+    },
+    "list-item": {
+      "base": {
+        "paddingBlock": "var(--spacing-4)",
+        "paddingInline": "var(--spacing-5)",
+        "gap": "var(--spacing-3)"
+      }
+    },
+    "collapsible-trigger": {
+      "base": {
+        "paddingBlock": "var(--spacing-1-5)",
+        "paddingInline": "var(--spacing-1)"
+      }
+    },
+    "collapsible-content": {
+      "base": {
+        "paddingBlockStart": "var(--spacing-2)"
+      }
+    },
+    "banner": {
+      "base": {
+        "paddingBlock": "var(--spacing-3)",
+        "paddingInline": "var(--spacing-4)"
+      }
+    },
+    "banner-content": {
+      "base": {
+        "paddingBlock": "var(--spacing-3)",
+        "paddingInline": "var(--spacing-4)"
+      }
+    },
+    "chat-message-list": {
+      "base": {
+        "paddingBlock": "0",
+        "paddingInline": "var(--spacing-2)"
+      }
+    },
+    "chat-composer": {
+      "base": {
+        "paddingInline": "var(--spacing-3)",
+        "paddingBlockEnd": "var(--spacing-3)"
       }
     }
   },

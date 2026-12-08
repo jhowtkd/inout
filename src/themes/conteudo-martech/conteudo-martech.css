@@ -296,6 +296,9 @@
     --shadow-inset-warning: inset 0px 0px 0px 2px #f8d36a4D;
     --shadow-inset-error: inset 0px 0px 0px 2px #de47454D;
     --focus-outline-color: #44C5FF;
+    --size-element-sm: 32px;
+    --size-element-md: 36px;
+    --size-element-lg: 44px;
     --color-icon-info: var(--color-text-info);
     --color-icon-success: var(--color-text-success);
     --color-icon-warning: var(--color-text-warning);
@@ -444,7 +447,12 @@
   .astryx-button {
     border-radius: var(--radius-element);
     font-weight: var(--font-weight-medium);
+    padding-inline: var(--spacing-3);
     --_button-radius: var(--radius-element);
+  }
+
+  .astryx-button[data-size="md"] {
+    padding-inline: var(--spacing-4);
   }
 
   .astryx-button[data-variant="primary"] {
@@ -568,6 +576,7 @@
   .astryx-card {
     border-radius: var(--radius-container);
     box-shadow: var(--shadow-low);
+    --astryx-card-padding: var(--spacing-5);
     --astryx-card-padding: var(--spacing-3);
     --_card-radius: var(--radius-container);
     --_container-radius-top-left: var(--radius-container);
@@ -617,12 +626,62 @@
   }
 
   .astryx-section {
+    --astryx-section-padding: var(--spacing-5);
     --astryx-section-padding: var(--spacing-3);
   }
 
   .astryx-side-nav {
     background-color: var(--color-background-body);
     min-height: 100%;
+    padding-block: var(--spacing-3);
+    padding-inline: var(--spacing-2);
+  }
+
+  .astryx-side-nav[data-mode="topbar"] {
+    padding-block: 0;
+    padding-inline: var(--spacing-4);
+    min-height: auto;
+  }
+
+  .astryx-side-nav-section {
+    padding-block: var(--spacing-2);
+  }
+
+  .astryx-list-item {
+    padding-block: var(--spacing-4);
+    padding-inline: var(--spacing-5);
+    gap: var(--spacing-3);
+  }
+
+  .astryx-collapsible-trigger {
+    padding-block: var(--spacing-1-5);
+    padding-inline: var(--spacing-1);
+  }
+
+  .astryx-collapsible-content {
+    padding-block-start: var(--spacing-2);
+  }
+
+  .astryx-banner {
+    padding-block: var(--spacing-3);
+    padding-inline: var(--spacing-4);
+  }
+
+  .astryx-banner-content {
+    padding-block: var(--spacing-3);
+    padding-inline: var(--spacing-4);
+  }
+
+  .astryx-chat-message-list {
+    padding-block: 0;
+    padding-inline: var(--spacing-2);
+  }
+
+  .astryx-chat-composer {
+    padding-inline: var(--spacing-3);
+    padding-block-end: var(--spacing-3);
+    --_chat-composer-padding: var(--spacing-3);
+    --_chat-composer-padding: var(--spacing-3);
   }
 
   .astryx-text[data-color="primary"] { color: var(--color-text-primary); }

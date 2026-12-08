@@ -76,6 +76,11 @@ export const conteudoMartechTheme = defineTheme({
     "--radius-chat": "12px",
     "--radius-full": "9999px",
 
+    // Element heights aligned with DESIGN.md (36px standard control)
+    "--size-element-sm": "32px",
+    "--size-element-md": "36px",
+    "--size-element-lg": "44px",
+
     // Soft restrained elevation
     "--shadow-low":
       "0 1px 3px light-dark(rgba(31, 16, 46, 0.06), rgba(0, 0, 0, 0.35)), 0 1px 2px light-dark(rgba(31, 16, 46, 0.04), rgba(0, 0, 0, 0.25))",
@@ -87,6 +92,10 @@ export const conteudoMartechTheme = defineTheme({
       base: {
         borderRadius: "var(--radius-element)",
         fontWeight: "var(--font-weight-medium)",
+        paddingInline: "var(--spacing-3)",
+      },
+      "size:md": {
+        paddingInline: "var(--spacing-4)",
       },
       "variant:primary": {
         backgroundColor: "#44C5FF",
@@ -107,6 +116,12 @@ export const conteudoMartechTheme = defineTheme({
       base: {
         borderRadius: "var(--radius-container)",
         boxShadow: "var(--shadow-low)",
+        "--astryx-card-padding": "var(--spacing-5)",
+      },
+    },
+    section: {
+      base: {
+        "--astryx-section-padding": "var(--spacing-5)",
       },
     },
     badge: {
@@ -118,6 +133,60 @@ export const conteudoMartechTheme = defineTheme({
       base: {
         backgroundColor: "var(--color-background-body)",
         minHeight: "100%",
+        paddingBlock: "var(--spacing-3)",
+        paddingInline: "var(--spacing-2)",
+      },
+      "mode:topbar": {
+        paddingBlock: "0",
+        paddingInline: "var(--spacing-4)",
+        minHeight: "auto",
+      },
+    },
+    "side-nav-section": {
+      base: {
+        paddingBlock: "var(--spacing-2)",
+      },
+    },
+    "list-item": {
+      base: {
+        paddingBlock: "var(--spacing-4)",
+        paddingInline: "var(--spacing-5)",
+        gap: "var(--spacing-3)",
+      },
+    },
+    "collapsible-trigger": {
+      base: {
+        paddingBlock: "var(--spacing-1-5)",
+        paddingInline: "var(--spacing-1)",
+      },
+    },
+    "collapsible-content": {
+      base: {
+        paddingBlockStart: "var(--spacing-2)",
+      },
+    },
+    banner: {
+      base: {
+        paddingBlock: "var(--spacing-3)",
+        paddingInline: "var(--spacing-4)",
+      },
+    },
+    "banner-content": {
+      base: {
+        paddingBlock: "var(--spacing-3)",
+        paddingInline: "var(--spacing-4)",
+      },
+    },
+    "chat-message-list": {
+      base: {
+        paddingBlock: "0",
+        paddingInline: "var(--spacing-2)",
+      },
+    },
+    "chat-composer": {
+      base: {
+        paddingInline: "var(--spacing-3)",
+        paddingBlockEnd: "var(--spacing-3)",
       },
     },
   },

@@ -8,21 +8,14 @@ import { getDb } from "@/db/client";
 import { sessions, users } from "@/db/schema";
 import { getAuthConfig, type AuthConfig } from "./config";
 import { randomToken, sha256Hex } from "./crypto";
+import { UnauthenticatedError } from "./unauthenticated";
 import type { AuthUser } from "./users";
+
+export { UNAUTHENTICATED_MESSAGE, UnauthenticatedError } from "./unauthenticated";
 
 export const SESSION_DURATION_MS = 7 * 24 * 60 * 60 * 1000;
 const SESSION_DURATION_SECONDS = SESSION_DURATION_MS / 1000;
 const OAUTH_COOKIE_MAX_AGE_SECONDS = 10 * 60;
-
-export const UNAUTHENTICATED_MESSAGE = "Não autenticado. Entre de novo para continuar.";
-
-/** Thrown by requireAuth(); server actions translate it into an unauthenticated result, never a throw. */
-export class UnauthenticatedError extends Error {
-  constructor() {
-    super(UNAUTHENTICATED_MESSAGE);
-    this.name = "UnauthenticatedError";
-  }
-}
 
 /** One-way hash stored in the database; the raw token only ever travels in the cookie. */
 export function hashSessionToken(token: string): string {

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { refresh } from "next/cache";
 import {
@@ -87,6 +88,30 @@ describe("server actions", () => {
       expect(refresh).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllEnvs();
+      consoleError.mockRestore();
+    }
+  });
+
+  it("log only the operation and the Postgres code on unexpected errors, never client text", async () => {
+    // A NUL byte passes validation and fails inside Postgres (22021); the driver message carries the query
+    // parameters, so whatever the action logs must not include the title or the description
+    const title = `Titulo secreto ${randomUUID()}`;
+    const description = `Descricao secreta ${randomUUID()}`;
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const client = expectOk(await createClientAction({ name: fx.name(), slug: fx.slug() }));
+      consoleError.mockClear();
+      const nulTitle = `${title}${String.fromCharCode(0)}X`;
+      const result = await createTaskAction({ clientId: client.id, title: nulTitle, description });
+      expect(result).toEqual({ ok: false, error: "Não foi possível salvar agora. Tente de novo.", fieldErrors: {} });
+      expect(consoleError).toHaveBeenCalled();
+      const logged = consoleError.mock.calls.map((args) => args.map(String).join(" ")).join("\n");
+      expect(logged).toContain("createTask");
+      expect(logged).toContain("22021");
+      expect(logged).not.toContain(title);
+      expect(logged).not.toContain(description);
+      expect(logged).not.toContain("Descricao secreta");
+    } finally {
       consoleError.mockRestore();
     }
   });

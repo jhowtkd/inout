@@ -33,8 +33,27 @@ const updatedAt = () =>
 export const users = pgTable("users", {
   id: uuid("id").defaultRandom().primaryKey(),
   email: text("email").notNull().unique(),
+  // Google identity, filled on the first Google sign-in; nullable so rows created before sign-in keep working
+  googleSub: text("google_sub").unique(),
+  name: text("name"),
+  avatarUrl: text("avatar_url"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
+
+// Server-side sessions: the cookie holds a high-entropy random token and the database keeps only its hash
+export const sessions = pgTable(
+  "sessions",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull().unique(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [index("sessions_user_id_idx").on(table.userId)],
+);
 
 export const clients = pgTable("clients", {
   id: uuid("id").defaultRandom().primaryKey(),

@@ -1,0 +1,268 @@
+"use client";
+
+import { useEffect, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { AppShell } from "@astryxdesign/core/AppShell";
+import { BottomSheet } from "@astryxdesign/core/BottomSheet";
+import { Button } from "@astryxdesign/core/Button";
+import { Heading } from "@astryxdesign/core/Heading";
+import { HStack, Layout, LayoutContent, LayoutHeader, LayoutPanel, VStack } from "@astryxdesign/core/Layout";
+import { Selector } from "@astryxdesign/core/Selector";
+import { Spinner } from "@astryxdesign/core/Spinner";
+import { Text } from "@astryxdesign/core/Text";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { useToast } from "@astryxdesign/core/Toast";
+import { workspaceFilterQuery, type WorkspaceFilter } from "@/app/workspace-filter";
+import type { Client, ClientSummary, CompanionSummary, TaskWithDetails } from "@/data/types";
+import { AppSideNav, type NavView } from "./AppSideNav";
+import { ClientActions } from "./ClientActions";
+import { ClientFormDialog } from "./ClientFormDialog";
+import { CompanionPanel } from "./CompanionPanel";
+import { DirectorSummary } from "./DirectorSummary";
+import { NoAgentAlertsState, NoClientsState, NoResultsState, NoTasksState } from "./EmptyStates";
+import { CHANNEL_LABELS, HEALTH_LABELS, STATUS_OPTIONS, formatSla, isTaskStatus } from "./labels";
+import { QuickCreateBar } from "./QuickCreateBar";
+import { initialSearchSync, markSearchSubmitted, resolveSearchSync } from "./searchSync";
+import { TaskGroups } from "./TaskGroups";
+import { useToday } from "./useToday";
+import { useIsCompact } from "./useViewport";
+
+const ALL_STATUSES = "all";
+const SEARCH_DEBOUNCE_MS = 300;
+// Agent alerts arrive with the Meta Ads connection (PR 4); the frame shows the real count, zero until then
+const AGENT_ALERT_COUNT = 0;
+
+type ClientDialog = { mode: "create" } | { mode: "edit"; client: Client } | null;
+
+/**
+ * The work area at "/" (approved prototype, three regions): dark SideNav, central task list and Companion panel.
+ * Data comes from the server page as props; filters live in the URL; mutations are server actions that refresh
+ * the page. This component only arranges the regions and keeps view state.
+ */
+export function Workspace({
+  clients,
+  tasks,
+  summary,
+  filter,
+}: {
+  clients: ClientSummary[];
+  tasks: TaskWithDetails[];
+  summary: CompanionSummary;
+  filter: WorkspaceFilter;
+}) {
+  const router = useRouter();
+  const showToast = useToast();
+  const isCompact = useIsCompact();
+  const [isNavigating, startNavigation] = useTransition();
+  const today = useToday();
+  const [navView, setNavView] = useState<NavView>("tasks");
+  const [clientDialog, setClientDialog] = useState<ClientDialog>(null);
+  const [isCompanionSheetOpen, setIsCompanionSheetOpen] = useState(false);
+
+  // Search text is typed locally and reaches the URL after a short pause; only a URL change from outside
+  // (clearing the filters, back/forward) rewrites the field, never one of our own late landings
+  const [searchText, setSearchText] = useState(filter.search);
+  const [syncState, setSyncState] = useState(() => initialSearchSync(filter.search));
+  if (filter.search !== syncState.syncedSearch) {
+    const { state, fieldText } = resolveSearchSync(syncState, filter.search);
+    setSyncState(state);
+    if (fieldText !== null) setSearchText(fieldText);
+  }
+
+  const navigate = (next: WorkspaceFilter) => {
+    startNavigation(() => router.replace(`/${workspaceFilterQuery(next)}`, { scroll: false }));
+  };
+
+  useEffect(() => {
+    const search = searchText.trim();
+    if (search === filter.search) return;
+    const timer = setTimeout(() => {
+      setSyncState((state) => markSearchSubmitted(state, search));
+      startNavigation(() => router.replace(`/${workspaceFilterQuery({ ...filter, search })}`, { scroll: false }));
+    }, SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [searchText, filter, router]);
+
+  const selectedClient = clients.find((client) => client.slug === filter.clientSlug) ?? null;
+  const openTaskCount = summary.openTaskCount;
+  const hasNarrowingFilter = Boolean(filter.status || filter.search);
+
+  const showAllTasks = () => {
+    setNavView("tasks");
+    // Clear the field at once: our own late landing must not resurrect the search being cleared
+    setSearchText("");
+    navigate({ clientSlug: null, status: null, search: "" });
+  };
+
+  const headerTitle =
+    navView === "director"
+      ? "Resumo Executivo · Diretoria"
+      : navView === "alerts"
+        ? "Alertas Preventivos do Agente"
+        : (selectedClient?.name ?? "Minhas Tarefas");
+
+  const headerSubtitle =
+    navView === "director"
+      ? "Consolidado por cliente com os dados do Inout"
+      : navView === "tasks" && selectedClient
+        ? [
+            CHANNEL_LABELS[selectedClient.channel],
+            HEALTH_LABELS[selectedClient.healthStatus],
+            selectedClient.slaTargetMinutes ? `SLA de ${formatSla(selectedClient.slaTargetMinutes)}` : null,
+            `${selectedClient.openTaskCount} abertas`,
+          ]
+            .filter(Boolean)
+            .join(" · ")
+        : `${openTaskCount} abertas · ${AGENT_ALERT_COUNT} alerta(s) em mídia paga`;
+
+  const companion = <CompanionPanel summary={summary} today={today} />;
+
+  const taskArea =
+    clients.length === 0 ? (
+      <NoClientsState onCreateClient={() => setClientDialog({ mode: "create" })} />
+    ) : (
+      <VStack gap={5} paddingBlockEnd={6}>
+        <QuickCreateBar clients={clients} selectedClient={selectedClient} />
+        {tasks.length > 0 ? (
+          <TaskGroups tasks={tasks} clients={clients} today={today} />
+        ) : hasNarrowingFilter ? (
+          <NoResultsState onClear={showAllTasks} />
+        ) : (
+          <NoTasksState clientName={selectedClient?.name ?? null} />
+        )}
+      </VStack>
+    );
+
+  return (
+    <AppShell
+      height="fill"
+      variant="elevated"
+      mobileNav={{ breakpoint: "md" }}
+      sideNav={
+        <AppSideNav
+          clients={clients}
+          openTaskCount={openTaskCount}
+          alertCount={AGENT_ALERT_COUNT}
+          navView={navView}
+          selectedSlug={selectedClient?.slug ?? null}
+          onNavigate={(view) => {
+            if (view === "tasks") showAllTasks();
+            else setNavView(view);
+          }}
+          onSelectClient={(slug) => {
+            setNavView("tasks");
+            navigate({ ...filter, clientSlug: slug });
+          }}
+          onCreateClient={() => setClientDialog({ mode: "create" })}
+        />
+      }
+    >
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader hasDivider padding={6} paddingBlockEnd={5}>
+            <HStack hAlign="between" vAlign="center" gap={3} wrap="wrap" width="100%">
+              <VStack gap={0.5}>
+                <HStack gap={2} vAlign="center">
+                  <Heading level={2}>{headerTitle}</Heading>
+                  {isNavigating ? <Spinner size="sm" aria-label="Carregando" /> : null}
+                </HStack>
+                <Text type="supporting" color="secondary">
+                  {headerSubtitle}
+                </Text>
+              </VStack>
+              <HStack gap={2} vAlign="center" wrap="wrap">
+                {navView === "tasks" && selectedClient ? (
+                  <ClientActions
+                    client={selectedClient}
+                    onEdit={() => setClientDialog({ mode: "edit", client: selectedClient })}
+                    onRemoved={showAllTasks}
+                  />
+                ) : null}
+                {navView === "tasks" ? (
+                  <>
+                    <Selector
+                      label="Filtrar por status"
+                      isLabelHidden
+                      size="md"
+                      options={[{ value: ALL_STATUSES, label: "Todos os status" }, ...STATUS_OPTIONS]}
+                      value={filter.status ?? ALL_STATUSES}
+                      onChange={(value) => navigate({ ...filter, status: isTaskStatus(value) ? value : null })}
+                      width={170}
+                    />
+                    <TextInput
+                      label="Buscar tarefa"
+                      isLabelHidden
+                      type="search"
+                      size="md"
+                      startIcon="search"
+                      placeholder="Buscar tarefa..."
+                      hasClear
+                      width={240}
+                      value={searchText}
+                      onChange={setSearchText}
+                    />
+                  </>
+                ) : null}
+                {isCompact ? (
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    label={`Agente (${AGENT_ALERT_COUNT})`}
+                    onClick={() => setIsCompanionSheetOpen(true)}
+                  />
+                ) : null}
+              </HStack>
+            </HStack>
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={6} isScrollable>
+            {navView === "director" ? (
+              <DirectorSummary clients={clients} onBack={() => setNavView("tasks")} />
+            ) : navView === "alerts" ? (
+              <NoAgentAlertsState onBack={() => setNavView("tasks")} />
+            ) : (
+              taskArea
+            )}
+          </LayoutContent>
+        }
+        end={
+          isCompact ? undefined : (
+            <LayoutPanel width={408} hasDivider padding={0} isScrollable={false} label="Agente Pessoal">
+              {companion}
+            </LayoutPanel>
+          )
+        }
+      />
+
+      {isCompact ? (
+        <BottomSheet
+          isOpen={isCompanionSheetOpen}
+          onOpenChange={setIsCompanionSheetOpen}
+          label="Seu Agente Pessoal"
+          height="tall"
+          padding={0}
+        >
+          {companion}
+        </BottomSheet>
+      ) : null}
+
+      {clientDialog ? (
+        <ClientFormDialog
+          client={clientDialog.mode === "edit" ? clientDialog.client : undefined}
+          onClose={() => setClientDialog(null)}
+          onSaved={(client, isNew) => {
+            setClientDialog(null);
+            showToast({ body: isNew ? `${client.name} cadastrado.` : `${client.name} atualizado.` });
+            if (isNew || client.slug !== filter.clientSlug) {
+              setNavView("tasks");
+              setSearchText("");
+              navigate({ clientSlug: client.slug, status: null, search: "" });
+            }
+          }}
+        />
+      ) : null}
+    </AppShell>
+  );
+}

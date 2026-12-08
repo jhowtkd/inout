@@ -1,0 +1,64 @@
+"use client";
+
+import { useState } from "react";
+import { Badge } from "@astryxdesign/core/Badge";
+import { Card } from "@astryxdesign/core/Card";
+import { Collapsible } from "@astryxdesign/core/Collapsible";
+import { HStack, VStack } from "@astryxdesign/core/Layout";
+import { List } from "@astryxdesign/core/List";
+import { StatusDot } from "@astryxdesign/core/StatusDot";
+import { Text } from "@astryxdesign/core/Text";
+import type { ClientChannel, ClientSummary, TaskWithDetails } from "@/data/types";
+import { STATUS_DOT_VARIANT, STATUS_GROUP_ORDER, STATUS_LABELS } from "./labels";
+import { TaskItem } from "./TaskItem";
+
+/** Tasks grouped by status (prototype): a collapsible header with a count, and the rows inside a Card. */
+export function TaskGroups({
+  tasks,
+  clients,
+  today,
+}: {
+  tasks: TaskWithDetails[];
+  clients: ClientSummary[];
+  today: string;
+}) {
+  const [expandedTaskId, setExpandedTaskId] = useState<string | null>(null);
+  const channelByClient = new Map<string, ClientChannel>(clients.map((client) => [client.id, client.channel]));
+
+  return (
+    <VStack gap={5}>
+      {STATUS_GROUP_ORDER.map((status) => {
+        const group = tasks.filter((task) => task.status === status);
+        if (group.length === 0) return null;
+        return (
+          <Collapsible
+            key={status}
+            defaultIsOpen
+            trigger={
+              <HStack gap={2} vAlign="center">
+                <StatusDot variant={STATUS_DOT_VARIANT[status]} label={STATUS_LABELS[status]} />
+                <Text weight="semibold">{STATUS_LABELS[status]}</Text>
+                <Badge label={String(group.length)} />
+              </HStack>
+            }
+          >
+            <Card padding={0}>
+              <List hasDividers edge="bleed" density="balanced">
+                {group.map((task) => (
+                  <TaskItem
+                    key={task.id}
+                    task={task}
+                    clientChannel={channelByClient.get(task.clientId) ?? null}
+                    today={today}
+                    isExpanded={expandedTaskId === task.id}
+                    onToggleExpanded={() => setExpandedTaskId((current) => (current === task.id ? null : task.id))}
+                  />
+                ))}
+              </List>
+            </Card>
+          </Collapsible>
+        );
+      })}
+    </VStack>
+  );
+}

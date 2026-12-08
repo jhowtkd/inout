@@ -1,0 +1,131 @@
+import { DataError } from "./errors";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+/**
+ * Strict reader over untrusted input (server action arguments, JSON bodies): unknown keys, wrong types and
+ * out-of-range values are rejected, never coerced silently. Collects every issue before throwing once.
+ */
+export class InputReader {
+  private readonly input: Record<string, unknown>;
+  private readonly issues: Record<string, string> = {};
+
+  constructor(input: unknown, allowedKeys: readonly string[]) {
+    if (typeof input !== "object" || input === null || Array.isArray(input)) {
+      throw new DataError("invalid_input", "Dados inválidos.");
+    }
+    this.input = input as Record<string, unknown>;
+    for (const key of Object.keys(this.input)) {
+      if (!allowedKeys.includes(key)) this.issues[key] = "Campo não permitido.";
+    }
+  }
+
+  has(key: string): boolean {
+    return Object.hasOwn(this.input, key) && this.input[key] !== undefined;
+  }
+
+  private fail(key: string, message: string): undefined {
+    this.issues[key] ??= message;
+    return undefined;
+  }
+
+  string(key: string, options: { min?: number; max: number; label: string; pattern?: RegExp; patternMessage?: string }) {
+    const value = this.input[key];
+    if (typeof value !== "string") return this.fail(key, `${options.label}: informe um texto.`);
+    const trimmed = value.trim();
+    const min = options.min ?? 1;
+    if (trimmed.length < min) {
+      return this.fail(key, min === 1 ? `${options.label}: obrigatório.` : `${options.label}: mínimo de ${min} caracteres.`);
+    }
+    if (trimmed.length > options.max) return this.fail(key, `${options.label}: máximo de ${options.max} caracteres.`);
+    if (options.pattern && !options.pattern.test(trimmed)) {
+      return this.fail(key, options.patternMessage ?? `${options.label}: formato inválido.`);
+    }
+    return trimmed;
+  }
+
+  /** Optional free text: empty or whitespace-only becomes null. */
+  nullableText(key: string, options: { max: number; label: string }): string | null | undefined {
+    const value = this.input[key];
+    if (value === null) return null;
+    if (typeof value !== "string") return this.fail(key, `${options.label}: informe um texto.`);
+    const trimmed = value.trim();
+    if (trimmed.length > options.max) return this.fail(key, `${options.label}: máximo de ${options.max} caracteres.`);
+    return trimmed === "" ? null : trimmed;
+  }
+
+  oneOf<T extends string>(key: string, values: readonly T[], label: string): T | undefined {
+    const value = this.input[key];
+    if (typeof value === "string" && (values as readonly string[]).includes(value)) return value as T;
+    return this.fail(key, `${label}: valor inválido.`);
+  }
+
+  boolean(key: string, label: string): boolean | undefined {
+    const value = this.input[key];
+    if (typeof value === "boolean") return value;
+    return this.fail(key, `${label}: valor inválido.`);
+  }
+
+  nullableInt(key: string, options: { min: number; max: number; label: string }): number | null | undefined {
+    const value = this.input[key];
+    if (value === null) return null;
+    if (typeof value !== "number" || !Number.isInteger(value)) {
+      return this.fail(key, `${options.label}: informe um número inteiro.`);
+    }
+    if (value < options.min || value > options.max) {
+      return this.fail(key, `${options.label}: entre ${options.min} e ${options.max}.`);
+    }
+    return value;
+  }
+
+  /** A Date or an ISO 8601 string; null clears the value. */
+  nullableDate(key: string, label: string): Date | null | undefined {
+    const value = this.input[key];
+    if (value === null) return null;
+    const date =
+      value instanceof Date
+        ? new Date(value.getTime())
+        : typeof value === "string" && /^\d{4}-\d{2}-\d{2}/.test(value)
+          ? new Date(value)
+          : undefined;
+    if (!date || Number.isNaN(date.getTime())) return this.fail(key, `${label}: data inválida.`);
+    return date;
+  }
+
+  uuid(key: string, label: string): string | undefined {
+    const value = this.input[key];
+    if (typeof value === "string" && UUID.test(value)) return value.toLowerCase();
+    return this.fail(key, `${label}: identificador inválido.`);
+  }
+
+  nullableUuid(key: string, label: string): string | null | undefined {
+    if (this.input[key] === null) return null;
+    return this.uuid(key, label);
+  }
+
+  /** Throws one DataError with every collected issue; call it before using the values read. */
+  done(): void {
+    const keys = Object.keys(this.issues);
+    if (keys.length === 0) return;
+    throw new DataError("invalid_input", this.issues[keys[0]], { ...this.issues });
+  }
+}
+
+export function parseId(value: unknown, label = "Identificador"): string {
+  if (typeof value === "string" && UUID.test(value)) return value.toLowerCase();
+  throw new DataError("invalid_input", `${label} inválido.`, { id: `${label} inválido.` });
+}
+
+export const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/** "Padaria São João!" -> "padaria-sao-joao" */
+export function slugify(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 64)
+    .replace(/-+$/g, "");
+}

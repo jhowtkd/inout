@@ -1,0 +1,40 @@
+import { TASK_STATUSES, type TaskStatus } from "@/data/types";
+
+/**
+ * Filters of the work area live in the URL (?cliente=<slug>&status=<status>&busca=<texto>), so a filtered view
+ * can be reloaded and shared. Invalid values are dropped, never passed on to the data layer.
+ */
+export interface WorkspaceFilter {
+  clientSlug: string | null;
+  status: TaskStatus | null;
+  search: string;
+}
+
+export const FILTER_PARAMS = { client: "cliente", status: "status", search: "busca" } as const;
+
+type SearchParams = Record<string, string | string[] | undefined>;
+
+function first(value: string | string[] | undefined): string | undefined {
+  return Array.isArray(value) ? value[0] : value;
+}
+
+export function parseWorkspaceFilter(params: SearchParams): WorkspaceFilter {
+  const clientSlug = first(params[FILTER_PARAMS.client])?.trim();
+  const status = first(params[FILTER_PARAMS.status]);
+  const search = first(params[FILTER_PARAMS.search])?.trim().slice(0, 200).trimEnd() ?? "";
+  return {
+    clientSlug: clientSlug && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(clientSlug) ? clientSlug : null,
+    status: (TASK_STATUSES as readonly string[]).includes(status ?? "") ? (status as TaskStatus) : null,
+    search,
+  };
+}
+
+/** Query string for a filter; empty values are left out. */
+export function workspaceFilterQuery(filter: WorkspaceFilter): string {
+  const query = new URLSearchParams();
+  if (filter.clientSlug) query.set(FILTER_PARAMS.client, filter.clientSlug);
+  if (filter.status) query.set(FILTER_PARAMS.status, filter.status);
+  if (filter.search) query.set(FILTER_PARAMS.search, filter.search);
+  const text = query.toString();
+  return text ? `?${text}` : "";
+}

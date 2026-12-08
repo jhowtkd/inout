@@ -1,0 +1,119 @@
+"use client";
+
+import { useState } from "react";
+import { AlertDialog } from "@astryxdesign/core/AlertDialog";
+import { Button } from "@astryxdesign/core/Button";
+import { HStack } from "@astryxdesign/core/Layout";
+import { MoreMenu } from "@astryxdesign/core/MoreMenu";
+import { useToast } from "@astryxdesign/core/Toast";
+import { deleteClientAction, setClientArchivedAction } from "@/app/actions";
+import type { ClientSummary } from "@/data/types";
+import { useActionFeedback } from "./useActionFeedback";
+
+type PendingConfirm = "archive" | "delete" | "deleteBlocked" | null;
+
+/** Edit, archive and delete for the selected client (header of the work area). */
+export function ClientActions({
+  client,
+  onEdit,
+  onRemoved,
+}: {
+  client: ClientSummary;
+  onEdit: () => void;
+  onRemoved: () => void;
+}) {
+  const runAction = useActionFeedback();
+  const showToast = useToast();
+  const [confirm, setConfirm] = useState<PendingConfirm>(null);
+  const [blockedMessage, setBlockedMessage] = useState("");
+  const [isBusy, setIsBusy] = useState(false);
+
+  const archive = async () => {
+    setIsBusy(true);
+    const result = await runAction(setClientArchivedAction(client.id, true));
+    setIsBusy(false);
+    setConfirm(null);
+    if (!result.ok) return;
+    onRemoved();
+    const dismiss = showToast({
+      body: `${client.name} foi arquivado.`,
+      endContent: (
+        <Button
+          label="Desfazer"
+          variant="ghost"
+          size="sm"
+          onClick={async () => {
+            dismiss();
+            await runAction(setClientArchivedAction(client.id, false), {
+              success: `${client.name} voltou para a lista.`,
+            });
+          }}
+        />
+      ),
+    });
+  };
+
+  const remove = async () => {
+    setIsBusy(true);
+    const result = await runAction(deleteClientAction(client.id), { hasInlineFieldErrors: true });
+    setIsBusy(false);
+    if (result.ok) {
+      setConfirm(null);
+      onRemoved();
+      showToast({ body: `${client.name} foi excluído.` });
+      return;
+    }
+    // Usually the client has tasks: offer to archive instead
+    setBlockedMessage(result.error);
+    setConfirm("deleteBlocked");
+  };
+
+  return (
+    <HStack gap={2} vAlign="center">
+      <Button size="sm" label="Editar cliente" variant="secondary" onClick={onEdit} />
+      <MoreMenu
+        label={`Mais ações para ${client.name}`}
+        variant="secondary"
+        size="sm"
+        alignment="end"
+        items={[
+          { label: "Arquivar cliente", onClick: () => setConfirm("archive") },
+          { type: "divider" },
+          { label: "Excluir cliente", variant: "destructive", onClick: () => setConfirm("delete") },
+        ]}
+      />
+      <AlertDialog
+        isOpen={confirm === "archive"}
+        onOpenChange={(isOpen) => !isOpen && setConfirm(null)}
+        title={`Arquivar ${client.name}?`}
+        description="O cliente e as tarefas dele saem da navegação e da lista de tarefas. Nada é apagado."
+        actionLabel="Arquivar"
+        actionVariant="primary"
+        cancelLabel="Cancelar"
+        isActionLoading={isBusy}
+        onAction={archive}
+      />
+      <AlertDialog
+        isOpen={confirm === "delete"}
+        onOpenChange={(isOpen) => !isOpen && setConfirm(null)}
+        title={`Excluir ${client.name}?`}
+        description="O cliente é apagado de vez. Só é possível excluir um cliente sem tarefas."
+        actionLabel="Excluir"
+        cancelLabel="Cancelar"
+        isActionLoading={isBusy}
+        onAction={remove}
+      />
+      <AlertDialog
+        isOpen={confirm === "deleteBlocked"}
+        onOpenChange={(isOpen) => !isOpen && setConfirm(null)}
+        title="Não foi possível excluir"
+        description={`${blockedMessage} Arquivar esconde o cliente e as tarefas sem apagar nada.`}
+        actionLabel="Arquivar cliente"
+        actionVariant="primary"
+        cancelLabel="Cancelar"
+        isActionLoading={isBusy}
+        onAction={archive}
+      />
+    </HStack>
+  );
+}

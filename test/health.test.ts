@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { GET } from "@/app/api/health/route";
-import { createDb } from "@/db/client";
+import { createDb, getDb } from "@/db/client";
 
 // A role name cannot be a query parameter, so it comes from crypto and is checked before it reaches raw SQL
 const ROLE_NAME = /^inout_health_[0-9a-f]{32}$/;
@@ -42,6 +42,14 @@ describe("GET /api/health", () => {
     const response = await GET();
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({ status: "ok", database: "up" });
+  });
+
+  it("reuses one shared pool across requests instead of opening one per call", async () => {
+    const first = getDb();
+    expect((await GET()).status).toBe(200);
+    expect((await GET()).status).toBe(200);
+    expect(getDb().pool).toBe(first.pool);
+    expect(first.pool.totalCount).toBeLessThanOrEqual(1);
   });
 
   it("responds with an error when the database is down", async () => {

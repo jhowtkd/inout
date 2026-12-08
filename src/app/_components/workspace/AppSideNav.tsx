@@ -1,0 +1,117 @@
+"use client";
+
+import { Avatar } from "@astryxdesign/core/Avatar";
+import { Badge } from "@astryxdesign/core/Badge";
+import { Button } from "@astryxdesign/core/Button";
+import { HStack, VStack } from "@astryxdesign/core/Layout";
+import { SideNav, SideNavHeading, SideNavItem, SideNavSection } from "@astryxdesign/core/SideNav";
+import { StatusDot } from "@astryxdesign/core/StatusDot";
+import { Text } from "@astryxdesign/core/Text";
+import { Theme } from "@astryxdesign/core/theme";
+import { appTheme, useThemeMode } from "@/app/providers";
+import type { ClientSummary } from "@/data/types";
+import { HEALTH_DOT_VARIANT, HEALTH_LABELS } from "./labels";
+
+export type NavView = "tasks" | "alerts" | "director";
+
+/** Dark side navigation (prototype): identity, light/dark switch, operation views and the clients list. */
+export function AppSideNav({
+  clients,
+  openTaskCount,
+  alertCount,
+  navView,
+  selectedSlug,
+  onNavigate,
+  onSelectClient,
+  onCreateClient,
+}: {
+  clients: ClientSummary[];
+  openTaskCount: number;
+  alertCount: number;
+  navView: NavView;
+  selectedSlug: string | null;
+  onNavigate: (view: NavView) => void;
+  onSelectClient: (slug: string) => void;
+  onCreateClient: () => void;
+}) {
+  const { mode, toggleMode } = useThemeMode();
+
+  return (
+    <Theme theme={appTheme} mode="dark">
+      <SideNav
+        header={
+          <SideNavHeading
+            heading="Inout"
+            headerEndContent={
+              <Button size="sm" variant="ghost" label={mode === "light" ? "Escuro" : "Claro"} onClick={toggleMode} />
+            }
+          />
+        }
+        topContent={
+          <HStack hAlign="between" vAlign="center" gap={2} paddingInline={2} paddingBlock={1}>
+            <Text type="supporting" color="secondary">
+              Agência · Mídia Paga
+            </Text>
+          </HStack>
+        }
+        footer={
+          <HStack hAlign="between" vAlign="center" gap={2} paddingInline={2} paddingBlock={1}>
+            <HStack gap={2} vAlign="center">
+              <Avatar name="Equipe" size="sm" />
+              <VStack gap={0}>
+                <Text type="label" weight="semibold">
+                  Equipe
+                </Text>
+                <Text type="supporting" color="secondary">
+                  Login em breve
+                </Text>
+              </VStack>
+            </HStack>
+            <Button size="sm" variant="ghost" label="+ Cliente" onClick={onCreateClient} />
+          </HStack>
+        }
+      >
+        <SideNavSection title="Operação">
+          <SideNavItem
+            label="Minhas Tarefas"
+            icon="check"
+            isSelected={navView === "tasks" && selectedSlug === null}
+            endContent={<Badge label={String(openTaskCount)} />}
+            onClick={() => onNavigate("tasks")}
+          />
+          <SideNavItem
+            label="Alertas do Agente"
+            icon="warning"
+            isSelected={navView === "alerts"}
+            endContent={<Badge variant={alertCount > 0 ? "error" : "neutral"} label={String(alertCount)} />}
+            onClick={() => onNavigate("alerts")}
+          />
+          <SideNavItem
+            label="Resumo Diretoria"
+            icon="info"
+            isSelected={navView === "director"}
+            onClick={() => onNavigate("director")}
+          />
+        </SideNavSection>
+
+        <SideNavSection title="Clientes (Espaços)">
+          {clients.map((client) => (
+            <SideNavItem
+              key={client.id}
+              label={client.name}
+              icon={
+                <StatusDot
+                  variant={HEALTH_DOT_VARIANT[client.healthStatus]}
+                  label={`Saúde: ${HEALTH_LABELS[client.healthStatus]}`}
+                />
+              }
+              isSelected={navView === "tasks" && client.slug === selectedSlug}
+              endContent={<Badge label={String(client.openTaskCount)} />}
+              onClick={() => onSelectClient(client.slug)}
+            />
+          ))}
+        </SideNavSection>
+      </SideNav>
+    </Theme>
+  );
+}

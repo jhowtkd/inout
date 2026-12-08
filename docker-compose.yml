@@ -45,7 +45,8 @@ services:
     restart: unless-stopped
     environment: *database
     ports:
-      # Só o host alcança a web; na VPS, publique por um proxy reverso com TLS
+      # Só o host alcança a web de propósito: sem login, ela só pode ser publicada atrás de VPN ou de
+      # proxy reverso com autenticação — TLS sozinho deixaria qualquer visitante ler e alterar os dados
       - "127.0.0.1:${WEB_PORT}:3000"
     depends_on:
       migrate:

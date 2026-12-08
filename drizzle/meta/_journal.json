@@ -8,6 +8,13 @@
       "when": 1796664947011,
       "tag": "0000_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796754776908,
+      "tag": "0001_clientes_e_tarefas",
+      "breakpoints": true
     }
   ]
 }

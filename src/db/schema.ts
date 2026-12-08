@@ -9,13 +9,13 @@ import {
   timestamp,
   uuid,
 } from "drizzle-orm/pg-core";
-
-// The value lists live here so the database enums, the validation and the interface share one source
-export const CLIENT_CHANNELS = ["meta_ads", "google_ads", "both", "other"] as const;
-export const CLIENT_HEALTH_STATUSES = ["ok", "warning", "critical"] as const;
-export const TASK_STATUSES = ["todo", "in_progress", "review", "done"] as const;
-export const TASK_PRIORITIES = ["low", "normal", "high", "urgent"] as const;
-export const SUBTASK_SOURCES = ["manual", "agent"] as const;
+import {
+  CLIENT_CHANNELS,
+  CLIENT_HEALTH_STATUSES,
+  SUBTASK_SOURCES,
+  TASK_PRIORITIES,
+  TASK_STATUSES,
+} from "@/data/enums";
 
 export const clientChannel = pgEnum("client_channel", CLIENT_CHANNELS);
 export const clientHealthStatus = pgEnum("client_health_status", CLIENT_HEALTH_STATUSES);

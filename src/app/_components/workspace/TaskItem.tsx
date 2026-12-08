@@ -13,8 +13,28 @@ import { dueLabel } from "./dates";
 import { CHANNEL_LABELS, HEALTH_DOT_VARIANT, PRIORITY_DOT_VARIANT, PRIORITY_LABELS, STATUS_LABELS } from "./labels";
 import { SubtaskChecklist } from "./SubtaskList";
 import { TaskEditor } from "./TaskEditor";
-import { rowToggleDisabled } from "./taskItemState";
 import { useActionFeedback } from "./useActionFeedback";
+
+/**
+ * The done checkbox on its own: locked while the editor of that task is open, because flipping the status there
+ * would move the task to another group and reopen the editor, discarding the draft. The disabled state arrives
+ * as a prop so tests can render both states and read the checkbox.
+ */
+export function TaskRowToggle({
+  title,
+  isDone,
+  isDisabled,
+  onChange,
+}: {
+  title: string;
+  isDone: boolean;
+  isDisabled: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <CheckboxInput label={title} isLabelHidden value={isDone} onChange={onChange} isDisabled={isDisabled} />
+  );
+}
 
 /** One task row (prototype): done checkbox, code + title, client and priority line, subtasks, "Editar". */
 export function TaskItem({
@@ -57,13 +77,7 @@ export function TaskItem({
     <ListItem
       align="start"
       startContent={
-        <CheckboxInput
-          label={task.title}
-          isLabelHidden
-          value={isDone}
-          onChange={setDone}
-          isDisabled={rowToggleDisabled(isExpanded)}
-        />
+        <TaskRowToggle title={task.title} isDone={isDone} isDisabled={isExpanded} onChange={setDone} />
       }
       label={
         <HStack gap={2} vAlign="center" wrap="wrap">

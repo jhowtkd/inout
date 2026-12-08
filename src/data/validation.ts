@@ -82,13 +82,24 @@ export class InputReader {
   nullableDate(key: string, label: string): Date | null | undefined {
     const value = this.input[key];
     if (value === null) return null;
-    const date =
-      value instanceof Date
-        ? new Date(value.getTime())
-        : typeof value === "string" && /^\d{4}-\d{2}-\d{2}/.test(value)
-          ? new Date(value)
-          : undefined;
-    if (!date || Number.isNaN(date.getTime())) return this.fail(key, `${label}: data inválida.`);
+    if (value instanceof Date) {
+      if (Number.isNaN(value.getTime())) return this.fail(key, `${label}: data inválida.`);
+      return new Date(value.getTime());
+    }
+    if (typeof value !== "string") return this.fail(key, `${label}: data inválida.`);
+    const calendarDay = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+    if (!calendarDay) return this.fail(key, `${label}: data inválida.`);
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return this.fail(key, `${label}: data inválida.`);
+    // new Date rolls a nonexistent day over (February 29 lands on March 1 outside leap years) instead of failing,
+    // so the stated year, month and day are checked against the calendar on their own, whatever the time or offset
+    const year = Number(calendarDay[1]);
+    const month = Number(calendarDay[2]);
+    const day = Number(calendarDay[3]);
+    const probe = new Date(Date.UTC(year, month - 1, day));
+    if (probe.getUTCFullYear() !== year || probe.getUTCMonth() !== month - 1 || probe.getUTCDate() !== day) {
+      return this.fail(key, `${label}: data inválida.`);
+    }
     return date;
   }
 

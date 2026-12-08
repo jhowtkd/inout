@@ -105,6 +105,8 @@ describe("createTask", () => {
     ["a status outside the enum", { status: "blocked" }, "status"],
     ["a priority outside the enum", { priority: "max" }, "priority"],
     ["an invalid due date", { dueAt: "amanhã" }, "dueAt"],
+    ["a nonexistent calendar day", { dueAt: "2027-02-29T12:00:00.000Z" }, "dueAt"],
+    ["a nonexistent calendar day with an offset", { dueAt: "2027-02-29T10:00:00-03:00" }, "dueAt"],
     ["an unknown key", { code: "IN-1" }, "code"],
     ["a malformed assignee id", { assigneeId: "eu" }, "assigneeId"],
   ])("rejects %s with a field error", async (_case, override, field) => {
@@ -113,6 +115,13 @@ describe("createTask", () => {
       code: "invalid_input",
       fieldErrors: { [field]: expect.any(String) },
     });
+  });
+
+  it("accepts February 29 in a leap year", async () => {
+    const client = await newClient();
+    await expect(
+      createTask({ clientId: client.id, title: "Bissexto", dueAt: "2028-02-29T12:00:00.000Z" }),
+    ).resolves.toMatchObject({ dueAt: new Date("2028-02-29T12:00:00.000Z") });
   });
 
   it("rejects a non-object input", async () => {

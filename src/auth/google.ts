@@ -66,6 +66,9 @@ export async function exchangeCodeForTokens({
   try {
     response = await fetch(GOOGLE_TOKEN_ENDPOINT, {
       method: "POST",
+      // The token is only accepted straight from the Google endpoint: a redirect is rejected instead
+      // of followed, keeping the direct-response condition the ID token validation relies on
+      redirect: "error",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
         grant_type: "authorization_code",

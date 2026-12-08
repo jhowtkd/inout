@@ -3,7 +3,14 @@ import { eq, inArray, like } from "drizzle-orm";
 import { NextRequest } from "next/server";
 import { getAuthConfig, type AuthConfig } from "@/auth/config";
 import { pkceChallenge, randomToken } from "@/auth/crypto";
-import { buildAuthorizationUrl, decodeOAuthState, encodeOAuthState, validateIdToken } from "@/auth/google";
+import {
+  TokenExchangeError,
+  buildAuthorizationUrl,
+  decodeOAuthState,
+  encodeOAuthState,
+  exchangeCodeForTokens,
+  validateIdToken,
+} from "@/auth/google";
 import { completeGoogleLogin } from "@/auth/login";
 import {
   createSession,
@@ -43,6 +50,7 @@ afterEach(async () => {
   await fx.cleanup();
   cookieJar.sessionToken = undefined;
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
 });
 afterAll(() => closeSharedDb());
 
@@ -175,6 +183,38 @@ describe("buildAuthorizationUrl", () => {
     expect(url.searchParams.get("code_challenge")).toBe(pkceChallenge(oauth.codeVerifier));
     expect(url.searchParams.get("code_challenge_method")).toBe("S256");
     expect(url.searchParams.get("hd")).toBe(config.allowedDomain);
+  });
+});
+
+describe("exchangeCodeForTokens", () => {
+  it("accepts the token only straight from the Google endpoint, refusing redirects", async () => {
+    const config = testConfig();
+    const calls: { url: unknown; init: RequestInit | undefined }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: unknown, init?: RequestInit) => {
+        calls.push({ url, init });
+        return new Response(JSON.stringify({ id_token: "test-id-token" }), { status: 200 });
+      }),
+    );
+    await expect(
+      exchangeCodeForTokens({ config, code: "test-code", codeVerifier: "test-verifier" }),
+    ).resolves.toEqual({ idToken: "test-id-token" });
+    expect(calls).toHaveLength(1);
+    expect(String(calls[0].url)).toBe("https://oauth2.googleapis.com/token");
+    expect(calls[0].init?.redirect).toBe("error");
+  });
+
+  it("fails the exchange when the token request is rejected", async () => {
+    const config = testConfig();
+    // What fetch with redirect: "error" does on a redirect, or the network on a failure: reject
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Promise.reject(new TypeError("fetch failed"))),
+    );
+    await expect(exchangeCodeForTokens({ config, code: "test-code", codeVerifier: "test-verifier" })).rejects.toThrow(
+      TokenExchangeError,
+    );
   });
 });
 

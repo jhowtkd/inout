@@ -720,6 +720,46 @@ describe("GET /api/auth/google/callback", () => {
     expect(response.headers.get("location")).toBe("/login?error=config");
   });
 
+  it("signs in on success with a relative Location and a session cookie", async () => {
+    stubTestAuthEnv();
+    const config = getAuthConfig();
+    if (!config) throw new Error("expected a test configuration");
+    const oauth = {
+      state: `state-${randomToken(8)}`,
+      nonce: `nonce-${randomToken(8)}`,
+      codeVerifier: randomToken(64),
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ id_token: mintIdToken(validClaims(config, oauth.nonce)) }), { status: 200 })),
+    );
+    const before = await userAndSessionCounts();
+    // Behind a reverse proxy the standalone server sees its internal listen address in request.url;
+    // the success redirect must never leak it into Location, or the browser lands on an unreachable host
+    const response = await callbackGET(
+      new NextRequest(`https://0.0.0.0:3301/api/auth/google/callback?code=test-code&state=${oauth.state}`, {
+        headers: { cookie: `${config.oauthCookieName}=${encodeOAuthState(oauth)}` },
+      }),
+    );
+    expect(response.status).toBe(307);
+    expect(response.headers.get("location")).toBe("/");
+    const sessionToken = response.cookies.get(config.sessionCookieName)?.value;
+    expect(sessionToken).toBeTruthy();
+    expect(await findSessionByToken(sessionToken!)).toEqual({
+      user: {
+        id: expect.any(String),
+        email: expect.stringContaining("@example.test"),
+        name: "Colaboradora Fictícia",
+        avatarUrl: "https://example.test/avatar.png",
+      },
+    });
+    // The used attempt is cleared while the session cookie is set
+    const cleared = response.headers.getSetCookie().filter((cookie) => cookie.startsWith(`${config.oauthCookieName}=`));
+    expect(cleared).toHaveLength(1);
+    expect(cleared[0]).toMatch(/max-age=0/i);
+    expect(await userAndSessionCounts()).toEqual({ users: before.users + 1, sessions: before.sessions + 1 });
+  });
+
   // Behind a reverse proxy the standalone server sees its internal listen address in request.url; internal
   // redirects must never leak it into Location, or the browser lands on an unreachable host
   it("keeps a relative Location behind a proxy, on error and when unconfigured", async () => {

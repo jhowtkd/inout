@@ -1,26 +1,23 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
-import { Inter } from "next/font/google";
+import { cookies } from "next/headers";
 import "./globals.css";
 import { Providers } from "./providers";
-
-const inter = Inter({
-  subsets: ["latin"],
-  weight: ["300", "400", "500", "600", "700"],
-  variable: "--font-inter",
-  display: "swap",
-});
+import { COLOR_MODE_COOKIE, parseColorMode } from "./theme-mode";
 
 export const metadata: Metadata = {
   title: "Inout",
   description: "Gerenciador de tarefas para times de agência",
 };
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  const cookieStore = await cookies();
+  const initialMode = parseColorMode(cookieStore.get(COLOR_MODE_COOKIE)?.value);
+
   return (
-    <html lang="pt-BR" className={inter.variable}>
+    <html lang="pt-BR" data-theme={initialMode}>
       <body>
-        <Providers>{children}</Providers>
+        <Providers initialMode={initialMode}>{children}</Providers>
       </body>
     </html>
   );

@@ -5,6 +5,7 @@
 
 import {conteudoMartechTheme as _astryxTheme0} from "./themes/conteudo-martech/conteudo-martech.js";
 import "./themes/conteudo-martech/conteudo-martech.css";
+import "./themes/conteudo-martech/conteudo-martech.fonts.css";
 
 export const themes = {
   "conteudo-martech": _astryxTheme0,

@@ -92,8 +92,8 @@ export const conteudoMartechTheme = {
     "--_astryx-pre-tempo-duration-slow": "700ms",
     "--_astryx-pre-tempo-duration-slow-max": "935ms",
     "--_astryx-motion-tempo": "1",
-    "--font-family-body": "var(--font-inter), -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif",
-    "--font-family-heading": "var(--font-inter), -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif",
+    "--font-family-body": "\"Inter Variable\", -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif",
+    "--font-family-heading": "\"Inter Variable\", -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif",
     "--font-family-code": "ui-monospace, \"SF Mono\", Monaco, Consolas, \"Liberation Mono\", \"Courier New\", monospace",
     "--color-syntax-keyword": "light-dark(#6b187c, #efa8ff)",
     "--color-syntax-string": "light-dark(#0b5615, #a4d6a3)",
@@ -217,7 +217,7 @@ export const conteudoMartechTheme = {
     "--shadow-inset-success": "inset 0px 0px 0px 2px #2f7d334D",
     "--shadow-inset-warning": "inset 0px 0px 0px 2px #f8d36a4D",
     "--shadow-inset-error": "inset 0px 0px 0px 2px #de47454D",
-    "--focus-outline-color": "#44C5FF",
+    "--focus-outline-color": "light-dark(#006494, #44C5FF)",
     "--size-element-sm": "32px",
     "--size-element-md": "36px",
     "--size-element-lg": "44px"
@@ -614,11 +614,11 @@ export const conteudoMartechTheme = {
         "ratio": 1.2
       },
       "body": {
-        "family": "var(--font-inter)",
+        "family": "Inter Variable",
         "fallbacks": "-apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif"
       },
       "heading": {
-        "family": "var(--font-inter)",
+        "family": "Inter Variable",
         "fallbacks": "-apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif",
         "weights": {
           "1": "semibold",

@@ -20,6 +20,7 @@
   "dependencies": {
     "@astryxdesign/core": "^0.7.20",
     "@astryxdesign/theme-neutral": "^0.7.20",
+    "@fontsource-variable/inter": "^5.3.1",
     "@stylexjs/stylex": "^0.19.2",
     "drizzle-orm": "^0.45.4",
     "next": "16.5.0",

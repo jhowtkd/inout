@@ -6,7 +6,9 @@ import { Theme } from "@astryxdesign/core/theme";
 import { LinkProvider } from "@astryxdesign/core/Link";
 import { defaultThemeSlug, themes } from "@/astryx-themes";
 
-export type ColorMode = "light" | "dark";
+import { serializeColorModeCookie, type ColorMode } from "./theme-mode";
+
+export type { ColorMode };
 
 interface ThemeModeContextValue {
   mode: ColorMode;
@@ -24,9 +26,19 @@ export function useThemeMode() {
 
 export const appTheme = themes[defaultThemeSlug];
 
-export function Providers({ children }: { children: ReactNode }) {
-  const [mode, setMode] = useState<ColorMode>("light");
-  const toggleMode = () => setMode((prev) => (prev === "light" ? "dark" : "light"));
+export function Providers({
+  children,
+  initialMode = "light",
+}: {
+  children: ReactNode;
+  initialMode?: ColorMode;
+}) {
+  const [mode, setMode] = useState<ColorMode>(initialMode);
+  const toggleMode = () => {
+    const next: ColorMode = mode === "light" ? "dark" : "light";
+    document.cookie = serializeColorModeCookie(next);
+    setMode(next);
+  };
 
   return (
     <ThemeModeContext.Provider value={{ mode, toggleMode }}>

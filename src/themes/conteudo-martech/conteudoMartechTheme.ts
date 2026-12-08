@@ -8,11 +8,11 @@ export const conteudoMartechTheme = defineTheme({
   typography: {
     scale: { base: 14, ratio: 1.2 },
     body: {
-      family: "var(--font-inter)",
+      family: "Inter Variable",
       fallbacks: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
     },
     heading: {
-      family: "var(--font-inter)",
+      family: "Inter Variable",
       fallbacks: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
       weight: "semibold",
       weights: { 1: "semibold", 2: "semibold", 3: "medium", 4: "medium" },
@@ -26,7 +26,7 @@ export const conteudoMartechTheme = defineTheme({
     "--color-accent-muted": ["#44C5FF26", "#44C5FF33"],
     "--color-text-accent": ["#0077B6", "#44C5FF"],
     "--color-icon-accent": ["#0077B6", "#44C5FF"],
-    "--focus-outline-color": "#44C5FF",
+    "--focus-outline-color": ["#006494", "#44C5FF"],
 
     // Surfaces (Light: neutral #F4F4F7 + white #FFFFFF | Dark: #100A18 + #1A1226 + #1F102E)
     "--color-background-body": ["#F4F4F7", "#100A18"],

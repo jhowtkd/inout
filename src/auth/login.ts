@@ -25,7 +25,7 @@ export async function completeGoogleLogin({
   oauthCookie,
   config = getAuthConfig(),
   exchangeCode = defaultExchangeCode,
-  now = new Date(),
+  now,
 }: {
   /** The full callback URL the user landed on, carrying Google's code and state. */
   callbackUrl: URL | string;
@@ -33,6 +33,7 @@ export async function completeGoogleLogin({
   oauthCookie: string | undefined;
   config?: AuthConfig | null;
   exchangeCode?: ExchangeCode;
+  /** Fixed clock for tests; production reads the clock after the token exchange below. */
   now?: Date;
 }): Promise<GoogleLoginResult> {
   if (!config) return { ok: false, code: "config" };
@@ -53,13 +54,15 @@ export async function completeGoogleLogin({
     return { ok: false, code: "failed" };
   }
 
-  const validated = validateIdToken(idToken, { config, expectedNonce: stored.nonce, now });
+  // The clock is read after the exchange: expiry is judged at validation time, not when the callback arrived
+  const validatedAt = now ?? new Date();
+  const validated = validateIdToken(idToken, { config, expectedNonce: stored.nonce, now: validatedAt });
   if (!validated.ok) return { ok: false, code: validated.code };
 
   try {
     const user = await findOrCreateUserByGoogleLogin(validated.profile);
-    await deleteExpiredSessionsForUser(user.id, now);
-    const session = await createSession(user.id, validated.profile.hd, now);
+    await deleteExpiredSessionsForUser(user.id, validatedAt);
+    const session = await createSession(user.id, validated.profile.hd, validatedAt);
     return { ok: true, sessionToken: session.token, expiresAt: session.expiresAt };
   } catch {
     // Only the operation: user rows and tokens never belong in the logs

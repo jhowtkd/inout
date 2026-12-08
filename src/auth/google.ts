@@ -8,7 +8,6 @@ import type { LoginErrorCode } from "./login-errors";
 export const GOOGLE_AUTHORIZATION_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth";
 export const GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
 const GOOGLE_ISSUERS = ["https://accounts.google.com", "accounts.google.com"];
-const TOKEN_EXPIRY_LEEWAY_MS = 60_000;
 
 /** Short-lived values kept in the HttpOnly OAuth cookie between the login redirect and the callback. */
 export interface OAuthState {
@@ -128,7 +127,8 @@ export function validateIdToken(
   if (!claims) return { ok: false, code: "failed" };
   if (!GOOGLE_ISSUERS.includes(claims.iss as string)) return { ok: false, code: "failed" };
   if (claims.aud !== config.clientId) return { ok: false, code: "failed" };
-  if (typeof claims.exp !== "number" || claims.exp * 1000 + TOKEN_EXPIRY_LEEWAY_MS <= now.getTime()) {
+  // No clock-skew leeway: an expired token is rejected without opening a session
+  if (typeof claims.exp !== "number" || claims.exp * 1000 <= now.getTime()) {
     return { ok: false, code: "failed" };
   }
   if (typeof claims.nonce !== "string" || claims.nonce !== expectedNonce) return { ok: false, code: "failed" };

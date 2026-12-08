@@ -197,18 +197,29 @@ describe("validateIdToken", () => {
     });
   });
 
-  it("accepts the short issuer form and a token inside the clock-skew leeway", () => {
+  it("accepts the short issuer form", () => {
     const config = testConfig();
     const shortIssuer = validateIdToken(
       mintIdToken({ ...validClaims(config, "n"), iss: "accounts.google.com" }),
       { config, expectedNonce: "n" },
     );
     expect(shortIssuer.ok).toBe(true);
+  });
+
+  it("rejects an expired token with no clock-skew leeway, even at the exact expiry second", () => {
+    const config = testConfig();
     const justExpired = validateIdToken(
       mintIdToken({ ...validClaims(config, "n"), exp: Math.floor(Date.now() / 1000) - 30 }),
       { config, expectedNonce: "n" },
     );
-    expect(justExpired.ok).toBe(true);
+    expect(justExpired).toEqual({ ok: false, code: "failed" });
+
+    const now = new Date();
+    const expiringNow = validateIdToken(
+      mintIdToken({ ...validClaims(config, "n"), exp: Math.floor(now.getTime() / 1000) }),
+      { config, expectedNonce: "n", now },
+    );
+    expect(expiringNow).toEqual({ ok: false, code: "failed" });
   });
 
   it("drops a non-https avatar instead of trusting it", () => {
@@ -570,6 +581,23 @@ describe("completeGoogleLogin", () => {
       exchangeCode: async () => "unused",
     });
     expect(result).toEqual({ ok: false, code: "config" });
+    expect(await userAndSessionCounts()).toEqual(before);
+  });
+
+  it("rejects a login whose token expires exactly now, without creating a session", async () => {
+    const config = testConfig();
+    const { callbackUrl, oauthCookie, oauth } = attempt(config);
+    const before = await userAndSessionCounts();
+    const now = new Date();
+    const result = await completeGoogleLogin({
+      callbackUrl,
+      oauthCookie,
+      config,
+      now,
+      exchangeCode: async () =>
+        mintIdToken({ ...validClaims(config, oauth.nonce), exp: Math.floor(now.getTime() / 1000) }),
+    });
+    expect(result).toEqual({ ok: false, code: "failed" });
     expect(await userAndSessionCounts()).toEqual(before);
   });
 });

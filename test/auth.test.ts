@@ -630,6 +630,8 @@ describe("GET /api/auth/google/login", () => {
   });
 
   it("redirects to the login screen when sign-in is not configured", async () => {
+    // Blanked explicitly so a configured process environment cannot mask the fail-closed behavior
+    vi.stubEnv("GOOGLE_CLIENT_ID", "");
     const response = await loginGET();
     expect(response.status).toBe(307);
     expect(response.headers.get("location")).toBe("/login?error=config");
@@ -647,6 +649,8 @@ describe("GET /api/auth/google/callback", () => {
   });
 
   it("redirects to the login screen when sign-in is not configured", async () => {
+    // Blanked explicitly so a configured process environment cannot mask the fail-closed behavior
+    vi.stubEnv("GOOGLE_CLIENT_ID", "");
     const response = await callbackGET(
       new NextRequest("http://localhost:3000/api/auth/google/callback?code=x&state=y"),
     );

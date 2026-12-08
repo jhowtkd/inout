@@ -1,6 +1,6 @@
 import { asc, eq, isNull, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
-import { getDb } from "@/db/client";
+import { getDb, type Database } from "@/db/client";
 import { clients, tasks } from "@/db/schema";
 import { DataError, pgErrorCode } from "./errors";
 import {
@@ -152,13 +152,18 @@ export async function deleteClient(id: unknown): Promise<void> {
   }
 }
 
-/** Rejects a task input that points to a missing or archived client. */
-export async function assertActiveClient(clientId: string): Promise<void> {
-  const { db } = getDb();
+/**
+ * Rejects a task input that points to a missing or archived client.
+ * Call it inside the writing transaction (with its `tx`) so the check and the write see the same client row:
+ * the SELECT ... FOR UPDATE holds the row until the transaction ends, and a concurrent archiving either lands
+ * first (then this rejects) or waits for the write (then it archives a task that already exists).
+ */
+export async function assertActiveClient(clientId: string, db: Pick<Database, "select"> = getDb().db): Promise<void> {
   const [row] = await db
     .select({ id: clients.id, archivedAt: clients.archivedAt })
     .from(clients)
-    .where(eq(clients.id, clientId));
+    .where(eq(clients.id, clientId))
+    .for("update");
   if (!row) throw new DataError("invalid_input", "Cliente não encontrado.", { clientId: "Cliente não encontrado." });
   if (row.archivedAt) {
     throw new DataError("invalid_input", "Cliente arquivado não recebe tarefas novas.", {

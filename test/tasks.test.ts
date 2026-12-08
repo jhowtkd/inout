@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { eq, max } from "drizzle-orm";
+import type { PoolClient } from "pg";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { closeSharedDb, getDb } from "@/db/client";
 import { subtasks, tasks, users } from "@/db/schema";
@@ -162,6 +163,73 @@ describe("positions under concurrent writes", () => {
       Array.from({ length: 8 }, (_, index) => createSubtask({ taskId: task.id, label: `Passo ${index}` })),
     );
     expect(added.map((subtask) => subtask.position).sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+  });
+});
+
+describe("client archiving during a write", () => {
+  const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  /** Holds a client row (SELECT ... FOR UPDATE) in an open transaction, like an archiving in progress. */
+  async function holdClientRow(clientId: string): Promise<PoolClient> {
+    const holder = await getDb().pool.connect();
+    await holder.query("BEGIN");
+    await holder.query("SELECT id FROM clients WHERE id = $1 FOR UPDATE", [clientId]);
+    return holder;
+  }
+
+  async function releaseHolder(holder: PoolClient): Promise<void> {
+    await holder.query("ROLLBACK").catch(() => undefined);
+    holder.release();
+  }
+
+  it("rejects a task created while its client is being archived", async () => {
+    const client = await newClient();
+    const holder = await holdClientRow(client.id);
+    try {
+      // The write must wait for the client row instead of checking it beforehand...
+      const pending = createTask({ clientId: client.id, title: "Durante o arquivamento" });
+      const waited = await Promise.race([pending.then(
+        () => "finished",
+        () => "finished",
+      ), sleep(300).then(() => "waiting")]);
+      expect(waited).toBe("waiting");
+
+      // ...so when the archiving lands first, the write sees an archived client and fails
+      await holder.query("UPDATE clients SET archived_at = now() WHERE id = $1", [client.id]);
+      await holder.query("COMMIT");
+      await expect(pending).rejects.toMatchObject({
+        code: "invalid_input",
+        fieldErrors: { clientId: expect.any(String) },
+      });
+      expect(await listTasks({ clientId: client.id, includeArchivedClients: true })).toEqual([]);
+    } finally {
+      await releaseHolder(holder);
+    }
+  });
+
+  it("rejects moving a task to a client archived during the move", async () => {
+    const from = await newClient();
+    const to = await newClient();
+    const task = await createTask({ clientId: from.id, title: "Troca durante o arquivamento" });
+    const holder = await holdClientRow(to.id);
+    try {
+      const pending = updateTask(task.id, { clientId: to.id });
+      const waited = await Promise.race([pending.then(
+        () => "finished",
+        () => "finished",
+      ), sleep(300).then(() => "waiting")]);
+      expect(waited).toBe("waiting");
+
+      await holder.query("UPDATE clients SET archived_at = now() WHERE id = $1", [to.id]);
+      await holder.query("COMMIT");
+      await expect(pending).rejects.toMatchObject({
+        code: "invalid_input",
+        fieldErrors: { clientId: expect.any(String) },
+      });
+      await expect(getTask(task.id)).resolves.toMatchObject({ id: task.id, clientId: from.id });
+    } finally {
+      await releaseHolder(holder);
+    }
   });
 });
 

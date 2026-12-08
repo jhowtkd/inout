@@ -146,12 +146,13 @@ export async function createTask(input: unknown): Promise<Task> {
   const reader = new InputReader(input, TASK_KEYS);
   const fields = readTaskFields(reader, "create");
   reader.done();
-  await assertActiveClient(fields.clientId!);
 
   const status = fields.status ?? "todo";
   const { db } = getDb();
   try {
     const [task] = await db.transaction(async (tx) => {
+      // Client row first, status group second: every writer takes locks in this order, so none wait in a circle
+      await assertActiveClient(fields.clientId!, tx);
       await lockStatusGroup(tx, status);
       return tx
         .insert(tasks)
@@ -183,7 +184,6 @@ export async function updateTask(id: unknown, input: unknown): Promise<Task> {
   const { db } = getDb();
   const [current] = await db.select({ status: tasks.status }).from(tasks).where(eq(tasks.id, taskId));
   if (!current) throw new DataError("not_found", "Tarefa não encontrada.");
-  if (fields.clientId !== undefined) await assertActiveClient(fields.clientId);
 
   const changes: PgUpdateSetSource<typeof tasks> = {};
   if (fields.clientId !== undefined) changes.clientId = fields.clientId;
@@ -203,6 +203,8 @@ export async function updateTask(id: unknown, input: unknown): Promise<Task> {
 
   try {
     const [task] = await db.transaction(async (tx) => {
+      // Same order as createTask: the destination client row first, then the status group
+      if (fields.clientId !== undefined) await assertActiveClient(fields.clientId, tx);
       if (changes.status) await lockStatusGroup(tx, fields.status!);
       return tx.update(tasks).set(changes).where(eq(tasks.id, taskId)).returning();
     });

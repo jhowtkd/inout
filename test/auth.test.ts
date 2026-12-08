@@ -10,6 +10,7 @@ import {
   deleteExpiredSessionsForUser,
   deleteSessionByToken,
   findSessionByToken,
+  getCurrentSession,
   hashSessionToken,
 } from "@/auth/session";
 import { GET as callbackGET } from "@/app/api/auth/google/callback/route";
@@ -20,8 +21,27 @@ import { createFixtures, stubTestAuthEnv, TEST_AUTH_ENV } from "./fixtures";
 
 const fx = createFixtures();
 
+// Same session cookie jar as the action tests: getCurrentSession reads the session through next/headers,
+// which has no request scope in tests, so the cookie store is stubbed with the token the test chooses
+const cookieJar = vi.hoisted(() => ({ sessionToken: undefined as string | undefined }));
+vi.mock("next/headers", () => ({
+  cookies: async () => {
+    const { getAuthConfig } = await import("@/auth/config");
+    const sessionCookieName = getAuthConfig()?.sessionCookieName;
+    return {
+      get: (name: string) =>
+        name === sessionCookieName && cookieJar.sessionToken
+          ? { name, value: cookieJar.sessionToken }
+          : undefined,
+      set: () => undefined,
+      delete: () => undefined,
+    };
+  },
+}));
+
 afterEach(async () => {
   await fx.cleanup();
+  cookieJar.sessionToken = undefined;
   vi.unstubAllEnvs();
 });
 afterAll(() => closeSharedDb());
@@ -172,6 +192,7 @@ describe("validateIdToken", () => {
         email: expect.stringContaining("@example.test"),
         name: "Colaboradora Fictícia",
         avatarUrl: "https://example.test/avatar.png",
+        hd: TEST_AUTH_ENV.GOOGLE_ALLOWED_DOMAIN,
       },
     });
   });
@@ -317,9 +338,36 @@ describe("sessions", () => {
   it("creates sessions that expire in 7 days", async () => {
     const user = await fx.createUser();
     const before = Date.now();
-    const { expiresAt } = await createSession(user.id);
+    const { expiresAt } = await createSession(user.id, TEST_AUTH_ENV.GOOGLE_ALLOWED_DOMAIN);
     expect(expiresAt.getTime() - before).toBeGreaterThanOrEqual(7 * 24 * 60 * 60 * 1000);
     expect(expiresAt.getTime() - before).toBeLessThanOrEqual(7 * 24 * 60 * 60 * 1000 + 5_000);
+  });
+});
+
+describe("session domain check", () => {
+  it("stops accepting a cookie issued for domain A once the configuration moves to B", async () => {
+    stubTestAuthEnv();
+    vi.stubEnv("GOOGLE_ALLOWED_DOMAIN", "a.example.test");
+    const user = await fx.createUser();
+    cookieJar.sessionToken = await fx.createSession(user.id, "a.example.test");
+
+    expect(await getCurrentSession()).toEqual({
+      user: { id: user.id, email: user.email, name: null, avatarUrl: null },
+    });
+
+    vi.stubEnv("GOOGLE_ALLOWED_DOMAIN", "b.example.test");
+    expect(await getCurrentSession()).toBeNull();
+
+    // Moving the configuration back restores the cookie: the row itself was never deleted
+    vi.stubEnv("GOOGLE_ALLOWED_DOMAIN", "a.example.test");
+    expect(await getCurrentSession()).not.toBeNull();
+  });
+
+  it("rejects the token directly when the expected domain differs", async () => {
+    const user = await fx.createUser();
+    const token = await fx.createSession(user.id, "a.example.test");
+    expect(await findSessionByToken(token, new Date(), "a.example.test")).not.toBeNull();
+    expect(await findSessionByToken(token, new Date(), "b.example.test")).toBeNull();
   });
 });
 
@@ -366,6 +414,21 @@ describe("completeGoogleLogin", () => {
     expect(stored).toHaveLength(1);
     expect(stored[0].googleSub).toContain("google-sub-");
     expect(await userAndSessionCounts()).toEqual({ users: before.users + 1, sessions: before.sessions + 1 });
+  });
+
+  it("records the Google-confirmed domain on the created session", async () => {
+    const config = testConfig();
+    const { callbackUrl, oauthCookie, oauth } = attempt(config);
+    const result = await completeGoogleLogin({
+      callbackUrl,
+      oauthCookie,
+      config,
+      exchangeCode: async () => mintIdToken(validClaims(config, oauth.nonce)),
+    });
+    if (!result.ok) throw new Error(`expected success, got ${JSON.stringify(result)}`);
+    const rows = await getDb().db.select().from(sessions).where(eq(sessions.tokenHash, hashSessionToken(result.sessionToken)));
+    expect(rows).toHaveLength(1);
+    expect(rows[0].domain).toBe(config.allowedDomain);
   });
 
   it("signs an existing user in again, refreshing the profile and clearing their expired sessions", async () => {

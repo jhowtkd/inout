@@ -98,6 +98,8 @@ export interface GoogleProfile {
   email: string;
   name: string | null;
   avatarUrl: string | null;
+  /** Workspace domain confirmed by Google (`hd`), lowercased, exactly matching the allowed domain. */
+  hd: string;
 }
 
 function decodeIdToken(idToken: string): Record<string, unknown> | null {
@@ -142,5 +144,6 @@ export function validateIdToken(
   const name = typeof claims.name === "string" && claims.name ? claims.name : null;
   const picture = claims.picture;
   const avatarUrl = typeof picture === "string" && picture.startsWith("https://") ? picture : null;
-  return { ok: true, profile: { sub, email, name, avatarUrl } };
+  // The `hd` check above already required an exact match against the allowed domain
+  return { ok: true, profile: { sub, email, name, avatarUrl, hd: (claims.hd as string).toLowerCase() } };
 }

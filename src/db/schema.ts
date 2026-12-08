@@ -49,6 +49,9 @@ export const sessions = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     tokenHash: text("token_hash").notNull().unique(),
+    // Workspace domain confirmed by Google (`hd`) when this session was created; a session only stays valid
+    // while it matches the currently configured domain
+    domain: text("domain").notNull(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     createdAt: createdAt(),
   },

@@ -41,17 +41,22 @@ export function createFixtures() {
     },
 
     /** A valid session token for the user, created directly in the database like the callback does. */
-    async createSession(userId: string): Promise<string> {
-      const session = await createSession(userId);
+    async createSession(userId: string, domain: string = TEST_AUTH_ENV.GOOGLE_ALLOWED_DOMAIN): Promise<string> {
+      const session = await createSession(userId, domain);
       return session.token;
     },
 
     /** An already expired session token: it must never authenticate. */
-    async createExpiredSession(userId: string): Promise<string> {
+    async createExpiredSession(userId: string, domain: string = TEST_AUTH_ENV.GOOGLE_ALLOWED_DOMAIN): Promise<string> {
       const token = randomToken(32);
       await getDb()
         .db.insert(sessions)
-        .values({ userId, tokenHash: hashSessionToken(token), expiresAt: new Date(Date.now() - 1000) });
+        .values({
+          userId,
+          tokenHash: hashSessionToken(token),
+          domain,
+          expiresAt: new Date(Date.now() - 1000),
+        });
       return token;
     },
 

@@ -59,7 +59,7 @@ export async function completeGoogleLogin({
   try {
     const user = await findOrCreateUserByGoogleLogin(validated.profile);
     await deleteExpiredSessionsForUser(user.id, now);
-    const session = await createSession(user.id, now);
+    const session = await createSession(user.id, validated.profile.hd, now);
     return { ok: true, sessionToken: session.token, expiresAt: session.expiresAt };
   } catch {
     // Only the operation: user rows and tokens never belong in the logs

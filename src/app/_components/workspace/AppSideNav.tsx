@@ -3,7 +3,7 @@
 import { Avatar } from "@astryxdesign/core/Avatar";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
-import { HStack, VStack } from "@astryxdesign/core/Layout";
+import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { SideNav, SideNavHeading, SideNavItem, SideNavSection } from "@astryxdesign/core/SideNav";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { Text } from "@astryxdesign/core/Text";
@@ -59,23 +59,27 @@ export function AppSideNav({
           </HStack>
         }
         footer={
-          <HStack hAlign="between" vAlign="center" gap={2} paddingInline={2} paddingBlock={1}>
+          // The buttons get their own row below the profile: in one row a long name or e-mail pushed
+          // them out of the fixed-width menu. The texts shrink inside the remaining width instead.
+          <VStack gap={2} paddingInline={2} paddingBlock={1}>
             <HStack gap={2} vAlign="center">
               <Avatar name={user.name ?? user.email} src={user.avatarUrl ?? undefined} size="sm" />
-              <VStack gap={0}>
-                <Text type="label" weight="semibold" maxLines={1}>
-                  {user.name ?? user.email}
-                </Text>
-                <Text type="supporting" color="secondary" maxLines={1}>
-                  {user.email}
-                </Text>
-              </VStack>
+              <StackItem size="fill">
+                <VStack gap={0}>
+                  <Text type="label" weight="semibold" maxLines={1}>
+                    {user.name ?? user.email}
+                  </Text>
+                  <Text type="supporting" color="secondary" maxLines={1}>
+                    {user.email}
+                  </Text>
+                </VStack>
+              </StackItem>
             </HStack>
             <HStack gap={1} vAlign="center">
               <SignOutButton />
               <Button size="sm" variant="ghost" label="+ Cliente" onClick={onCreateClient} />
             </HStack>
-          </HStack>
+          </VStack>
         }
       >
         <SideNavSection title="Operação">

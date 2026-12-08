@@ -12,6 +12,16 @@ const dayKeyFormat = new Intl.DateTimeFormat("en-CA", {
 
 const shortDateFormat = new Intl.DateTimeFormat("pt-BR", { timeZone: APP_TIME_ZONE, day: "numeric", month: "short" });
 
+const timePartsFormat = new Intl.DateTimeFormat("en-US", {
+  timeZone: APP_TIME_ZONE,
+  hour: "numeric",
+  minute: "numeric",
+  second: "numeric",
+  hourCycle: "h23",
+});
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 /** The calendar day of an instant in the app time zone, as "YYYY-MM-DD" (comparable as text). */
 export function toDayKey(date: Date): string {
   return dayKeyFormat.format(date);
@@ -19,6 +29,19 @@ export function toDayKey(date: Date): string {
 
 export function todayKey(now: Date = new Date()): string {
   return toDayKey(now);
+}
+
+/**
+ * Milliseconds from `now` until the next midnight in the app time zone, for rescheduling "today".
+ * São Paulo has no daylight saving time, so every local day is exactly 24h. At the midnight instant itself
+ * the answer is a full day away.
+ */
+export function msUntilNextMidnight(now: Date = new Date()): number {
+  const parts = timePartsFormat.formatToParts(now);
+  const value = (type: string) => Number(parts.find((part) => part.type === type)?.value ?? 0);
+  const elapsed = (value("hour") * 3600 + value("minute") * 60 + value("second")) * 1000 + now.getMilliseconds();
+  const remaining = DAY_MS - elapsed;
+  return remaining > 0 ? remaining : DAY_MS;
 }
 
 /** A day key plus a number of days, as a day key. */

@@ -1,0 +1,33 @@
+import { describe, expect, it } from "vitest";
+import { msUntilNextMidnight, todayKey } from "@/app/_components/workspace/dates";
+
+const HOUR_MS = 60 * 60 * 1000;
+
+describe("msUntilNextMidnight", () => {
+  it("counts down to midnight in São Paulo time, not UTC", () => {
+    // 06:00 in São Paulo (UTC-3): 18h left, while UTC midnight is 15h away
+    expect(msUntilNextMidnight(new Date("2027-01-15T09:00:00.000Z"))).toBe(18 * HOUR_MS);
+  });
+
+  it("counts the milliseconds of the current second", () => {
+    // 12:00:00.250 in São Paulo
+    expect(msUntilNextMidnight(new Date("2027-01-15T15:00:00.250Z"))).toBe(12 * HOUR_MS - 250);
+  });
+
+  it("is half a second just before midnight", () => {
+    // 23:59:59.500 in São Paulo
+    expect(msUntilNextMidnight(new Date("2027-01-16T02:59:59.500Z"))).toBe(500);
+  });
+
+  it("is a full day at the midnight instant itself", () => {
+    // 00:00:00.000 in São Paulo
+    expect(msUntilNextMidnight(new Date("2027-01-15T03:00:00.000Z"))).toBe(24 * HOUR_MS);
+  });
+});
+
+describe("todayKey", () => {
+  it("changes day at São Paulo midnight", () => {
+    expect(todayKey(new Date("2027-01-16T02:59:59.999Z"))).toBe("2027-01-15");
+    expect(todayKey(new Date("2027-01-16T03:00:00.000Z"))).toBe("2027-01-16");
+  });
+});

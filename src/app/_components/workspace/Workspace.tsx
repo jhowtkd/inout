@@ -18,13 +18,13 @@ import { AppSideNav, type NavView } from "./AppSideNav";
 import { ClientActions } from "./ClientActions";
 import { ClientFormDialog } from "./ClientFormDialog";
 import { CompanionPanel } from "./CompanionPanel";
-import { todayKey } from "./dates";
 import { DirectorSummary } from "./DirectorSummary";
 import { NoAgentAlertsState, NoClientsState, NoResultsState, NoTasksState } from "./EmptyStates";
 import { CHANNEL_LABELS, HEALTH_LABELS, STATUS_OPTIONS, formatSla, isTaskStatus } from "./labels";
 import { QuickCreateBar } from "./QuickCreateBar";
 import { initialSearchSync, markSearchSubmitted, resolveSearchSync } from "./searchSync";
 import { TaskGroups } from "./TaskGroups";
+import { useToday } from "./useToday";
 import { useIsCompact } from "./useViewport";
 
 const ALL_STATUSES = "all";
@@ -54,7 +54,7 @@ export function Workspace({
   const showToast = useToast();
   const isCompact = useIsCompact();
   const [isNavigating, startNavigation] = useTransition();
-  const [today] = useState(() => todayKey());
+  const today = useToday();
   const [navView, setNavView] = useState<NavView>("tasks");
   const [clientDialog, setClientDialog] = useState<ClientDialog>(null);
   const [isCompanionSheetOpen, setIsCompanionSheetOpen] = useState(false);

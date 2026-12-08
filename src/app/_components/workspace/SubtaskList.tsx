@@ -122,14 +122,14 @@ export function SubtaskChecklist({ subtasks, isEditing }: { subtasks: Subtask[];
 }
 
 /** "Adicionar subtarefa manual..." line of the task editor (prototype). */
-export function AddSubtaskInput({ taskId }: { taskId: string }) {
+export function AddSubtaskInput({ taskId, isDisabled }: { taskId: string; isDisabled: boolean }) {
   const runAction = useActionFeedback();
   const [label, setLabel] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [isSaving, setIsSaving] = useState(false);
 
   const add = async () => {
-    if (isSaving) return;
+    if (isSaving || isDisabled) return;
     setIsSaving(true);
     const result = await runAction(createSubtaskAction({ taskId, label }), { hasInlineFieldErrors: true });
     setIsSaving(false);
@@ -157,9 +157,17 @@ export function AddSubtaskInput({ taskId }: { taskId: string }) {
           onEnter={add}
           width="100%"
           status={errorStatus(fieldErrors.label)}
+          isDisabled={isDisabled}
         />
       </StackItem>
-      <Button size="sm" variant="secondary" label="Adicionar" isLoading={isSaving} onClick={add} />
+      <Button
+        size="sm"
+        variant="secondary"
+        label="Adicionar"
+        isLoading={isSaving}
+        isDisabled={isDisabled}
+        onClick={add}
+      />
     </HStack>
   );
 }

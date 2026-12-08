@@ -164,7 +164,7 @@ export function TaskEditor({ task, onClose }: { task: TaskWithDetails; onClose: 
         status={errorStatus(fieldErrors.description)}
         isDisabled={fieldsDisabled}
       />
-      <AddSubtaskInput taskId={task.id} />
+      <AddSubtaskInput taskId={task.id} isDisabled={fieldsDisabled} />
       <HStack gap={2} hAlign="between" vAlign="center" wrap="wrap">
         <Button size="sm" variant="destructive" label="Excluir tarefa" onClick={() => setIsConfirmingDelete(true)} />
         <Button

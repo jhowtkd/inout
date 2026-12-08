@@ -6,12 +6,7 @@ import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
 import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { MoreMenu } from "@astryxdesign/core/MoreMenu";
 import { TextInput } from "@astryxdesign/core/TextInput";
-import {
-  createSubtaskAction,
-  deleteSubtaskAction,
-  toggleSubtaskAction,
-  updateSubtaskAction,
-} from "@/app/actions";
+import { createSubtaskAction, deleteSubtaskAction, updateSubtaskAction } from "@/app/actions";
 import type { Subtask } from "@/data/types";
 import { errorStatus, withoutError } from "./fieldErrors";
 import { useActionFeedback } from "./useActionFeedback";
@@ -32,7 +27,8 @@ function SubtaskRow({ subtask, isEditing }: { subtask: Subtask; isEditing: boole
   const toggle = (checked: boolean) => {
     startTransition(async () => {
       setOptimisticDone(checked);
-      await runAction(toggleSubtaskAction(subtask.id));
+      // The checkbox writes the desired state, so two tabs checking the same subtask both leave it done
+      await runAction(updateSubtaskAction(subtask.id, { done: checked }));
     });
   };
 

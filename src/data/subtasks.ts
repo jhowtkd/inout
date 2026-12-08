@@ -1,4 +1,4 @@
-import { asc, eq, not, sql } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { getDb } from "@/db/client";
 import { subtasks, tasks } from "@/db/schema";
@@ -60,19 +60,6 @@ export async function updateSubtask(id: unknown, input: unknown): Promise<Subtas
     Object.keys(changes).length > 0
       ? await db.update(subtasks).set(changes).where(eq(subtasks.id, subtaskId)).returning()
       : await db.select().from(subtasks).where(eq(subtasks.id, subtaskId));
-  if (!subtask) throw new DataError("not_found", "Subtarefa não encontrada.");
-  return subtask;
-}
-
-/** Flips done in one statement, so two quick clicks never read a stale value. */
-export async function toggleSubtask(id: unknown): Promise<Subtask> {
-  const subtaskId = parseId(id, "Subtarefa");
-  const { db } = getDb();
-  const [subtask] = await db
-    .update(subtasks)
-    .set({ done: not(subtasks.done) })
-    .where(eq(subtasks.id, subtaskId))
-    .returning();
   if (!subtask) throw new DataError("not_found", "Subtarefa não encontrada.");
   return subtask;
 }

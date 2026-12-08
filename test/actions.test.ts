@@ -7,8 +7,8 @@ import {
   deleteClientAction,
   setClientArchivedAction,
   setTaskStatusAction,
-  toggleSubtaskAction,
   updateClientAction,
+  updateSubtaskAction,
 } from "@/app/actions";
 import { closeSharedDb } from "@/db/client";
 import { getClient } from "@/data";
@@ -38,9 +38,11 @@ describe("server actions", () => {
     const task = expectOk(await createTaskAction({ clientId: client.id, title: "Pela action" }));
     expect(expectOk(await setTaskStatusAction(task.id, "done"))).toMatchObject({ id: task.id, status: "done" });
     const subtask = expectOk(await createSubtaskAction({ taskId: task.id, label: "Passo" }));
-    expect(expectOk(await toggleSubtaskAction(subtask.id))).toMatchObject({ done: true });
+    expect(expectOk(await updateSubtaskAction(subtask.id, { done: true }))).toMatchObject({ done: true });
+    // A second tab checking the same subtask keeps it done instead of reopening it
+    expect(expectOk(await updateSubtaskAction(subtask.id, { done: true }))).toMatchObject({ done: true });
     expect(expectOk(await setClientArchivedAction(client.id, true)).archivedAt).toBeInstanceOf(Date);
-    expect(refresh).toHaveBeenCalledTimes(6);
+    expect(refresh).toHaveBeenCalledTimes(7);
   });
 
   it("return null data for deletions", async () => {

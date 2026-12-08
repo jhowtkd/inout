@@ -14,7 +14,6 @@ import {
   listTasks,
   setTaskPriority,
   setTaskStatus,
-  toggleSubtask,
   updateClient,
   updateSubtask,
   updateTask,
@@ -434,11 +433,14 @@ describe("subtasks", () => {
     await expect(updateSubtask(subtask.id, {})).resolves.toMatchObject({ label: "Final", done: true });
   });
 
-  it("toggles done and back", async () => {
+  it("writes the desired done state, so two tabs checking the same subtask both leave it done", async () => {
     const task = await newTask();
-    const subtask = await createSubtask({ taskId: task.id, label: "Alternar" });
-    await expect(toggleSubtask(subtask.id)).resolves.toMatchObject({ done: true });
-    await expect(toggleSubtask(subtask.id)).resolves.toEqual(subtask);
+    const subtask = await createSubtask({ taskId: task.id, label: "Concluir" });
+    expect(subtask.done).toBe(false);
+    await expect(updateSubtask(subtask.id, { done: true })).resolves.toMatchObject({ done: true });
+    await expect(updateSubtask(subtask.id, { done: true })).resolves.toMatchObject({ done: true });
+    await expect(updateSubtask(subtask.id, { done: false })).resolves.toMatchObject({ done: false });
+    await expect(updateSubtask(subtask.id, { done: false })).resolves.toMatchObject({ done: false });
   });
 
   it("deletes a subtask once and reports not_found the second time", async () => {
@@ -448,7 +450,6 @@ describe("subtasks", () => {
     await deleteSubtask(removed.id);
     await expect(listSubtasks(task.id)).resolves.toEqual([kept]);
     await expect(deleteSubtask(removed.id)).rejects.toMatchObject({ code: "not_found" });
-    await expect(toggleSubtask(removed.id)).rejects.toMatchObject({ code: "not_found" });
     await expect(updateSubtask(removed.id, { done: true })).rejects.toMatchObject({ code: "not_found" });
   });
 

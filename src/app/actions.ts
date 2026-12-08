@@ -15,7 +15,6 @@ import {
   isDataError,
   setTaskPriority,
   setTaskStatus,
-  toggleSubtask,
   updateClient,
   updateSubtask,
   updateTask,
@@ -93,10 +92,6 @@ export async function createSubtaskAction(input: CreateSubtaskInput): Promise<Ac
 
 export async function updateSubtaskAction(id: string, input: UpdateSubtaskInput): Promise<ActionResult<Subtask>> {
   return run(() => updateSubtask(id, input));
-}
-
-export async function toggleSubtaskAction(id: string): Promise<ActionResult<Subtask>> {
-  return run(() => toggleSubtask(id));
 }
 
 export async function deleteSubtaskAction(id: string): Promise<ActionResult<null>> {

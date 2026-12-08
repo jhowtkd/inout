@@ -51,3 +51,24 @@ export function filterClickNavigation(
 ): WorkspaceFilter {
   return { ...base, ...patch, search: searchText.trim() };
 }
+
+export interface FilterClickRequest {
+  /** The navigation the click sends. */
+  next: WorkspaceFilter;
+  /** The search that navigation carries: record it as submitted, like the debounced send. */
+  submittedSearch: string;
+}
+
+/**
+ * A filter click sends its navigation and submits the search it carries. Recording the search matters because
+ * the click response lands late: without it the landing looks like an outside change and rewrites text typed
+ * after the click.
+ */
+export function filterClickRequest(
+  base: WorkspaceFilter,
+  patch: Partial<WorkspaceFilter>,
+  searchText: string,
+): FilterClickRequest {
+  const next = filterClickNavigation(base, patch, searchText);
+  return { next, submittedSearch: next.search };
+}

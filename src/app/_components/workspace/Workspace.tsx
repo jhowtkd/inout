@@ -22,7 +22,7 @@ import { DirectorSummary } from "./DirectorSummary";
 import { NoAgentAlertsState, NoClientsState, NoResultsState, NoTasksState } from "./EmptyStates";
 import { CHANNEL_LABELS, HEALTH_LABELS, STATUS_OPTIONS, formatSla, isTaskStatus } from "./labels";
 import {
-  filterClickNavigation,
+  filterClickRequest,
   initialFilterSync,
   markFilterRequested,
   navigationBase,
@@ -89,10 +89,13 @@ export function Workspace({
     startNavigation(() => router.replace(`/${workspaceFilterQuery(next)}`, { scroll: false }));
   };
 
-  // A filter click carries the current search text, so the click never drops what was typed; the navigation it
-  // sends restarts this effect, which cancels the debounced send the click supersedes
+  // A filter click carries the current search text, so the click never drops what was typed, and submits it
+  // like the debounced send, so the click response never rewrites text typed after it; the navigation it sends
+  // restarts this effect, which cancels the debounced send the click supersedes
   const navigateFilter = (patch: Partial<WorkspaceFilter>) => {
-    navigate(filterClickNavigation(navigationBase(filterSync, filter), patch, searchText));
+    const { next, submittedSearch } = filterClickRequest(navigationBase(filterSync, filter), patch, searchText);
+    setSyncState((state) => markSearchSubmitted(state, submittedSearch));
+    navigate(next);
   };
 
   useEffect(() => {

@@ -1,6 +1,6 @@
 import { and, asc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
-import { getDb } from "@/db/client";
+import { getDb, type Database } from "@/db/client";
 import { clients, subtasks, tasks } from "@/db/schema";
 import { assertActiveClient } from "./clients";
 import { DataError, pgErrorCode } from "./errors";
@@ -40,6 +40,14 @@ function rethrowAssignee(error: unknown): never {
     throw new DataError("invalid_input", "Responsável não encontrado.", { assigneeId: "Responsável não encontrado." });
   }
   throw error;
+}
+
+/**
+ * Serializes writers of one status group until the end of the transaction, so two tasks created (or moved) at
+ * the same time never read the same max(position). Under READ COMMITTED the subquery alone is not enough.
+ */
+async function lockStatusGroup(tx: Pick<Database, "execute">, status: TaskStatus) {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`inout:tasks:position:${status}`}))`);
 }
 
 /** Next position at the end of a status group, computed in the same statement that writes it. */
@@ -143,19 +151,22 @@ export async function createTask(input: unknown): Promise<Task> {
   const status = fields.status ?? "todo";
   const { db } = getDb();
   try {
-    const [task] = await db
-      .insert(tasks)
-      .values({
-        clientId: fields.clientId!,
-        title: fields.title!,
-        description: fields.description ?? null,
-        status,
-        priority: fields.priority ?? "normal",
-        dueAt: fields.dueAt ?? null,
-        assigneeId: fields.assigneeId ?? null,
-        position: endOfStatus(status),
-      })
-      .returning();
+    const [task] = await db.transaction(async (tx) => {
+      await lockStatusGroup(tx, status);
+      return tx
+        .insert(tasks)
+        .values({
+          clientId: fields.clientId!,
+          title: fields.title!,
+          description: fields.description ?? null,
+          status,
+          priority: fields.priority ?? "normal",
+          dueAt: fields.dueAt ?? null,
+          assigneeId: fields.assigneeId ?? null,
+          position: endOfStatus(status),
+        })
+        .returning();
+    });
     return task;
   } catch (error) {
     rethrowAssignee(error);
@@ -191,7 +202,10 @@ export async function updateTask(id: unknown, input: unknown): Promise<Task> {
   }
 
   try {
-    const [task] = await db.update(tasks).set(changes).where(eq(tasks.id, taskId)).returning();
+    const [task] = await db.transaction(async (tx) => {
+      if (changes.status) await lockStatusGroup(tx, fields.status!);
+      return tx.update(tasks).set(changes).where(eq(tasks.id, taskId)).returning();
+    });
     if (!task) throw new DataError("not_found", "Tarefa não encontrada.");
     return task;
   } catch (error) {

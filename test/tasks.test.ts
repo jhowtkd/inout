@@ -137,6 +137,35 @@ describe("createTask", () => {
   });
 });
 
+describe("positions under concurrent writes", () => {
+  it("gives distinct positions to tasks created at the same time in one status group", async () => {
+    const client = await newClient();
+    const created = await Promise.all(
+      Array.from({ length: 10 }, (_, index) => createTask({ clientId: client.id, title: `Paralela ${index}`, status: "review" })),
+    );
+    const positions = created.map((task) => task.position);
+    expect(new Set(positions).size).toBe(positions.length);
+  });
+
+  it("gives distinct positions to tasks moved to the same status at the same time", async () => {
+    const client = await newClient();
+    const created = [];
+    for (let index = 0; index < 6; index += 1) created.push(await createTask({ clientId: client.id, title: `Mover ${index}` }));
+    const moved = await Promise.all(created.map((task) => setTaskStatus(task.id, "in_progress")));
+    const positions = moved.map((task) => task.position);
+    expect(new Set(positions).size).toBe(positions.length);
+  });
+
+  it("numbers subtasks added at the same time 0..n-1", async () => {
+    const client = await newClient();
+    const task = await createTask({ clientId: client.id, title: "Com subtarefas paralelas" });
+    const added = await Promise.all(
+      Array.from({ length: 8 }, (_, index) => createSubtask({ taskId: task.id, label: `Passo ${index}` })),
+    );
+    expect(added.map((subtask) => subtask.position).sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+  });
+});
+
 describe("status and priority", () => {
   it("moves a task to the end of the new status group", async () => {
     const client = await newClient();

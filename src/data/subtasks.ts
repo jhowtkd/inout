@@ -29,15 +29,19 @@ export async function createSubtask(input: unknown): Promise<Subtask> {
   const { db } = getDb();
   const [task] = await db.select({ id: tasks.id }).from(tasks).where(eq(tasks.id, taskId!));
   if (!task) throw new DataError("not_found", "Tarefa não encontrada.");
-  const [subtask] = await db
-    .insert(subtasks)
-    .values({
-      taskId: taskId!,
-      label: label!,
-      source: source ?? "manual",
-      position: sql`(select coalesce(max(${subtasks.position}), -1) + 1 from ${subtasks} where ${subtasks.taskId} = ${taskId!})`,
-    })
-    .returning();
+  // Same serialization as task positions: one lock per task while the next position is read and written
+  const [subtask] = await db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`inout:subtasks:position:${taskId!}`}))`);
+    return tx
+      .insert(subtasks)
+      .values({
+        taskId: taskId!,
+        label: label!,
+        source: source ?? "manual",
+        position: sql`(select coalesce(max(${subtasks.position}), -1) + 1 from ${subtasks} where ${subtasks.taskId} = ${taskId!})`,
+      })
+      .returning();
+  });
   return subtask;
 }
 

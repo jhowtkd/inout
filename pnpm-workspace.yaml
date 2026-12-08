@@ -1,4 +1,8 @@
 # Versões publicadas há menos de 24h não entram no lockfile (política de cadeia de suprimentos do pnpm 12)
 minimumReleaseAge: 1440
+minimumReleaseAgeExclude:
+  - "@astryxdesign/*"
 allowBuilds:
   esbuild: true
+  "@astryxdesign/core": false
+  "@astryxdesign/cli": false

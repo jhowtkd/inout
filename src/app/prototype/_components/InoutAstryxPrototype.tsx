@@ -46,8 +46,9 @@ import { Table, pixel, proportional } from "@astryxdesign/core/Table";
 import type { TableColumn } from "@astryxdesign/core/Table";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
+import { Theme } from "@astryxdesign/core/theme";
 import { useToast } from "@astryxdesign/core/Toast";
-import { useThemeMode } from "@/app/providers";
+import { conteudoMartechTheme, useThemeMode } from "@/app/providers";
 import {
   TASK_PRIORITIES,
   TASK_STATUSES,
@@ -545,6 +546,7 @@ export function InoutAstryxPrototype() {
             </Text>
           </VStack>
           <HStack gap={1.5} vAlign="center">
+            <Badge variant="purple" label="Agente IA" />
             <StatusDot variant="success" label="Agente online" isPulsing />
             <Text type="supporting" weight="medium">
               Online
@@ -683,6 +685,7 @@ export function InoutAstryxPrototype() {
   );
 
   const sideNav = (
+    <Theme theme={conteudoMartechTheme} mode="dark">
     <SideNav
       header={
         <SideNavHeading
@@ -702,7 +705,7 @@ export function InoutAstryxPrototype() {
           <Text type="supporting" color="secondary">
             Agência · Mídia Paga
           </Text>
-          <Badge label="PROTÓTIPO" />
+          <Badge variant="purple" label="PROTÓTIPO" />
         </HStack>
       }
       footer={
@@ -777,6 +780,7 @@ export function InoutAstryxPrototype() {
         })}
       </SideNavSection>
     </SideNav>
+    </Theme>
   );
 
   return (

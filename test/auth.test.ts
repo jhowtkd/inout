@@ -640,6 +640,31 @@ describe("completeGoogleLogin", () => {
     expect(result).toEqual({ ok: false, code: "failed" });
     expect(await userAndSessionCounts()).toEqual(before);
   });
+
+  it("rejects a login whose token expires while the exchange is in flight, without creating a session", async () => {
+    const config = testConfig();
+    const { callbackUrl, oauthCookie, oauth } = attempt(config);
+    const before = await userAndSessionCounts();
+    // Only the clock is fake: faking timers could stall the database driver, Date alone is enough
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const issuedAt = Date.now();
+      const result = await completeGoogleLogin({
+        callbackUrl,
+        oauthCookie,
+        config,
+        exchangeCode: async () => {
+          // The token is still valid when the exchange starts, but expires before the answer arrives
+          vi.setSystemTime(new Date(issuedAt + 61_000));
+          return mintIdToken({ ...validClaims(config, oauth.nonce), exp: Math.floor(issuedAt / 1000) + 30 });
+        },
+      });
+      expect(result).toEqual({ ok: false, code: "failed" });
+      expect(await userAndSessionCounts()).toEqual(before);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("GET /api/auth/google/login", () => {

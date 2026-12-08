@@ -9,13 +9,16 @@ import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { Text } from "@astryxdesign/core/Text";
 import { Theme } from "@astryxdesign/core/theme";
 import { appTheme, useThemeMode } from "@/app/providers";
+import type { AuthUser } from "@/auth/users";
 import type { ClientSummary } from "@/data/types";
 import { HEALTH_DOT_VARIANT, HEALTH_LABELS } from "./labels";
+import { SignOutButton } from "./SignOutButton";
 
 export type NavView = "tasks" | "alerts" | "director";
 
 /** Dark side navigation (prototype): identity, light/dark switch, operation views and the clients list. */
 export function AppSideNav({
+  user,
   clients,
   openTaskCount,
   alertCount,
@@ -25,6 +28,7 @@ export function AppSideNav({
   onSelectClient,
   onCreateClient,
 }: {
+  user: AuthUser;
   clients: ClientSummary[];
   openTaskCount: number;
   alertCount: number;
@@ -57,17 +61,20 @@ export function AppSideNav({
         footer={
           <HStack hAlign="between" vAlign="center" gap={2} paddingInline={2} paddingBlock={1}>
             <HStack gap={2} vAlign="center">
-              <Avatar name="Equipe" size="sm" />
+              <Avatar name={user.name ?? user.email} src={user.avatarUrl ?? undefined} size="sm" />
               <VStack gap={0}>
-                <Text type="label" weight="semibold">
-                  Equipe
+                <Text type="label" weight="semibold" maxLines={1}>
+                  {user.name ?? user.email}
                 </Text>
-                <Text type="supporting" color="secondary">
-                  Login em breve
+                <Text type="supporting" color="secondary" maxLines={1}>
+                  {user.email}
                 </Text>
               </VStack>
             </HStack>
-            <Button size="sm" variant="ghost" label="+ Cliente" onClick={onCreateClient} />
+            <HStack gap={1} vAlign="center">
+              <SignOutButton />
+              <Button size="sm" variant="ghost" label="+ Cliente" onClick={onCreateClient} />
+            </HStack>
           </HStack>
         }
       >

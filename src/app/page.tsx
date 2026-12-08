@@ -1,4 +1,6 @@
 import { connection } from "next/server";
+import { redirect } from "next/navigation";
+import { getCurrentSession } from "@/auth/session";
 import { getCompanionSummary, listClients, listTasks } from "@/data";
 import { Workspace } from "./_components/workspace/Workspace";
 import { parseWorkspaceFilter } from "./workspace-filter";
@@ -10,6 +12,9 @@ export default async function Home({
 }) {
   // Always rendered per request: the page reads the database
   await connection();
+  const session = await getCurrentSession();
+  if (!session) redirect("/login");
+
   const filter = parseWorkspaceFilter(await searchParams);
 
   const clients = await listClients();
@@ -27,6 +32,7 @@ export default async function Home({
 
   return (
     <Workspace
+      user={session.user}
       clients={clients}
       tasks={tasks}
       summary={summary}

@@ -50,6 +50,14 @@ Sem alguma dessas variáveis, ninguém entra e a tela de login diz que o login n
 
 O que o login cobre: a página `/` redireciona para `/login` sem sessão válida; cada Server Action de `src/app/actions.ts` verifica a sessão no próprio corpo antes de gravar; a sessão (token aleatório no cookie HttpOnly, só o hash no Postgres, validade fixa de 7 dias) é conferida no banco a cada uso; o claim `hd` do ID token é comparado exatamente com `GOOGLE_ALLOWED_DOMAIN`. O que ele não cobre: `GET /api/health` é público de propósito; worker, seed, migrações e scripts falam com o banco direto, sem sessão; não há papéis nem permissões — qualquer conta do Workspace entra com acesso total — e "Minhas Tarefas" continua mostrando tudo, sem filtro por responsável.
 
+No desligamento de uma pessoa, suspenda a conta no Workspace e apague as sessões dela no Inout — sem esse passo, a sessão continua valendo até vencer (7 dias):
+
+```bash
+pnpm auth:revoke <google_sub_ou_email>
+```
+
+Com o banco do Compose de pé (`docker compose up -d db`), o mesmo comando no host alcança o banco pela porta mapeada. O comando apaga só as sessões (`sessions`); o cadastro em `users` e tudo que a pessoa criou (clientes, tarefas, subtarefas e o responsável das tarefas) ficam no banco. O e-mail ignora maiúsculas e minúsculas e, se pertencer a mais de uma conta, revoga as sessões de todas e diz quantas encontrou.
+
 ## Banco e migrações
 
 - A conexão vem de `PGHOST`, `PGUSER`, `PGPASSWORD` e `PGDATABASE`, lidas pelo `pg`; a senha não passa por URL.

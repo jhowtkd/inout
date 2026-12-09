@@ -2,7 +2,7 @@
 
 Gerenciador de tarefas para times de agência em que cada pessoa tem um agente que cruza as tarefas com o que está no ar e avisa antes da falha. Vai substituir o ClickUp do time e roda em uma VPS com Docker Compose. O repositório é público: nada de dado de cliente nem de segredo aqui.
 
-Hoje o repositório tem a fundação (web em Next.js com App Router, worker em Node para a fila dos agentes, Postgres e o módulo de banco compartilhado em `src/db`, com Drizzle) e o gerenciador de clientes e tarefas na rota `/`. Ainda não há login (PR 3) nem integração com Meta Ads (PR 4): o painel do agente é só a moldura.
+Hoje o repositório tem a fundação (web em Next.js com App Router, worker em Node para a fila dos agentes, Postgres e o módulo de banco compartilhado em `src/db`, com Drizzle), o gerenciador de clientes e tarefas na rota `/` e o login com Google (OpenID Connect do Workspace da agência, sem senha local). Ainda não há integração com Meta Ads (PR 4): o painel do agente é só a moldura.
 
 ## Pré-requisitos
 
@@ -19,7 +19,7 @@ docker compose up --build
 
 O Compose sobe `db`, aplica as migrações no job `migrate` e depois sobe `web` (http://localhost:3000) e `worker`. `GET /api/health` responde 200 com o banco conectado e 503 com o banco fora.
 
-Publicar: enquanto não houver login, a web só pode ser exposta atrás de VPN ou de proxy reverso com autenticação — TLS sozinho deixa qualquer visitante que alcance o app ler e alterar dados. O `ports` da web ouve só o host (`127.0.0.1`) de propósito; não o abra para a rede.
+Publicar: a web exige sessão do Google para tudo, exceto `GET /api/health` (o healthcheck do Compose depende dele), as rotas `/api/auth/*` e a tela `/login`. O `ports` da web ouve só o host (`127.0.0.1`) de propósito; para publicar, ponha um proxy reverso com TLS na frente e aponte `APP_URL` para a URL pública — o cookie de sessão só ganha `Secure` e o prefixo `__Host-` quando `APP_URL` é https.
 
 Para desenvolver com recarregamento automático, deixe só o banco do Compose de pé (`docker compose up -d db`) e rode:
 
@@ -35,6 +35,42 @@ pnpm verify
 ```
 
 Roda tipos, lint, testes e build, exatamente o que o CI roda em pull request e em push na `main`. Os testes precisam de um Postgres acessível pelas variáveis `PGHOST`, `PGUSER`, `PGPASSWORD` e `PGDATABASE` (o do Compose serve) e de um usuário que possa criar papéis; nunca aponte essas variáveis para produção.
+
+## Login com Google
+
+Fluxo OpenID Connect (Authorization Code com PKCE), todo do lado do servidor, sem senha local. A lógica fica em `src/auth/` (testável, fora dos componentes); as rotas são `GET /api/auth/google/login` e `GET /api/auth/google/callback`.
+
+Para configurar, crie um cliente OAuth do tipo "Web application" no Google Cloud (APIs & Services > Credentials) com o URI de redirecionamento autorizado exatamente igual a `${APP_URL}/api/auth/google/callback` (esse caminho nunca muda) e preencha no `.env`:
+
+- `APP_URL`: URL pública da web, sem barra no final (ex.: `https://inout.exemplo.com`)
+- `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET`: os do cliente OAuth
+- `GOOGLE_ALLOWED_DOMAIN`: o domínio do Workspace da agência (só contas dele entram)
+
+Sem alguma dessas variáveis, ninguém entra e a tela de login diz que o login não está configurado (falha fechado; não existe modo sem login nem usuário padrão).
+
+O que o login cobre: a página `/` redireciona para `/login` sem sessão válida; cada Server Action de `src/app/actions.ts` verifica a sessão no próprio corpo antes de gravar; a sessão (token aleatório no cookie HttpOnly, só o hash no Postgres, validade fixa de 7 dias) é conferida no banco a cada uso; o claim `hd` do ID token é comparado exatamente com `GOOGLE_ALLOWED_DOMAIN`. O que ele não cobre: `GET /api/health` é público de propósito; worker, seed, migrações e scripts falam com o banco direto, sem sessão; não há papéis nem permissões — qualquer conta do Workspace entra com acesso total — e "Minhas Tarefas" continua mostrando tudo, sem filtro por responsável.
+
+No desligamento de uma pessoa, siga estes passos — sem a revogação, a sessão continua valendo até vencer (7 dias):
+
+1. Suspenda a conta no Google Workspace e confirme que a suspensão está valendo.
+2. Apague as sessões dela no Inout:
+
+```bash
+pnpm auth:revoke <google_sub_ou_email>
+```
+
+3. Espere um minuto e rode o mesmo comando de novo.
+4. O procedimento só termina quando uma execução bem-sucedida informar zero sessões apagadas (`revoked 0 session(s)`); se informar mais que zero, repita o passo 3; se o comando falhar (sai com erro, por exemplo `auth:revoke failed`), corrija a causa e repita o passo 3.
+
+Depois da suspensão o Google não aprova login novo, então só um login já aprovado e ainda em andamento pode criar sessão depois da primeira revogação, e a repetição o alcança.
+
+Com o banco do Compose de pé (`docker compose up -d db`), o mesmo comando no host alcança o banco pela porta mapeada. O comando apaga só as sessões (`sessions`); o cadastro em `users` e tudo que a pessoa criou (clientes, tarefas, subtarefas e o responsável das tarefas) ficam no banco. O e-mail ignora maiúsculas e minúsculas e, se pertencer a mais de uma conta, revoga as sessões de todas e diz quantas encontrou.
+
+Na imagem de produção (sem tsx nem fonte), o CLI vai empacotado junto com a migração e roda dentro do contêiner pelo serviço `migrate`, que já leva as variáveis do banco:
+
+```bash
+docker compose run --rm migrate node dist/auth/revoke-cli.js <google_sub_ou_email>
+```
 
 ## Banco e migrações
 
@@ -67,7 +103,7 @@ src/data      camada de dados: clientes, tarefas e subtarefas, com validação e
 src/worker    worker em Node
 src/db        cliente, esquema, migração e seed do banco, compartilhado pela web e pelo worker
 drizzle/      migrações geradas pelo drizzle-kit
-scripts/      build do worker e da migração (esbuild)
+scripts/      build do worker, da migração e do auth:revoke (esbuild)
 test/         testes (Vitest); os de integração usam o Postgres e apagam o que criam
 ```
 

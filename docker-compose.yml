@@ -43,7 +43,13 @@ services:
       context: .
       target: web
     restart: unless-stopped
-    environment: *database
+    environment:
+      <<: *database
+      # Login com Google; sem elas a web sobe mas ninguém entra (falha fechado)
+      APP_URL: ${APP_URL}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
+      GOOGLE_ALLOWED_DOMAIN: ${GOOGLE_ALLOWED_DOMAIN}
     ports:
       # Só o host alcança a web de propósito: sem login, ela só pode ser publicada atrás de VPN ou de
       # proxy reverso com autenticação — TLS sozinho deixaria qualquer visitante ler e alterar os dados

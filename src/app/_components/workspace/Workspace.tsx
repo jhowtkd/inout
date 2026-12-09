@@ -13,6 +13,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { useToast } from "@astryxdesign/core/Toast";
 import { workspaceFilterQuery, type WorkspaceFilter } from "@/app/workspace-filter";
+import type { AuthUser } from "@/auth/users";
 import type { Client, ClientSummary, CompanionSummary, TaskWithDetails } from "@/data/types";
 import { AppSideNav, type NavView } from "./AppSideNav";
 import { ClientActions } from "./ClientActions";
@@ -40,11 +41,13 @@ type ClientDialog = { mode: "create" } | { mode: "edit"; client: Client } | null
  * the page. This component only arranges the regions and keeps view state.
  */
 export function Workspace({
+  user,
   clients,
   tasks,
   summary,
   filter,
 }: {
+  user: AuthUser;
   clients: ClientSummary[];
   tasks: TaskWithDetails[];
   summary: CompanionSummary;
@@ -140,6 +143,7 @@ export function Workspace({
       mobileNav={{ breakpoint: "md" }}
       sideNav={
         <AppSideNav
+          user={user}
           clients={clients}
           openTaskCount={openTaskCount}
           alertCount={AGENT_ALERT_COUNT}

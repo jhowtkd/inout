@@ -1,0 +1,168 @@
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { inArray, like } from "drizzle-orm";
+import { refresh } from "next/cache";
+import * as actions from "@/app/actions";
+import type { ActionResult } from "@/app/action-result";
+import { UNAUTHENTICATED_MESSAGE, findSessionByToken } from "@/auth/session";
+import { closeSharedDb, getDb } from "@/db/client";
+import { clients, sessions, subtasks, tasks, users } from "@/db/schema";
+import { createClient } from "@/data";
+import { createFixtures, stubTestAuthEnv } from "./fixtures";
+
+vi.mock("next/cache", () => ({ refresh: vi.fn() }));
+
+// Same session cookie jar as the other action tests: the token each scenario chooses
+const cookieJar = vi.hoisted(() => ({ sessionToken: undefined as string | undefined }));
+vi.mock("next/headers", () => ({
+  cookies: async () => {
+    const { getAuthConfig } = await import("@/auth/config");
+    const sessionCookieName = getAuthConfig()?.sessionCookieName;
+    return {
+      get: (name: string) =>
+        name === sessionCookieName && cookieJar.sessionToken
+          ? { name, value: cookieJar.sessionToken }
+          : undefined,
+      set: () => undefined,
+      delete: () => undefined,
+    };
+  },
+}));
+
+const fx = createFixtures();
+
+beforeEach(() => {
+  stubTestAuthEnv();
+  vi.mocked(refresh).mockClear();
+});
+afterEach(async () => {
+  await fx.cleanup();
+  cookieJar.sessionToken = undefined;
+  vi.unstubAllEnvs();
+});
+afterAll(() => closeSharedDb());
+
+type AnyAction = (first?: unknown, second?: unknown) => Promise<ActionResult<unknown>>;
+
+function exportedActions(): Array<[string, AnyAction]> {
+  return Object.entries(actions)
+    .filter((entry) => typeof entry[1] === "function")
+    .map(([name, action]) => [name, action as AnyAction]);
+}
+
+// Scoped to this run's prefix: test files run in parallel against the same database, so global counts race
+async function tableCounts() {
+  const { db } = getDb();
+  const clientRows = await db.select({ id: clients.id }).from(clients).where(like(clients.slug, `${fx.run}-%`));
+  const userRows = await db.select({ id: users.id }).from(users).where(like(users.email, `${fx.run}-%`));
+  const clientIds = clientRows.map((row) => row.id);
+  const userIds = userRows.map((row) => row.id);
+  const taskRows =
+    clientIds.length === 0
+      ? []
+      : await db.select({ id: tasks.id }).from(tasks).where(inArray(tasks.clientId, clientIds));
+  const taskIds = taskRows.map((row) => row.id);
+  const subtaskRows =
+    taskIds.length === 0
+      ? []
+      : await db.select({ id: subtasks.id }).from(subtasks).where(inArray(subtasks.taskId, taskIds));
+  const sessionRows =
+    userIds.length === 0
+      ? []
+      : await db.select({ id: sessions.id }).from(sessions).where(inArray(sessions.userId, userIds));
+  return {
+    clients: clientRows.length,
+    tasks: taskRows.length,
+    subtasks: subtaskRows.length,
+    users: userRows.length,
+    sessions: sessionRows.length,
+  };
+}
+
+describe("server actions without a session", () => {
+  it("knows every action it is about to cover", () => {
+    const names = exportedActions().map(([name]) => name);
+    expect(names.length).toBeGreaterThan(0);
+    for (const expected of [
+      "createClientAction",
+      "updateClientAction",
+      "setClientArchivedAction",
+      "deleteClientAction",
+      "createTaskAction",
+      "updateTaskAction",
+      "setTaskStatusAction",
+      "setTaskPriorityAction",
+      "deleteTaskAction",
+      "createSubtaskAction",
+      "updateSubtaskAction",
+      "deleteSubtaskAction",
+      "logoutAction",
+    ]) {
+      expect(names).toContain(expected);
+    }
+  });
+
+  it("rejects every exported action without writing anything", async () => {
+    const before = await tableCounts();
+    for (const [name, action] of exportedActions()) {
+      // Invalid arguments on purpose: the session check runs before any validation or data access, so an
+      // action that forgot it answers with a validation error (or writes) instead of unauthenticated
+      const result = await action(undefined, undefined);
+      expect(result, name).toEqual({ ok: false, error: UNAUTHENTICATED_MESSAGE, fieldErrors: {} });
+    }
+    expect(await tableCounts()).toEqual(before);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("rejects every exported action with a tampered token too", async () => {
+    const user = await fx.createUser();
+    const token = await fx.createSession(user.id);
+    cookieJar.sessionToken = `${token.slice(0, -2)}${token.endsWith("AA") ? "BB" : "AA"}`;
+    const before = await tableCounts();
+    for (const [name, action] of exportedActions()) {
+      const result = await action(undefined, undefined);
+      expect(result, name).toEqual({ ok: false, error: UNAUTHENTICATED_MESSAGE, fieldErrors: {} });
+    }
+    expect(await tableCounts()).toEqual(before);
+  });
+
+  it("rejects every exported action when sign-in is not configured, even with a valid token", async () => {
+    const user = await fx.createUser();
+    cookieJar.sessionToken = await fx.createSession(user.id);
+    // Blanked explicitly so a developer .env with real configuration cannot mask the fail-closed behavior
+    vi.unstubAllEnvs();
+    for (const name of ["APP_URL", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_ALLOWED_DOMAIN"]) {
+      vi.stubEnv(name, "");
+    }
+    const before = await tableCounts();
+    for (const [name, action] of exportedActions()) {
+      const result = await action(undefined, undefined);
+      expect(result, name).toEqual({ ok: false, error: UNAUTHENTICATED_MESSAGE, fieldErrors: {} });
+    }
+    expect(await tableCounts()).toEqual(before);
+  });
+});
+
+describe("server actions with a session", () => {
+  it("signs out by deleting the session", async () => {
+    const user = await fx.createUser();
+    const token = await fx.createSession(user.id);
+    cookieJar.sessionToken = token;
+    await expect(actions.logoutAction()).resolves.toEqual({ ok: true, data: null });
+    expect(await findSessionByToken(token)).toBeNull();
+  });
+
+  it("creates tasks assigned to the authenticated user, ignoring a forged assignee", async () => {
+    const author = await fx.createUser();
+    const other = await fx.createUser();
+    cookieJar.sessionToken = await fx.createSession(author.id);
+    const client = await createClient({ name: fx.name(), slug: fx.slug() });
+
+    const created = await actions.createTaskAction({ clientId: client.id, title: "Tarefa autenticada" });
+    if (!created.ok) throw new Error(`expected ok, got ${JSON.stringify(created)}`);
+    expect(created.data.assigneeId).toBe(author.id);
+
+    const forged = await actions.createTaskAction({ clientId: client.id, title: "Forjada", assigneeId: other.id });
+    if (!forged.ok) throw new Error(`expected ok, got ${JSON.stringify(forged)}`);
+    expect(forged.data.assigneeId).toBe(author.id);
+  });
+});

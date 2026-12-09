@@ -151,21 +151,23 @@ export function Workspace({
 
   const companion = <CompanionPanel summary={summary} today={today} />;
 
-  const taskArea =
-    clients.length === 0 ? (
-      <NoClientsState onCreateClient={() => setClientDialog({ mode: "create" })} />
-    ) : (
-      <VStack gap={5} paddingBlockEnd={6}>
-        <QuickCreateBar clients={clients} selectedClient={selectedClient} pageClientSlug={pageClientSlug} />
-        {tasks.length > 0 ? (
-          <TaskGroups tasks={tasks} clients={clients} today={today} />
-        ) : hasNarrowingFilter ? (
-          <NoResultsState onClear={showAllTasks} />
-        ) : (
-          <NoTasksState />
-        )}
-      </VStack>
-    );
+  // The bar stays mounted even with no active client: unmounting it would drop the typed title when the
+  // last client is archived elsewhere. With an empty list it has no destination, so it blocks the send
+  // until a client exists and is picked for the draft.
+  const taskArea = (
+    <VStack gap={5} paddingBlockEnd={6}>
+      <QuickCreateBar clients={clients} selectedClient={selectedClient} pageClientSlug={pageClientSlug} />
+      {clients.length === 0 ? (
+        <NoClientsState onCreateClient={() => setClientDialog({ mode: "create" })} />
+      ) : tasks.length > 0 ? (
+        <TaskGroups tasks={tasks} clients={clients} today={today} />
+      ) : hasNarrowingFilter ? (
+        <NoResultsState onClear={showAllTasks} />
+      ) : (
+        <NoTasksState />
+      )}
+    </VStack>
+  );
 
   return (
     <AppShell

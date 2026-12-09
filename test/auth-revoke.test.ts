@@ -220,4 +220,30 @@ describe("auth:revoke command", () => {
       expect(await findSessionByToken(otherToken)).not.toBeNull();
     },
   );
+
+  it(
+    "prints a fixed message when the database refuses the delete",
+    { timeout: 30_000 },
+    async () => {
+      const user = await fx.createUser();
+      const googleSub = `somente-leitura-${fx.run}`;
+      await setGoogleSub(user.id, googleSub);
+      const token = await fx.createSession(user.id);
+
+      // Read-only connection: the account lookup succeeds and the session delete fails
+      const child = runRevokeCli([googleSub], { PGOPTIONS: "-c default_transaction_read_only=on" });
+
+      expect(child.status).toBe(1);
+      expect(child.stdout).toBe("");
+      expect(child.stderr).toContain(
+        "auth:revoke failed: could not revoke sessions; check the database connection and write permission",
+      );
+      expect(child.stderr).not.toContain("delete from");
+      expect(child.stderr).not.toContain("DELETE");
+      expect(child.stderr).not.toContain("params:");
+      expect(child.stderr).not.toContain(user.id);
+      expect(await sessionCountFor([user.id])).toBe(1);
+      expect(await findSessionByToken(token)).not.toBeNull();
+    },
+  );
 });

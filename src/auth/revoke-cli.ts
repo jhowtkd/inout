@@ -25,8 +25,8 @@ try {
     const kind = isEmailIdentifier(identifier) ? "e-mail" : "google_sub";
     console.log(`revoked ${sessionsDeleted} session(s) for ${usersFound} account(s) with ${kind} ${identifier}`);
   }
-} catch (error) {
-  console.error("auth:revoke failed:", error instanceof Error ? error.message : error);
+} catch {
+  console.error("auth:revoke failed: could not revoke sessions; check the database connection and write permission");
   exitCode = 1;
 } finally {
   await closeSharedDb();

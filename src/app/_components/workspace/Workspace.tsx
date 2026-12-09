@@ -150,7 +150,7 @@ export function Workspace({
       <NoClientsState onCreateClient={() => setClientDialog({ mode: "create" })} />
     ) : (
       <VStack gap={5} paddingBlockEnd={6}>
-        <QuickCreateBar clients={clients} selectedClient={selectedClient} />
+        <QuickCreateBar clients={clients} selectedClient={selectedClient} pageClientSlug={filter.clientSlug} />
         {tasks.length > 0 ? (
           <TaskGroups tasks={tasks} clients={clients} today={today} />
         ) : hasNarrowingFilter ? (

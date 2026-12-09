@@ -21,9 +21,12 @@ import { useActionFeedback } from "./useActionFeedback";
 export function QuickCreateBar({
   clients,
   selectedClient,
+  pageClientSlug,
 }: {
   clients: ClientSummary[];
   selectedClient: ClientSummary | null;
+  /** The client slug in the page filter, even when that client is no longer listed. */
+  pageClientSlug: string | null;
 }) {
   const runAction = useActionFeedback();
   const showToast = useToast();
@@ -37,10 +40,24 @@ export function QuickCreateBar({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [isSaving, setIsSaving] = useState(false);
 
-  // A choice or an initial client that disappeared from the list leaves the selection blank and blocks
-  // creation until the person picks another client; the typed title stays so nothing they wrote is lost
+  // The page still names a client the list no longer has (archived elsewhere): the draft loses its destination
+  const pageClientMissing = pageClientSlug !== null && selectedClient === null;
+  const [wasPageClientMissing, setWasPageClientMissing] = useState(pageClientMissing);
+  if (pageClientMissing !== wasPageClientMissing) {
+    setWasPageClientMissing(pageClientMissing);
+    if (pageClientMissing) {
+      // Forget any previous choice so neither it nor the initial client silently takes the draft; the typed
+      // title stays, and a choice made after this point is honored as the explicit pick it is
+      setChosenClientId(null);
+      setHasChosen(false);
+    }
+  }
+
+  // A target that disappeared from the list leaves the selection blank and blocks creation until the person
+  // picks a client; the typed title stays so nothing they wrote is lost
   const clientId = resolveQuickCreateClient({
     pageClientId: selectedClient?.id ?? null,
+    pageClientMissing,
     chosenClientId,
     initialClientId,
     availableClientIds: clients.map((client) => client.id),
@@ -116,7 +133,14 @@ export function QuickCreateBar({
           }}
           width={130}
         />
-        <Button size="md" variant="primary" label="Adicionar" isLoading={isSaving} onClick={create} />
+        <Button
+          size="md"
+          variant="primary"
+          label="Adicionar"
+          isLoading={isSaving}
+          isDisabled={!clientId}
+          onClick={create}
+        />
       </HStack>
     </Card>
   );

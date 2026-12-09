@@ -50,11 +50,19 @@ Sem alguma dessas variáveis, ninguém entra e a tela de login diz que o login n
 
 O que o login cobre: a página `/` redireciona para `/login` sem sessão válida; cada Server Action de `src/app/actions.ts` verifica a sessão no próprio corpo antes de gravar; a sessão (token aleatório no cookie HttpOnly, só o hash no Postgres, validade fixa de 7 dias) é conferida no banco a cada uso; o claim `hd` do ID token é comparado exatamente com `GOOGLE_ALLOWED_DOMAIN`. O que ele não cobre: `GET /api/health` é público de propósito; worker, seed, migrações e scripts falam com o banco direto, sem sessão; não há papéis nem permissões — qualquer conta do Workspace entra com acesso total — e "Minhas Tarefas" continua mostrando tudo, sem filtro por responsável.
 
-No desligamento de uma pessoa, suspenda a conta no Workspace e apague as sessões dela no Inout — sem esse passo, a sessão continua valendo até vencer (7 dias):
+No desligamento de uma pessoa, siga estes passos — sem a revogação, a sessão continua valendo até vencer (7 dias):
+
+1. Suspenda a conta no Google Workspace e confirme que a suspensão está valendo.
+2. Apague as sessões dela no Inout:
 
 ```bash
 pnpm auth:revoke <google_sub_ou_email>
 ```
+
+3. Espere um minuto e rode o mesmo comando de novo.
+4. Confira que a segunda execução informa zero sessões apagadas (`revoked 0 session(s)`); se informar mais que zero, repita o passo 3.
+
+Depois da suspensão o Google não aprova login novo, então só um login já aprovado e ainda em andamento pode criar sessão depois da primeira revogação, e a repetição o alcança.
 
 Com o banco do Compose de pé (`docker compose up -d db`), o mesmo comando no host alcança o banco pela porta mapeada. O comando apaga só as sessões (`sessions`); o cadastro em `users` e tudo que a pessoa criou (clientes, tarefas, subtarefas e o responsável das tarefas) ficam no banco. O e-mail ignora maiúsculas e minúsculas e, se pertencer a mais de uma conta, revoga as sessões de todas e diz quantas encontrou.
 

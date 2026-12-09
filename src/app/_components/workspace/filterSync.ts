@@ -3,7 +3,7 @@
 // newest request, or a late response overwrites it and the view ends on a stale filter. Only a URL change that
 // matches no request (browser back/forward) adopts the URL.
 
-import type { WorkspaceFilter } from "@/app/workspace-filter";
+import { normalizeSearch, type WorkspaceFilter } from "@/app/workspace-filter";
 
 export interface FilterSyncState {
   /** The last filter from the URL this component accounted for. */
@@ -49,7 +49,7 @@ export function filterClickNavigation(
   patch: Partial<WorkspaceFilter>,
   searchText: string,
 ): WorkspaceFilter {
-  return { ...base, ...patch, search: searchText.trim() };
+  return { ...base, ...patch, search: normalizeSearch(searchText) };
 }
 
 export interface FilterClickRequest {

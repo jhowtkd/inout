@@ -263,6 +263,22 @@ describe("quickCreateReducer", () => {
     expect(destination(state)).toBe(LOJA);
   });
 
+  it("a draft lost to an empty list stays lost when a new client arrives, until an explicit pick", () => {
+    let state = start([LOJA], LOJA);
+    state = typeTitle(state, "tarefa da loja");
+    // The last active client is archived: the list arrives empty and the draft loses its destination.
+    state = syncAddress(state, [], "loja");
+    expect(state.kind).toBe("lost");
+    expect(destination(state)).toBeNull();
+    // Registering a new client does not take the draft over: even landing on its page, the destination
+    // stays empty until the person picks it for this draft.
+    state = sync(state, [PADARIA], PADARIA);
+    expect(state.kind).toBe("lost");
+    expect(destination(state)).toBeNull();
+    state = choose(state, PADARIA);
+    expect(destination(state)).toBe(PADARIA);
+  });
+
   it("an explicit pick after a loss that later disappears returns to lost, repeatedly", () => {
     let state = start([LOJA, CLINICA, PADARIA], LOJA);
     state = typeTitle(state, "tarefa");

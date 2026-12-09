@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  customType,
   index,
   integer,
   pgEnum,
@@ -22,6 +23,35 @@ export const clientHealthStatus = pgEnum("client_health_status", CLIENT_HEALTH_S
 export const taskStatus = pgEnum("task_status", TASK_STATUSES);
 export const taskPriority = pgEnum("task_priority", TASK_PRIORITIES);
 export const subtaskSource = pgEnum("subtask_source", SUBTASK_SOURCES);
+
+/**
+ * A timestamptz read back exactly, including years below 0100. Drizzle hands this column the raw text
+ * from Postgres ("0099-12-01 12:00:00+00"), and the plain timestamp mapping would run `new Date` on that
+ * text, which reads year 0099 as 1999. Turning the text into ISO first keeps the four-digit year, so the
+ * deadline written is the deadline returned. Only the user-entered deadline needs this: every other
+ * timestamp is generated now, far above year 0100.
+ */
+export function dateFromDbText(value: string): Date {
+  const trimmed = value.trim();
+  // Postgres can write the offset with seconds (historical zones, e.g. "-03:06:28"). JavaScript
+  // accepts only HH:MM, so those seconds are captured here and applied after parsing instead of
+  // being dropped: dropping them would shift the instant by that many seconds.
+  const offset = trimmed.match(/([+-])\d{2}(?::\d{2}(?::(\d{2}))?)?$/);
+  const offsetSeconds = offset?.[2] === undefined ? 0 : Number(offset[2]) * (offset?.[1] === "-" ? -1 : 1);
+  const iso = trimmed
+    .replace(" ", "T")
+    .replace(/([+-]\d{2})$/, "$1:00")
+    .replace(/([+-]\d{2}):(\d{2}):(\d{2})$/, "$1:$2");
+  const parsed = new Date(iso);
+  if (offsetSeconds === 0 || Number.isNaN(parsed.getTime())) return parsed;
+  return new Date(parsed.getTime() - offsetSeconds * 1000);
+}
+
+const exactTimestamptz = customType<{ data: Date; driverData: string }>({
+  dataType: () => "timestamp with time zone",
+  toDriver: (value) => value.toISOString(),
+  fromDriver: (value) => dateFromDbText(value),
+});
 
 const createdAt = () => timestamp("created_at", { withTimezone: true }).defaultNow().notNull();
 const updatedAt = () =>
@@ -91,7 +121,7 @@ export const tasks = pgTable(
     description: text("description"),
     status: taskStatus("status").notNull().default("todo"),
     priority: taskPriority("priority").notNull().default("normal"),
-    dueAt: timestamp("due_at", { withTimezone: true }),
+    dueAt: exactTimestamptz("due_at"),
     position: integer("position").notNull().default(0),
     createdAt: createdAt(),
     updatedAt: updatedAt(),

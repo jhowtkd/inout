@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { parseWorkspaceFilter, workspaceFilterQuery, type WorkspaceFilter } from "@/app/workspace-filter";
+import {
+  normalizeSearch,
+  parseWorkspaceFilter,
+  workspaceFilterQuery,
+  type WorkspaceFilter,
+} from "@/app/workspace-filter";
 
 const EMPTY: WorkspaceFilter = { clientSlug: null, status: null, search: "" };
 
@@ -45,6 +50,33 @@ describe("parseWorkspaceFilter", () => {
 
   it("caps the search at 200 characters", () => {
     expect(parseWorkspaceFilter({ busca: "a".repeat(300) }).search).toHaveLength(200);
+  });
+
+  it("drops a lone surrogate half when the 200 cap cuts an emoji in two", () => {
+    // 🎯 is two UTF-16 code units: 199 letters + the emoji needs 201, so the cap would keep only half.
+    const typed = `${"a".repeat(199)}🎯`;
+    expect(typed).toHaveLength(201);
+    expect(normalizeSearch(typed)).toBe("a".repeat(199));
+    expect(normalizeSearch(typed)).toHaveLength(199);
+    // No replacement character appears, and the result survives the URL round-trip unchanged, so a
+    // late landing still matches the search recorded as submitted.
+    const parsed = parseWorkspaceFilter({ busca: typed });
+    expect(parsed.search).toBe("a".repeat(199));
+    expect(parsed.search).not.toContain("�");
+    expect(fromQuery(workspaceFilterQuery(parsed).slice(1))).toEqual(parsed);
+    expect(normalizeSearch(normalizeSearch(typed))).toBe("a".repeat(199));
+    // An emoji that fits whole inside the cap is kept.
+    expect(normalizeSearch(`${"a".repeat(198)}🎯`)).toBe(`${"a".repeat(198)}🎯`);
+  });
+
+  it("applies the single shared normalization: trim, then the 200 cap", () => {
+    expect(normalizeSearch("  saldo  ")).toBe("saldo");
+    expect(normalizeSearch("a".repeat(201))).toHaveLength(200);
+    // The cap can land right after a space; the result is trimmed again so it stays stable when applied twice
+    expect(normalizeSearch(`${"a".repeat(199)} fim longo`)).toBe("a".repeat(199));
+    expect(normalizeSearch(normalizeSearch(`${"a".repeat(199)} fim longo`))).toBe("a".repeat(199));
+    // The address parser applies exactly that text, character for character
+    expect(parseWorkspaceFilter({ busca: `  ${"a".repeat(201)}  ` }).search).toBe(normalizeSearch("a".repeat(201)));
   });
 });
 

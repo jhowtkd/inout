@@ -108,6 +108,9 @@ describe("createTask", () => {
     ["a nonexistent calendar day", { dueAt: "2027-02-29T12:00:00.000Z" }, "dueAt"],
     ["a nonexistent calendar day with an offset", { dueAt: "2027-02-29T10:00:00-03:00" }, "dueAt"],
     ["a nonexistent calendar day in year 0099", { dueAt: "0099-02-29T12:00:00.000Z" }, "dueAt"],
+    ["a due date in year 0000", { dueAt: "0000-12-01T12:00:00.000Z" }, "dueAt"],
+    ["a leap day in year 0000", { dueAt: "0000-02-29T12:00:00.000Z" }, "dueAt"],
+    ["a due date whose offset lands it in year 0000", { dueAt: "0001-01-01T00:00:00+01:00" }, "dueAt"],
     ["an unknown key", { code: "IN-1" }, "code"],
     ["a malformed assignee id", { assigneeId: "eu" }, "assigneeId"],
   ])("rejects %s with a field error", async (_case, override, field) => {
@@ -125,22 +128,33 @@ describe("createTask", () => {
     ).resolves.toMatchObject({ dueAt: new Date("2028-02-29T12:00:00.000Z") });
   });
 
-  it("accepts a year below 0100 as text the same as a Date object", async () => {
-    // Date.UTC shifts years 0-99 to 1900-1999, so the check compares the day as text instead
+  it("accepts a year below 0100 and returns the exact date, on creation and on a fresh read", async () => {
+    // Date.UTC shifts years 0-99 to 1900-1999, so the check compares the day as text instead; the deadline
+    // column turns the database text into ISO before constructing the Date, for the same reason.
     const client = await newClient();
+    const exact = new Date("0099-12-01T12:00:00.000Z");
     const fromText = await createTask({ clientId: client.id, title: "Texto 0099", dueAt: "0099-12-01T12:00:00.000Z" });
     const fromObject = await createTask({
       clientId: client.id,
       title: "Objeto 0099",
       dueAt: new Date("0099-12-01T12:00:00.000Z"),
     });
-    // Both reach the database and come back the same way; the pg driver reads years below 0100 shifted to
-    // 19xx either way, so the stored day is read back as text
-    expect(fromText.dueAt).toEqual(fromObject.dueAt);
+    expect(fromText.dueAt).toEqual(exact);
+    expect(fromObject.dueAt).toEqual(exact);
+    const reread = await getTask(fromText.id);
+    expect(reread.dueAt).toEqual(exact);
+    // The stored day agrees, read back as text straight from the database
     const stored = await getDb().db.execute(
       sql`SELECT to_char(due_at, 'YYYY-MM-DD') AS day FROM tasks WHERE id = ${fromText.id}`,
     );
     expect(stored.rows[0].day).toBe("0099-12-01");
+  });
+
+  it("rejects a due date in year 0000 as a Date object, in the due date field", async () => {
+    const client = await newClient();
+    await expect(
+      createTask({ clientId: client.id, title: "Ano zero", dueAt: new Date("0000-12-01T12:00:00.000Z") }),
+    ).rejects.toMatchObject({ code: "invalid_input", fieldErrors: { dueAt: expect.any(String) } });
   });
 
   it("rejects a non-object input", async () => {

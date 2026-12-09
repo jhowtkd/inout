@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { msUntilNextMidnight, todayKey } from "@/app/_components/workspace/dates";
+import { dueLabel, msUntilNextMidnight, toDayKey, todayKey } from "@/app/_components/workspace/dates";
 
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -22,6 +22,20 @@ describe("msUntilNextMidnight", () => {
   it("is a full day at the midnight instant itself", () => {
     // 00:00:00.000 in São Paulo
     expect(msUntilNextMidnight(new Date("2027-01-15T03:00:00.000Z"))).toBe(24 * HOUR_MS);
+  });
+});
+
+describe("toDayKey", () => {
+  it("pads the year to four digits, so a deadline in 0099 still reads as overdue", () => {
+    const due = new Date("0099-12-01T12:00:00.000Z");
+    expect(toDayKey(due)).toBe("0099-12-01");
+    // As text, "0099-12-01" sorts before today, so the row keeps saying the deadline passed.
+    expect(dueLabel(due, "2026-12-09")).toBe("Atrasada · 1 de dez.");
+    expect(dueLabel(due, "0099-12-01")).toBe("Hoje");
+  });
+
+  it("keeps modern years unchanged", () => {
+    expect(toDayKey(new Date("2027-01-15T15:00:00.000Z"))).toBe("2027-01-15");
   });
 });
 

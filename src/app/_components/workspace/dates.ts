@@ -24,7 +24,11 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** The calendar day of an instant in the app time zone, as "YYYY-MM-DD" (comparable as text). */
 export function toDayKey(date: Date): string {
-  return dayKeyFormat.format(date);
+  const parts = dayKeyFormat.formatToParts(date);
+  const value = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+  // Intl prints years below 1000 without leading zeros ("99-12-01"), which would sort after "2026-…"
+  // as text and hide that the deadline already passed; pad to four digits so text order is date order.
+  return `${value("year").padStart(4, "0")}-${value("month")}-${value("day")}`;
 }
 
 export function todayKey(now: Date = new Date()): string {

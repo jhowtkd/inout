@@ -60,7 +60,7 @@ pnpm auth:revoke <google_sub_ou_email>
 ```
 
 3. Espere um minuto e rode o mesmo comando de novo.
-4. Confira que a segunda execução informa zero sessões apagadas (`revoked 0 session(s)`); se informar mais que zero, repita o passo 3.
+4. O procedimento só termina quando uma execução bem-sucedida informar zero sessões apagadas (`revoked 0 session(s)`); se informar mais que zero, repita o passo 3; se o comando falhar (sai com erro, por exemplo `auth:revoke failed`), corrija a causa e repita o passo 3.
 
 Depois da suspensão o Google não aprova login novo, então só um login já aprovado e ainda em andamento pode criar sessão depois da primeira revogação, e a repetição o alcança.
 

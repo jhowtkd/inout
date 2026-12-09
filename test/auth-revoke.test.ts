@@ -235,13 +235,9 @@ describe("auth:revoke command", () => {
 
       expect(child.status).toBe(1);
       expect(child.stdout).toBe("");
-      expect(child.stderr).toContain(
+      expect(child.stderr.trim()).toBe(
         "auth:revoke failed: could not revoke sessions; check the database connection and write permission",
       );
-      expect(child.stderr).not.toContain("delete from");
-      expect(child.stderr).not.toContain("DELETE");
-      expect(child.stderr).not.toContain("params:");
-      expect(child.stderr).not.toContain(user.id);
       expect(await sessionCountFor([user.id])).toBe(1);
       expect(await findSessionByToken(token)).not.toBeNull();
     },

@@ -11,7 +11,7 @@ import { createTaskAction } from "@/app/actions";
 import type { ClientSummary, TaskPriority } from "@/data/types";
 import { PRIORITY_OPTIONS, isTaskPriority } from "./labels";
 import { errorStatus, withoutError } from "./fieldErrors";
-import { hiddenClientErrorNotice, resolveQuickCreateClient } from "./quickCreateClient";
+import { hiddenClientErrorNotice, nextDestinationLost, resolveQuickCreateClient } from "./quickCreateClient";
 import { useActionFeedback } from "./useActionFeedback";
 
 /**
@@ -25,7 +25,7 @@ export function QuickCreateBar({
 }: {
   clients: ClientSummary[];
   selectedClient: ClientSummary | null;
-  /** The client slug in the page filter, even when that client is no longer listed. */
+  /** The client slug from the address, even when that client is no longer listed. */
   pageClientSlug: string | null;
 }) {
   const runAction = useActionFeedback();
@@ -40,24 +40,24 @@ export function QuickCreateBar({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [isSaving, setIsSaving] = useState(false);
 
-  // The page still names a client the list no longer has (archived elsewhere): the draft loses its destination
+  // The address still names a client the list no longer has (archived elsewhere): the draft loses its
+  // destination, and clearing the filter does not give it back
   const pageClientMissing = pageClientSlug !== null && selectedClient === null;
-  const [wasPageClientMissing, setWasPageClientMissing] = useState(pageClientMissing);
-  if (pageClientMissing !== wasPageClientMissing) {
-    setWasPageClientMissing(pageClientMissing);
-    if (pageClientMissing) {
-      // Forget any previous choice so neither it nor the initial client silently takes the draft; the typed
-      // title stays, and a choice made after this point is honored as the explicit pick it is
-      setChosenClientId(null);
-      setHasChosen(false);
-    }
+  const [destinationLost, setDestinationLost] = useState(pageClientMissing);
+  const nextLost = nextDestinationLost(destinationLost, pageClientMissing);
+  if (nextLost !== destinationLost) {
+    setDestinationLost(nextLost);
+    // Forget any previous choice so neither it nor the initial client silently takes the draft; the typed
+    // title stays, and a choice made after this point is honored as the explicit pick it is
+    setChosenClientId(null);
+    setHasChosen(false);
   }
 
   // A target that disappeared from the list leaves the selection blank and blocks creation until the person
   // picks a client; the typed title stays so nothing they wrote is lost
   const clientId = resolveQuickCreateClient({
     pageClientId: selectedClient?.id ?? null,
-    pageClientMissing,
+    destinationLost,
     chosenClientId,
     initialClientId,
     availableClientIds: clients.map((client) => client.id),

@@ -1,0 +1,47 @@
+import { getCompanionSummary, listClients, listTasks } from "@/data";
+import type { ClientSummary, CompanionSummary, TaskWithDetails } from "@/data/types";
+import { parseWorkspaceFilter, type WorkspaceFilter } from "./workspace-filter";
+
+/** The props the home page hands to the workspace, built from the address and the database. */
+export interface WorkspaceProps {
+  clients: ClientSummary[];
+  tasks: TaskWithDetails[];
+  summary: CompanionSummary;
+  /** The effective filter: the client slug is kept only when that client is still listed. */
+  filter: WorkspaceFilter;
+  /** The client slug from the address, before the lookup erases it when the client left the list. */
+  pageClientSlug: string | null;
+}
+
+/**
+ * Builds the workspace props for an address. When the address names a client that is no longer listed
+ * (archived elsewhere), the task list keeps showing the unfiltered view, but the requested slug still travels
+ * separately so the quick create bar knows the draft lost its destination instead of falling back to another
+ * client.
+ */
+export async function getWorkspaceProps(
+  searchParams: Record<string, string | string[] | undefined>,
+): Promise<WorkspaceProps> {
+  const filter = parseWorkspaceFilter(searchParams);
+
+  const clients = await listClients();
+  const selectedClient = filter.clientSlug ? (clients.find((client) => client.slug === filter.clientSlug) ?? null) : null;
+
+  const [tasks, summary] = await Promise.all([
+    listTasks({
+      ...(selectedClient ? { clientId: selectedClient.id } : {}),
+      ...(filter.status ? { status: filter.status } : {}),
+      ...(filter.search ? { search: filter.search } : {}),
+    }),
+    // Only the open count and the first deadline warnings: the open tasks themselves stay on the server
+    getCompanionSummary(),
+  ]);
+
+  return {
+    clients,
+    tasks,
+    summary,
+    filter: { ...filter, clientSlug: selectedClient?.slug ?? null },
+    pageClientSlug: filter.clientSlug,
+  };
+}

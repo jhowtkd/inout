@@ -52,11 +52,14 @@ export function Workspace({
   tasks,
   summary,
   filter,
+  pageClientSlug,
 }: {
   clients: ClientSummary[];
   tasks: TaskWithDetails[];
   summary: CompanionSummary;
   filter: WorkspaceFilter;
+  /** The client slug from the address, even when that client is no longer listed. */
+  pageClientSlug: string | null;
 }) {
   const router = useRouter();
   const showToast = useToast();
@@ -150,7 +153,7 @@ export function Workspace({
       <NoClientsState onCreateClient={() => setClientDialog({ mode: "create" })} />
     ) : (
       <VStack gap={5} paddingBlockEnd={6}>
-        <QuickCreateBar clients={clients} selectedClient={selectedClient} pageClientSlug={filter.clientSlug} />
+        <QuickCreateBar clients={clients} selectedClient={selectedClient} pageClientSlug={pageClientSlug} />
         {tasks.length > 0 ? (
           <TaskGroups tasks={tasks} clients={clients} today={today} />
         ) : hasNarrowingFilter ? (

@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { eq, inArray } from "drizzle-orm";
 import { findSessionByToken, getCurrentSession } from "@/auth/session";
@@ -41,6 +42,16 @@ async function sessionCountFor(userIds: string[]): Promise<number> {
   if (userIds.length === 0) return 0;
   const rows = await getDb().db.select({ id: sessions.id }).from(sessions).where(inArray(sessions.userId, userIds));
   return rows.length;
+}
+
+// Runs the real operator CLI in a child process against the same database the tests use.
+// spawnSync reports the exit code without throwing, so asserting a non-zero status stays direct.
+function runRevokeCli(args: string[], extraEnv: NodeJS.ProcessEnv = {}) {
+  const child = spawnSync(process.execPath, ["--import", "tsx/esm", "src/auth/revoke-cli.ts", ...args], {
+    encoding: "utf8",
+    env: { ...process.env, ...extraEnv },
+  });
+  return { status: child.status, stdout: child.stdout, stderr: child.stderr };
 }
 
 describe("revokeSessions", () => {
@@ -168,4 +179,45 @@ describe("revokeSessions", () => {
 
     expect(await revokeSessions(googleSub)).toEqual({ usersFound: 1, sessionsDeleted: 0 });
   });
+});
+
+describe("auth:revoke command", () => {
+  it(
+    "exits 1 for an unknown account without deleting anything",
+    { timeout: 30_000 },
+    async () => {
+      const other = await fx.createUser();
+      const otherToken = await fx.createSession(other.id);
+
+      const bySub = runRevokeCli([`desconhecido-${fx.run}`]);
+      expect(bySub.status).toBe(1);
+      expect(bySub.stdout).toBe("");
+      expect(bySub.stderr).toContain(`no account found with google_sub desconhecido-${fx.run}`);
+
+      const byEmail = runRevokeCli([`${fx.run}-desconhecido@example.test`]);
+      expect(byEmail.status).toBe(1);
+      expect(byEmail.stdout).toBe("");
+      expect(byEmail.stderr).toContain(`no account found with e-mail ${fx.run}-desconhecido@example.test`);
+
+      expect(await sessionCountFor([other.id])).toBe(1);
+      expect(await findSessionByToken(otherToken)).not.toBeNull();
+    },
+  );
+
+  it(
+    "exits 2 without an argument and deletes nothing",
+    { timeout: 30_000 },
+    async () => {
+      const other = await fx.createUser();
+      const otherToken = await fx.createSession(other.id);
+
+      const child = runRevokeCli([]);
+
+      expect(child.status).toBe(2);
+      expect(child.stdout).toBe("");
+      expect(child.stderr).toContain("usage: pnpm auth:revoke <google_sub|email>");
+      expect(await sessionCountFor([other.id])).toBe(1);
+      expect(await findSessionByToken(otherToken)).not.toBeNull();
+    },
+  );
 });

@@ -162,7 +162,7 @@ export function Workspace({
         ) : hasNarrowingFilter ? (
           <NoResultsState onClear={showAllTasks} />
         ) : (
-          <NoTasksState clientName={selectedClient?.name ?? null} />
+          <NoTasksState />
         )}
       </VStack>
     );

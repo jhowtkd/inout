@@ -15,14 +15,11 @@ export function NoClientsState({ onCreateClient }: { onCreateClient: () => void 
 }
 
 /** Clients exist but no task yet (in the whole workspace or in the selected client). */
-export function NoTasksState({ clientName: _clientName }: { clientName: string | null }) {
-  // The draft destination stays wherever typing started, so this text never promises the page client:
-  // it points at the bar, where the destination (or the empty selector to fill) is shown.
-  void _clientName;
+export function NoTasksState() {
   return (
     <EmptyState
       title="Crie a primeira tarefa"
-      description='Escreva o título na barra acima e confira o destino na barra antes de teclar Enter: se o seletor estiver vazio, escolha um cliente. A tarefa entra em "A fazer" do cliente mostrado na barra.'
+      description='Escreva o título e tecle Enter para criar a tarefa em "A fazer". Se a barra mostrar o campo Cliente, confira a escolha ou preencha o campo se estiver vazio. Sem esse campo, vale o cliente da página.'
     />
   );
 }

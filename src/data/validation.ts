@@ -84,11 +84,15 @@ export class InputReader {
     if (value === null) return null;
     if (value instanceof Date) {
       if (Number.isNaN(value.getTime())) return this.fail(key, `${label}: data inválida.`);
+      // PostgreSQL has no year 0000 (it goes from 0001 BC to AD 0001), so the field refuses it here
+      // instead of letting the write fail later with a generic error.
+      if (value.getUTCFullYear() === 0) return this.fail(key, `${label}: data inválida.`);
       return new Date(value.getTime());
     }
     if (typeof value !== "string") return this.fail(key, `${label}: data inválida.`);
     const prefix = value.slice(0, 10);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(prefix)) return this.fail(key, `${label}: data inválida.`);
+    if (prefix.slice(0, 4) === "0000") return this.fail(key, `${label}: data inválida.`);
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return this.fail(key, `${label}: data inválida.`);
     // new Date rolls a nonexistent day over (February 29 lands on March 1 outside leap years) instead of failing,

@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  customType,
   index,
   integer,
   pgEnum,
@@ -22,6 +23,28 @@ export const clientHealthStatus = pgEnum("client_health_status", CLIENT_HEALTH_S
 export const taskStatus = pgEnum("task_status", TASK_STATUSES);
 export const taskPriority = pgEnum("task_priority", TASK_PRIORITIES);
 export const subtaskSource = pgEnum("subtask_source", SUBTASK_SOURCES);
+
+/**
+ * A timestamptz read back exactly, including years below 0100. Drizzle hands this column the raw text
+ * from Postgres ("0099-12-01 12:00:00+00"), and the plain timestamp mapping would run `new Date` on that
+ * text, which reads year 0099 as 1999. Turning the text into ISO first keeps the four-digit year, so the
+ * deadline written is the deadline returned. Only the user-entered deadline needs this: every other
+ * timestamp is generated now, far above year 0100.
+ */
+function dateFromDbText(value: string): Date {
+  const iso = value
+    .trim()
+    .replace(" ", "T")
+    .replace(/([+-]\d{2})$/, "$1:00")
+    .replace(/([+-]\d{2}):(\d{2}):(\d{2})$/, "$1:$2");
+  return new Date(iso);
+}
+
+const exactTimestamptz = customType<{ data: Date; driverData: string }>({
+  dataType: () => "timestamp with time zone",
+  toDriver: (value) => value.toISOString(),
+  fromDriver: (value) => dateFromDbText(value),
+});
 
 const createdAt = () => timestamp("created_at", { withTimezone: true }).defaultNow().notNull();
 const updatedAt = () =>
@@ -91,7 +114,7 @@ export const tasks = pgTable(
     description: text("description"),
     status: taskStatus("status").notNull().default("todo"),
     priority: taskPriority("priority").notNull().default("normal"),
-    dueAt: timestamp("due_at", { withTimezone: true }),
+    dueAt: exactTimestamptz("due_at"),
     position: integer("position").notNull().default(0),
     createdAt: createdAt(),
     updatedAt: updatedAt(),

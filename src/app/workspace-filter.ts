@@ -25,7 +25,14 @@ function first(value: string | string[] | undefined): string | undefined {
  * page will apply when the navigation lands.
  */
 export function normalizeSearch(value: string): string {
-  return value.trim().slice(0, 200).trimEnd();
+  let cut = value.trim().slice(0, 200);
+  // A cut that lands inside a surrogate pair leaves a lone high surrogate at the end; the URL would
+  // replace it with U+FFFD, so the landed search would no longer match what was recorded as submitted.
+  if (cut.length > 0) {
+    const last = cut.charCodeAt(cut.length - 1);
+    if (last >= 0xd800 && last <= 0xdbff) cut = cut.slice(0, -1);
+  }
+  return cut.trimEnd();
 }
 
 export function parseWorkspaceFilter(params: SearchParams): WorkspaceFilter {

@@ -46,7 +46,7 @@ async function sessionCountFor(userIds: string[]): Promise<number> {
 
 // Runs the real operator CLI in a child process against the same database the tests use.
 // spawnSync reports the exit code without throwing, so asserting a non-zero status stays direct.
-function runRevokeCli(args: string[], extraEnv: NodeJS.ProcessEnv = {}) {
+function runRevokeCli(args: string[], extraEnv: Record<string, string | undefined> = {}) {
   const child = spawnSync(process.execPath, ["--import", "tsx/esm", "src/auth/revoke-cli.ts", ...args], {
     encoding: "utf8",
     env: { ...process.env, ...extraEnv },

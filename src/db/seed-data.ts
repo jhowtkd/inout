@@ -1,7 +1,8 @@
 // Fictitious development data for db:seed, in its own module so the position numbering can be tested
 // without running the seed. Every name here is invented; never put real client data in this file
 // (the repository is public).
-import { TASK_PRIORITIES, TASK_STATUSES, clients } from "./schema";
+import { TASK_PRIORITIES, TASK_STATUSES } from "@/data/enums";
+import { clients } from "./schema";
 
 export type SeedStatus = (typeof TASK_STATUSES)[number];
 export type SeedPriority = (typeof TASK_PRIORITIES)[number];

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { eq, max } from "drizzle-orm";
+import { eq, max, sql } from "drizzle-orm";
 import type { PoolClient } from "pg";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { closeSharedDb, getDb } from "@/db/client";
@@ -105,6 +105,9 @@ describe("createTask", () => {
     ["a status outside the enum", { status: "blocked" }, "status"],
     ["a priority outside the enum", { priority: "max" }, "priority"],
     ["an invalid due date", { dueAt: "amanhã" }, "dueAt"],
+    ["a nonexistent calendar day", { dueAt: "2027-02-29T12:00:00.000Z" }, "dueAt"],
+    ["a nonexistent calendar day with an offset", { dueAt: "2027-02-29T10:00:00-03:00" }, "dueAt"],
+    ["a nonexistent calendar day in year 0099", { dueAt: "0099-02-29T12:00:00.000Z" }, "dueAt"],
     ["an unknown key", { code: "IN-1" }, "code"],
     ["a malformed assignee id", { assigneeId: "eu" }, "assigneeId"],
   ])("rejects %s with a field error", async (_case, override, field) => {
@@ -113,6 +116,31 @@ describe("createTask", () => {
       code: "invalid_input",
       fieldErrors: { [field]: expect.any(String) },
     });
+  });
+
+  it("accepts February 29 in a leap year", async () => {
+    const client = await newClient();
+    await expect(
+      createTask({ clientId: client.id, title: "Bissexto", dueAt: "2028-02-29T12:00:00.000Z" }),
+    ).resolves.toMatchObject({ dueAt: new Date("2028-02-29T12:00:00.000Z") });
+  });
+
+  it("accepts a year below 0100 as text the same as a Date object", async () => {
+    // Date.UTC shifts years 0-99 to 1900-1999, so the check compares the day as text instead
+    const client = await newClient();
+    const fromText = await createTask({ clientId: client.id, title: "Texto 0099", dueAt: "0099-12-01T12:00:00.000Z" });
+    const fromObject = await createTask({
+      clientId: client.id,
+      title: "Objeto 0099",
+      dueAt: new Date("0099-12-01T12:00:00.000Z"),
+    });
+    // Both reach the database and come back the same way; the pg driver reads years below 0100 shifted to
+    // 19xx either way, so the stored day is read back as text
+    expect(fromText.dueAt).toEqual(fromObject.dueAt);
+    const stored = await getDb().db.execute(
+      sql`SELECT to_char(due_at, 'YYYY-MM-DD') AS day FROM tasks WHERE id = ${fromText.id}`,
+    );
+    expect(stored.rows[0].day).toBe("0099-12-01");
   });
 
   it("rejects a non-object input", async () => {
@@ -230,6 +258,37 @@ describe("client archiving during a write", () => {
       await expect(getTask(task.id)).resolves.toMatchObject({ id: task.id, clientId: from.id });
     } finally {
       await releaseHolder(holder);
+    }
+  });
+});
+
+describe("concurrent updates to one task", () => {
+  const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  it("decides the requested status after locking the task row", async () => {
+    const client = await newClient();
+    const task = await createTask({ clientId: client.id, title: "Concorrente", description: "A" });
+    // Another writer holds the task row, like an update that has not committed yet
+    const holder = await getDb().pool.connect();
+    await holder.query("BEGIN");
+    await holder.query("SELECT id FROM tasks WHERE id = $1 FOR UPDATE", [task.id]);
+    try {
+      // The update waits for the row instead of reading the status beforehand...
+      const pending = updateTask(task.id, { status: "todo", description: "B" });
+      const waited = await Promise.race([pending.then(
+        () => "finished",
+        () => "finished",
+      ), sleep(300).then(() => "waiting")]);
+      expect(waited).toBe("waiting");
+
+      // ...so when the other writer moves the task first, the requested status still applies
+      await holder.query("UPDATE tasks SET status = 'done' WHERE id = $1", [task.id]);
+      await holder.query("COMMIT");
+      await expect(pending).resolves.toMatchObject({ status: "todo", description: "B" });
+      await expect(getTask(task.id)).resolves.toMatchObject({ status: "todo", description: "B" });
+    } finally {
+      await holder.query("ROLLBACK").catch(() => undefined);
+      holder.release();
     }
   });
 });

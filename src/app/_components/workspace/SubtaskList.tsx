@@ -9,6 +9,7 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { createSubtaskAction, deleteSubtaskAction, updateSubtaskAction } from "@/app/actions";
 import type { Subtask } from "@/data/types";
 import { errorStatus, withoutError } from "./fieldErrors";
+import { openSubtaskRename, subtaskRenameChanged, type SubtaskRenameDraft } from "./subtaskRename";
 import { useActionFeedback } from "./useActionFeedback";
 
 function subtaskLabel(subtask: Subtask): string {
@@ -19,8 +20,9 @@ function SubtaskRow({ subtask, isEditing }: { subtask: Subtask; isEditing: boole
   const runAction = useActionFeedback();
   const [, startTransition] = useTransition();
   const [done, setOptimisticDone] = useOptimistic(subtask.done);
-  const [isRenaming, setIsRenaming] = useState(false);
-  const [label, setLabel] = useState(subtask.label);
+  // The rename draft lives only while the field is open: opening captures the label the row shows right then,
+  // so another person's rename that landed first is what the field shows, not a copy from mount time
+  const [renameDraft, setRenameDraft] = useState<SubtaskRenameDraft | null>(null);
   const [error, setError] = useState<string | undefined>();
   const [isSaving, setIsSaving] = useState(false);
 
@@ -33,15 +35,17 @@ function SubtaskRow({ subtask, isEditing }: { subtask: Subtask; isEditing: boole
   };
 
   const rename = async () => {
-    if (label.trim() === subtask.label) {
-      setIsRenaming(false);
+    if (!renameDraft || !subtaskRenameChanged(renameDraft)) {
+      setRenameDraft(null);
       return;
     }
     setIsSaving(true);
-    const result = await runAction(updateSubtaskAction(subtask.id, { label }), { hasInlineFieldErrors: true });
+    const result = await runAction(updateSubtaskAction(subtask.id, { label: renameDraft.text }), {
+      hasInlineFieldErrors: true,
+    });
     setIsSaving(false);
     if (result.ok) {
-      setIsRenaming(false);
+      setRenameDraft(null);
       setError(undefined);
     } else {
       setError(result.fieldErrors.label);
@@ -49,12 +53,11 @@ function SubtaskRow({ subtask, isEditing }: { subtask: Subtask; isEditing: boole
   };
 
   const cancelRename = () => {
-    setLabel(subtask.label);
+    setRenameDraft(null);
     setError(undefined);
-    setIsRenaming(false);
   };
 
-  if (isRenaming) {
+  if (renameDraft) {
     return (
       <HStack gap={2} vAlign="start">
         <StackItem size="fill">
@@ -62,10 +65,10 @@ function SubtaskRow({ subtask, isEditing }: { subtask: Subtask; isEditing: boole
             label="Nome da subtarefa"
             isLabelHidden
             size="sm"
-            value={label}
+            value={renameDraft.text}
             hasAutoFocus
             onChange={(value) => {
-              setLabel(value);
+              setRenameDraft({ ...renameDraft, text: value });
               setError(undefined);
             }}
             onEnter={rename}
@@ -91,7 +94,7 @@ function SubtaskRow({ subtask, isEditing }: { subtask: Subtask; isEditing: boole
           size="sm"
           alignment="end"
           items={[
-            { label: "Renomear", onClick: () => setIsRenaming(true) },
+            { label: "Renomear", onClick: () => setRenameDraft(openSubtaskRename(subtask.label)) },
             {
               label: "Excluir",
               variant: "destructive",
@@ -119,14 +122,14 @@ export function SubtaskChecklist({ subtasks, isEditing }: { subtasks: Subtask[];
 }
 
 /** "Adicionar subtarefa manual..." line of the task editor (prototype). */
-export function AddSubtaskInput({ taskId }: { taskId: string }) {
+export function AddSubtaskInput({ taskId, isDisabled }: { taskId: string; isDisabled: boolean }) {
   const runAction = useActionFeedback();
   const [label, setLabel] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [isSaving, setIsSaving] = useState(false);
 
   const add = async () => {
-    if (isSaving) return;
+    if (isSaving || isDisabled) return;
     setIsSaving(true);
     const result = await runAction(createSubtaskAction({ taskId, label }), { hasInlineFieldErrors: true });
     setIsSaving(false);
@@ -154,9 +157,17 @@ export function AddSubtaskInput({ taskId }: { taskId: string }) {
           onEnter={add}
           width="100%"
           status={errorStatus(fieldErrors.label)}
+          isDisabled={isDisabled}
         />
       </StackItem>
-      <Button size="sm" variant="secondary" label="Adicionar" isLoading={isSaving} onClick={add} />
+      <Button
+        size="sm"
+        variant="secondary"
+        label="Adicionar"
+        isLoading={isSaving}
+        isDisabled={isDisabled}
+        onClick={add}
+      />
     </HStack>
   );
 }

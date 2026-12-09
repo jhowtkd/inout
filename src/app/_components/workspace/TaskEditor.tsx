@@ -10,7 +10,7 @@ import { Selector } from "@astryxdesign/core/Selector";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { deleteTaskAction, updateTaskAction } from "@/app/actions";
-import type { TaskWithDetails } from "@/data/types";
+import type { TaskPriority, TaskStatus, TaskWithDetails } from "@/data/types";
 import { dayKeyToDueAt, formatDay } from "./dates";
 import { errorStatus, withoutError } from "./fieldErrors";
 import { PRIORITY_OPTIONS, STATUS_OPTIONS, isTaskPriority, isTaskStatus } from "./labels";
@@ -20,6 +20,99 @@ import { useActionFeedback } from "./useActionFeedback";
 
 // The day format DateInput works with (YYYY-MM-DD); toDayKey produces exactly that
 type IsoDay = NonNullable<ComponentProps<typeof DateInput>["value"]>;
+
+/**
+ * The editor fields on their own: status, priority, due date, title, description and the subtask line. The
+ * disabled state arrives as a prop so tests can render both states and read every control.
+ */
+export function TaskEditorFields({
+  taskId,
+  status,
+  priority,
+  dueDay,
+  title,
+  description,
+  fieldErrors,
+  isDisabled,
+  onStatusChange,
+  onPriorityChange,
+  onDueDayChange,
+  onTitleChange,
+  onDescriptionChange,
+  onSave,
+}: {
+  taskId: string;
+  status: TaskStatus;
+  priority: TaskPriority;
+  dueDay: IsoDay | undefined;
+  title: string;
+  description: string;
+  fieldErrors: Record<string, string>;
+  isDisabled: boolean;
+  onStatusChange: (value: string) => void;
+  onPriorityChange: (value: string) => void;
+  onDueDayChange: (value: IsoDay | undefined) => void;
+  onTitleChange: (value: string) => void;
+  onDescriptionChange: (value: string) => void;
+  onSave: () => void;
+}) {
+  return (
+    <>
+      <HStack gap={3} wrap="wrap" vAlign="center">
+        <Selector
+          label="Status"
+          size="sm"
+          value={status}
+          options={STATUS_OPTIONS}
+          onChange={onStatusChange}
+          width={150}
+          isDisabled={isDisabled}
+        />
+        <Selector
+          label="Prioridade"
+          size="sm"
+          value={priority}
+          options={PRIORITY_OPTIONS}
+          onChange={onPriorityChange}
+          width={130}
+          isDisabled={isDisabled}
+        />
+        <DateInput
+          label="Prazo"
+          size="sm"
+          value={dueDay}
+          onChange={onDueDayChange}
+          hasClear
+          isDisabled={isDisabled}
+          format={(value) => formatDay(new Date(dayKeyToDueAt(value)))}
+          placeholder="Sem prazo"
+          status={errorStatus(fieldErrors.dueAt)}
+        />
+      </HStack>
+      <TextInput
+        label="Título"
+        size="sm"
+        value={title}
+        onChange={onTitleChange}
+        onEnter={onSave}
+        width="100%"
+        status={errorStatus(fieldErrors.title)}
+        isDisabled={isDisabled}
+      />
+      <TextArea
+        label="Descrição"
+        size="sm"
+        isOptional
+        rows={3}
+        value={description}
+        onChange={onDescriptionChange}
+        status={errorStatus(fieldErrors.description)}
+        isDisabled={isDisabled}
+      />
+      <AddSubtaskInput taskId={taskId} isDisabled={isDisabled} />
+    </>
+  );
+}
 
 /**
  * Inline editor opened by "Editar" on a task row. Status, priority, title, description and due date all save
@@ -90,75 +183,44 @@ export function TaskEditor({ task, onClose }: { task: TaskWithDetails; onClose: 
   return (
     <VStack gap={3} paddingBlockStart={3}>
       <Divider />
-      <HStack gap={3} wrap="wrap" vAlign="center">
-        <Selector
-          label="Status"
-          size="sm"
-          value={status}
-          options={STATUS_OPTIONS}
-          onChange={(value) => {
-            if (isTaskStatus(value)) {
-              setStatus(value);
-              touch("status");
-            }
-          }}
-          width={150}
-        />
-        <Selector
-          label="Prioridade"
-          size="sm"
-          value={priority}
-          options={PRIORITY_OPTIONS}
-          onChange={(value) => {
-            if (isTaskPriority(value)) {
-              setPriority(value);
-              touch("priority");
-            }
-          }}
-          width={130}
-        />
-        <DateInput
-          label="Prazo"
-          size="sm"
-          value={dueDay}
-          onChange={(value) => {
-            setDueDay(value);
-            touch("dueAt");
-            setFieldErrors((errors) => withoutError(errors, "dueAt"));
-          }}
-          hasClear
-          format={(value) => formatDay(new Date(dayKeyToDueAt(value)))}
-          placeholder="Sem prazo"
-          status={errorStatus(fieldErrors.dueAt)}
-        />
-      </HStack>
-      <TextInput
-        label="Título"
-        size="sm"
-        value={title}
-        onChange={(value) => {
+      <TaskEditorFields
+        taskId={task.id}
+        status={status}
+        priority={priority}
+        dueDay={dueDay}
+        title={title}
+        description={description}
+        fieldErrors={fieldErrors}
+        isDisabled={isSaving}
+        onStatusChange={(value) => {
+          if (isTaskStatus(value)) {
+            setStatus(value);
+            touch("status");
+          }
+        }}
+        onPriorityChange={(value) => {
+          if (isTaskPriority(value)) {
+            setPriority(value);
+            touch("priority");
+          }
+        }}
+        onDueDayChange={(value) => {
+          setDueDay(value);
+          touch("dueAt");
+          setFieldErrors((errors) => withoutError(errors, "dueAt"));
+        }}
+        onTitleChange={(value) => {
           setTitle(value);
           touch("title");
           setFieldErrors((errors) => withoutError(errors, "title"));
         }}
-        onEnter={save}
-        width="100%"
-        status={errorStatus(fieldErrors.title)}
-      />
-      <TextArea
-        label="Descrição"
-        size="sm"
-        isOptional
-        rows={3}
-        value={description}
-        onChange={(value) => {
+        onDescriptionChange={(value) => {
           setDescription(value);
           touch("description");
           setFieldErrors((errors) => withoutError(errors, "description"));
         }}
-        status={errorStatus(fieldErrors.description)}
+        onSave={save}
       />
-      <AddSubtaskInput taskId={task.id} />
       <HStack gap={2} hAlign="between" vAlign="center" wrap="wrap">
         <Button size="sm" variant="destructive" label="Excluir tarefa" onClick={() => setIsConfirmingDelete(true)} />
         <Button

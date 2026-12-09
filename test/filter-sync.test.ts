@@ -1,0 +1,116 @@
+import { describe, expect, it } from "vitest";
+import type { WorkspaceFilter } from "@/app/workspace-filter";
+import {
+  filterClickNavigation,
+  filterClickRequest,
+  initialFilterSync,
+  markFilterRequested,
+  navigationBase,
+  resolveFilterLanding,
+  sameWorkspaceFilter,
+  type FilterSyncState,
+} from "@/app/_components/workspace/filterSync";
+import { initialSearchSync, markSearchSubmitted, resolveSearchSync } from "@/app/_components/workspace/searchSync";
+
+const EMPTY: WorkspaceFilter = { clientSlug: null, status: null, search: "" };
+const LOJA: WorkspaceFilter = { clientSlug: "demo-loja-vento-sul", status: null, search: "" };
+const LOJA_BUSCA: WorkspaceFilter = { clientSlug: "demo-loja-vento-sul", status: null, search: "saldo" };
+
+describe("sameWorkspaceFilter", () => {
+  it("compares every field of the filter", () => {
+    expect(sameWorkspaceFilter(EMPTY, { ...EMPTY })).toBe(true);
+    expect(sameWorkspaceFilter(EMPTY, LOJA)).toBe(false);
+    expect(sameWorkspaceFilter(LOJA, LOJA_BUSCA)).toBe(false);
+    expect(sameWorkspaceFilter(EMPTY, { ...EMPTY, status: "done" })).toBe(false);
+  });
+});
+
+describe("navigationBase", () => {
+  it("uses the last filter asked for while a navigation is in flight", () => {
+    let state: FilterSyncState = initialFilterSync(EMPTY);
+    state = markFilterRequested(state, LOJA);
+    // The URL still shows the old filter, but the next navigation builds on the requested one
+    expect(navigationBase(state, EMPTY)).toEqual(LOJA);
+  });
+
+  it("falls back to the landed filter when nothing is in flight", () => {
+    const state = initialFilterSync(LOJA);
+    expect(navigationBase(state, LOJA)).toEqual(LOJA);
+  });
+});
+
+describe("markFilterRequested", () => {
+  it("keeps every request in order and ignores a repeated one", () => {
+    let state: FilterSyncState = initialFilterSync(EMPTY);
+    state = markFilterRequested(state, LOJA);
+    state = markFilterRequested(state, LOJA_BUSCA);
+    expect(state.requested).toEqual([LOJA, LOJA_BUSCA]);
+    expect(markFilterRequested(state, LOJA_BUSCA)).toBe(state);
+  });
+});
+
+describe("resolveFilterLanding", () => {
+  it("consumes our own landing and whatever it superseded", () => {
+    let state: FilterSyncState = initialFilterSync(EMPTY);
+    state = markFilterRequested(state, LOJA);
+    state = markFilterRequested(state, LOJA_BUSCA);
+    // The URL went straight to the second request: the first never lands and must not linger
+    const landed = resolveFilterLanding(state, LOJA_BUSCA);
+    expect(landed).toEqual({ syncedFilter: LOJA_BUSCA, requested: [] });
+  });
+
+  it("keeps a newer request when an older one lands first", () => {
+    let state: FilterSyncState = initialFilterSync(EMPTY);
+    state = markFilterRequested(state, LOJA);
+    state = markFilterRequested(state, LOJA_BUSCA);
+    const landed = resolveFilterLanding(state, LOJA);
+    expect(landed).toEqual({ syncedFilter: LOJA, requested: [LOJA_BUSCA] });
+  });
+
+  it("adopts a filter that came from outside and drops every request", () => {
+    let state: FilterSyncState = initialFilterSync(EMPTY);
+    state = markFilterRequested(state, LOJA_BUSCA);
+    // Browser back/forward to a filter nobody asked for: the URL wins
+    const landed = resolveFilterLanding(state, { ...EMPTY, status: "done" });
+    expect(landed).toEqual({ syncedFilter: { ...EMPTY, status: "done" }, requested: [] });
+  });
+
+  it("does nothing when the landed filter did not change", () => {
+    const state: FilterSyncState = initialFilterSync(LOJA);
+    expect(resolveFilterLanding(state, { ...LOJA })).toBe(state);
+  });
+});
+
+describe("filterClickNavigation", () => {
+  it("carries the current search text on a filter click (the reported overwrite)", () => {
+    // Typed "saldo" and clicked Loja Vento Sul before the search was sent: the click navigates with both,
+    // so a late search send can never replace it with a clientless filter
+    expect(filterClickNavigation(EMPTY, { clientSlug: "demo-loja-vento-sul" }, "saldo")).toEqual(LOJA_BUSCA);
+  });
+
+  it("builds on the last requested filter and trims the search", () => {
+    const pending: WorkspaceFilter = { clientSlug: null, status: "review", search: "" };
+    expect(filterClickNavigation(pending, { clientSlug: "demo-loja-vento-sul" }, "  saldo  ")).toEqual({
+      clientSlug: "demo-loja-vento-sul",
+      status: "review",
+      search: "saldo",
+    });
+  });
+});
+
+describe("filterClickRequest", () => {
+  it("submits the clicked search so its late landing keeps text typed after the click", () => {
+    // Typed "sal", clicked Loja Vento Sul, finished "saldo" while the page loaded: the click response lands
+    // with "sal" and the field keeps "saldo" instead of going back to "sal"
+    const { next, submittedSearch } = filterClickRequest(EMPTY, { clientSlug: "demo-loja-vento-sul" }, "sal");
+    expect(next).toEqual({ clientSlug: "demo-loja-vento-sul", status: null, search: "sal" });
+    const sync = markSearchSubmitted(initialSearchSync(""), submittedSearch);
+    expect(resolveSearchSync(sync, next.search).fieldText).toBeNull();
+  });
+
+  it("submits exactly the search the navigation carries", () => {
+    const { next, submittedSearch } = filterClickRequest(EMPTY, { status: "done" }, "  sal  ");
+    expect(next.search).toBe("sal");
+    expect(submittedSearch).toBe(next.search);
+  });
+});

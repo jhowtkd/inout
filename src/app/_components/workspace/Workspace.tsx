@@ -22,6 +22,14 @@ import { CompanionPanel } from "./CompanionPanel";
 import { DirectorSummary } from "./DirectorSummary";
 import { NoAgentAlertsState, NoClientsState, NoResultsState, NoTasksState } from "./EmptyStates";
 import { CHANNEL_LABELS, HEALTH_LABELS, STATUS_OPTIONS, formatSla, isTaskStatus } from "./labels";
+import {
+  filterClickRequest,
+  initialFilterSync,
+  markFilterRequested,
+  navigationBase,
+  resolveFilterLanding,
+  sameWorkspaceFilter,
+} from "./filterSync";
 import { QuickCreateBar } from "./QuickCreateBar";
 import { initialSearchSync, markSearchSubmitted, resolveSearchSync } from "./searchSync";
 import { TaskGroups } from "./TaskGroups";
@@ -46,12 +54,15 @@ export function Workspace({
   tasks,
   summary,
   filter,
+  pageClientSlug,
 }: {
   user: AuthUser;
   clients: ClientSummary[];
   tasks: TaskWithDetails[];
   summary: CompanionSummary;
   filter: WorkspaceFilter;
+  /** The client slug from the address, even when that client is no longer listed. */
+  pageClientSlug: string | null;
 }) {
   const router = useRouter();
   const showToast = useToast();
@@ -72,19 +83,39 @@ export function Workspace({
     if (fieldText !== null) setSearchText(fieldText);
   }
 
+  // Navigations base on the last filter asked for, never on the last one that landed: while a navigation is
+  // still in flight, the next one builds on the newest request instead of the stale URL
+  const [filterSync, setFilterSync] = useState(() => initialFilterSync(filter));
+  if (!sameWorkspaceFilter(filter, filterSync.syncedFilter)) {
+    setFilterSync(resolveFilterLanding(filterSync, filter));
+  }
+
   const navigate = (next: WorkspaceFilter) => {
+    setFilterSync((state) => markFilterRequested(state, next));
     startNavigation(() => router.replace(`/${workspaceFilterQuery(next)}`, { scroll: false }));
   };
 
+  // A filter click carries the current search text, so the click never drops what was typed, and submits it
+  // like the debounced send, so the click response never rewrites text typed after it; the navigation it sends
+  // restarts this effect, which cancels the debounced send the click supersedes
+  const navigateFilter = (patch: Partial<WorkspaceFilter>) => {
+    const { next, submittedSearch } = filterClickRequest(navigationBase(filterSync, filter), patch, searchText);
+    setSyncState((state) => markSearchSubmitted(state, submittedSearch));
+    navigate(next);
+  };
+
   useEffect(() => {
+    const base = navigationBase(filterSync, filter);
     const search = searchText.trim();
-    if (search === filter.search) return;
+    if (search === base.search) return;
     const timer = setTimeout(() => {
       setSyncState((state) => markSearchSubmitted(state, search));
-      startNavigation(() => router.replace(`/${workspaceFilterQuery({ ...filter, search })}`, { scroll: false }));
+      const next = { ...navigationBase(filterSync, filter), search };
+      setFilterSync((state) => markFilterRequested(state, next));
+      startNavigation(() => router.replace(`/${workspaceFilterQuery(next)}`, { scroll: false }));
     }, SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [searchText, filter, router]);
+  }, [searchText, filter, filterSync, router]);
 
   const selectedClient = clients.find((client) => client.slug === filter.clientSlug) ?? null;
   const openTaskCount = summary.openTaskCount;
@@ -125,13 +156,13 @@ export function Workspace({
       <NoClientsState onCreateClient={() => setClientDialog({ mode: "create" })} />
     ) : (
       <VStack gap={5} paddingBlockEnd={6}>
-        <QuickCreateBar clients={clients} selectedClient={selectedClient} />
+        <QuickCreateBar clients={clients} selectedClient={selectedClient} pageClientSlug={pageClientSlug} />
         {tasks.length > 0 ? (
           <TaskGroups tasks={tasks} clients={clients} today={today} />
         ) : hasNarrowingFilter ? (
           <NoResultsState onClear={showAllTasks} />
         ) : (
-          <NoTasksState clientName={selectedClient?.name ?? null} />
+          <NoTasksState />
         )}
       </VStack>
     );
@@ -155,7 +186,7 @@ export function Workspace({
           }}
           onSelectClient={(slug) => {
             setNavView("tasks");
-            navigate({ ...filter, clientSlug: slug });
+            navigateFilter({ clientSlug: slug });
           }}
           onCreateClient={() => setClientDialog({ mode: "create" })}
         />
@@ -191,7 +222,7 @@ export function Workspace({
                       size="md"
                       options={[{ value: ALL_STATUSES, label: "Todos os status" }, ...STATUS_OPTIONS]}
                       value={filter.status ?? ALL_STATUSES}
-                      onChange={(value) => navigate({ ...filter, status: isTaskStatus(value) ? value : null })}
+                      onChange={(value) => navigateFilter({ status: isTaskStatus(value) ? value : null })}
                       width={170}
                     />
                     <TextInput

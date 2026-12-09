@@ -82,13 +82,22 @@ export class InputReader {
   nullableDate(key: string, label: string): Date | null | undefined {
     const value = this.input[key];
     if (value === null) return null;
-    const date =
-      value instanceof Date
-        ? new Date(value.getTime())
-        : typeof value === "string" && /^\d{4}-\d{2}-\d{2}/.test(value)
-          ? new Date(value)
-          : undefined;
-    if (!date || Number.isNaN(date.getTime())) return this.fail(key, `${label}: data inválida.`);
+    if (value instanceof Date) {
+      if (Number.isNaN(value.getTime())) return this.fail(key, `${label}: data inválida.`);
+      return new Date(value.getTime());
+    }
+    if (typeof value !== "string") return this.fail(key, `${label}: data inválida.`);
+    const prefix = value.slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(prefix)) return this.fail(key, `${label}: data inválida.`);
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return this.fail(key, `${label}: data inválida.`);
+    // new Date rolls a nonexistent day over (February 29 lands on March 1 outside leap years) instead of failing,
+    // so the stated day is parsed back at midnight UTC and must round-trip to the same ten characters, whatever
+    // the time or offset. Comparing text also keeps years 0000-0099 literal, which Date.UTC would shift to 19xx.
+    const probe = new Date(`${prefix}T00:00:00.000Z`);
+    if (Number.isNaN(probe.getTime()) || probe.toISOString().slice(0, 10) !== prefix) {
+      return this.fail(key, `${label}: data inválida.`);
+    }
     return date;
   }
 

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { GET } from "@/app/api/health/route";
-import { createDb, getDb } from "@/db/client";
+import { closeSharedDb, createDb, getDb } from "@/db/client";
 
 // A role name cannot be a query parameter, so it comes from crypto and is checked before it reaches raw SQL
 const ROLE_NAME = /^inout_health_[0-9a-f]{32}$/;
@@ -44,12 +44,25 @@ describe("GET /api/health", () => {
     await expect(response.json()).resolves.toEqual({ status: "ok", database: "up" });
   });
 
-  it("reuses one shared pool across requests instead of opening one per call", async () => {
-    const first = getDb();
+  it("runs its query on the shared pool instead of opening one per call", async () => {
     expect((await GET()).status).toBe(200);
+    const shared = getDb();
     expect((await GET()).status).toBe(200);
-    expect(getDb().pool).toBe(first.pool);
-    expect(first.pool.totalCount).toBeLessThanOrEqual(1);
+    expect(getDb().pool).toBe(shared.pool);
+    expect(shared.pool.totalCount).toBeLessThanOrEqual(1);
+
+    // Ending the shared pool breaks the route only when the route actually queries through it: a route that
+    // opened its own pool per call would still answer ok
+    await shared.pool.end();
+    try {
+      const broken = await GET();
+      expect(broken.status).toBe(503);
+    } finally {
+      // The pool is already ended, which closeSharedDb reports; the shared entry is cleared regardless
+      await closeSharedDb().catch(() => undefined);
+    }
+    // The next call opens a fresh shared pool and answers ok again
+    expect((await GET()).status).toBe(200);
   });
 
   it("responds with an error when the database is down", async () => {

@@ -15,15 +15,11 @@ export function NoClientsState({ onCreateClient }: { onCreateClient: () => void 
 }
 
 /** Clients exist but no task yet (in the whole workspace or in the selected client). */
-export function NoTasksState({ clientName }: { clientName: string | null }) {
+export function NoTasksState() {
   return (
     <EmptyState
       title="Crie a primeira tarefa"
-      description={
-        clientName
-          ? `Escreva o título na barra acima e tecle Enter: a tarefa entra em "A fazer" de ${clientName}.`
-          : 'Escreva o título na barra acima, escolha o cliente e tecle Enter: a tarefa entra em "A fazer".'
-      }
+      description='Escreva o título e tecle Enter para criar a tarefa em "A fazer". Se a barra mostrar o campo Cliente, confira a escolha ou preencha o campo se estiver vazio. Sem esse campo, vale o cliente da página.'
     />
   );
 }

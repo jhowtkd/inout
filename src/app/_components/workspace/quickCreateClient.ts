@@ -18,14 +18,17 @@ export type QuickCreateDestinationKind = "auto" | "chosen" | "lost";
 
 export interface QuickCreateState {
   kind: QuickCreateDestinationKind;
-  /** Effective destination; null when there is none (lost draft, or no automatic client available). */
+  /**
+   * Effective destination; null when there is none (lost draft, or no automatic client available).
+   * While a draft exists this also holds the previous page client: the destination it provided stays
+   * pinned here, so checking it against the new list covers the case where the address already arrives
+   * without a client in the same sync as the list update.
+   */
   clientId: string | null;
   /** Whether a draft exists (non-empty title). */
   hasDraft: boolean;
   /** First client ever shown in this bar, captured once so a reorder never moves the automatic target. */
   initialClientId: string | null;
-  /** Last non-null page client shown; remembers the page destination even when the address stops naming it. */
-  lastPageClientId: string | null;
   /** Page client from the latest sync; null when the address names no listed client. */
   pageClientId: string | null;
   /** Slug from the address from the latest sync, kept even when that client left the list. */
@@ -74,7 +77,6 @@ export function createQuickCreateState(args: {
     clientId: automaticClientId(args.pageClientId, args.pageClientSlug, initialClientId, availableClientIds),
     hasDraft: false,
     initialClientId,
-    lastPageClientId: args.pageClientId,
     pageClientId: args.pageClientId,
     pageClientSlug: args.pageClientSlug,
     availableClientIds,
@@ -101,7 +103,6 @@ export function quickCreateReducer(state: QuickCreateState, event: QuickCreateEv
       const base: QuickCreateState = {
         ...state,
         initialClientId,
-        lastPageClientId: event.pageClientId ?? state.lastPageClientId,
         pageClientId: event.pageClientId,
         pageClientSlug: event.pageClientSlug,
         availableClientIds,
@@ -118,6 +119,16 @@ export function quickCreateReducer(state: QuickCreateState, event: QuickCreateEv
           };
         }
         if (event.pageClientSlug !== null) {
+          // Address names a client outside the list. A pick made on this same address stays when it is
+          // still listed: only a fresh arrival at this address clears the selector.
+          if (
+            !pageChanged &&
+            state.kind === "chosen" &&
+            state.clientId !== null &&
+            availableClientIds.includes(state.clientId)
+          ) {
+            return { ...base, kind: "chosen", clientId: state.clientId };
+          }
           return { ...base, kind: "auto", clientId: null };
         }
         // Address names no client (home view).
@@ -144,9 +155,9 @@ export function quickCreateReducer(state: QuickCreateState, event: QuickCreateEv
       if (state.clientId === null || !availableClientIds.includes(state.clientId)) {
         return { ...base, kind: "lost", clientId: null };
       }
-      // The previous page client is also gone when the destination it provided is gone; checking the
-      // pinned destination (backed by lastPageClientId) covers the case where the new address already
-      // arrives without a client in the same sync as the list update.
+      // The previous page client stays in clientId while it is the draft destination (see the state
+      // field), so the check above already covers the address arriving without a client in the same
+      // sync as the list update: no second copy of that client is kept.
       return { ...base, kind: state.kind, clientId: state.clientId };
     }
     case "titleChanged": {

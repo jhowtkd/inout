@@ -2,9 +2,29 @@ import { describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QuickCreateBar } from "@/app/_components/workspace/QuickCreateBar";
+import {
+  createQuickCreateState,
+  quickCreateReducer,
+  type QuickCreateState,
+} from "@/app/_components/workspace/quickCreateClient";
 import type { ClientSummary } from "@/data/types";
 
 vi.mock("next/cache", () => ({ refresh: vi.fn() }));
+
+// The bar seeds its destination state through createQuickCreateState. Mocking that one factory lets a
+// test hand the bar a state prepared by the real reducer (a draft that lost its destination and then
+// navigated), while every transition the bar itself runs stays the real reducer.
+const hoisted = vi.hoisted(() => ({ injectedDestination: null as QuickCreateState | null }));
+vi.mock("@/app/_components/workspace/quickCreateClient", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/app/_components/workspace/quickCreateClient")>();
+  return {
+    ...actual,
+    createQuickCreateState: (
+      args: Parameters<typeof actual.createQuickCreateState>[0],
+    ): QuickCreateState => hoisted.injectedDestination ?? actual.createQuickCreateState(args),
+  };
+});
 
 // Astryx renders a disabled control as aria-disabled="true" (and withholds its handlers, so clicks never reach
 // the caller) instead of the native disabled attribute, which would drop keyboard focus mid-action.
@@ -78,5 +98,45 @@ describe("QuickCreateBar", () => {
     const page = barHtml({ clients: [LOJA, CLINICA], selectedClient: LOJA, pageClientSlug: LOJA.slug });
     expect(page).not.toContain(">Cliente<");
     expect(submitButtonTag(page)).not.toContain(DISABLED);
+  });
+
+  it("keeps the selector empty and submission blocked when a lost draft navigates to an active client page", () => {
+    // Prepare the state with the bar's own rule: type on the shop page, lose the destination when the
+    // shop leaves the list, then navigate to the clinic page, which is active and listed.
+    let state = createQuickCreateState({
+      availableClientIds: [LOJA.id, CLINICA.id],
+      pageClientId: LOJA.id,
+      pageClientSlug: LOJA.slug,
+    });
+    state = quickCreateReducer(state, { type: "titleChanged", title: "tarefa da loja" });
+    state = quickCreateReducer(state, {
+      type: "sync",
+      availableClientIds: [CLINICA.id],
+      pageClientId: null,
+      pageClientSlug: LOJA.slug,
+    });
+    expect(state.kind).toBe("lost");
+    state = quickCreateReducer(state, {
+      type: "sync",
+      availableClientIds: [CLINICA.id],
+      pageClientId: CLINICA.id,
+      pageClientSlug: CLINICA.slug,
+    });
+    expect(state.kind).toBe("lost");
+    expect(state.hasDraft).toBe(true);
+
+    // Hand that prepared state to the bar; it now renders on the active clinic page.
+    hoisted.injectedDestination = state;
+    try {
+      const html = barHtml({ clients: [CLINICA], selectedClient: CLINICA, pageClientSlug: CLINICA.slug });
+      const selector = clientSelectorSlice(html);
+      expect(selector).toContain('role="combobox"');
+      expect(selector).toContain(">Cliente</span>");
+      expect(selector).not.toContain(CLINICA.name);
+      expect(selector).not.toContain(DISABLED);
+      expect(submitButtonTag(html)).toContain(DISABLED);
+    } finally {
+      hoisted.injectedDestination = null;
+    }
   });
 });

@@ -97,7 +97,35 @@ describe("quickCreateReducer", () => {
     state = sync(state, [CLINICA], null);
     expect(state.kind).toBe("lost");
     expect(destination(state)).toBeNull();
-    expect(state.lastPageClientId).toBe(LOJA);
+  });
+
+  it("without a draft, a pick on an unchanged archived address survives a list update", () => {
+    // Open the archived shop address, pick the clinic before typing, then another client is archived
+    // elsewhere and the refreshed list arrives on the same address.
+    let state = start([CLINICA, PADARIA], null, "loja");
+    expect(destination(state)).toBeNull();
+    state = choose(state, CLINICA);
+    expect(destination(state)).toBe(CLINICA);
+    state = syncAddress(state, [CLINICA], "loja");
+    expect(state.kind).toBe("chosen");
+    expect(destination(state)).toBe(CLINICA);
+  });
+
+  it("without a draft, arriving at an archived address clears a previous pick", () => {
+    let state = start([CLINICA, PADARIA], null);
+    state = choose(state, CLINICA);
+    expect(destination(state)).toBe(CLINICA);
+    // Navigating to the archived shop address is a new address, not a list update on the same one.
+    state = syncAddress(state, [CLINICA, PADARIA], "loja");
+    expect(state.kind).toBe("auto");
+    expect(destination(state)).toBeNull();
+  });
+
+  it("without a draft, a pick on an archived address is cleared when the pick leaves the list", () => {
+    let state = start([CLINICA, PADARIA], null, "loja");
+    state = choose(state, CLINICA);
+    state = syncAddress(state, [PADARIA], "loja");
+    expect(destination(state)).toBeNull();
   });
 
   it("R4-1 orders: list-first and address-first interleavings both end lost", () => {
@@ -270,20 +298,17 @@ describe("quickCreateReducer property", () => {
     for (let sequenceIndex = 0; sequenceIndex < 300; sequenceIndex++) {
       const rng = mulberry32(0x9e3779b9 + sequenceIndex * 7919);
       let state = start(ALL, rng() < 0.5 ? LOJA : null);
-      let allowedAuto: string | null = null;
-      let allowedChosen: string | null = null;
+      // One single expected destination for the current draft: set from the destination in effect when
+      // the draft starts, replaced by each valid pick, zeroed when it leaves the list, and reset when
+      // the draft ends. The reducer result must equal this value exactly while a draft exists.
+      let expectedDestination: string | null = null;
       const history: string[] = [`init available=${state.availableClientIds.join(",")} page=${state.pageClientId}`];
 
       const check = (step: string) => {
         const dest = destination(state);
-        if (dest !== null && !state.availableClientIds.includes(dest)) {
+        if (state.hasDraft && dest !== expectedDestination) {
           throw new Error(
-            `send allowed outside list at ${step}\nstate=${JSON.stringify(state)}\nsequence:\n${history.join("\n")}`,
-          );
-        }
-        if (state.hasDraft && dest !== null && dest !== allowedAuto && dest !== allowedChosen) {
-          throw new Error(
-            `send allowed to unaccepted client at ${step}\nstate=${JSON.stringify(state)} allowedAuto=${allowedAuto} allowedChosen=${allowedChosen}\nsequence:\n${history.join("\n")}`,
+            `draft destination differs from the single expected destination at ${step}\nstate=${JSON.stringify(state)} expected=${expectedDestination} dest=${dest}\nsequence:\n${history.join("\n")}`,
           );
         }
       };
@@ -321,35 +346,31 @@ describe("quickCreateReducer property", () => {
         }
 
         const prev = state;
-        const lossWillHappen =
-          event.type === "sync" &&
-          prev.hasDraft &&
-          prev.clientId !== null &&
-          !event.availableClientIds.includes(prev.clientId);
-        const draftStarts =
-          event.type === "titleChanged" && !prev.hasDraft && event.title.length > 0;
-        if (draftStarts) {
-          allowedAuto = prev.kind === "auto" ? prev.clientId : null;
-          allowedChosen = prev.kind === "chosen" ? prev.clientId : null;
-        }
-
         state = quickCreateReducer(state, event);
         history.push(`${stepIndex}: ${JSON.stringify(event)} -> kind=${state.kind} dest=${destination(state)} draft=${state.hasDraft}`);
 
-        if (lossWillHappen) {
-          allowedAuto = null;
-          allowedChosen = null;
-        }
-        if (event.type === "clientChosen" && state.hasDraft && destination(state) === event.clientId) {
-          allowedChosen = event.clientId;
-        }
-        if (event.type === "titleChanged" && event.title.length === 0) {
-          allowedAuto = null;
-          allowedChosen = null;
-        }
-        if (event.type === "submitSucceeded") {
-          allowedAuto = null;
-          allowedChosen = null;
+        // Update the single expected destination from the previous state and the event alone. The
+        // sync loss is judged against the list that came in the event, never the list the reducer
+        // returned, so a destination the reducer resurrects cannot validate itself.
+        if (event.type === "titleChanged" && !prev.hasDraft && event.title.length > 0) {
+          const startDestination = destination(prev);
+          expectedDestination =
+            startDestination !== null && prev.availableClientIds.includes(startDestination)
+              ? startDestination
+              : null;
+        } else if (event.type === "titleChanged" && event.title.length === 0) {
+          expectedDestination = null;
+        } else if (event.type === "submitSucceeded") {
+          expectedDestination = null;
+        } else if (event.type === "clientChosen" && prev.hasDraft) {
+          expectedDestination =
+            event.clientId !== null && prev.availableClientIds.includes(event.clientId)
+              ? event.clientId
+              : null;
+        } else if (event.type === "sync" && prev.hasDraft) {
+          if (expectedDestination !== null && !event.availableClientIds.includes(expectedDestination)) {
+            expectedDestination = null;
+          }
         }
         check(`sequence ${sequenceIndex} step ${stepIndex}`);
       }

@@ -31,13 +31,20 @@ export const subtaskSource = pgEnum("subtask_source", SUBTASK_SOURCES);
  * deadline written is the deadline returned. Only the user-entered deadline needs this: every other
  * timestamp is generated now, far above year 0100.
  */
-function dateFromDbText(value: string): Date {
-  const iso = value
-    .trim()
+export function dateFromDbText(value: string): Date {
+  const trimmed = value.trim();
+  // Postgres can write the offset with seconds (historical zones, e.g. "-03:06:28"). JavaScript
+  // accepts only HH:MM, so those seconds are captured here and applied after parsing instead of
+  // being dropped: dropping them would shift the instant by that many seconds.
+  const offset = trimmed.match(/([+-])\d{2}(?::\d{2}(?::(\d{2}))?)?$/);
+  const offsetSeconds = offset?.[2] === undefined ? 0 : Number(offset[2]) * (offset?.[1] === "-" ? -1 : 1);
+  const iso = trimmed
     .replace(" ", "T")
     .replace(/([+-]\d{2})$/, "$1:00")
     .replace(/([+-]\d{2}):(\d{2}):(\d{2})$/, "$1:$2");
-  return new Date(iso);
+  const parsed = new Date(iso);
+  if (offsetSeconds === 0 || Number.isNaN(parsed.getTime())) return parsed;
+  return new Date(parsed.getTime() - offsetSeconds * 1000);
 }
 
 const exactTimestamptz = customType<{ data: Date; driverData: string }>({

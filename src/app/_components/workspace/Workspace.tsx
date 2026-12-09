@@ -12,7 +12,7 @@ import { Spinner } from "@astryxdesign/core/Spinner";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { useToast } from "@astryxdesign/core/Toast";
-import { workspaceFilterQuery, type WorkspaceFilter } from "@/app/workspace-filter";
+import { normalizeSearch, workspaceFilterQuery, type WorkspaceFilter } from "@/app/workspace-filter";
 import type { AuthUser } from "@/auth/users";
 import type { Client, ClientSummary, CompanionSummary, TaskWithDetails } from "@/data/types";
 import { AppSideNav, type NavView } from "./AppSideNav";
@@ -106,7 +106,7 @@ export function Workspace({
 
   useEffect(() => {
     const base = navigationBase(filterSync, filter);
-    const search = searchText.trim();
+    const search = normalizeSearch(searchText);
     if (search === base.search) return;
     const timer = setTimeout(() => {
       setSyncState((state) => markSearchSubmitted(state, search));

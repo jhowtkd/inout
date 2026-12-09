@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { WorkspaceFilter } from "@/app/workspace-filter";
+import { parseWorkspaceFilter, workspaceFilterQuery, type WorkspaceFilter } from "@/app/workspace-filter";
 import {
   filterClickNavigation,
   filterClickRequest,
@@ -112,5 +112,23 @@ describe("filterClickRequest", () => {
     const { next, submittedSearch } = filterClickRequest(EMPTY, { status: "done" }, "  sal  ");
     expect(next.search).toBe("sal");
     expect(submittedSearch).toBe(next.search);
+  });
+
+  it("recognizes the late landing of a 201-character search, so it keeps the text typed after the click", () => {
+    // Pasted 201 characters, clicked the shop, then typed "saldo" while the page loaded. The address the
+    // click sends and the search recorded as submitted are the normalized 200 characters, so when the
+    // server lands with those same 200 the landing is recognized as our own and the field keeps "saldo".
+    const { next, submittedSearch } = filterClickRequest(EMPTY, { clientSlug: "demo-loja-vento-sul" }, "a".repeat(201));
+    expect(next.search).toHaveLength(200);
+    expect(submittedSearch).toBe(next.search);
+
+    // The page that lands parses the address with the same normalization, applying exactly that text
+    const landed = parseWorkspaceFilter(
+      Object.fromEntries(new URLSearchParams(workspaceFilterQuery(next).slice(1))),
+    ).search;
+    expect(landed).toBe(submittedSearch);
+
+    const sync = markSearchSubmitted(initialSearchSync(""), submittedSearch);
+    expect(resolveSearchSync(sync, landed).fieldText).toBeNull();
   });
 });

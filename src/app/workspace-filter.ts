@@ -18,10 +18,20 @@ function first(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
 }
 
+/**
+ * The one cleanup every search goes through before it is applied: trim, then cap at 200 characters
+ * (and trim again, since the cap can land right after a space). The address parser, a filter click and
+ * the debounced send all use it, so the text the screen records as submitted is exactly the text the
+ * page will apply when the navigation lands.
+ */
+export function normalizeSearch(value: string): string {
+  return value.trim().slice(0, 200).trimEnd();
+}
+
 export function parseWorkspaceFilter(params: SearchParams): WorkspaceFilter {
   const clientSlug = first(params[FILTER_PARAMS.client])?.trim();
   const status = first(params[FILTER_PARAMS.status]);
-  const search = first(params[FILTER_PARAMS.search])?.trim().slice(0, 200).trimEnd() ?? "";
+  const search = normalizeSearch(first(params[FILTER_PARAMS.search]) ?? "");
   return {
     clientSlug: clientSlug && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(clientSlug) ? clientSlug : null,
     status: (TASK_STATUSES as readonly string[]).includes(status ?? "") ? (status as TaskStatus) : null,

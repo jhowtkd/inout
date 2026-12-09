@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { parseWorkspaceFilter, workspaceFilterQuery, type WorkspaceFilter } from "@/app/workspace-filter";
+import {
+  normalizeSearch,
+  parseWorkspaceFilter,
+  workspaceFilterQuery,
+  type WorkspaceFilter,
+} from "@/app/workspace-filter";
 
 const EMPTY: WorkspaceFilter = { clientSlug: null, status: null, search: "" };
 
@@ -45,6 +50,16 @@ describe("parseWorkspaceFilter", () => {
 
   it("caps the search at 200 characters", () => {
     expect(parseWorkspaceFilter({ busca: "a".repeat(300) }).search).toHaveLength(200);
+  });
+
+  it("applies the single shared normalization: trim, then the 200 cap", () => {
+    expect(normalizeSearch("  saldo  ")).toBe("saldo");
+    expect(normalizeSearch("a".repeat(201))).toHaveLength(200);
+    // The cap can land right after a space; the result is trimmed again so it stays stable when applied twice
+    expect(normalizeSearch(`${"a".repeat(199)} fim longo`)).toBe("a".repeat(199));
+    expect(normalizeSearch(normalizeSearch(`${"a".repeat(199)} fim longo`))).toBe("a".repeat(199));
+    // The address parser applies exactly that text, character for character
+    expect(parseWorkspaceFilter({ busca: `  ${"a".repeat(201)}  ` }).search).toBe(normalizeSearch("a".repeat(201)));
   });
 });
 

@@ -58,6 +58,12 @@ pnpm auth:revoke <google_sub_ou_email>
 
 Com o banco do Compose de pé (`docker compose up -d db`), o mesmo comando no host alcança o banco pela porta mapeada. O comando apaga só as sessões (`sessions`); o cadastro em `users` e tudo que a pessoa criou (clientes, tarefas, subtarefas e o responsável das tarefas) ficam no banco. O e-mail ignora maiúsculas e minúsculas e, se pertencer a mais de uma conta, revoga as sessões de todas e diz quantas encontrou.
 
+Na imagem de produção (sem tsx nem fonte), o CLI vai empacotado junto com a migração e roda dentro do contêiner pelo serviço `migrate`, que já leva as variáveis do banco:
+
+```bash
+docker compose run --rm migrate node dist/auth/revoke-cli.js <google_sub_ou_email>
+```
+
 ## Banco e migrações
 
 - A conexão vem de `PGHOST`, `PGUSER`, `PGPASSWORD` e `PGDATABASE`, lidas pelo `pg`; a senha não passa por URL.
@@ -89,7 +95,7 @@ src/data      camada de dados: clientes, tarefas e subtarefas, com validação e
 src/worker    worker em Node
 src/db        cliente, esquema, migração e seed do banco, compartilhado pela web e pelo worker
 drizzle/      migrações geradas pelo drizzle-kit
-scripts/      build do worker e da migração (esbuild)
+scripts/      build do worker, da migração e do auth:revoke (esbuild)
 test/         testes (Vitest); os de integração usam o Postgres e apagam o que criam
 ```
 

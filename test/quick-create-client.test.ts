@@ -302,11 +302,20 @@ describe("quickCreateReducer property", () => {
       // the draft starts, replaced by each valid pick, zeroed when it leaves the list, and reset when
       // the draft ends. The reducer result must equal this value exactly while a draft exists.
       let expectedDestination: string | null = null;
+      // Whether a title exists, tracked by this model from the events alone: what was typed and a
+      // successful send. Syncs and picks never clear the field (the bar keeps the text apart from the
+      // reducer), so they leave this untouched. The reducer never decides this value.
+      let modelHasDraft = false;
       const history: string[] = [`init available=${state.availableClientIds.join(",")} page=${state.pageClientId}`];
 
       const check = (step: string) => {
         const dest = destination(state);
-        if (state.hasDraft && dest !== expectedDestination) {
+        if (state.hasDraft !== modelHasDraft) {
+          throw new Error(
+            `hasDraft differs from the title tracked by the test at ${step}\nstate=${JSON.stringify(state)} modelHasDraft=${modelHasDraft}\nsequence:\n${history.join("\n")}`,
+          );
+        }
+        if (modelHasDraft && dest !== expectedDestination) {
           throw new Error(
             `draft destination differs from the single expected destination at ${step}\nstate=${JSON.stringify(state)} expected=${expectedDestination} dest=${dest}\nsequence:\n${history.join("\n")}`,
           );
@@ -334,25 +343,33 @@ describe("quickCreateReducer property", () => {
           const selectorVisible =
             state.clientId === null || state.pageClientId === null || state.clientId !== state.pageClientId;
           if (!selectorVisible || state.availableClientIds.length === 0) {
-            event = { type: "titleChanged", title: state.hasDraft ? "tarefa" : "" };
+            event = { type: "titleChanged", title: modelHasDraft ? "tarefa" : "" };
           } else {
             const clientId = state.availableClientIds[Math.floor(rng() * state.availableClientIds.length)];
             event = { type: "clientChosen", clientId };
           }
-        } else if (state.hasDraft && destination(state) !== null) {
+        } else if (modelHasDraft && destination(state) !== null) {
           event = { type: "submitSucceeded" };
         } else {
           event = { type: "titleChanged", title: "tarefa" };
         }
 
         const prev = state;
+        const prevModelHasDraft = modelHasDraft;
         state = quickCreateReducer(state, event);
         history.push(`${stepIndex}: ${JSON.stringify(event)} -> kind=${state.kind} dest=${destination(state)} draft=${state.hasDraft}`);
+
+        // The model learns whether a title exists from the event alone, before any check below.
+        if (event.type === "titleChanged") {
+          modelHasDraft = event.title.length > 0;
+        } else if (event.type === "submitSucceeded") {
+          modelHasDraft = false;
+        }
 
         // Update the single expected destination from the previous state and the event alone. The
         // sync loss is judged against the list that came in the event, never the list the reducer
         // returned, so a destination the reducer resurrects cannot validate itself.
-        if (event.type === "titleChanged" && !prev.hasDraft && event.title.length > 0) {
+        if (event.type === "titleChanged" && !prevModelHasDraft && event.title.length > 0) {
           const startDestination = destination(prev);
           expectedDestination =
             startDestination !== null && prev.availableClientIds.includes(startDestination)
@@ -362,12 +379,12 @@ describe("quickCreateReducer property", () => {
           expectedDestination = null;
         } else if (event.type === "submitSucceeded") {
           expectedDestination = null;
-        } else if (event.type === "clientChosen" && prev.hasDraft) {
+        } else if (event.type === "clientChosen" && prevModelHasDraft) {
           expectedDestination =
             event.clientId !== null && prev.availableClientIds.includes(event.clientId)
               ? event.clientId
               : null;
-        } else if (event.type === "sync" && prev.hasDraft) {
+        } else if (event.type === "sync" && prevModelHasDraft) {
           if (expectedDestination !== null && !event.availableClientIds.includes(expectedDestination)) {
             expectedDestination = null;
           }

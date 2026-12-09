@@ -11,12 +11,17 @@ import { createTaskAction } from "@/app/actions";
 import type { ClientSummary, TaskPriority } from "@/data/types";
 import { PRIORITY_OPTIONS, isTaskPriority } from "./labels";
 import { errorStatus, withoutError } from "./fieldErrors";
-import { hiddenClientErrorNotice, nextDestinationLost, resolveQuickCreateClient } from "./quickCreateClient";
+import {
+  createQuickCreateState,
+  hiddenClientErrorNotice,
+  quickCreateDestinationId,
+  quickCreateReducer,
+} from "./quickCreateClient";
 import { useActionFeedback } from "./useActionFeedback";
 
 /**
  * One-line task creation (prototype): title, client (only when no client is selected), priority, "Adicionar".
- * Enter in the title also creates.
+ * Enter in the title also creates. The destination is decided only by the reducer in quickCreateClient.ts.
  */
 export function QuickCreateBar({
   clients,
@@ -31,38 +36,33 @@ export function QuickCreateBar({
   const runAction = useActionFeedback();
   const showToast = useToast();
   const [title, setTitle] = useState("");
-  const [chosenClientId, setChosenClientId] = useState<string | null>(null);
-  const [hasChosen, setHasChosen] = useState(false);
-  // The default target while the person never chose: the first client shown, captured once so a reorder of
-  // the list never moves a draft to another client
-  const [initialClientId] = useState<string | null>(() => clients[0]?.id ?? null);
+  const [destination, setDestination] = useState(() =>
+    createQuickCreateState({
+      availableClientIds: clients.map((client) => client.id),
+      pageClientId: selectedClient?.id ?? null,
+      pageClientSlug,
+    }),
+  );
   const [priority, setPriority] = useState<TaskPriority>("normal");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [isSaving, setIsSaving] = useState(false);
 
-  // The address still names a client the list no longer has (archived elsewhere): the draft loses its
-  // destination, and clearing the filter does not give it back
-  const pageClientMissing = pageClientSlug !== null && selectedClient === null;
-  const [destinationLost, setDestinationLost] = useState(pageClientMissing);
-  const nextLost = nextDestinationLost(destinationLost, pageClientMissing);
-  if (nextLost !== destinationLost) {
-    setDestinationLost(nextLost);
-    // Forget any previous choice so neither it nor the initial client silently takes the draft; the typed
-    // title stays, and a choice made after this point is honored as the explicit pick it is
-    setChosenClientId(null);
-    setHasChosen(false);
+  // Latest list and page client arrive as one sync, so the reducer checks the loss against the previous
+  // destination before adopting anything new; adjusting state during render keeps the committed bar on
+  // the synced destination.
+  const syncedDestination = quickCreateReducer(destination, {
+    type: "sync",
+    availableClientIds: clients.map((client) => client.id),
+    pageClientId: selectedClient?.id ?? null,
+    pageClientSlug,
+  });
+  if (syncedDestination !== destination) {
+    setDestination(syncedDestination);
   }
 
-  // A target that disappeared from the list leaves the selection blank and blocks creation until the person
-  // picks a client; the typed title stays so nothing they wrote is lost
-  const clientId = resolveQuickCreateClient({
-    pageClientId: selectedClient?.id ?? null,
-    destinationLost,
-    chosenClientId,
-    initialClientId,
-    availableClientIds: clients.map((client) => client.id),
-    hasChosen,
-  });
+  const clientId = quickCreateDestinationId(syncedDestination);
+  const showClientSelector =
+    clientId === null || syncedDestination.pageClientId === null || clientId !== syncedDestination.pageClientId;
 
   const create = async () => {
     if (isSaving) return;
@@ -76,12 +76,13 @@ export function QuickCreateBar({
     });
     setIsSaving(false);
     if (result.ok) {
+      setDestination((state) => quickCreateReducer(state, { type: "submitSucceeded" }));
       setTitle("");
       setFieldErrors({});
       return;
     }
     setFieldErrors(result.fieldErrors);
-    const notice = hiddenClientErrorNotice(!selectedClient, result.fieldErrors);
+    const notice = hiddenClientErrorNotice(showClientSelector, result.fieldErrors);
     if (notice) showToast({ body: notice, type: "error" });
   };
 
@@ -97,6 +98,7 @@ export function QuickCreateBar({
             value={title}
             onChange={(value) => {
               setTitle(value);
+              setDestination((state) => quickCreateReducer(state, { type: "titleChanged", title: value }));
               setFieldErrors((errors) => withoutError(errors, "title"));
             }}
             onEnter={create}
@@ -105,7 +107,7 @@ export function QuickCreateBar({
             status={errorStatus(fieldErrors.title)}
           />
         </StackItem>
-        {selectedClient ? null : (
+        {showClientSelector ? (
           <Selector
             label="Cliente"
             isLabelHidden
@@ -114,14 +116,13 @@ export function QuickCreateBar({
             options={clients.map((client) => ({ value: client.id, label: client.name }))}
             value={clientId ?? undefined}
             onChange={(value) => {
-              setChosenClientId(value);
-              setHasChosen(true);
+              setDestination((state) => quickCreateReducer(state, { type: "clientChosen", clientId: value }));
               setFieldErrors((errors) => withoutError(errors, "clientId"));
             }}
             width={170}
             status={errorStatus(fieldErrors.clientId)}
           />
-        )}
+        ) : null}
         <Selector
           label="Prioridade"
           isLabelHidden

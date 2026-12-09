@@ -7,10 +7,6 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
 
 import { Workspace } from "@/app/_components/workspace/Workspace";
 import { getWorkspaceProps } from "@/app/workspace-props";
-import {
-  nextDestinationLost,
-  resolveQuickCreateClient,
-} from "@/app/_components/workspace/quickCreateClient";
 import { closeSharedDb } from "@/db/client";
 import { createClient, createTask, updateClient } from "@/data";
 import { createFixtures } from "./fixtures";
@@ -64,7 +60,7 @@ describe("page client missing (page path)", () => {
 
     const html = renderToStaticMarkup(createElement(Workspace, props));
 
-    // The draft keeps no destination: an empty selector and a blocked submit, with nothing else locked
+    // The bar's reducer starts with no destination for this address: an empty selector and a blocked submit
     const selector = clientSelectorSlice(html);
     expect(selector).toContain('role="combobox"');
     expect(selector).toContain(">Cliente</span>");
@@ -74,29 +70,5 @@ describe("page client missing (page path)", () => {
 
     // The task list keeps showing the unfiltered view, as before this fix
     expect(html).toContain(taskTitle);
-  });
-});
-
-describe("nextDestinationLost", () => {
-  it("keeps the draft blocked after the filter is cleared without an explicit choice", () => {
-    // Home without any loss stays free; a loss sets the flag
-    expect(nextDestinationLost(false, false)).toBe(false);
-    expect(nextDestinationLost(false, true)).toBe(true);
-    // Clearing the filter ("Minhas Tarefas") after the loss does not give the draft a destination back
-    expect(nextDestinationLost(true, false)).toBe(true);
-    expect(nextDestinationLost(true, true)).toBe(true);
-
-    // The stuck flag still blocks creation at the resolver, even with the initial client listed
-    const stuck = nextDestinationLost(true, false);
-    expect(
-      resolveQuickCreateClient({
-        pageClientId: null,
-        destinationLost: stuck,
-        chosenClientId: null,
-        initialClientId: "clinica-id",
-        availableClientIds: ["clinica-id"],
-        hasChosen: false,
-      }),
-    ).toBeNull();
   });
 });

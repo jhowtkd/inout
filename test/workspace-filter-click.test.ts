@@ -15,6 +15,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 import { Workspace } from "@/app/_components/workspace/Workspace";
+import { parseWorkspaceFilter } from "@/app/workspace-filter";
 import type { AuthUser } from "@/auth/users";
 import type { ClientSummary, CompanionSummary } from "@/data/types";
 
@@ -136,6 +137,67 @@ describe("Workspace filter click (real path)", () => {
             summary,
             filter: { clientSlug: LOJA.slug, status: null, search: "sal" },
             pageClientSlug: LOJA.slug,
+          }),
+        );
+      });
+      expect(searchValue(container)).toBe("saldo");
+    } finally {
+      if (root) {
+        const workspaceRoot = root;
+        await act(async () => workspaceRoot.unmount());
+      }
+      container.remove();
+    }
+  });
+
+  it("keeps text typed after a debounced long search, when its late landing returns the page-applied search", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    let root: Root | undefined;
+    try {
+      root = createRoot(container);
+      const workspaceRoot = root;
+      const clients = [LOJA, CLINICA];
+      await act(async () => {
+        workspaceRoot.render(
+          createElement(Workspace, {
+            user,
+            clients,
+            tasks: [],
+            summary,
+            filter: { clientSlug: null, status: null, search: "" },
+            pageClientSlug: null,
+          }),
+        );
+      });
+
+      // No click: paste a long search and let the pause send it on its own.
+      await typeSearch(container, "a".repeat(201));
+      await act(async () => {
+        vi.advanceTimersByTime(300);
+      });
+      await act(async () => {});
+
+      // The pause asked the router for an address; the page that answers applies its own cleanup
+      // to that address, so the search it lands with is read back through the real parser.
+      expect(hoisted.replaced.length).toBeGreaterThan(0);
+      const sentUrl = hoisted.replaced[hoisted.replaced.length - 1];
+      const query = sentUrl.includes("?") ? sentUrl.slice(sentUrl.indexOf("?") + 1) : "";
+      const landed = parseWorkspaceFilter(Object.fromEntries(new URLSearchParams(query)));
+      expect(landed.search).toHaveLength(200);
+
+      await typeSearch(container, "saldo");
+
+      // That late landing arrives from the server while "saldo" is in the field.
+      await act(async () => {
+        workspaceRoot.render(
+          createElement(Workspace, {
+            user,
+            clients,
+            tasks: [],
+            summary,
+            filter: landed,
+            pageClientSlug: landed.clientSlug,
           }),
         );
       });

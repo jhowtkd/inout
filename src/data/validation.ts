@@ -95,6 +95,9 @@ export class InputReader {
     if (prefix.slice(0, 4) === "0000") return this.fail(key, `${label}: data inválida.`);
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return this.fail(key, `${label}: data inválida.`);
+    // The offset can move the instant into year 0000 even when the written year is 0001
+    // (e.g. "0001-01-01T00:00:00+01:00" becomes 0000-12-31 in UTC, which Postgres rejects).
+    if (date.getUTCFullYear() === 0) return this.fail(key, `${label}: data inválida.`);
     // new Date rolls a nonexistent day over (February 29 lands on March 1 outside leap years) instead of failing,
     // so the stated day is parsed back at midnight UTC and must round-trip to the same ten characters, whatever
     // the time or offset. Comparing text also keeps years 0000-0099 literal, which Date.UTC would shift to 19xx.

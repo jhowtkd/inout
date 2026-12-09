@@ -110,6 +110,7 @@ describe("createTask", () => {
     ["a nonexistent calendar day in year 0099", { dueAt: "0099-02-29T12:00:00.000Z" }, "dueAt"],
     ["a due date in year 0000", { dueAt: "0000-12-01T12:00:00.000Z" }, "dueAt"],
     ["a leap day in year 0000", { dueAt: "0000-02-29T12:00:00.000Z" }, "dueAt"],
+    ["a due date whose offset lands it in year 0000", { dueAt: "0001-01-01T00:00:00+01:00" }, "dueAt"],
     ["an unknown key", { code: "IN-1" }, "code"],
     ["a malformed assignee id", { assigneeId: "eu" }, "assigneeId"],
   ])("rejects %s with a field error", async (_case, override, field) => {

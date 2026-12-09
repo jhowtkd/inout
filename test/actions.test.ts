@@ -13,14 +13,41 @@ import {
 } from "@/app/actions";
 import { closeSharedDb } from "@/db/client";
 import { getClient } from "@/data";
-import { createFixtures } from "./fixtures";
+import { createFixtures, stubTestAuthEnv } from "./fixtures";
 
 vi.mock("next/cache", () => ({ refresh: vi.fn() }));
 
+// The session cookie jar: server actions read the session through next/headers, which has no request scope
+// in tests, so the cookie store is stubbed per test file with the token the test chooses
+const cookieJar = vi.hoisted(() => ({ sessionToken: undefined as string | undefined }));
+vi.mock("next/headers", () => ({
+  cookies: async () => {
+    const { getAuthConfig } = await import("@/auth/config");
+    const sessionCookieName = getAuthConfig()?.sessionCookieName;
+    return {
+      get: (name: string) =>
+        name === sessionCookieName && cookieJar.sessionToken
+          ? { name, value: cookieJar.sessionToken }
+          : undefined,
+      set: () => undefined,
+      delete: () => undefined,
+    };
+  },
+}));
+
 const fx = createFixtures();
 
-beforeEach(() => vi.mocked(refresh).mockClear());
-afterEach(() => fx.cleanup());
+beforeEach(async () => {
+  stubTestAuthEnv();
+  vi.mocked(refresh).mockClear();
+  const user = await fx.createUser();
+  cookieJar.sessionToken = await fx.createSession(user.id);
+});
+afterEach(async () => {
+  await fx.cleanup();
+  cookieJar.sessionToken = undefined;
+  vi.unstubAllEnvs();
+});
 afterAll(() => closeSharedDb());
 
 function expectOk<T>(result: { ok: true; data: T } | { ok: false }): T {

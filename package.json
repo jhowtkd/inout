@@ -12,6 +12,7 @@
     "db:generate": "drizzle-kit generate --name",
     "db:migrate": "tsx --env-file-if-exists=.env src/db/migrate.ts",
     "db:seed": "tsx --env-file-if-exists=.env src/db/seed.ts",
+    "auth:revoke": "tsx --env-file-if-exists=.env src/auth/revoke-cli.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint",
     "test": "vitest run",

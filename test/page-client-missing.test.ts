@@ -7,6 +7,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
 
 import { Workspace } from "@/app/_components/workspace/Workspace";
 import { getWorkspaceProps } from "@/app/workspace-props";
+import type { AuthUser } from "@/auth/users";
 import { closeSharedDb } from "@/db/client";
 import { createClient, createTask, updateClient } from "@/data";
 import { createFixtures } from "./fixtures";
@@ -58,7 +59,9 @@ describe("page client missing (page path)", () => {
     expect(props.pageClientSlug).toBe(loja.slug);
     expect(props.filter.clientSlug).toBeNull();
 
-    const html = renderToStaticMarkup(createElement(Workspace, props));
+    // The page hands the signed-in user to the workspace alongside those props; a fictional user stands in
+    const user: AuthUser = { id: "user-ficticio", email: "equipe@agencia.example.test", name: "Equipe Fictícia", avatarUrl: null };
+    const html = renderToStaticMarkup(createElement(Workspace, { user, ...props }));
 
     // The bar's reducer starts with no destination for this address: an empty selector and a blocked submit
     const selector = clientSelectorSlice(html);

@@ -55,6 +55,9 @@ export function AgentAlertsView({
   const [isLoading, setIsLoading] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const requestId = useRef(0);
+  // The filter on screen right now: an action finishing after a filter switch must reload this
+  // one, not the filter captured when the action was clicked.
+  const stateFilterRef = useRef<AgentAlertState | typeof ALL_STATES>("open");
 
   const showingOpen = stateFilter === "open";
   const visible = showingOpen ? alerts : fetched;
@@ -93,6 +96,7 @@ export function AgentAlertsView({
   function changeFilter(value: string | null): void {
     requestId.current += 1;
     const next = isAlertState(value) ? value : ALL_STATES;
+    stateFilterRef.current = next;
     setStateFilter(next);
     if (next === "open") {
       setFetched([]);
@@ -121,9 +125,10 @@ export function AgentAlertsView({
   // the result (seen, task filed). loadPage takes a fresh request id, discarding older replies.
   // The open list ships with the page and refreshes through the server action already.
   const reloadAfterAction = useCallback((): void => {
-    if (stateFilter === "open") return;
-    void loadPage(stateFilter, 0, false);
-  }, [loadPage, stateFilter]);
+    const current = stateFilterRef.current;
+    if (current === "open") return;
+    void loadPage(current, 0, false);
+  }, [loadPage]);
 
   const columns: TableColumn<AlertRow>[] = [
     {

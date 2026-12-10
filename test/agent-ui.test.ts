@@ -390,6 +390,54 @@ describe("AgentAlertsView", () => {
     expect(host!.textContent).not.toContain("Resposta antiga");
     expect(host!.textContent).toContain("Atualizado após a ação");
   });
+
+  it("reloads the filter on screen when an action finishes after a filter switch", async () => {
+    const resolvedRow = alert({ id: "res-1", state: "resolved", title: "Aviso já resolvido" });
+    hoisted.listAgentAlertsAction.mockImplementation(async (input?: { state?: string }) => ({
+      ok: true,
+      data: input?.state === "resolved" ? [resolvedRow] : [alert()],
+    }));
+    try {
+      await act(async () => {
+        root!.render(createElement(AgentAlertsView, { ...props, alerts: [] }));
+      });
+      await act(async () => {
+        click("Mostrar todos");
+      });
+      expect(buttonLabels()).toContain("Marcar como visto");
+
+      // Hold the action's answer, switch to Resolvido mid-flight, then let the action finish.
+      let releaseSeen!: (value: { ok: true; data: null }) => void;
+      const seen = new Promise<{ ok: true; data: null }>((resolve) => {
+        releaseSeen = resolve;
+      });
+      hoisted.acknowledgeAlertAction.mockReturnValueOnce(seen);
+      await act(async () => {
+        click("Marcar como visto");
+      });
+      await act(async () => {
+        host!.querySelector('[role="combobox"]')!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+      await act(async () => {
+        const option = [...host!.querySelectorAll('[role="option"]')].find((element) => element.textContent === "Resolvido");
+        expect(option, "opção Resolvido").toBeDefined();
+        option!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+      expect(host!.textContent).toContain("Aviso já resolvido");
+
+      await act(async () => {
+        releaseSeen({ ok: true, data: null });
+      });
+      // The post-action reload asks for the filter on screen now, not the one from the click.
+      expect(hoisted.listAgentAlertsAction).toHaveBeenLastCalledWith(
+        expect.objectContaining({ state: "resolved", offset: 0 }),
+      );
+      expect(host!.textContent).toContain("Aviso já resolvido");
+      expect(host!.textContent).not.toContain("Gasto de dezembro acima da verba");
+    } finally {
+      hoisted.listAgentAlertsAction.mockImplementation(async () => ({ ok: true, data: [] }));
+    }
+  });
 });
 
 describe("AdAccountsDialog signup", () => {

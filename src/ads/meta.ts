@@ -154,7 +154,7 @@ export class MetaAdsClient implements AdsPlatformClient {
       if (response.ok) return { body: await this.readBody(response), headers: response.headers };
       const code = await this.errorCode(response);
       if (this.isRateLimit(response.status, code)) {
-        const informedMs = this.retryAfterMs(response.headers) ?? this.businessWaitMs(response.headers);
+        const informedMs = this.informedWaitMs(response.headers);
         if (informedMs !== null && informedMs > MAX_INFORMED_WAIT_MS) {
           throw new AdsApiError("Limite da Meta atingido, tente mais tarde.", { retryable: true });
         }
@@ -194,6 +194,17 @@ export class MetaAdsClient implements AdsPlatformClient {
    */
   private isRateLimit(status: number, code: number | null): boolean {
     return status === 429 || code === 17 || code === 613 || code === 80000 || code === 80004;
+  }
+
+  /**
+   * Longest positive wait the two headers inform (Retry-After in seconds, the business header in
+   * minutes), or null when neither indicates a positive wait — then the default backoff applies.
+   */
+  private informedWaitMs(headers: Headers): number | null {
+    const waits = [this.retryAfterMs(headers), this.businessWaitMs(headers)].filter(
+      (ms): ms is number => ms !== null && ms > 0,
+    );
+    return waits.length === 0 ? null : Math.max(...waits);
   }
 
   private retryAfterMs(headers: Headers): number | null {

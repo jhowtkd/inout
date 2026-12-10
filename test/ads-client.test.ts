@@ -210,6 +210,45 @@ describe("MetaAdsClient rate limits", () => {
     expect(slept).toEqual([60_000]);
   });
 
+  it("waits the longest informed delay when both headers arrive", async () => {
+    const slept: number[] = [];
+    let calls = 0;
+    const meta = client(() => {
+      calls += 1;
+      if (calls === 1) {
+        return json(
+          { error: { code: 80000 } },
+          {
+            status: 400,
+            headers: {
+              "retry-after": "0",
+              "x-business-use-case-usage": JSON.stringify({
+                "100000000000001": [{ type: "ads_api", call_count: 100, estimated_time_to_regain_access: 1 }],
+              }),
+            },
+          },
+        );
+      }
+      return json({ data: [] });
+    }, slept);
+    expect(await meta.fetchDailyInsights("100000000000001", "2026-12-09", "2026-12-09")).toEqual([]);
+    expect(calls).toBe(2);
+    expect(slept).toEqual([60_000]);
+  });
+
+  it("uses the default backoff when no header indicates a positive wait", async () => {
+    const slept: number[] = [];
+    let calls = 0;
+    const meta = client(() => {
+      calls += 1;
+      if (calls === 1) return json({ error: { code: 17 } }, { status: 400, headers: { "retry-after": "0" } });
+      return json({ data: [] });
+    }, slept);
+    expect(await meta.fetchDailyInsights("100000000000001", "2026-12-09", "2026-12-09")).toEqual([]);
+    expect(calls).toBe(2);
+    expect(slept).toEqual([2000]);
+  });
+
   it("fails fast on code 80000 when the informed wait exceeds the round budget", async () => {
     const slept: number[] = [];
     let calls = 0;

@@ -1,4 +1,4 @@
-import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { inArray, like } from "drizzle-orm";
 import { findLiveAlert, monthKeyOf, nextMonthKey, toAgentDayKey } from "@/agent";
 import { applyDraft } from "@/agent/notify";
@@ -196,6 +196,57 @@ describe("monthly budgets", () => {
     expect(await getAccountBudgetForMonth(account.id, next)).toBeNull();
     const listed = await listAdAccounts(client.id);
     expect(listed[0].budgets).toEqual([{ adAccountId: account.id, month: current, budgetCents: 120000 }]);
+  });
+
+  it("refuses a budget save from a form opened in a previous month, writing nothing", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-15T12:00:00-03:00"));
+      const client = await newClient();
+      const account = await createAdAccount({
+        clientId: client.id,
+        platform: "meta",
+        externalAccountId: "100000000000050",
+        name: "Conta",
+        monthlyBudgetCents: 100000,
+        nextMonthBudgetCents: 50000,
+      });
+      expect(await getAccountBudgetForMonth(account.id, "2027-01")).toBe(50000);
+
+      // The form was opened in December; the server month is already January when it saves.
+      vi.setSystemTime(new Date("2027-01-02T12:00:00-03:00"));
+      await expect(
+        updateAdAccount(account.id, {
+          name: "Conta Renomeada",
+          monthlyBudgetCents: 100000,
+          nextMonthBudgetCents: 50000,
+          budgetMonth: "2026-12",
+        }),
+      ).rejects.toThrow("reabra o formulário");
+      // Nothing landed: January keeps its budget, February stays undefined, the name is untouched.
+      expect(await getAccountBudgetForMonth(account.id, "2027-01")).toBe(50000);
+      expect(await getAccountBudgetForMonth(account.id, "2027-02")).toBeNull();
+      expect((await getAdAccount(account.id)).name).toBe("Conta");
+
+      await expect(
+        createAdAccount({
+          clientId: client.id,
+          platform: "meta",
+          externalAccountId: "100000000000051",
+          name: "Conta Nova",
+          monthlyBudgetCents: 100000,
+          budgetMonth: "2026-12",
+        }),
+      ).rejects.toThrow("reabra o formulário");
+      expect(await listAdAccounts(client.id)).toHaveLength(1);
+
+      // A form opened in the server's month saves normally.
+      const updated = await updateAdAccount(account.id, { monthlyBudgetCents: 60000, budgetMonth: "2027-01" });
+      expect(updated.monthlyBudgetCents).toBe(60000);
+      expect(await getAccountBudgetForMonth(account.id, "2027-01")).toBe(60000);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("rejects an invalid month or budget", async () => {

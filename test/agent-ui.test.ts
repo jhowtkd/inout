@@ -446,6 +446,50 @@ describe("AdAccountsDialog signup", () => {
     // Saving untouched keeps each month as registered: nothing is sent to overwrite either one.
     expect(vi.mocked(updateAdAccountAction)).toHaveBeenCalledWith("conta-1", {});
   });
+
+  it("keeps the budgets of the month the form opened in when saved after the turn", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-31T23:59:00-03:00"));
+      const account: AdAccountWithBudgets = {
+        id: "conta-1",
+        clientId: "cliente-1",
+        platform: "meta",
+        externalAccountId: "123456789012345",
+        name: "Conta principal",
+        monthlyBudgetCents: 100000,
+        paceTolerancePct: 10,
+        paceMinDiffCents: 20000,
+        isPrepaid: false,
+        active: true,
+        createdAt: new Date("2026-12-01T12:00:00.000Z"),
+        updatedAt: new Date("2026-12-01T12:00:00.000Z"),
+        budgets: [
+          { adAccountId: "conta-1", month: "2026-12", budgetCents: 100000 },
+          { adAccountId: "conta-1", month: "2027-01", budgetCents: 50000 },
+        ],
+      };
+      const tree = () => createElement(AdAccountsDialog, { client: client(), accounts: [account], onClose: () => undefined });
+      await act(async () => {
+        root!.render(tree());
+      });
+      await act(async () => {
+        click("Editar");
+      });
+      // The month turns while the form stays open; the screen redraws in January.
+      vi.setSystemTime(new Date("2027-01-01T00:01:00-03:00"));
+      await act(async () => {
+        root!.render(tree());
+      });
+      await act(async () => {
+        click("Salvar alterações");
+      });
+      // Untouched fields send no budget change: December's numbers never land on January or February.
+      expect(vi.mocked(updateAdAccountAction)).toHaveBeenCalledWith("conta-1", {});
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("quiet states", () => {

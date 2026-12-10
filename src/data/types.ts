@@ -139,6 +139,12 @@ export interface CreateAdAccountInput {
   monthlyBudgetCents?: number | null;
   /** Planned spend of next month in cents, registered ahead of the turn; null clears it. */
   nextMonthBudgetCents?: number | null;
+  /**
+   * The "YYYY-MM" the budget fields refer to (the month on screen when the form opened). When it
+   * no longer matches the server's current month, the save is refused instead of landing the old
+   * numbers on the new months.
+   */
+  budgetMonth?: string;
   paceTolerancePct?: number;
   paceMinDiffCents?: number;
   isPrepaid?: boolean;
@@ -148,6 +154,8 @@ export interface UpdateAdAccountInput {
   name?: string;
   monthlyBudgetCents?: number | null;
   nextMonthBudgetCents?: number | null;
+  /** Same month reference as on create: a stale form's budget save is refused, writing nothing. */
+  budgetMonth?: string;
   paceTolerancePct?: number;
   paceMinDiffCents?: number;
   isPrepaid?: boolean;

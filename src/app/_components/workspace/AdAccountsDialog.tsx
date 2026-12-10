@@ -148,7 +148,9 @@ function AdAccountForm({
   const runAction = useActionFeedback();
   const [name, setName] = useState(account?.name ?? "");
   const [externalAccountId, setExternalAccountId] = useState("");
-  const current = currentMonthKey();
+  // Frozen when the form opens: a month turn while it stays open never relabels the fields or
+  // re-bases the change detection onto the new months.
+  const [current] = useState(currentMonthKey);
   const next = nextMonthKey(current);
   const initialBudgetCents = budgetOf(account, current, current);
   const initialNextBudgetCents = budgetOf(account, next, current);
@@ -180,6 +182,7 @@ function AdAccountForm({
         name,
         monthlyBudgetCents,
         nextMonthBudgetCents,
+        budgetMonth: current,
         paceTolerancePct: paceTolerancePct ?? 10,
         paceMinDiffCents: paceMinDiffCents ?? 20000,
         isPrepaid,
@@ -193,6 +196,11 @@ function AdAccountForm({
       if ((paceMinDiffCents ?? 20000) !== account.paceMinDiffCents) changes.paceMinDiffCents = paceMinDiffCents ?? 20000;
       if (isPrepaid !== account.isPrepaid) changes.isPrepaid = isPrepaid;
       if (active !== account.active) changes.active = active;
+      // The budgets refer to the months this form opened on; the server refuses the save when its
+      // month has already turned instead of landing them on the new months.
+      if (changes.monthlyBudgetCents !== undefined || changes.nextMonthBudgetCents !== undefined) {
+        changes.budgetMonth = current;
+      }
       action = updateAdAccountAction(account.id, changes);
     }
     const result = await runAction(action, { hasInlineFieldErrors: true });

@@ -24,6 +24,7 @@ const ACCOUNT_KEYS = [
   "name",
   "monthlyBudgetCents",
   "nextMonthBudgetCents",
+  "budgetMonth",
   "paceTolerancePct",
   "paceMinDiffCents",
   "isPrepaid",
@@ -35,6 +36,7 @@ const UPDATE_KEYS = [
   "name",
   "monthlyBudgetCents",
   "nextMonthBudgetCents",
+  "budgetMonth",
   "paceTolerancePct",
   "paceMinDiffCents",
   "isPrepaid",
@@ -48,6 +50,24 @@ const CENTS_MAX = 2147483647;
 /** The "YYYY-MM" the monthlyBudgetCents field refers to: this month in the agency zone. */
 function currentMonthKey(): string {
   return monthKeyOf(toAgentDayKey(new Date()));
+}
+
+const STALE_FORM_MONTH =
+  "O mês virou enquanto o formulário estava aberto. Feche e reabra o formulário para conferir as verbas antes de salvar.";
+
+/**
+ * Refuses a budget save whose form opened in another month, before anything is written: the
+ * numbers on screen belong to the months the form showed, never to the server's new ones.
+ */
+function assertBudgetMonthIsCurrent(fields: {
+  budgetMonth?: string;
+  monthlyBudgetCents?: number | null;
+  nextMonthBudgetCents?: number | null;
+}): void {
+  const touchesBudgets = fields.monthlyBudgetCents !== undefined || fields.nextMonthBudgetCents !== undefined;
+  if (touchesBudgets && fields.budgetMonth !== undefined && fields.budgetMonth !== currentMonthKey()) {
+    throw new DataError("invalid_input", STALE_FORM_MONTH);
+  }
 }
 
 /** Upserts (or clears, when null) the planned budget of one account and month. */
@@ -114,6 +134,14 @@ function readAccountFields(reader: InputReader, mode: "create" | "update") {
   const nextMonthBudgetCents = reader.has("nextMonthBudgetCents")
     ? reader.nullableInt("nextMonthBudgetCents", { min: 1, max: CENTS_MAX, label: "Verba do próximo mês" })
     : undefined;
+  const budgetMonth = reader.has("budgetMonth")
+    ? reader.string("budgetMonth", {
+        max: 7,
+        label: "Mês de referência",
+        pattern: MONTH_KEY_PATTERN,
+        patternMessage: "Mês de referência: use o formato AAAA-MM.",
+      })
+    : undefined;
   const paceTolerancePct = reader.has("paceTolerancePct")
     ? reader.int("paceTolerancePct", { min: 0, max: 100, label: "Tolerância do ritmo" })
     : undefined;
@@ -129,6 +157,7 @@ function readAccountFields(reader: InputReader, mode: "create" | "update") {
     name,
     monthlyBudgetCents,
     nextMonthBudgetCents,
+    budgetMonth,
     paceTolerancePct,
     paceMinDiffCents,
     isPrepaid,
@@ -261,6 +290,7 @@ export async function createAdAccount(input: unknown): Promise<AdAccountWithBudg
   const reader = new InputReader(input, ACCOUNT_KEYS);
   const fields = readAccountFields(reader, "create");
   reader.done();
+  assertBudgetMonthIsCurrent(fields);
 
   const { db } = getDb();
   try {
@@ -309,6 +339,7 @@ export async function updateAdAccount(id: unknown, input: unknown): Promise<AdAc
   const reader = new InputReader(input, UPDATE_KEYS);
   const fields = readAccountFields(reader, "update");
   reader.done();
+  assertBudgetMonthIsCurrent(fields);
 
   const changes: PgUpdateSetSource<typeof adAccounts> = {};
   if (fields.name !== undefined) changes.name = fields.name;

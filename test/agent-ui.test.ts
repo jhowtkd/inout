@@ -39,6 +39,8 @@ vi.mock("@/app/actions", () => ({
   listAgentAlertsAction: hoisted.listAgentAlertsAction,
 }));
 
+import { createAdAccountAction } from "@/app/actions";
+import { AdAccountsDialog } from "@/app/_components/workspace/AdAccountsDialog";
 import { AgentAlertsView } from "@/app/_components/workspace/AgentAlertsView";
 import { AppSideNav } from "@/app/_components/workspace/AppSideNav";
 import { CompanionPanel } from "@/app/_components/workspace/CompanionPanel";
@@ -301,6 +303,22 @@ describe("AgentAlertsView", () => {
       click("Mostrar todos");
     });
     expect(host!.textContent).toContain("Não foi possível carregar os avisos");
+  });
+});
+
+describe("AdAccountsDialog signup", () => {
+  it("creates Meta accounts without asking for a platform", async () => {
+    await act(async () => {
+      root!.render(createElement(AdAccountsDialog, { client: client(), accounts: [], onClose: () => undefined }));
+    });
+    await act(async () => {
+      click("Nova conta");
+    });
+    expect(host!.textContent).not.toContain("Plataforma");
+    await act(async () => {
+      click("Cadastrar conta");
+    });
+    expect(vi.mocked(createAdAccountAction)).toHaveBeenCalledWith(expect.objectContaining({ platform: "meta" }));
   });
 });
 

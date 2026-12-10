@@ -5,7 +5,6 @@ import { Button } from "@astryxdesign/core/Button";
 import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { List, ListItem } from "@astryxdesign/core/List";
 import { NumberInput } from "@astryxdesign/core/NumberInput";
-import { Selector } from "@astryxdesign/core/Selector";
 import { Switch } from "@astryxdesign/core/Switch";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
@@ -15,8 +14,8 @@ import {
   setAdAccountActiveAction,
   updateAdAccountAction,
 } from "@/app/actions";
-import type { AdAccount, AdPlatform, ClientSummary, UpdateAdAccountInput } from "@/data/types";
-import { PLATFORM_LABELS, SIGNUP_PLATFORM_OPTIONS, isAdPlatform } from "./labels";
+import type { AdAccount, ClientSummary, UpdateAdAccountInput } from "@/data/types";
+import { PLATFORM_LABELS } from "./labels";
 import { ResponsiveDialog } from "./ResponsiveDialog";
 import { errorStatus, withoutError } from "./fieldErrors";
 import { useActionFeedback } from "./useActionFeedback";
@@ -132,7 +131,6 @@ function AdAccountForm({
   const isNew = !account;
   const runAction = useActionFeedback();
   const [name, setName] = useState(account?.name ?? "");
-  const [platform, setPlatform] = useState<AdPlatform>(account?.platform ?? "meta");
   const [externalAccountId, setExternalAccountId] = useState("");
   const [budgetReais, setBudgetReais] = useState<number | null>(
     account?.monthlyBudgetCents === null || account?.monthlyBudgetCents === undefined
@@ -155,7 +153,7 @@ function AdAccountForm({
     if (isNew) {
       action = createAdAccountAction({
         clientId,
-        platform,
+        platform: "meta",
         externalAccountId: externalAccountId.trim(),
         name,
         monthlyBudgetCents,
@@ -222,15 +220,6 @@ function AdAccountForm({
         />
         {isNew ? (
           <>
-            <Selector
-              label="Plataforma"
-              options={SIGNUP_PLATFORM_OPTIONS}
-              value={platform}
-              onChange={(value) => {
-                if (isAdPlatform(value)) setPlatform(value);
-              }}
-              status={errorStatus(fieldErrors.platform)}
-            />
             <Text type="supporting" color="secondary">
               Por enquanto, só contas Meta Ads. A integração com Google Ads vem em breve.
             </Text>

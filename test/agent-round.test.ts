@@ -4,7 +4,7 @@ import { AdsApiError, FakeAdsClient, type AdsPlatformClient, type DailyInsight }
 import { applyDraft } from "@/agent/notify";
 import { checkMissedRun, findLiveAlert, markStuckRuns, recordMisconfiguredRun, runMetaAdsRound } from "@/agent";
 import { getDb } from "@/db/client";
-import { adAccountBalance, adAccountDaily, adAccounts, agentAlerts, agentRuns, clients } from "@/db/schema";
+import { adAccountBalance, adAccountCollectedDays, adAccountDaily, adAccounts, agentAlerts, agentRuns, clients } from "@/db/schema";
 import {
   acknowledgeAlert,
   createAdAccount,
@@ -28,6 +28,7 @@ async function cleanup() {
   const { db } = getDb();
   await db.delete(agentAlerts);
   await db.delete(adAccountDaily);
+  await db.delete(adAccountCollectedDays);
   await db.delete(adAccountBalance);
   await db.delete(adAccounts);
   await db.delete(agentRuns);
@@ -42,16 +43,23 @@ function stubClient(options: {
   rows?: Record<string, DailyInsight[]>;
   balances?: Record<string, number | null>;
   failures?: Set<string>;
+  balanceFailures?: Set<string>;
   failAll?: boolean;
+  requested?: { from: string; to: string }[];
+  balanceRequested?: string[];
 }): AdsPlatformClient {
   return {
     platform: "meta",
     fetchDailyInsights: async (accountId, from, to) => {
+      options.requested?.push({ from, to });
       if (options.failAll || options.failures?.has(accountId)) throw new AdsApiError("Falha simulada.");
       return (options.rows?.[accountId] ?? []).filter((row) => row.day >= from && row.day <= to);
     },
     fetchBalance: async (accountId) => {
-      if (options.failAll || options.failures?.has(accountId)) throw new AdsApiError("Falha simulada.");
+      options.balanceRequested?.push(accountId);
+      if (options.failAll || options.failures?.has(accountId) || options.balanceFailures?.has(accountId)) {
+        throw new AdsApiError("Falha simulada.");
+      }
       const balance = options.balances?.[accountId];
       return balance === undefined || balance === null ? null : { balanceCents: balance };
     },
@@ -183,6 +191,94 @@ describe("runMetaAdsRound", () => {
   });
 });
 
+describe("collection ranges", () => {
+  it("backfills from the first of the month on first collection", async () => {
+    const { account } = await newAccount("300000000000020", { monthlyBudgetCents: 100000 });
+    const requested: { from: string; to: string }[] = [];
+    // R$ 1.500 on the 3rd, registered on the 10th with a R$ 1.000 budget: already over.
+    const platform = stubClient({
+      requested,
+      rows: { "300000000000020": [row("2026-12-03", 150000)] },
+    });
+    await runMetaAdsRound(platform, new Date("2026-12-10T12:00:00-03:00"));
+    expect(requested).toEqual([{ from: "2026-12-01", to: "2026-12-09" }]);
+    expect((await findLiveAlert(`${account.id}:overspend_month:2026-12`))?.state).toBe("open");
+  });
+
+  it("fills gaps left by an outage longer than the refresh window", async () => {
+    await newAccount("300000000000021", { monthlyBudgetCents: 100 });
+    const requested: { from: string; to: string }[] = [];
+    const platform = stubClient({ requested });
+    await runMetaAdsRound(platform, new Date("2026-12-10T12:00:00-03:00"));
+    requested.length = 0;
+    await runMetaAdsRound(platform, new Date("2026-12-16T12:00:00-03:00"));
+    // Dec 10-15 were never collected (empty answers are recorded too): all fetched, not just 3 days.
+    expect(requested).toEqual([{ from: "2026-12-10", to: "2026-12-15" }]);
+  });
+});
+
+describe("month closing", () => {
+  it("judges the previous month when its last days arrive in the new month", async () => {
+    const { account } = await newAccount("300000000000022", { monthlyBudgetCents: 100000 });
+    const platform = stubClient({ rows: { "300000000000022": [row("2026-12-31", 150000)] } });
+    await runMetaAdsRound(platform, new Date("2027-01-01T12:00:00-03:00"));
+    const closing = await findLiveAlert(`${account.id}:overspend_month:2026-12`);
+    expect(closing).toMatchObject({ kind: "overspend_month", severity: "critical", state: "open" });
+
+    // Later January rounds without new December days keep the closing alert: the condition did not
+    // disappear just because the month key turned.
+    await runMetaAdsRound(stubClient({}), new Date("2027-01-05T12:00:00-03:00"));
+    expect((await findLiveAlert(`${account.id}:overspend_month:2026-12`))?.state).toBe("open");
+  });
+});
+
+describe("spend without balance", () => {
+  it("judges spend without consulting balance on postpaid accounts", async () => {
+    const { account } = await newAccount("300000000000023", { monthlyBudgetCents: 100000 });
+    const balanceRequested: string[] = [];
+    const platform = stubClient({
+      balanceRequested,
+      rows: { "300000000000023": [row("2026-12-09", 150000)] },
+      balanceFailures: new Set(["300000000000023"]),
+    });
+    const result = await runMetaAdsRound(platform, new Date("2026-12-10T12:00:00-03:00"));
+    expect(result.status).toBe("ran");
+    expect(balanceRequested).toEqual([]);
+    expect((await findLiveAlert(`${account.id}:overspend_month:2026-12`))?.state).toBe("open");
+    expect(await findLiveAlert(`${account.id}:collection_failed:2026-12`)).toBeNull();
+  });
+
+  it("judges prepaid spend when the balance check fails and warns about the balance alone", async () => {
+    const { account } = await newAccount("300000000000024", { monthlyBudgetCents: 100000, isPrepaid: true });
+    const platform = stubClient({
+      rows: { "300000000000024": [row("2026-12-09", 150000)] },
+      balanceFailures: new Set(["300000000000024"]),
+    });
+    await runMetaAdsRound(platform, new Date("2026-12-10T12:00:00-03:00"));
+    expect((await findLiveAlert(`${account.id}:overspend_month:2026-12`))?.state).toBe("open");
+    const unknown = await findLiveAlert(`${account.id}:balance_unknown`);
+    expect(unknown).toMatchObject({ kind: "balance_unknown", severity: "warning", state: "open" });
+    expect(unknown?.title).toContain("Saldo não conferido");
+    expect(await findLiveAlert(`${account.id}:collection_failed:2026-12`)).toBeNull();
+  });
+
+  it("never judges prepaid balance from a stale reading", async () => {
+    const { account } = await newAccount("300000000000025", { monthlyBudgetCents: 310000, isPrepaid: true });
+    const id = "300000000000025";
+    await runMetaAdsRound(
+      stubClient({ rows: { [id]: [row("2026-12-09", 10000)] }, balances: { [id]: 100000 } }),
+      new Date("2026-12-10T12:00:00-03:00"),
+    );
+    expect((await findLiveAlert(`${account.id}:low_balance:2026-12`))?.state).toBe("open");
+
+    // The next round cannot check the balance: the low-balance alert resolves (nothing fresh backs
+    // it) and only the unknown-balance warning stays.
+    await runMetaAdsRound(stubClient({ rows: { [id]: [row("2026-12-09", 10000)] } }), new Date("2026-12-10T13:00:00-03:00"));
+    expect(await findLiveAlert(`${account.id}:low_balance:2026-12`)).toBeNull();
+    expect((await findLiveAlert(`${account.id}:balance_unknown`))?.state).toBe("open");
+  });
+});
+
 describe("anti-noise", () => {
   it("notifies once and leaves the row untouched while nothing changes", async () => {
     const { client: owner, account } = await newAccount("300000000000005", { monthlyBudgetCents: 100 });
@@ -217,9 +313,16 @@ describe("anti-noise", () => {
 
   it("notifies again after 3 business days without change, skipping the weekend", async () => {
     const { account } = await newAccount("300000000000007", { monthlyBudgetCents: 100 });
-    // Friday Dec 4: pre-store the two earlier days (the round only collects the last 3).
-    await storeDailyInsights(account.id, [row("2026-12-02", 20000), row("2026-12-03", 20000)], new Date("2026-12-04T12:00:00-03:00"));
-    const friday = stubClient({ rows: { "300000000000007": [row("2026-12-03", 20000)] } });
+    // Friday Dec 4: the round backfills Dec 1-3 and keeps the two earlier days.
+    await storeDailyInsights(
+      account.id,
+      [row("2026-12-02", 20000), row("2026-12-03", 20000)],
+      new Date("2026-12-04T12:00:00-03:00"),
+      { from: "2026-12-02", to: "2026-12-03" },
+    );
+    const friday = stubClient({
+      rows: { "300000000000007": [row("2026-12-02", 20000), row("2026-12-03", 20000)] },
+    });
     await runMetaAdsRound(friday, new Date("2026-12-04T12:00:00-03:00"));
     expect((await findLiveAlert(`${account.id}:overspend_month:2026-12`))?.lastNotifiedAt).toEqual(
       new Date("2026-12-04T12:00:00-03:00"),
@@ -243,25 +346,19 @@ describe("anti-noise", () => {
   it("resolves the open alert when the condition disappears", async () => {
     const { account } = await newAccount("300000000000008", { monthlyBudgetCents: 310000 });
     // Way above pace first: expected 90000 on Dec 10, total 200000.
-    await storeDailyInsights(
-      account.id,
-      [row("2026-12-01", 150000), row("2026-12-02", 10000)],
-      new Date("2026-12-10T12:00:00-03:00"),
-    );
     await runMetaAdsRound(
-      stubClient({ rows: { "300000000000008": [row("2026-12-09", 40000)] } }),
+      stubClient({
+        rows: { "300000000000008": [row("2026-12-07", 150000), row("2026-12-08", 10000), row("2026-12-09", 40000)] },
+      }),
       new Date("2026-12-10T12:00:00-03:00"),
     );
     expect((await findLiveAlert(`${account.id}:pace_above:2026-12`))?.state).toBe("open");
 
     // Meta adjusts the days down to the plan: total 90000 = expected, the alert resolves.
-    await storeDailyInsights(
-      account.id,
-      [row("2026-12-01", 40000), row("2026-12-02", 10000)],
-      new Date("2026-12-10T13:00:00-03:00"),
-    );
     await runMetaAdsRound(
-      stubClient({ rows: { "300000000000008": [row("2026-12-09", 40000)] } }),
+      stubClient({
+        rows: { "300000000000008": [row("2026-12-07", 40000), row("2026-12-08", 10000), row("2026-12-09", 40000)] },
+      }),
       new Date("2026-12-10T13:00:00-03:00"),
     );
     expect(await findLiveAlert(`${account.id}:pace_above:2026-12`)).toBeNull();

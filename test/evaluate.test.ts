@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   evaluateAccount,
+  evaluateClosedMonth,
   type EvaluateAccountInput,
   type EvaluateDayInput,
 } from "@/agent/evaluate";
@@ -229,6 +230,51 @@ describe("no_spend_active", () => {
     const [draft] = evaluateAccount(account(), [], null, new Date("2026-12-02T12:00:00-03:00"));
     expect(draft.kind).toBe("no_spend_active");
     expect(draft.metrics).toMatchObject({ daysWithoutSpend: 1 });
+  });
+});
+
+describe("closed month", () => {
+  it("judges the finished month total when its last days arrive late", () => {
+    // R$ 1.500 on 31/12 against R$ 1.000, judged on 01/01: the month verdict belongs to December.
+    const [draft] = evaluateClosedMonth(
+      { id: "conta-1", name: "Conta Principal", monthlyBudgetCents: 100000 },
+      [{ day: "2026-12-31", spendCents: 150000 }],
+      "2026-12",
+    );
+    expect(draft.kind).toBe("overspend_month");
+    expect(draft.severity).toBe("critical");
+    expect(draft.dedupeKey).toBe("conta-1:overspend_month:2026-12");
+    expect(draft.dataAsOf).toBe("2026-12-31");
+    expect(draft.metrics).toMatchObject({ monthTotalCents: 150000, monthlyBudgetCents: 100000, overCents: 50000 });
+    expect(draft.detail).toContain("dezembro de 2026");
+  });
+
+  it("stays silent when the finished month closed within budget", () => {
+    expect(
+      evaluateClosedMonth(
+        { id: "conta-1", name: "Conta Principal", monthlyBudgetCents: 100000 },
+        [{ day: "2026-12-31", spendCents: 50000 }],
+        "2026-12",
+      ),
+    ).toEqual([]);
+    expect(
+      evaluateClosedMonth({ id: "conta-1", name: "Conta Principal", monthlyBudgetCents: null }, [], "2026-12"),
+    ).toEqual([]);
+  });
+});
+
+describe("pace rounding", () => {
+  it("compares unrounded and rounds only the displayed numbers", () => {
+    // Budget R$ 6.200,04, 10 elapsed of 31 days, spend R$ 1.800,01, zero tolerance: the exact gap is
+    // R$ 200,0029 past the R$ 200 floor, so the alert fires even though the rounded gap is R$ 200,00.
+    const input = account({ monthlyBudgetCents: 620004, paceTolerancePct: 0, paceMinDiffCents: 20000 });
+    const days: EvaluateDayInput[] = Array.from({ length: 10 }, (_, index) => ({
+      day: `2026-12-${String(index + 1).padStart(2, "0")}`,
+      spendCents: index === 0 ? 180001 - 9 * 100 : 100,
+    }));
+    const [draft] = evaluateAccount(input, days, null, new Date("2026-12-11T12:00:00-03:00"));
+    expect(draft.kind).toBe("pace_below");
+    expect(draft.metrics).toMatchObject({ expectedCents: 200001, diffCents: -20000 });
   });
 });
 

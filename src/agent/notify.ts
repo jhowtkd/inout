@@ -17,20 +17,22 @@ export interface NotifyContext {
 }
 
 /**
- * Whether the new reading is worse than the notified one, per kind: a bigger month total, a pace
- * further off, a smaller balance, more days without spend. Collection and missed-run alerts never
- * worsen — only time re-notifies them.
+ * Whether the new reading is worse than the notified one, per kind: a bigger excess over the
+ * budget, a pace further off, a bigger shortfall to the needed balance, more days without spend.
+ * Collection, missed-run and unknown-balance alerts never worsen — only time re-notifies them.
  */
 export function isWorse(kind: AgentAlertKind, previous: AgentAlertMetrics, current: AgentAlertMetrics): boolean {
   switch (kind) {
     case "overspend_month":
-      return (current.monthTotalCents ?? 0) > (previous.monthTotalCents ?? 0);
+      return (current.overCents ?? 0) > (previous.overCents ?? 0);
     case "pace_above":
       return (current.diffCents ?? 0) > (previous.diffCents ?? 0);
     case "pace_below":
       return (current.diffCents ?? 0) < (previous.diffCents ?? 0);
-    case "low_balance":
-      return (current.balanceCents ?? Number.MAX_SAFE_INTEGER) < (previous.balanceCents ?? Number.MAX_SAFE_INTEGER);
+    case "low_balance": {
+      const shortfall = (metrics: AgentAlertMetrics) => (metrics.neededCents ?? 0) - (metrics.balanceCents ?? 0);
+      return shortfall(current) > shortfall(previous);
+    }
     case "no_spend_active":
       return (current.daysWithoutSpend ?? 0) > (previous.daysWithoutSpend ?? 0);
     default:
@@ -94,12 +96,14 @@ export interface ResolveOutcome {
 
 /**
  * Resolves the open and acknowledged alerts of an account whose condition is gone: the month kinds
- * whose dedupe key is not among the fresh drafts (a turned month resolves the same way, since its
- * keys never repeat). Resolved rows keep their history and never block a future alert.
+ * of an evaluated month whose dedupe key is not among the fresh drafts. Months the round did not
+ * evaluate keep their alerts untouched — a closing alert never resolves just because the month key
+ * turned. Resolved rows keep their history and never block a future alert.
  */
 export async function resolveStaleAccountAlerts(
   adAccountId: string,
   freshDedupeKeys: ReadonlySet<string>,
+  evaluatedMonths: readonly string[],
 ): Promise<ResolveOutcome> {
   const { db } = getDb();
   const stale = await db
@@ -112,10 +116,18 @@ export async function resolveStaleAccountAlerts(
         inArray(agentAlerts.state, ["open", "acknowledged"]),
       ),
     );
-  const ids = stale.filter((row) => !freshDedupeKeys.has(row.dedupeKey)).map((row) => row.id);
+  const evaluated = new Set(evaluatedMonths);
+  const ids = stale
+    .filter((row) => !freshDedupeKeys.has(row.dedupeKey) && evaluated.has(monthOfDedupeKey(row.dedupeKey)))
+    .map((row) => row.id);
   if (ids.length === 0) return { resolved: 0 };
   await db.update(agentAlerts).set({ state: "resolved" }).where(inArray(agentAlerts.id, ids));
   return { resolved: ids.length };
+}
+
+/** The "YYYY-MM" suffix of an account dedupe key (`<account>:<kind>:<month>`), or "" when absent. */
+function monthOfDedupeKey(dedupeKey: string): string {
+  return dedupeKey.match(/:(\d{4}-\d{2})$/)?.[1] ?? "";
 }
 
 /** Resolves the open and acknowledged collection failures of one account after a good collection. */
@@ -124,6 +136,17 @@ export async function resolveAccountCollectionFailures(adAccountId: string): Pro
     and(
       eq(agentAlerts.adAccountId, adAccountId),
       eq(agentAlerts.kind, "collection_failed"),
+      inArray(agentAlerts.state, ["open", "acknowledged"]),
+    ),
+  );
+}
+
+/** Resolves the open and acknowledged unknown-balance warnings of one account after a good balance read. */
+export async function resolveAccountBalanceUnknown(adAccountId: string): Promise<ResolveOutcome> {
+  return resolveMatching(
+    and(
+      eq(agentAlerts.adAccountId, adAccountId),
+      eq(agentAlerts.kind, "balance_unknown"),
       inArray(agentAlerts.state, ["open", "acknowledged"]),
     ),
   );

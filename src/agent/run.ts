@@ -4,18 +4,20 @@ import { getDb } from "@/db/client";
 import { agentRuns } from "@/db/schema";
 import { DataError, pgErrorCode } from "@/data/errors";
 import {
-  getBalance,
+  getLastCollectedDay,
   listActiveAdAccounts,
   listDailyInsights,
+  markDaysCollected,
   storeBalance,
   storeDailyInsights,
 } from "@/data/adAccounts";
 import type { AdAccount, AgentRun } from "@/data/types";
-import { addDaysKey, monthKeyOf, previousDayKey, toAgentDayKey } from "./calendar";
-import { evaluateAccount, type AlertDraft } from "./evaluate";
+import { addDaysKey, lastDayKeyOfMonth, monthKeyOf, previousDayKey, toAgentDayKey } from "./calendar";
+import { evaluateAccount, evaluateClosedMonth, type AlertDraft, type EvaluateBalanceInput } from "./evaluate";
 import { formatDayKey } from "./format";
 import {
   applyDraft,
+  resolveAccountBalanceUnknown,
   resolveAccountCollectionFailures,
   resolveGlobalAlerts,
   resolveStaleAccountAlerts,
@@ -23,7 +25,8 @@ import {
 
 export type RoundResult = { status: "ran"; run: AgentRun } | { status: "locked" };
 
-// The collection rereads the last 3 days so late Meta adjustments land on the stored rows.
+// The collection always rereads the last 3 days so late Meta adjustments land on the stored rows,
+// on top of the backfill (first collection) and any gap left by an outage.
 const COLLECTION_DAYS = 3;
 const ROUND_LOCK_KEY = "inout:agent:meta_ads:run";
 
@@ -107,9 +110,16 @@ async function collectAndEvaluate(client: AdsPlatformClient, now: Date): Promise
     const accounts = await listActiveAdAccounts("meta");
     for (const account of accounts) {
       const collected = await collectAccount(client, account, dataAsOf, monthKey, todayKey, now);
-      if (!collected) continue;
+      if (!collected.collected) continue;
       accountsRead += 1;
-      alertsOpened += await evaluateStoredAccount(account, dataAsOf, now);
+      alertsOpened += await evaluateStoredAccount(
+        account,
+        dataAsOf,
+        todayKey,
+        collected.balance,
+        collected.collectedMonths,
+        now,
+      );
       await resolveAccountCollectionFailures(account.id);
     }
     if (accountsRead > 0) {
@@ -140,9 +150,21 @@ async function collectAndEvaluate(client: AdsPlatformClient, now: Date): Promise
   }
 }
 
+interface CollectedAccount {
+  collected: boolean;
+  /** Distinct "YYYY-MM" touched by this collection, for the month-closing evaluation. */
+  collectedMonths: string[];
+  /** Balance read by this round, or null when not prepaid, failed or unreported. */
+  balance: EvaluateBalanceInput | null;
+}
+
+const NOT_COLLECTED: CollectedAccount = { collected: false, collectedMonths: [], balance: null };
+
 /**
- * Collects one account and freezes its month alerts on failure: nothing is resolved or updated,
- * and the collection failure itself is raised through the anti-noise rule.
+ * Collects one account and freezes its month alerts on spend failure: nothing is resolved or
+ * updated, and the collection failure itself is raised through the anti-noise rule. The balance is
+ * independent: it is only consulted on prepaid accounts, and a balance failure never hides the
+ * spend verdict — it raises its own warning instead.
  */
 async function collectAccount(
   client: AdsPlatformClient,
@@ -151,14 +173,14 @@ async function collectAccount(
   monthKey: string,
   todayKey: string,
   now: Date,
-): Promise<boolean> {
+): Promise<CollectedAccount> {
   try {
-    const from = addDaysKey(dataAsOf, -(COLLECTION_DAYS - 1));
-    const insights = await client.fetchDailyInsights(account.externalAccountId, from, dataAsOf);
-    await storeDailyInsights(account.id, insights, now);
-    const balance = await client.fetchBalance(account.externalAccountId);
-    if (balance) await storeBalance(account.id, balance.balanceCents, now);
-    return true;
+    const { from, to } = await planCollectionRange(account.id, dataAsOf);
+    const insights = await client.fetchDailyInsights(account.externalAccountId, from, to);
+    await storeDailyInsights(account.id, insights, now, { from, to });
+    await markDaysCollected(account.id, from, to, now);
+    const balance = await collectBalance(client, account, todayKey, now);
+    return { collected: true, collectedMonths: monthsInRange(from, to), balance };
   } catch (error) {
     const draft: AlertDraft = {
       kind: "collection_failed",
@@ -174,14 +196,116 @@ async function collectAccount(
       dedupeKey: `${account.id}:collection_failed:${monthKey}`,
     };
     await applyDraft(draft, { agent: "meta_ads", clientId: account.clientId, adAccountId: account.id }, now);
-    return false;
+    return NOT_COLLECTED;
   }
 }
 
-async function evaluateStoredAccount(account: AdAccount, dataAsOf: string, now: Date): Promise<number> {
+/**
+ * The days to fetch for an account: everything past the last collected day (a first collection
+ * backfills from the first of the month, an outage leaves a gap to fill), always extended to the
+ * last 3 days so late adjustments land. Ranges are recorded whole on success, so the uncollected
+ * days always form a single suffix and one range covers them.
+ */
+async function planCollectionRange(accountId: string, dataAsOf: string): Promise<{ from: string; to: string }> {
+  const monthStart = `${monthKeyOf(dataAsOf)}-01`;
+  const lastOk = await getLastCollectedDay(accountId, dataAsOf);
+  const missingFrom = lastOk === null ? monthStart : addDaysKey(lastOk, 1);
+  const refreshFrom = addDaysKey(dataAsOf, -(COLLECTION_DAYS - 1));
+  return { from: missingFrom < refreshFrom ? missingFrom : refreshFrom, to: dataAsOf };
+}
+
+/** Every "YYYY-MM" between two day keys (inclusive), for the collected-months bookkeeping. */
+function monthsInRange(from: string, to: string): string[] {
+  const months: string[] = [];
+  let cursor = from.slice(0, 7);
+  const end = to.slice(0, 7);
+  while (cursor <= end) {
+    months.push(cursor);
+    const year = Number(cursor.slice(0, 4));
+    const month = Number(cursor.slice(5, 7));
+    cursor = month === 12 ? `${year + 1}-01` : `${year}-${String(month + 1).padStart(2, "0")}`;
+  }
+  return months;
+}
+
+/**
+ * Reads the prepaid balance of an account, or null without consulting anything on postpaid ones. A
+ * failed or unreported balance raises balance_unknown and never borrows the last known reading:
+ * only a balance collected by this round counts as current.
+ */
+async function collectBalance(
+  client: AdsPlatformClient,
+  account: AdAccount,
+  todayKey: string,
+  now: Date,
+): Promise<EvaluateBalanceInput | null> {
+  if (!account.isPrepaid) {
+    await resolveAccountBalanceUnknown(account.id);
+    return null;
+  }
+  try {
+    const funds = await client.fetchBalance(account.externalAccountId);
+    if (!funds) {
+      await raiseBalanceUnknown(account, todayKey, now, null);
+      return null;
+    }
+    await storeBalance(account.id, funds.balanceCents, now);
+    await resolveAccountBalanceUnknown(account.id);
+    return { balanceCents: funds.balanceCents, collectedDay: todayKey };
+  } catch (error) {
+    await raiseBalanceUnknown(account, todayKey, now, error);
+    return null;
+  }
+}
+
+async function raiseBalanceUnknown(
+  account: AdAccount,
+  todayKey: string,
+  now: Date,
+  error: unknown,
+): Promise<void> {
+  const cause = error === null ? "a Meta não informou fundos pré-pagos" : shortError(error);
+  await applyDraft(
+    {
+      kind: "balance_unknown",
+      severity: "warning",
+      title: `Saldo não conferido — ${account.name}`,
+      detail:
+        `Não foi possível conferir o saldo da conta ${account.name} na rodada de ${formatDayKey(todayKey)} ` +
+        `(${cause}). Os avisos de gasto seguem normais, mas uma recarga pode ser necessária sem aviso. ` +
+        `Fonte: tentativa de leitura de saldo de ${formatDayKey(todayKey)}. ` +
+        `Confira o saldo no Meta Ads e programe a recarga antes que a entrega pare.`,
+      metrics: {},
+      dataAsOf: null,
+      dedupeKey: `${account.id}:balance_unknown`,
+    },
+    { agent: "meta_ads", clientId: account.clientId, adAccountId: account.id },
+    now,
+  );
+}
+
+async function evaluateStoredAccount(
+  account: AdAccount,
+  dataAsOf: string,
+  todayKey: string,
+  balance: EvaluateBalanceInput | null,
+  collectedMonths: string[],
+  now: Date,
+): Promise<number> {
+  const fresh = new Set<string>();
+  let opened = 0;
+  const apply = async (draft: AlertDraft): Promise<void> => {
+    const outcome = await applyDraft(
+      draft,
+      { agent: "meta_ads", clientId: account.clientId, adAccountId: account.id },
+      now,
+    );
+    fresh.add(draft.dedupeKey);
+    if (outcome === "opened") opened += 1;
+  };
+
   const monthStart = `${monthKeyOf(dataAsOf)}-01`;
   const rows = await listDailyInsights(account.id, monthStart, dataAsOf);
-  const stored = await getBalance(account.id);
   const drafts = evaluateAccount(
     {
       id: account.id,
@@ -192,21 +316,27 @@ async function evaluateStoredAccount(account: AdAccount, dataAsOf: string, now: 
       isPrepaid: account.isPrepaid,
     },
     rows,
-    stored ? { balanceCents: stored.balanceCents, collectedDay: toAgentDayKey(stored.collectedAt) } : null,
+    balance,
     now,
   );
-  let opened = 0;
-  const fresh = new Set<string>();
-  for (const draft of drafts) {
-    const outcome = await applyDraft(
-      draft,
-      { agent: "meta_ads", clientId: account.clientId, adAccountId: account.id },
-      now,
+  for (const draft of drafts) await apply(draft);
+
+  // Collected days of a finished month close it: the verdict carries the previous month key, and
+  // only evaluated months resolve their stale alerts.
+  const currentMonth = monthKeyOf(todayKey);
+  const evaluated = new Set([currentMonth]);
+  for (const closed of collectedMonths) {
+    if (closed === currentMonth) continue;
+    evaluated.add(closed);
+    const closedRows = await listDailyInsights(account.id, `${closed}-01`, lastDayKeyOfMonth(closed));
+    const closing = evaluateClosedMonth(
+      { id: account.id, name: account.name, monthlyBudgetCents: account.monthlyBudgetCents },
+      closedRows,
+      closed,
     );
-    fresh.add(draft.dedupeKey);
-    if (outcome === "opened") opened += 1;
+    for (const draft of closing) await apply(draft);
   }
-  await resolveStaleAccountAlerts(account.id, fresh);
+  await resolveStaleAccountAlerts(account.id, fresh, [...evaluated]);
   return opened;
 }
 

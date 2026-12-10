@@ -1,7 +1,7 @@
-import { and, asc, between, eq, sql } from "drizzle-orm";
+import { and, asc, between, eq, lte, notInArray, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { getDb } from "@/db/client";
-import { adAccountBalance, adAccountDaily, adAccounts } from "@/db/schema";
+import { adAccountBalance, adAccountCollectedDays, adAccountDaily, adAccounts } from "@/db/schema";
 import { assertActiveClient } from "./clients";
 import { DataError, pgErrorCode } from "./errors";
 import { AD_PLATFORMS, type AdAccount, type AdAccountBalance, type AdAccountDaily, type AdPlatform } from "./types";
@@ -149,14 +149,27 @@ export interface DailyRowInput {
   leads: number | null;
 }
 
+export interface DayRange {
+  /** First day requested, as YYYY-MM-DD (inclusive). */
+  from: string;
+  /** Last day requested, as YYYY-MM-DD (inclusive). */
+  to: string;
+}
+
 /**
- * Stores a collection: rows with activity overwrite the same day (reimport is idempotent), while a
- * day without spend leaves no row — an all-zero reimport even removes a row a previous collection
- * stored, so an adjustment to zero reads as "no data" instead of stale spend.
+ * Stores a successful collection by replacing the requested range in one transaction: rows with
+ * activity overwrite the same day, while a day the platform omits or reports all-zero leaves no
+ * row — a correction to zero reads as "no data" instead of stale spend. Call only after every page
+ * arrived; a failed collection stores nothing and deletes nothing.
  */
-export async function storeDailyInsights(accountId: string, rows: DailyRowInput[], collectedAt: Date): Promise<void> {
-  const active = rows.filter((row) => row.spendCents > 0 || row.impressions > 0 || row.clicks > 0);
-  const empty = rows.filter((row) => row.spendCents <= 0 && row.impressions <= 0 && row.clicks <= 0);
+export async function storeDailyInsights(
+  accountId: string,
+  rows: DailyRowInput[],
+  collectedAt: Date,
+  range: DayRange,
+): Promise<void> {
+  const inRange = rows.filter((row) => row.day >= range.from && row.day <= range.to);
+  const active = inRange.filter((row) => row.spendCents > 0 || row.impressions > 0 || row.clicks > 0);
   const { db } = getDb();
   await db.transaction(async (tx) => {
     for (const row of active) {
@@ -182,12 +195,48 @@ export async function storeDailyInsights(accountId: string, rows: DailyRowInput[
           },
         });
     }
-    for (const row of empty) {
-      await tx
-        .delete(adAccountDaily)
-        .where(and(eq(adAccountDaily.adAccountId, accountId), eq(adAccountDaily.day, row.day)));
-    }
+    const activeDays = [...new Set(active.map((row) => row.day))];
+    await tx
+      .delete(adAccountDaily)
+      .where(
+        and(
+          eq(adAccountDaily.adAccountId, accountId),
+          between(adAccountDaily.day, range.from, range.to),
+          ...(activeDays.length > 0 ? [notInArray(adAccountDaily.day, activeDays)] : []),
+        ),
+      );
   });
+}
+
+/**
+ * Records a successfully collected range, even when the platform reported no rows for it, so the
+ * next round treats those days as covered instead of a gap. Idempotent: re-marking changes nothing.
+ */
+export async function markDaysCollected(
+  accountId: string,
+  from: string,
+  to: string,
+  collectedAt: Date,
+): Promise<void> {
+  const start = new Date(`${from}T12:00:00.000Z`);
+  const end = new Date(`${to}T12:00:00.000Z`);
+  const values: { adAccountId: string; day: string; collectedAt: Date }[] = [];
+  for (let cursor = start; cursor <= end; cursor = new Date(cursor.getTime() + 86_400_000)) {
+    values.push({ adAccountId: accountId, day: cursor.toISOString().slice(0, 10), collectedAt });
+  }
+  if (values.length === 0) return;
+  const { db } = getDb();
+  await db.insert(adAccountCollectedDays).values(values).onConflictDoNothing();
+}
+
+/** Latest collected day of an account at or before `through` (YYYY-MM-DD), or null when none. */
+export async function getLastCollectedDay(accountId: string, through: string): Promise<string | null> {
+  const { db } = getDb();
+  const [row] = await db
+    .select({ day: sql<string | null>`max(${adAccountCollectedDays.day})` })
+    .from(adAccountCollectedDays)
+    .where(and(eq(adAccountCollectedDays.adAccountId, accountId), lte(adAccountCollectedDays.day, through)));
+  return row?.day ?? null;
 }
 
 /** Overwrites the last known balance of an account. */

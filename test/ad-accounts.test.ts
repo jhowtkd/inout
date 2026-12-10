@@ -1,15 +1,17 @@
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { inArray, like } from "drizzle-orm";
 import { closeSharedDb, getDb } from "@/db/client";
-import { adAccountBalance, adAccountDaily, adAccounts, agentAlerts, clients } from "@/db/schema";
+import { adAccountBalance, adAccountCollectedDays, adAccountDaily, adAccounts, agentAlerts, clients } from "@/db/schema";
 import {
   createAdAccount,
   createClient,
   DataError,
   getAdAccount,
   getBalance,
+  getLastCollectedDay,
   listAdAccounts,
   listDailyInsights,
+  markDaysCollected,
   monthSpendTotal,
   storeBalance,
   storeDailyInsights,
@@ -26,6 +28,7 @@ async function cleanup() {
   const ownAccounts = db.select({ id: adAccounts.id }).from(adAccounts).where(inArray(adAccounts.clientId, ownClients));
   await db.delete(agentAlerts).where(inArray(agentAlerts.clientId, ownClients));
   await db.delete(adAccountDaily).where(inArray(adAccountDaily.adAccountId, ownAccounts));
+  await db.delete(adAccountCollectedDays).where(inArray(adAccountCollectedDays.adAccountId, ownAccounts));
   await db.delete(adAccountBalance).where(inArray(adAccountBalance.adAccountId, ownAccounts));
   await db.delete(adAccounts).where(inArray(adAccounts.id, ownAccounts));
   await fx.cleanup();
@@ -173,15 +176,18 @@ describe("daily storage", () => {
       name: "Conta",
     });
     const collected = new Date("2026-12-10T12:00:00-03:00");
+    const range = { from: "2026-12-09", to: "2026-12-09" };
     await storeDailyInsights(
       account.id,
       [{ day: "2026-12-09", spendCents: 10000, impressions: 100, clicks: 10, leads: 2 }],
       collected,
+      range,
     );
     await storeDailyInsights(
       account.id,
       [{ day: "2026-12-09", spendCents: 12000, impressions: 110, clicks: 11, leads: null }],
       collected,
+      range,
     );
     const rows = await listDailyInsights(account.id, "2026-12-01", "2026-12-09");
     expect(rows).toHaveLength(1);
@@ -205,15 +211,58 @@ describe("daily storage", () => {
         { day: "2026-12-09", spendCents: 5000, impressions: 50, clicks: 5, leads: null },
       ],
       collected,
+      { from: "2026-12-08", to: "2026-12-09" },
     );
     expect((await listDailyInsights(account.id, "2026-12-01", "2026-12-09")).map((row) => row.day)).toEqual(["2026-12-09"]);
     await storeDailyInsights(
       account.id,
       [{ day: "2026-12-09", spendCents: 0, impressions: 0, clicks: 0, leads: null }],
       collected,
+      { from: "2026-12-09", to: "2026-12-09" },
     );
     expect(await listDailyInsights(account.id, "2026-12-01", "2026-12-09")).toEqual([]);
     expect(await monthSpendTotal(account.id, "2026-12-01", "2026-12-09")).toBe(0);
+  });
+
+  it("replaces the requested range, dropping days the platform no longer reports", async () => {
+    const client = await newClient();
+    const account = await createAdAccount({
+      clientId: client.id,
+      platform: "meta",
+      externalAccountId: "100000000000020",
+      name: "Conta",
+    });
+    const collected = new Date("2026-12-10T12:00:00-03:00");
+    const range = { from: "2026-12-07", to: "2026-12-09" };
+    await storeDailyInsights(
+      account.id,
+      [{ day: "2026-12-09", spendCents: 150000, impressions: 100, clicks: 10, leads: null }],
+      collected,
+      range,
+    );
+    expect(await monthSpendTotal(account.id, "2026-12-01", "2026-12-09")).toBe(150000);
+    // A successful re-read of the same range omits the corrected day: the stale R$ 1.500 goes.
+    await storeDailyInsights(account.id, [], collected, range);
+    expect(await listDailyInsights(account.id, "2026-12-01", "2026-12-09")).toEqual([]);
+    expect(await monthSpendTotal(account.id, "2026-12-01", "2026-12-09")).toBe(0);
+  });
+
+  it("tracks collected days so the round backfills once and fills gaps", async () => {
+    const client = await newClient();
+    const account = await createAdAccount({
+      clientId: client.id,
+      platform: "meta",
+      externalAccountId: "100000000000021",
+      name: "Conta",
+    });
+    const collected = new Date("2026-12-10T12:00:00-03:00");
+    expect(await getLastCollectedDay(account.id, "2026-12-09")).toBeNull();
+    await markDaysCollected(account.id, "2026-12-07", "2026-12-09", collected);
+    expect(await getLastCollectedDay(account.id, "2026-12-09")).toBe("2026-12-09");
+    expect(await getLastCollectedDay(account.id, "2026-12-07")).toBe("2026-12-07");
+    // Re-marking is idempotent and never moves the cursor backwards.
+    await markDaysCollected(account.id, "2026-12-01", "2026-12-03", collected);
+    expect(await getLastCollectedDay(account.id, "2026-12-09")).toBe("2026-12-09");
   });
 
   it("overwrites the last known balance", async () => {

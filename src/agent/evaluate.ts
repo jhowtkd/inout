@@ -1,6 +1,6 @@
 import type { AgentAlertKind, AgentAlertSeverity } from "@/data/types";
 import type { AgentAlertMetrics } from "@/db/schema";
-import { daysInMonth, monthKeyOf, parseDayKey, previousDayKey, toAgentDayKey } from "./calendar";
+import { daysInMonth, lastDayKeyOfMonth, monthKeyOf, parseDayKey, previousDayKey, toAgentDayKey } from "./calendar";
 import { formatCentsBRL, formatDayKey, formatMonthKey } from "./format";
 
 export interface EvaluateAccountInput {
@@ -110,13 +110,17 @@ export function evaluateAccount(
 
   // Pace: expected by yesterday = budget × elapsed ÷ month days; fires past both the share of the
   // expected and the absolute floor. Skipped on the first day (nothing elapsed) and above the
-  // budget the month verdict already covers the "above" side.
+  // budget the month verdict already covers the "above" side. The comparison runs on exact values
+  // (a boundary fraction of a cent still fires); only the displayed numbers are rounded, and a
+  // sub-cent rounding to zero never fires.
   if (budget !== null && elapsed >= 1 && !overspent) {
-    const expected = Math.round((budget * elapsed) / monthDays);
-    const diff = monthTotal - expected;
-    const tolerance = Math.round((expected * account.paceTolerancePct) / 100);
-    if (Math.abs(diff) > tolerance && Math.abs(diff) > account.paceMinDiffCents) {
-      if (diff > 0) {
+    const expectedExact = (budget * elapsed) / monthDays;
+    const diffExact = monthTotal - expectedExact;
+    const toleranceExact = (expectedExact * account.paceTolerancePct) / 100;
+    const expected = Math.round(expectedExact);
+    const diff = Math.round(diffExact);
+    if (Math.abs(diffExact) > toleranceExact && Math.abs(diffExact) > account.paceMinDiffCents && diff !== 0) {
+      if (diffExact > 0) {
         drafts.push(
           draft(
             "pace_above",
@@ -205,6 +209,53 @@ export function evaluateAccount(
   }
 
   return drafts;
+}
+
+export interface ClosedMonthAccountInput {
+  id: string;
+  name: string;
+  monthlyBudgetCents: number | null;
+}
+
+/**
+ * The closing verdict of a finished month, judged when its last days arrive late (the 31st landing
+ * on the 1st): the month total against the applicable budget. Pace and no-spend are in-month
+ * signals and expire at the close, so only the overspend verdict carries the previous month key.
+ */
+export function evaluateClosedMonth(
+  account: ClosedMonthAccountInput,
+  days: readonly EvaluateDayInput[],
+  monthKey: string,
+): AlertDraft[] {
+  const budget = account.monthlyBudgetCents;
+  if (budget === null) return [];
+  const dataAsOf = lastDayKeyOfMonth(monthKey);
+  const monthTotal = days
+    .filter((row) => row.day.startsWith(monthKey) && row.day <= dataAsOf)
+    .reduce((sum, row) => sum + row.spendCents, 0);
+  if (monthTotal <= budget) return [];
+  const over = monthTotal - budget;
+  const monthLabel = formatMonthKey(monthKey);
+  return [
+    {
+      kind: "overspend_month",
+      severity: KIND_SEVERITY.overspend_month!,
+      title: `Gasto de ${monthLabel} acima da verba`,
+      detail:
+        `A conta ${account.name} gastou ${formatCentsBRL(monthTotal)} em ${monthLabel}, ` +
+        `${formatCentsBRL(over)} acima da verba planejada de ${formatCentsBRL(budget)}. ` +
+        `Fonte: Meta Ads, mês fechado com dados até ${formatDayKey(dataAsOf)} (1 dia de atraso). ` +
+        `Confira as campanhas com maior gasto e fale com o responsável antes de mudar a verba.`,
+      metrics: {
+        monthTotalCents: monthTotal,
+        monthlyBudgetCents: budget,
+        overCents: over,
+        daysElapsed: daysInMonth(Number(monthKey.slice(0, 4)), Number(monthKey.slice(5, 7))),
+      },
+      dataAsOf,
+      dedupeKey: `${account.id}:overspend_month:${monthKey}`,
+    },
+  ];
 }
 
 // addDaysKey on keys already known valid (derived from today), avoiding a re-parse per step.

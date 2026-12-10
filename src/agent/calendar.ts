@@ -36,6 +36,13 @@ export function monthKeyOf(dayKey: string): string {
   return dayKey.slice(0, 7);
 }
 
+/** Last day of a month key: lastDayKeyOfMonth("2026-12") === "2026-12-31". */
+export function lastDayKeyOfMonth(monthKey: string): string {
+  const year = Number(monthKey.slice(0, 4));
+  const month = Number(monthKey.slice(5, 7));
+  return `${monthKey}-${String(daysInMonth(year, month)).padStart(2, "0")}`;
+}
+
 /** A day key plus a number of days, as a day key. */
 export function addDaysKey(dayKey: string, days: number): string {
   const { year, month, day } = parseDayKey(dayKey);

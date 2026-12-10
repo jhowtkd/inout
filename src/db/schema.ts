@@ -215,6 +215,21 @@ export const adAccountDaily = pgTable(
   (table) => [primaryKey({ columns: [table.adAccountId, table.day] })],
 );
 
+// Days successfully collected per account, even when the platform reported no rows for them. The
+// round backfills from the first of the month on first collection and later fetches everything past
+// the last collected day, so outages leave no permanent gap.
+export const adAccountCollectedDays = pgTable(
+  "ad_account_collected_days",
+  {
+    adAccountId: uuid("ad_account_id")
+      .notNull()
+      .references(() => adAccounts.id, { onDelete: "cascade" }),
+    day: date("day", { mode: "string" }).notNull(),
+    collectedAt: timestamp("collected_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.adAccountId, table.day] })],
+);
+
 // Last known balance per account (prepaid Meta accounts); overwritten on every collection.
 export const adAccountBalance = pgTable("ad_account_balance", {
   adAccountId: uuid("ad_account_id")
@@ -244,11 +259,14 @@ export const agentRuns = pgTable(
 export interface AgentAlertMetrics {
   monthTotalCents?: number;
   monthlyBudgetCents?: number | null;
+  overCents?: number;
   expectedCents?: number;
   diffCents?: number;
   balanceCents?: number;
   neededCents?: number;
   daysWithoutSpend?: number;
+  daysElapsed?: number;
+  remainingDays?: number;
   collectedAt?: string;
   [key: string]: unknown;
 }

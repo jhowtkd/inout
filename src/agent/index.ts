@@ -1,6 +1,12 @@
 export { countOpenAlerts, findLiveAlert, isWorse, RENOTIFY_BUSINESS_DAYS } from "./notify";
-export { evaluateAccount } from "./evaluate";
-export type { AlertDraft, EvaluateAccountInput, EvaluateBalanceInput, EvaluateDayInput } from "./evaluate";
+export { evaluateAccount, evaluateClosedMonth } from "./evaluate";
+export type {
+  AlertDraft,
+  ClosedMonthAccountInput,
+  EvaluateAccountInput,
+  EvaluateBalanceInput,
+  EvaluateDayInput,
+} from "./evaluate";
 export { recordMisconfiguredRun, runMetaAdsRound } from "./run";
 export type { RoundResult } from "./run";
 export { AGENT_RUN_HOUR, AGENT_RUN_MINUTE, lastSlotBefore, shouldRunNow, slotInstant } from "./schedule";
@@ -11,6 +17,7 @@ export {
   businessDaysAfter,
   daysInMonth,
   isBusinessDay,
+  lastDayKeyOfMonth,
   monthKeyOf,
   parseDayKey,
   previousDayKey,

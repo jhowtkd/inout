@@ -98,7 +98,8 @@ export async function seedAgentData(now: Date = new Date()): Promise<{ accounts:
       isPrepaid: demo.isPrepaid,
     });
     accounts += 1;
-    if (rows.length > 0) await storeDailyInsights(account.id, rows, now);
+    // Fake display rows, deliberately not marked as collected: the first real round backfills over them.
+    if (rows.length > 0) await storeDailyInsights(account.id, rows, now, { from: monthStart, to: dataAsOf });
     if (numbers.balanceCents !== null) await storeBalance(account.id, numbers.balanceCents, now);
 
     if (elapsed < 1) continue;

@@ -117,6 +117,11 @@ function endOfStatus(status: TaskStatus): SQL {
   return sql`(select coalesce(max(${tasks.position}), -1) + 1 from ${tasks} where ${tasks.status} = ${status})`;
 }
 
+/** Next position at the end of a mother's children, computed in the same statement that writes it. */
+function endOfChildren(parentId: string): SQL {
+  return sql`(select coalesce(max(${tasks.position}), -1) + 1 from ${tasks} where ${tasks.parentId} = ${parentId})`;
+}
+
 function escapeLike(value: string): string {
   return value.replace(/[\\%_]/g, (character) => `\\${character}`);
 }
@@ -462,9 +467,10 @@ async function lockSubtree(tx: Tx, taskId: string): Promise<string[]> {
 
 /**
  * Quick create: a client and a title are enough; the task goes to the end of the not_started group. A
- * child (parentId) inherits the client and the front of its mother instead of taking them from the input.
- * Creation always stores not_started (an input status is validated but never honored): only the seed and
- * the migration write other statuses directly, with SQL inserts instead of this function.
+ * child (parentId) inherits the client and the front of its mother instead of taking them from the input,
+ * and goes to the end of the mother's children (the status group orders top-level tasks only). Creation
+ * always stores not_started (an input status is validated but never honored): only the seed and the
+ * migration write other statuses directly, with SQL inserts instead of this function.
  */
 export async function createTask(input: unknown, actor?: TaskActor): Promise<Task> {
   const reader = new InputReader(input, TASK_KEYS);
@@ -540,7 +546,7 @@ export async function createTask(input: unknown, actor?: TaskActor): Promise<Tas
           kvUrl: fields.kvUrl ?? null,
           creativeUrl: fields.creativeUrl ?? null,
           landingPageUrl: fields.landingPageUrl ?? null,
-          position: endOfStatus(status),
+          position: fields.parentId ? endOfChildren(fields.parentId) : endOfStatus(status),
         })
         .returning();
       await appendEvents(tx, created.id, actor, [{ kind: "created" }]);

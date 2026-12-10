@@ -1,5 +1,13 @@
-import { getCompanionSummary, listClients, listTasks } from "@/data";
-import type { ClientSummary, CompanionSummary, TaskWithDetails } from "@/data/types";
+import { getCompanionSummary, getLastAgentRun, listAdAccounts, listAgentAlerts, listClients, listTasks } from "@/data";
+import type {
+  AdAccount,
+  AgentAlertListItem,
+  AgentAlertSeverity,
+  AgentRun,
+  ClientSummary,
+  CompanionSummary,
+  TaskWithDetails,
+} from "@/data/types";
 import { parseWorkspaceFilter, type WorkspaceFilter } from "./workspace-filter";
 
 /** The props the home page hands to the workspace, built from the address and the database. */
@@ -7,11 +15,21 @@ export interface WorkspaceProps {
   clients: ClientSummary[];
   tasks: TaskWithDetails[];
   summary: CompanionSummary;
+  /** Every agent alert, critical first; the views filter by state on the client. */
+  alerts: AgentAlertListItem[];
+  /** Latest Meta Ads round, or null when the agent never ran. */
+  agentRun: AgentRun | null;
+  /** Every ad account; the client dialog filters its own. */
+  adAccounts: AdAccount[];
+  /** Worst open alert severity per client, for the side navigation dots. */
+  clientAlertSeverity: Partial<Record<string, AgentAlertSeverity>>;
   /** The effective filter: the client slug is kept only when that client is still listed. */
   filter: WorkspaceFilter;
   /** The client slug from the address, before the lookup erases it when the client left the list. */
   pageClientSlug: string | null;
 }
+
+const SEVERITY_RANK: Record<AgentAlertSeverity, number> = { critical: 0, warning: 1, info: 2 };
 
 /**
  * Builds the workspace props for an address. When the address names a client that is no longer listed
@@ -27,7 +45,7 @@ export async function getWorkspaceProps(
   const clients = await listClients();
   const selectedClient = filter.clientSlug ? (clients.find((client) => client.slug === filter.clientSlug) ?? null) : null;
 
-  const [tasks, summary] = await Promise.all([
+  const [tasks, summary, alerts, agentRun, adAccounts] = await Promise.all([
     listTasks({
       ...(selectedClient ? { clientId: selectedClient.id } : {}),
       ...(filter.status ? { status: filter.status } : {}),
@@ -35,12 +53,28 @@ export async function getWorkspaceProps(
     }),
     // Only the open count and the first deadline warnings: the open tasks themselves stay on the server
     getCompanionSummary(),
+    listAgentAlerts(),
+    getLastAgentRun("meta_ads"),
+    listAdAccounts(),
   ]);
+
+  const clientAlertSeverity: Partial<Record<string, AgentAlertSeverity>> = {};
+  for (const alert of alerts) {
+    if (alert.state !== "open" || !alert.clientId) continue;
+    const current = clientAlertSeverity[alert.clientId];
+    if (!current || SEVERITY_RANK[alert.severity] < SEVERITY_RANK[current]) {
+      clientAlertSeverity[alert.clientId] = alert.severity;
+    }
+  }
 
   return {
     clients,
     tasks,
     summary,
+    alerts,
+    agentRun,
+    adAccounts,
+    clientAlertSeverity,
     filter: { ...filter, clientSlug: selectedClient?.slug ?? null },
     pageClientSlug: filter.clientSlug,
   };

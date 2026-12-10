@@ -17,10 +17,12 @@ export function ClientActions({
   client,
   onEdit,
   onRemoved,
+  onManageAccounts,
 }: {
   client: ClientSummary;
   onEdit: () => void;
   onRemoved: () => void;
+  onManageAccounts: () => void;
 }) {
   const runAction = useActionFeedback();
   const showToast = useToast();
@@ -77,6 +79,8 @@ export function ClientActions({
         size="sm"
         alignment="end"
         items={[
+          { label: "Contas de anúncio", onClick: onManageAccounts },
+          { type: "divider" },
           { label: "Arquivar cliente", onClick: () => setConfirm("archive") },
           { type: "divider" },
           { label: "Excluir cliente", variant: "destructive", onClick: () => setConfirm("delete") },

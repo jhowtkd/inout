@@ -14,13 +14,24 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { useToast } from "@astryxdesign/core/Toast";
 import { normalizeSearch, workspaceFilterQuery, type WorkspaceFilter } from "@/app/workspace-filter";
 import type { AuthUser } from "@/auth/users";
-import type { Client, ClientSummary, CompanionSummary, TaskWithDetails } from "@/data/types";
+import type {
+  AdAccount,
+  AgentAlertListItem,
+  AgentAlertSeverity,
+  AgentRun,
+  Client,
+  ClientSummary,
+  CompanionSummary,
+  TaskWithDetails,
+} from "@/data/types";
+import { AdAccountsDialog } from "./AdAccountsDialog";
+import { AgentAlertsView } from "./AgentAlertsView";
 import { AppSideNav, type NavView } from "./AppSideNav";
 import { ClientActions } from "./ClientActions";
 import { ClientFormDialog } from "./ClientFormDialog";
 import { CompanionPanel } from "./CompanionPanel";
 import { DirectorSummary } from "./DirectorSummary";
-import { NoAgentAlertsState, NoClientsState, NoResultsState, NoTasksState } from "./EmptyStates";
+import { NoClientsState, NoResultsState, NoTasksState } from "./EmptyStates";
 import { CHANNEL_LABELS, HEALTH_LABELS, STATUS_OPTIONS, formatSla, isTaskStatus } from "./labels";
 import {
   filterClickRequest,
@@ -38,8 +49,6 @@ import { useIsCompact } from "./useViewport";
 
 const ALL_STATUSES = "all";
 const SEARCH_DEBOUNCE_MS = 300;
-// Agent alerts arrive with the Meta Ads connection (PR 4); the frame shows the real count, zero until then
-const AGENT_ALERT_COUNT = 0;
 
 type ClientDialog = { mode: "create" } | { mode: "edit"; client: Client } | null;
 
@@ -53,6 +62,10 @@ export function Workspace({
   clients,
   tasks,
   summary,
+  alerts = [],
+  agentRun = null,
+  adAccounts = [],
+  clientAlertSeverity = {},
   filter,
   pageClientSlug,
 }: {
@@ -60,6 +73,14 @@ export function Workspace({
   clients: ClientSummary[];
   tasks: TaskWithDetails[];
   summary: CompanionSummary;
+  /** Every agent alert; defaulted so tests focused elsewhere omit the agent. */
+  alerts?: AgentAlertListItem[];
+  /** Latest Meta Ads round; defaulted so tests focused elsewhere omit the agent. */
+  agentRun?: AgentRun | null;
+  /** Every ad account; defaulted so tests focused elsewhere omit the agent. */
+  adAccounts?: AdAccount[];
+  /** Worst open alert severity per client; defaulted so tests focused elsewhere omit the agent. */
+  clientAlertSeverity?: Partial<Record<string, AgentAlertSeverity>>;
   filter: WorkspaceFilter;
   /** The client slug from the address, even when that client is no longer listed. */
   pageClientSlug: string | null;
@@ -71,6 +92,7 @@ export function Workspace({
   const today = useToday();
   const [navView, setNavView] = useState<NavView>("tasks");
   const [clientDialog, setClientDialog] = useState<ClientDialog>(null);
+  const [accountsClient, setAccountsClient] = useState<ClientSummary | null>(null);
   const [isCompanionSheetOpen, setIsCompanionSheetOpen] = useState(false);
 
   // Search text is typed locally and reaches the URL after a short pause; only a URL change from outside
@@ -119,6 +141,7 @@ export function Workspace({
 
   const selectedClient = clients.find((client) => client.slug === filter.clientSlug) ?? null;
   const openTaskCount = summary.openTaskCount;
+  const openAlerts = alerts.filter((alert) => alert.state === "open");
   const hasNarrowingFilter = Boolean(filter.status || filter.search);
 
   const showAllTasks = () => {
@@ -126,6 +149,11 @@ export function Workspace({
     // Clear the field at once: our own late landing must not resurrect the search being cleared
     setSearchText("");
     navigate({ clientSlug: null, status: null, search: "" });
+  };
+
+  const openClient = (slug: string) => {
+    setNavView("tasks");
+    navigateFilter({ clientSlug: slug });
   };
 
   const headerTitle =
@@ -147,9 +175,11 @@ export function Workspace({
           ]
             .filter(Boolean)
             .join(" · ")
-        : `${openTaskCount} abertas · ${AGENT_ALERT_COUNT} alerta(s) em mídia paga`;
+        : `${openTaskCount} abertas · ${openAlerts.length} alerta(s) em mídia paga`;
 
-  const companion = <CompanionPanel summary={summary} today={today} />;
+  const companion = (
+    <CompanionPanel summary={summary} alerts={openAlerts} lastRun={agentRun} today={today} onOpenClient={openClient} />
+  );
 
   // The bar stays mounted even with no active client: unmounting it would drop the typed title when the
   // last client is archived elsewhere. With an empty list it has no destination, so it blocks the send
@@ -179,7 +209,8 @@ export function Workspace({
           user={user}
           clients={clients}
           openTaskCount={openTaskCount}
-          alertCount={AGENT_ALERT_COUNT}
+          alertCount={openAlerts.length}
+          clientAlertSeverity={clientAlertSeverity}
           navView={navView}
           selectedSlug={selectedClient?.slug ?? null}
           onNavigate={(view) => {
@@ -214,6 +245,7 @@ export function Workspace({
                     client={selectedClient}
                     onEdit={() => setClientDialog({ mode: "edit", client: selectedClient })}
                     onRemoved={showAllTasks}
+                    onManageAccounts={() => setAccountsClient(selectedClient)}
                   />
                 ) : null}
                 {navView === "tasks" ? (
@@ -245,7 +277,7 @@ export function Workspace({
                   <Button
                     size="sm"
                     variant="primary"
-                    label={`Agente (${AGENT_ALERT_COUNT})`}
+                    label={`Agente (${openAlerts.length})`}
                     onClick={() => setIsCompanionSheetOpen(true)}
                   />
                 ) : null}
@@ -258,7 +290,12 @@ export function Workspace({
             {navView === "director" ? (
               <DirectorSummary clients={clients} onBack={() => setNavView("tasks")} />
             ) : navView === "alerts" ? (
-              <NoAgentAlertsState onBack={() => setNavView("tasks")} />
+              <AgentAlertsView
+                alerts={alerts}
+                lastRun={agentRun}
+                onBack={() => setNavView("tasks")}
+                onOpenClient={openClient}
+              />
             ) : (
               taskArea
             )}
@@ -298,6 +335,14 @@ export function Workspace({
               navigate({ clientSlug: client.slug, status: null, search: "" });
             }
           }}
+        />
+      ) : null}
+
+      {accountsClient ? (
+        <AdAccountsDialog
+          client={accountsClient}
+          accounts={adAccounts.filter((account) => account.clientId === accountsClient.id)}
+          onClose={() => setAccountsClient(null)}
         />
       ) : null}
     </AppShell>

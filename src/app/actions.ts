@@ -8,7 +8,10 @@
 import { refresh } from "next/cache";
 import { requireAuth, signOutCurrentSession, UnauthenticatedError } from "@/auth/session";
 import {
+  acknowledgeAlert,
+  createAdAccount,
   createClient,
+  createCorrectiveTask,
   createSubtask,
   createTask,
   deleteClient,
@@ -18,10 +21,14 @@ import {
   pgErrorCode,
   setTaskPriority,
   setTaskStatus,
+  updateAdAccount,
   updateClient,
   updateSubtask,
   updateTask,
+  type AdAccount,
+  type AgentAlert,
   type Client,
+  type CreateAdAccountInput,
   type CreateClientInput,
   type CreateSubtaskInput,
   type CreateTaskInput,
@@ -29,6 +36,7 @@ import {
   type Task,
   type TaskPriority,
   type TaskStatus,
+  type UpdateAdAccountInput,
   type UpdateClientInput,
   type UpdateSubtaskInput,
   type UpdateTaskInput,
@@ -135,6 +143,41 @@ export async function deleteSubtaskAction(id: string): Promise<ActionResult<null
     await requireAuth();
     await deleteSubtask(id);
     return null;
+  });
+}
+
+export async function createAdAccountAction(input: CreateAdAccountInput): Promise<ActionResult<AdAccount>> {
+  return run("createAdAccount", async () => {
+    await requireAuth();
+    return createAdAccount(input);
+  });
+}
+
+export async function updateAdAccountAction(id: string, input: UpdateAdAccountInput): Promise<ActionResult<AdAccount>> {
+  return run("updateAdAccount", async () => {
+    await requireAuth();
+    return updateAdAccount(id, input);
+  });
+}
+
+export async function setAdAccountActiveAction(id: string, active: boolean): Promise<ActionResult<AdAccount>> {
+  return run("setAdAccountActive", async () => {
+    await requireAuth();
+    return updateAdAccount(id, { active });
+  });
+}
+
+export async function acknowledgeAlertAction(id: string): Promise<ActionResult<AgentAlert>> {
+  return run("acknowledgeAlert", async () => {
+    const { user } = await requireAuth();
+    return acknowledgeAlert(id, user.id);
+  });
+}
+
+export async function createCorrectiveTaskAction(id: string): Promise<ActionResult<{ alert: AgentAlert; task: Task }>> {
+  return run("createCorrectiveTask", async () => {
+    const { user } = await requireAuth();
+    return createCorrectiveTask(id, user.id);
   });
 }
 

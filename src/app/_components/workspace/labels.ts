@@ -80,12 +80,16 @@ export const PRIORITY_DOT_VARIANT: Record<TaskPriority, "error" | "warning" | "a
 
 export const STATUS_OPTIONS = STATUS_GROUP_ORDER.map((value) => ({ value, label: STATUS_LABELS[value] }));
 
-/** What the task editor offers: the current status plus only the allowed transitions. */
-export function statusOptionsFor(current: TaskStatus, skipsInternalReview: boolean) {
-  return [current, ...allowedTransitions(current, { skipsInternalReview })].map((value) => ({
-    value,
-    label: STATUS_LABELS[value],
-  }));
+/**
+ * What the task editor offers: the saved status plus only the allowed transitions from it (never from the
+ * unsaved draft, which the server would refuse). Briefing offers A fazer only once a type is chosen: the
+ * server requires the type for that step.
+ */
+export function statusOptionsFor(current: TaskStatus, skipsInternalReview: boolean, hasActivityType = true) {
+  const offered = [current, ...allowedTransitions(current, { skipsInternalReview })].filter(
+    (value) => hasActivityType || value !== "todo" || current !== "briefing",
+  );
+  return offered.map((value) => ({ value, label: STATUS_LABELS[value] }));
 }
 
 export const PRIORITY_OPTIONS = PRIORITY_ORDER.map((value) => ({ value, label: PRIORITY_LABELS[value] }));
@@ -191,26 +195,6 @@ export function eventDescription(event: Pick<TaskEventWithAuthor, "kind" | "from
       const label = typeof field === "string" ? (EVENT_FIELD_LABELS[field] ?? field) : "?";
       return `${label} alterado`;
     }
-    case "archived":
-      return "Arquivada";
-  }
-}
-
-/** Short label of an event kind, for compact activity lines. */
-export function eventKindLabel(kind: TaskEventWithAuthor["kind"]): string {
-  switch (kind) {
-    case "created":
-      return "Criada";
-    case "status_changed":
-      return "Status";
-    case "assignee_changed":
-      return "Responsável";
-    case "due_changed":
-      return "Prazo";
-    case "moved":
-      return "Movida";
-    case "field_changed":
-      return "Campo";
     case "archived":
       return "Arquivada";
   }

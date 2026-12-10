@@ -71,6 +71,7 @@ function fieldsHtml(isDisabled: boolean): string {
     createElement(TaskEditorFields, {
       taskId: "task-id",
       status: "todo",
+      savedStatus: "todo",
       priority: "normal",
       dueDay: undefined,
       title: "",
@@ -79,7 +80,7 @@ function fieldsHtml(isDisabled: boolean): string {
       workstreamId: null,
       links: { copyUrl: "", kvUrl: "", creativeUrl: "", landingPageUrl: "" },
       activityTypes: [],
-      workstreams: [],
+      workstreamOptions: [],
       savedLinks: { copyUrl: null, kvUrl: null, creativeUrl: null, landingPageUrl: null },
       fieldErrors: {},
       isDisabled,
@@ -188,6 +189,7 @@ describe("TaskItem", () => {
         onToggleExpanded: () => {},
         activityTypes: [],
         workstreams: [],
+        clients: [],
         depth: 0,
       }),
     );
@@ -204,6 +206,7 @@ describe("TaskItem", () => {
         onToggleExpanded: () => {},
         activityTypes: [],
         workstreams: [],
+        clients: [],
         depth: 0,
       }),
     );

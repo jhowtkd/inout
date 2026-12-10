@@ -8,12 +8,20 @@ import { ListItem } from "@astryxdesign/core/List";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { Text } from "@astryxdesign/core/Text";
 import { setTaskStatusAction } from "@/app/actions";
-import { isOpenStatus, nextPipelineStatus, previousPipelineStatus } from "@/data/transitions";
-import type { ActivityType, ClientChannel, TaskStatus, TaskWithDetails, Workstream } from "@/data/types";
+import { isOpenStatus, nextPipelineStatus } from "@/data/transitions";
+import type {
+  ActivityType,
+  ClientChannel,
+  ClientSummary,
+  TaskStatus,
+  TaskWithDetails,
+  Workstream,
+} from "@/data/types";
 import { ChildTaskList } from "./ChildTaskList";
 import { dueLabel } from "./dates";
 import { CHANNEL_LABELS, HEALTH_DOT_VARIANT, PRIORITY_DOT_VARIANT, PRIORITY_LABELS, STATUS_LABELS } from "./labels";
 import { TaskEditor } from "./TaskEditor";
+import { clearEditorDraft } from "./taskEditorState";
 import { useActionFeedback } from "./useActionFeedback";
 
 /**
@@ -57,6 +65,7 @@ export function TaskItem({
   onToggleExpanded,
   activityTypes,
   workstreams,
+  clients,
   depth,
 }: {
   task: TaskWithDetails;
@@ -66,6 +75,7 @@ export function TaskItem({
   onToggleExpanded: () => void;
   activityTypes: ActivityType[];
   workstreams: Workstream[];
+  clients: ClientSummary[];
   depth: number;
 }) {
   const runAction = useActionFeedback();
@@ -76,22 +86,24 @@ export function TaskItem({
   const isUmbrella = task.activityType?.isUmbrella ?? false;
   const { done: doneChildren, total: totalChildren } = childCounts(task);
 
-  // The checkbox walks the pipeline: checking advances one step (skipping the internal review when the type
-  // waives it), unchecking a finished task goes back one step. Umbrellas have no status of their own.
-  const advance = (checked: boolean) => {
-    if (isUmbrella) return;
+  // The checkbox advances one pipeline step (skipping the internal review when the type waives it). A
+  // finished task stays locked: done has no outgoing transition, so offering an uncheck would only fail.
+  // Umbrellas have no status of their own.
+  const advance = () => {
+    if (isUmbrella || isDone) return;
     const skips = task.activityType?.skipsInternalReview ?? false;
-    const next =
-      checked && shown === "in_progress" && skips
-        ? "client_review"
-        : checked
-          ? nextPipelineStatus(shown)
-          : previousPipelineStatus(shown);
+    const next = shown === "in_progress" && skips ? "client_review" : nextPipelineStatus(shown);
     if (!next) return;
     startTransition(async () => {
       setOptimisticStatus(next);
       await runAction(setTaskStatusAction(task.id, next), { success: `${task.code} → ${STATUS_LABELS[next]}` });
     });
+  };
+
+  const toggleExpanded = () => {
+    // An explicit close drops the draft; a remount (group move) keeps it.
+    if (isExpanded) clearEditorDraft(task.id);
+    onToggleExpanded();
   };
 
   const meta = [
@@ -107,7 +119,12 @@ export function TaskItem({
     <ListItem
       align="start"
       startContent={
-        <TaskRowToggle title={task.title} isDone={isDone} isDisabled={isExpanded || isUmbrella} onChange={advance} />
+        <TaskRowToggle
+          title={task.title}
+          isDone={isDone}
+          isDisabled={isExpanded || isUmbrella || isDone}
+          onChange={advance}
+        />
       }
       label={
         <HStack gap={2} vAlign="center" wrap="wrap">
@@ -138,6 +155,7 @@ export function TaskItem({
                 task={child}
                 activityTypes={activityTypes}
                 workstreams={workstreams}
+                clients={clients}
                 depth={depth + 1}
                 onClose={onClose}
               />
@@ -148,6 +166,7 @@ export function TaskItem({
               task={task}
               activityTypes={activityTypes}
               workstreams={workstreams}
+              clients={clients}
               depth={depth}
               onClose={onToggleExpanded}
             />
@@ -159,7 +178,7 @@ export function TaskItem({
           size="sm"
           variant="ghost"
           label={isExpanded ? "Fechar" : "Editar"}
-          onClick={onToggleExpanded}
+          onClick={toggleExpanded}
         />
       }
     />

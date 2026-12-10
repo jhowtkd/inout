@@ -8,6 +8,7 @@ vi.mock("@/app/actions", () => ({
   updateTaskAction: () => new Promise(() => {}),
   deleteTaskAction: () => new Promise(() => {}),
   createTaskAction: () => new Promise(() => {}),
+  listTaskEventsAction: () => new Promise(() => {}),
 }));
 
 import { TaskEditor } from "@/app/_components/workspace/TaskEditor";
@@ -99,7 +100,7 @@ describe("TaskEditor while saving (real path)", () => {
       root = createRoot(container);
       const editorRoot = root;
       await act(async () => {
-        editorRoot.render(createElement(TaskEditor, { task: task(), activityTypes: [], workstreams: [], depth: 0, onClose: () => {} }));
+        editorRoot.render(createElement(TaskEditor, { task: task(), activityTypes: [], workstreams: [], clients: [], depth: 0, onClose: () => {} }));
       });
 
       // Before any edit the fields are free.

@@ -58,6 +58,7 @@ export function TaskGroups({
                     onToggleExpanded={() => setExpandedTaskId((current) => (current === task.id ? null : task.id))}
                     activityTypes={activityTypes}
                     workstreams={workstreams}
+                    clients={clients}
                     depth={0}
                   />
                 ))}

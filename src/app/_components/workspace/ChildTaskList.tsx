@@ -11,6 +11,7 @@ import { isOpenStatus } from "@/data/transitions";
 import type { TaskWithDetails } from "@/data/types";
 import { errorStatus, withoutError } from "./fieldErrors";
 import { STATUS_DOT_VARIANT, STATUS_LABELS } from "./labels";
+import { clearEditorDraft } from "./taskEditorState";
 import { useActionFeedback } from "./useActionFeedback";
 
 function shownStatus(task: TaskWithDetails) {
@@ -51,7 +52,11 @@ export function ChildTaskRow({
           size="sm"
           variant="ghost"
           label={isExpanded ? "Fechar" : "Editar"}
-          onClick={() => setIsExpanded((open) => !open)}
+          onClick={() => {
+            // An explicit close drops the draft; a remount (server refresh) keeps it.
+            if (isExpanded) clearEditorDraft(child.id);
+            setIsExpanded((open) => !open);
+          }}
         />
       </HStack>
       {isExpanded ? editor(child, () => setIsExpanded(false)) : null}

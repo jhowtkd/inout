@@ -24,6 +24,7 @@ vi.mock("@/app/actions", () => ({
   updateTaskAction: vi.fn(async () => ({ ok: true as const, data: null })),
   setTaskStatusAction: vi.fn(async () => ({ ok: true as const, data: null })),
   setTaskPriorityAction: vi.fn(async () => ({ ok: true as const, data: null })),
+  listTaskEventsAction: vi.fn(async () => ({ ok: true as const, data: [] })),
 }));
 
 import { Workspace } from "@/app/_components/workspace/Workspace";

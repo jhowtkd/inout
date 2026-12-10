@@ -3,10 +3,20 @@ import { describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
+const listTaskEventsAction = vi.fn(
+  async (
+    ..._call: [taskId: string, cursor?: string, limit?: number]
+  ): Promise<{ ok: true; data: import("@/data/types").TaskEventWithAuthor[] }> => {
+    void _call;
+    return { ok: true, data: [] };
+  },
+);
+
 vi.mock("@/app/actions", () => ({
   updateTaskAction: async () => ({ ok: true, data: {} }),
   deleteTaskAction: async () => ({ ok: true, data: null }),
   createTaskAction: async () => ({ ok: true, data: {} }),
+  listTaskEventsAction: (...args: [string, string?, number?]) => listTaskEventsAction(...args),
 }));
 
 import { TaskEditor, TaskEditorFields } from "@/app/_components/workspace/TaskEditor";
@@ -33,6 +43,7 @@ function fieldsElement(status: TaskStatus, types: ActivityType[], selectedTypeId
   return createElement(TaskEditorFields, {
     taskId: "task-id",
     status,
+    savedStatus: status,
     priority: "normal",
     dueDay: undefined,
     title: "",
@@ -41,7 +52,7 @@ function fieldsElement(status: TaskStatus, types: ActivityType[], selectedTypeId
     workstreamId: null,
     links: { copyUrl: "", kvUrl: "", creativeUrl: "", landingPageUrl: "" },
     activityTypes: types,
-    workstreams: [],
+    workstreamOptions: [],
     savedLinks: { copyUrl: null, kvUrl: null, creativeUrl: null, landingPageUrl: null },
     fieldErrors: {},
     isDisabled: false,
@@ -203,6 +214,7 @@ describe("editor links and activity (real path)", () => {
         task: taskWithLinksAndActivity(),
         activityTypes: [activityType()],
         workstreams: [],
+        clients: [],
         depth: 0,
         onClose: () => {},
       }),
@@ -220,16 +232,19 @@ describe("editor links and activity (real path)", () => {
   });
 
   it("lists the activity newest first, with who, what and when", async () => {
+    listTaskEventsAction.mockResolvedValueOnce({ ok: true, data: taskWithLinksAndActivity().events });
     const { container, cleanup } = await mounted(
       createElement(TaskEditor, {
         task: taskWithLinksAndActivity(),
         activityTypes: [activityType()],
         workstreams: [],
+        clients: [],
         depth: 0,
         onClose: () => {},
       }),
     );
     try {
+      await act(async () => {});
       const html = container.innerHTML;
       expect(html).toContain("Atividade");
       expect(html).toContain("Mariana Silva");

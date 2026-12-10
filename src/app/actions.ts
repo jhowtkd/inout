@@ -16,6 +16,7 @@ import {
   deleteClient,
   deleteTask,
   isDataError,
+  listTaskEvents,
   pgErrorCode,
   reorderActivityTypes,
   setTaskPriority,
@@ -32,6 +33,7 @@ import {
   type CreateWorkstreamInput,
   type Task,
   type TaskActor,
+  type TaskEventWithAuthor,
   type TaskPriority,
   type TaskStatus,
   type UpdateActivityTypeInput,
@@ -133,6 +135,21 @@ export async function deleteTaskAction(id: string): Promise<ActionResult<null>> 
     await requireAuth();
     await deleteTask(id);
     return null;
+  });
+}
+
+/**
+ * One page of a task's activity, newest first. The list carries no events, so the editor calls this when
+ * it opens the activity and again with the last id for each older page.
+ */
+export async function listTaskEventsAction(
+  taskId: string,
+  cursor?: string,
+  limit?: number,
+): Promise<ActionResult<TaskEventWithAuthor[]>> {
+  return run("listTaskEvents", async () => {
+    await requireAuth();
+    return listTaskEvents(taskId, { ...(cursor === undefined ? {} : { cursor }), ...(limit === undefined ? {} : { limit }) });
   });
 }
 

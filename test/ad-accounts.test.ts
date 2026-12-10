@@ -180,13 +180,15 @@ describe("monthly budgets", () => {
     expect(await getAccountBudgetForMonth(account.id, next)).toBe(50000);
     expect(await getAccountBudgetForMonth(account.id, "2020-01")).toBeNull();
 
-    // A month of its own, set, changed and cleared without touching the others.
-    await setAccountBudgetForMonth(account.id, "2027-03", 70000);
-    expect(await getAccountBudgetForMonth(account.id, "2027-03")).toBe(70000);
-    await setAccountBudgetForMonth(account.id, "2027-03", 80000);
-    expect(await getAccountBudgetForMonth(account.id, "2027-03")).toBe(80000);
-    await setAccountBudgetForMonth(account.id, "2027-03", null);
-    expect(await getAccountBudgetForMonth(account.id, "2027-03")).toBeNull();
+    // A month of its own (always the one after next, never a fixed date the calendar can reach),
+    // set, changed and cleared without touching the others.
+    const later = nextMonthKey(next);
+    await setAccountBudgetForMonth(account.id, later, 70000);
+    expect(await getAccountBudgetForMonth(account.id, later)).toBe(70000);
+    await setAccountBudgetForMonth(account.id, later, 80000);
+    expect(await getAccountBudgetForMonth(account.id, later)).toBe(80000);
+    await setAccountBudgetForMonth(account.id, later, null);
+    expect(await getAccountBudgetForMonth(account.id, later)).toBeNull();
     expect(await getAccountBudgetForMonth(account.id, current)).toBe(100000);
 
     // The plain update still edits the current month (and the next one when asked).

@@ -1,0 +1,248 @@
+// Round-3 reproductions of review-nucleo-fluxo-r2 (data layer): each test fails on the round-2 code
+// and passes once the finding is fixed. Item 7 is the exception: both layers already agree, so the new
+// test passes before and after; its teeth were proven by mutating each side once (see report).
+import { and, eq, sql } from "drizzle-orm";
+import type { PoolClient } from "pg";
+import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { closeSharedDb, getDb } from "@/db/client";
+import { activityTypes, tasks } from "@/db/schema";
+import {
+  childlessUmbrellaStatus,
+  createActivityType,
+  createClient,
+  createTask,
+  createWorkstream,
+  getTask,
+  isOpenStatus,
+  listTaskEvents,
+  taskOpenCondition,
+  updateTask,
+  type TaskStatus,
+} from "@/data";
+import { pgErrorCode } from "@/data/errors";
+import { createFixtures, insertTaskRow } from "./fixtures";
+
+const fx = createFixtures();
+
+afterEach(() => fx.cleanup());
+afterAll(() => closeSharedDb());
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function newClient() {
+  return createClient({ name: fx.name(), slug: fx.slug() });
+}
+
+function newType(override: Record<string, unknown> = {}) {
+  return createActivityType({ name: fx.name("Tipo"), area: "creative", ...override });
+}
+
+/** Polls until `read` returns a value, or throws `message` after `timeoutMs`. */
+async function waitFor<T>(read: () => Promise<T | undefined>, timeoutMs: number, message: string): Promise<T> {
+  const started = Date.now();
+  for (;;) {
+    const value = await read();
+    if (value !== undefined) return value;
+    if (Date.now() - started > timeoutMs) throw new Error(message);
+    await sleep(25);
+  }
+}
+
+describe("r3 item 1: activity pages over events with the same microsecond", () => {
+  it("shows every event when one save writes a page-spanning group at once", async () => {
+    const client = await newClient();
+    const task = await createTask({ clientId: client.id, title: "Antes" });
+    // One "Salvar" with seven changed fields: seven events in a single transaction, all stamped equal.
+    await updateTask(task.id, {
+      title: "Depois",
+      description: "Nova descrição",
+      priority: "high",
+      copyUrl: "https://exemplo.test/copy",
+      kvUrl: "https://exemplo.test/kv",
+      creativeUrl: "https://exemplo.test/criativo",
+      landingPageUrl: "https://exemplo.test/lp",
+    });
+    // Pin the group to one microsecond timestamp, so the test does not depend on the clock.
+    await getDb().db.execute(
+      sql`update "task_events" set "created_at" = '2027-03-10 12:00:00.115234+00'
+        where "task_id" = ${task.id} and "kind" = 'field_changed'`,
+    );
+    const all = await listTaskEvents(task.id);
+    expect(all).toHaveLength(8);
+
+    const first = await listTaskEvents(task.id, { limit: 5 });
+    expect(first).toHaveLength(5);
+    const second = await listTaskEvents(task.id, { cursor: first[first.length - 1]!.id, limit: 5 });
+    expect(second).toHaveLength(3);
+    const seen = new Set([...first, ...second].map((event) => event.id));
+    expect(seen.size).toBe(8);
+    expect(new Set(all.map((event) => event.id))).toEqual(seen);
+  });
+});
+
+describe("r3 item 2: a new step lands after its siblings", () => {
+  it("appends the new child at the end of the mother's children, whatever advanced", async () => {
+    const client = await newClient();
+    const mother = await createTask({ clientId: client.id, title: "Entrega" });
+    const stepA = await createTask({ parentId: mother.id, title: "Passo A" });
+    const stepB = await createTask({ parentId: mother.id, title: "Passo B" });
+    await updateTask(stepA.id, { status: "briefing" });
+    await updateTask(stepB.id, { status: "briefing" });
+    // A long-lived board: the siblings sit above whatever the not_started group holds now.
+    await getDb().db.update(tasks).set({ position: 1_000_000 }).where(eq(tasks.id, stepB.id));
+
+    const stepC = await createTask({ parentId: mother.id, title: "Passo C" });
+    expect(stepC.position).toBe(1_000_001);
+
+    const full = await getTask(mother.id);
+    expect(full.children.map((child) => child.title)).toEqual(["Passo A", "Passo B", "Passo C"]);
+  });
+});
+
+describe("r3 item 6: creation racing two front moves", () => {
+  // Long orchestration (three connections plus the deadlock detector's own second).
+  it("retries instead of deadlocking when the mother changes clients mid-write", async () => {
+    const a = await newClient();
+    const b = await newClient();
+    const from = await createWorkstream({ clientId: a.id, name: "Origem" });
+    const to = await createWorkstream({ clientId: b.id, name: "Destino" });
+    const mother = await createTask({ clientId: a.id, title: "Campanha", workstreamId: from.id });
+
+    const pool = getDb().pool;
+    // Same key createTask locks first (see lockStatusGroup): holding it here parks the creation
+    // after its planning read and before any row lock, widening the race window at will.
+    const ADVISORY_KEY = "inout:tasks:position:not_started";
+    const blocker = await pool.connect();
+    const probe = await pool.connect();
+    await blocker.query("BEGIN");
+    await blocker.query("SELECT pg_advisory_xact_lock(hashtext($1))", [ADVISORY_KEY]);
+
+    // Every helper connection is checked out before the listener below: the pool emits "acquire"
+    // on checkout, and this file runs alone in its worker, so the first checkout after that point
+    // is the creation's own transaction, whose backend pid this test then watches.
+    const holder = await pool.connect();
+    const acquired: number[] = [];
+    const onAcquire = (client: PoolClient) => {
+      if (typeof client.processID === "number") acquired.push(client.processID);
+    };
+    pool.on("acquire", onAcquire);
+    try {
+      const deadlocks: string[] = [];
+      const note = (label: string, error: unknown) => {
+        if (pgErrorCode(error).code === "40P01") deadlocks.push(label);
+      };
+      const creation = createTask({ parentId: mother.id, title: "Etapa" });
+      const settledCreation = creation.then(
+        (task) => ({ ok: true as const, task }),
+        (error: unknown) => ({ ok: false as const, error }),
+      );
+
+      // The creation is parked on the advisory lock: program order proves its planning read already
+      // ran and saw the mother on A.
+      const pid = await waitFor(async () => acquired[0], 10_000, "creation never took a connection");
+      await waitFor(
+        async () => {
+          const rows = await probe.query(
+            "SELECT state, query FROM pg_stat_activity WHERE pid = $1",
+            [pid],
+          );
+          const row = rows.rows[0] as { state: string; query: string } | undefined;
+          return row?.state === "active" && row.query.includes("pg_advisory") ? true : undefined;
+        },
+        10_000,
+        "creation never parked on the advisory lock",
+      );
+
+      // While the creation waits, the mother moves to B and a second writer takes B's row.
+      await updateTask(mother.id, { workstreamId: to.id });
+      await holder.query("BEGIN");
+      await holder.query("SELECT id FROM clients WHERE id = $1 FOR UPDATE", [b.id]);
+
+      // Let the creation run: on the old code it locks the mother and then waits for B.
+      await blocker.query("ROLLBACK");
+
+      // Someone holding the mother means the creation reached its row locks (old code parks there).
+      let motherHeld = false;
+      const started = Date.now();
+      while (Date.now() - started < 10_000) {
+        try {
+          await probe.query("SELECT id FROM tasks WHERE id = $1 FOR UPDATE NOWAIT", [mother.id]);
+        } catch (error) {
+          if ((error as { code?: string }).code === "55P03") {
+            motherHeld = true;
+            break;
+          }
+          throw error;
+        }
+        const settled = await Promise.race([
+          settledCreation.then(() => true),
+          sleep(25).then(() => false),
+        ]);
+        if (settled) break;
+      }
+
+      if (motherHeld) {
+        // The second writer now wants the mother too: old code deadlocks (40P01 on one side),
+        // fixed code rolls its first attempt back and this lock lands cleanly.
+        const holderTookMother = holder
+          .query("SELECT id FROM tasks WHERE id = $1 FOR UPDATE", [mother.id])
+          .then(
+            () => ({ ok: true as const }),
+            (error: unknown) => ({ ok: false as const, error }),
+          );
+        const timeout = sleep(15_000).then(() => ({ ok: "timeout" as const }));
+        const first = await Promise.race([settledCreation, holderTookMother, timeout]);
+        if (first.ok === "timeout") throw new Error("neither side settled");
+        // Whatever settled first, let the other side land too, then release the holder.
+        const [creationOutcome, holderOutcome] = await Promise.all([
+          Promise.race([settledCreation, timeout]),
+          Promise.race([holderTookMother, timeout]),
+        ]);
+        if (creationOutcome.ok === "timeout" || holderOutcome.ok === "timeout") {
+          throw new Error("a side never settled");
+        }
+        if (!creationOutcome.ok) note("creation", creationOutcome.error);
+        if (!holderOutcome.ok) note("holder", holderOutcome.error);
+      }
+      await holder.query("ROLLBACK").catch(() => undefined);
+
+      // No deadlock on either side: the creation waited its turn and landed on B.
+      expect(deadlocks).toEqual([]);
+      const created = await creation;
+      expect(created.parentId).toBe(mother.id);
+      expect(created.clientId).toBe(b.id);
+      expect(created.workstreamId).toBe(to.id);
+    } finally {
+      pool.off("acquire", onAcquire);
+      await blocker.query("ROLLBACK").catch(() => undefined);
+      blocker.release();
+      await holder.query("ROLLBACK").catch(() => undefined);
+      holder.release();
+      probe.release();
+    }
+  }, 60_000);
+});
+
+describe("r3 item 7: childless umbrella counts as open in both layers", () => {
+  it("keeps taskOpenCondition and childlessUmbrellaStatus in agreement", async () => {
+    const displayed = childlessUmbrellaStatus();
+    // Stored status contradicting the displayed one: whatever is stored, the SQL rule must follow
+    // the display rule. Change either side and this test fails.
+    const stored: TaskStatus = isOpenStatus(displayed) ? "done" : "not_started";
+    const client = await newClient();
+    const umbrella = await newType({ isUmbrella: true });
+    const row = await insertTaskRow({
+      clientId: client.id,
+      title: "Guarda-chuva sem filhas",
+      status: stored,
+      activityTypeId: umbrella.id,
+    });
+    const { db } = getDb();
+    const found = await db
+      .select({ id: tasks.id })
+      .from(tasks)
+      .leftJoin(activityTypes, eq(tasks.activityTypeId, activityTypes.id))
+      .where(and(eq(tasks.id, row.id), taskOpenCondition()));
+    expect(found.length === 1).toBe(isOpenStatus(displayed));
+  });
+});

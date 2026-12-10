@@ -146,12 +146,22 @@ async function collectAndEvaluate(client: AdsPlatformClient, now: Date, trigger:
   const monthKey = monthKeyOf(todayKey);
   let accountsRead = 0;
   let alertsOpened = 0;
+  let spendFailures = 0;
 
   try {
     const accounts = await listActiveAdAccounts("meta");
     for (const account of accounts) {
       const collected = await collectAccount(client, account, dataAsOf, monthKey, todayKey, now);
-      if (!collected.collected) continue;
+      if (!collected.collected) {
+        // The failure (and any balance warning collected on the way) was just published: an account
+        // deactivated — or a client archived — during the wait must not keep it.
+        if (!(await isAccountCollectible(account.id))) {
+          await resolveAccountAlerts(account.id);
+          continue;
+        }
+        spendFailures += 1;
+        continue;
+      }
       accountsRead += 1;
       // The account may have been deactivated (or its client archived) while the collection ran:
       // publish nothing for it, and leave no live alert behind.
@@ -167,58 +177,77 @@ async function collectAndEvaluate(client: AdsPlatformClient, now: Date, trigger:
         collected.collectedMonths,
         now,
       );
+      // A deactivation between the check above and these writes leaves nothing behind either.
+      if (!(await isAccountCollectible(account.id))) {
+        await resolveAccountAlerts(account.id);
+        continue;
+      }
       await resolveAccountCollectionFailures(account.id);
     }
     if (accountsRead > 0 && trigger === "scheduled") {
       await resolveGlobalAlerts("collection_failed");
-      // A late recovery leaves fresh data but keeps the miss: the morning stayed stale. Only an
-      // on-time round resolves it.
-      if (roundOnTime(now)) await resolveGlobalAlerts("run_missed");
     }
-    const failed = accounts.length > 0 && accountsRead === 0;
-    return finishRun(run.id, {
+    // Any active account whose spend was not read fails the round (an unavailable balance does
+    // not): a partial collection never reads as "everything checked" on the quiet screens.
+    const failed = spendFailures > 0;
+    const finished = await finishRun(run.id, {
       status: failed ? "failed" : "ok",
       finishedAt: now,
       accountsRead,
       alertsOpened,
-      error: failed ? "Nenhuma conta pôde ser lida." : null,
+      error: !failed ? null : accountsRead === 0 ? "Nenhuma conta pôde ser lida." : "Parte das contas não pôde ser lida.",
     });
+    // A late recovery leaves fresh data but keeps the miss: the morning stayed stale. Only a round
+    // whose own running → ok write won (the watchdog did not fail it first) and that started on
+    // time resolves the missed-run alert.
+    if (
+      finished.won &&
+      finished.run.status === "ok" &&
+      accountsRead > 0 &&
+      trigger === "scheduled" &&
+      roundOnTime(run.startedAt)
+    ) {
+      await resolveGlobalAlerts("run_missed");
+    }
+    return finished.run;
   } catch (error) {
     console.error("agent round failed:", shortError(error), pgErrorCode(error).code ?? "");
-    return finishRun(run.id, {
+    const finished = await finishRun(run.id, {
       status: "failed",
       finishedAt: now,
       accountsRead,
       alertsOpened,
       error: shortError(error),
     });
+    return finished.run;
   }
 }
 
-/** Whether a round finishing `now` still counts as the on-time round of its slot. */
-function roundOnTime(now: Date): boolean {
-  const slot = lastSlotBefore(now);
-  return now.getTime() <= slot.getTime() + MISSED_RUN_GRACE_MINUTES * 60_000;
+/** Whether a round that started at `startedAt` counts as the on-time round of its slot. */
+function roundOnTime(startedAt: Date): boolean {
+  const slot = lastSlotBefore(startedAt);
+  return startedAt.getTime() <= slot.getTime() + MISSED_RUN_GRACE_MINUTES * 60_000;
 }
 
 /**
  * Finishes a run, but only from `running`: when the watchdog already failed a stuck round, a late
  * collection finishing afterwards keeps the watchdog verdict instead of flipping it to success.
+ * `won` reports whether this write landed — callers gate side effects (resolving run_missed) on it.
  */
 async function finishRun(
   id: string,
   patch: { status: "ok" | "failed"; finishedAt: Date; accountsRead: number; alertsOpened: number; error: string | null },
-): Promise<AgentRun> {
+): Promise<{ run: AgentRun; won: boolean }> {
   const { db } = getDb();
   const [finished] = await db
     .update(agentRuns)
     .set(patch)
     .where(and(eq(agentRuns.id, id), eq(agentRuns.status, "running")))
     .returning();
-  if (finished) return finished;
+  if (finished) return { run: finished, won: true };
   const [current] = await db.select().from(agentRuns).where(eq(agentRuns.id, id));
   if (!current) throw new Error("A rodada do agente sumiu antes de terminar.");
-  return current;
+  return { run: current, won: false };
 }
 
 interface CollectedAccount {

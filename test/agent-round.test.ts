@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { eq, like } from "drizzle-orm";
-import { FakeAdsClient, type DailyInsight } from "@/ads";
+import { AdsApiError, FakeAdsClient, type DailyInsight } from "@/ads";
+import { quietState } from "@/app/_components/workspace/quietState";
 import { applyDraft } from "@/agent/notify";
 import { checkMissedRun, findLiveAlert, markStuckRuns, recordMisconfiguredRun, runMetaAdsRound } from "@/agent";
 import { getDb } from "@/db/client";
@@ -11,9 +12,11 @@ import {
   createClient,
   createCorrectiveTask,
   DataError,
+  getLastAgentRun,
   listAgentAlerts,
   storeDailyInsights,
   updateAdAccount,
+  updateClient,
 } from "@/data";
 import { row, stubClient } from "./agent-helpers";
 import { setupAgentTestDb, teardownAgentTestDb } from "./agent-test-db";
@@ -291,6 +294,34 @@ describe("mid-round changes", () => {
     await runMetaAdsRound(deactivating, new Date("2026-12-10T12:00:00-03:00"));
     expect(await findLiveAlert(`${account.id}:overspend_month:2026-12`)).toBeNull();
   });
+
+  it("leaves no collection failure for an account deactivated during a failing collection", async () => {
+    const { account } = await newAccount("300000000000032", { monthlyBudgetCents: 100000 });
+    const failing = {
+      platform: "meta" as const,
+      fetchDailyInsights: async () => {
+        await updateAdAccount(account.id, { active: false });
+        throw new AdsApiError("Falha simulada.");
+      },
+      fetchBalance: async () => null,
+    };
+    await runMetaAdsRound(failing, new Date("2026-12-10T12:00:00-03:00"));
+    expect(await findLiveAlert(`${account.id}:collection_failed:2026-12`)).toBeNull();
+  });
+
+  it("leaves no collection failure when the client is archived during a failing collection", async () => {
+    const { client, account } = await newAccount("300000000000036", { monthlyBudgetCents: 100000 });
+    const failing = {
+      platform: "meta" as const,
+      fetchDailyInsights: async () => {
+        await updateClient(client.id, { archived: true });
+        throw new AdsApiError("Falha simulada.");
+      },
+      fetchBalance: async () => null,
+    };
+    await runMetaAdsRound(failing, new Date("2026-12-10T12:00:00-03:00"));
+    expect(await findLiveAlert(`${account.id}:collection_failed:2026-12`)).toBeNull();
+  });
 });
 
 describe("anti-noise", () => {
@@ -500,5 +531,75 @@ describe("watchdog", () => {
     const [marked] = await getDb().db.select().from(agentRuns).where(eq(agentRuns.id, stuck[0].id));
     expect(marked).toMatchObject({ status: "failed" });
     expect(marked.error).toContain("30 minutos");
+  });
+
+  it("keeps run_missed when the watchdog already failed the on-time round", async () => {
+    await newAccount("300000000000033");
+    const start = new Date("2026-12-09T08:31:00-03:00");
+    let release!: (rows: DailyInsight[]) => void;
+    const gate = new Promise<DailyInsight[]>((resolve) => {
+      release = resolve;
+    });
+    const slow = {
+      platform: "meta" as const,
+      fetchDailyInsights: async () => gate,
+      fetchBalance: async () => null,
+    };
+    const pending = runMetaAdsRound(slow, start);
+    await vi.waitFor(async () => {
+      expect(await testRuns()).toEqual([{ status: "running" }]);
+    });
+    // Past 30 minutes the watchdog fails the stuck round and opens the missed-run alert.
+    const missed = await checkMissedRun(new Date("2026-12-09T09:05:00-03:00"));
+    expect(missed?.state).toBe("open");
+
+    release([]);
+    const result = await pending;
+    expect(result.status).toBe("ran");
+    if (result.status !== "ran") return;
+    expect(result.run.status).toBe("failed");
+    // The late finish did not win the running → ok write, so the miss stays open.
+    expect((await findLiveAlert("run_missed"))?.state).toBe("open");
+  });
+});
+
+describe("partial failure", () => {
+  it("fails the round when one active account cannot be read, even if another can", async () => {
+    await newAccount("300000000000034", { monthlyBudgetCents: 310000 });
+    const { account: broken } = await newAccount("300000000000035", { monthlyBudgetCents: 310000 });
+    const now = new Date("2026-12-10T12:00:00-03:00");
+    const platform = stubClient({
+      // Exactly on pace on Dec 10: R$ 900 of a R$ 3.100 budget after 9 elapsed days.
+      rows: { "300000000000034": [row("2026-12-07", 30000), row("2026-12-08", 30000), row("2026-12-09", 30000)] },
+      failures: new Set(["300000000000035"]),
+    });
+    const result = await runMetaAdsRound(platform, now);
+    expect(result.status).toBe("ran");
+    if (result.status !== "ran") return;
+    expect(result.run.status).toBe("failed");
+    expect(result.run.accountsRead).toBe(1);
+    expect(result.run.error).toContain("Parte das contas");
+
+    // Seeing the failure away leaves no open alert, but the quiet screens still report the failure
+    // instead of "Tudo dentro do planejado": one account was never checked.
+    const failure = await findLiveAlert(`${broken.id}:collection_failed:2026-12`);
+    const viewer = await fx.createUser();
+    await acknowledgeAlert(failure!.id, viewer.id);
+    expect(await listAgentAlerts({ state: "open" })).toEqual([]);
+    const last = await getLastAgentRun("meta_ads");
+    expect(quietState(last, now)).toBe("failed");
+  });
+
+  it("keeps the round ok when only the balance is unavailable", async () => {
+    const { account } = await newAccount("300000000000037", { monthlyBudgetCents: 310000, isPrepaid: true });
+    const platform = stubClient({
+      rows: { "300000000000037": [row("2026-12-07", 30000), row("2026-12-08", 30000), row("2026-12-09", 30000)] },
+      balanceFailures: new Set(["300000000000037"]),
+    });
+    const result = await runMetaAdsRound(platform, new Date("2026-12-10T12:00:00-03:00"));
+    expect(result.status).toBe("ran");
+    if (result.status !== "ran") return;
+    expect(result.run.status).toBe("ok");
+    expect((await findLiveAlert(`${account.id}:balance_unknown`))?.state).toBe("open");
   });
 });

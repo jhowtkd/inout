@@ -21,6 +21,7 @@ import {
   applyDraft,
   resolveAccountBalanceUnknown,
   resolveAccountCollectionFailures,
+  resolveAccountUnsupportedCurrency,
   resolveGlobalAlerts,
   resolveStaleAccountAlerts,
 } from "./notify";
@@ -169,6 +170,8 @@ async function collectAndEvaluate(client: AdsPlatformClient, now: Date, trigger:
         await resolveAccountAlerts(account.id);
         continue;
       }
+      // A non-BRL account was read and warned about; its spend is never compared in reais.
+      if (collected.unsupportedCurrency) continue;
       alertsOpened += await evaluateStoredAccount(
         account,
         dataAsOf,
@@ -256,9 +259,16 @@ interface CollectedAccount {
   collectedMonths: string[];
   /** Balance read by this round, or null when not prepaid, failed or unreported. */
   balance: EvaluateBalanceInput | null;
+  /** The account bills in a currency other than BRL: warned, never compared, spend not stored. */
+  unsupportedCurrency: boolean;
 }
 
-const NOT_COLLECTED: CollectedAccount = { collected: false, collectedMonths: [], balance: null };
+const NOT_COLLECTED: CollectedAccount = {
+  collected: false,
+  collectedMonths: [],
+  balance: null,
+  unsupportedCurrency: false,
+};
 
 /**
  * Collects one account and freezes its month alerts on spend failure: nothing is resolved or
@@ -275,12 +285,20 @@ async function collectAccount(
   now: Date,
 ): Promise<CollectedAccount> {
   try {
+    // Spend arrives in the account currency: only BRL is ever compared against the planned
+    // budget (in reais) or stored as cents. Any other currency warns and stops here.
+    const currency = (await client.fetchCurrency(account.externalAccountId)).toUpperCase();
+    if (currency !== "BRL") {
+      await raiseUnsupportedCurrency(account, currency, todayKey, now);
+      return { collected: true, collectedMonths: [], balance: null, unsupportedCurrency: true };
+    }
+    await resolveAccountUnsupportedCurrency(account.id);
     const { from, to } = await planCollectionRange(account.id, dataAsOf);
     const insights = await client.fetchDailyInsights(account.externalAccountId, from, to);
     await storeDailyInsights(account.id, insights, now, { from, to });
     await markDaysCollected(account.id, from, to, now);
     const balance = await collectBalance(client, account, todayKey, now);
-    return { collected: true, collectedMonths: monthsInRange(from, to), balance };
+    return { collected: true, collectedMonths: monthsInRange(from, to), balance, unsupportedCurrency: false };
   } catch (error) {
     const draft: AlertDraft = {
       kind: "collection_failed",
@@ -356,6 +374,31 @@ async function collectBalance(
     await raiseBalanceUnknown(account, todayKey, now, error);
     return null;
   }
+}
+
+async function raiseUnsupportedCurrency(
+  account: AdAccount,
+  currency: string,
+  todayKey: string,
+  now: Date,
+): Promise<void> {
+  await applyDraft(
+    {
+      kind: "unsupported_currency",
+      severity: "warning",
+      title: `Conta em outra moeda — ${account.name}`,
+      detail:
+        `A conta ${account.name} está em ${currency} no Meta Ads, mas o Hub só compara verbas em reais (BRL). ` +
+        `Na rodada de ${formatDayKey(todayKey)} o gasto dela não foi comparado com a verba nem com o ritmo planejado, ` +
+        `para não mostrar valores de outra moeda como se fossem reais. ` +
+        `Acompanhe essa conta direto no Meta Ads ou fale com o responsável sobre a moeda dela.`,
+      metrics: { currency },
+      dataAsOf: null,
+      dedupeKey: `${account.id}:unsupported_currency`,
+    },
+    { agent: "meta_ads", clientId: account.clientId, adAccountId: account.id },
+    now,
+  );
 }
 
 async function raiseBalanceUnknown(

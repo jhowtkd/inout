@@ -22,6 +22,8 @@ export interface AccountBalance {
  */
 export interface AdsPlatformClient {
   readonly platform: AdPlatform;
+  /** ISO currency code of the account (for example "BRL"): spend is reported in this currency. */
+  fetchCurrency(externalAccountId: string): Promise<string>;
   /** Daily rows from `from` to `to` (both YYYY-MM-DD, inclusive). Days without spend may be absent. */
   fetchDailyInsights(externalAccountId: string, from: string, to: string): Promise<DailyInsight[]>;
   /** Prepaid funds available, or null when unknown (the platform reports none). Null means "not checked", never zero. */

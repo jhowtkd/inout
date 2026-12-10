@@ -50,6 +50,13 @@
       "when": 1796927512660,
       "tag": "0006_indice-estado-avisos",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796929535171,
+      "tag": "0007_moeda-nao-suportada",
+      "breakpoints": true
     }
   ]
 }

@@ -59,6 +59,27 @@ describe("FakeAdsClient", () => {
   });
 });
 
+describe("MetaAdsClient currency", () => {
+  it("reads the account currency from the account fields", async () => {
+    const seen: string[] = [];
+    const meta = client((url) => {
+      seen.push(url);
+      return json({ currency: "USD", id: "act_100000000000001" });
+    });
+    expect(await meta.fetchCurrency("100000000000001")).toBe("USD");
+    expect(seen[0]).toContain("/v99.0/act_100000000000001?fields=currency");
+  });
+
+  it("reports BRL accounts in the fake client", async () => {
+    expect(await new FakeAdsClient().fetchCurrency("100000000000001")).toBe("BRL");
+  });
+
+  it("rejects a response without a currency", async () => {
+    const meta = client(() => json({ id: "act_100000000000001" }));
+    await expect(meta.fetchCurrency("100000000000001")).rejects.toThrow(AdsApiError);
+  });
+});
+
 describe("MetaAdsClient insights", () => {
   it("parses spend, delivery and leads from the actions", async () => {
     const seen: string[] = [];

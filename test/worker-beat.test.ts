@@ -129,6 +129,7 @@ describe("beat", () => {
     const hung = {
       platform: "meta" as const,
       fetchDailyInsights: async () => gate,
+      fetchCurrency: async () => "BRL",
       fetchBalance: async () => null,
     };
 

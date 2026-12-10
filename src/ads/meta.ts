@@ -45,7 +45,7 @@ interface PagedResponse {
  *   warns that the balance could not be checked instead of inventing a number.
  *
  * Spend arrives as a decimal string in the account currency and is stored as integer cents; the
- * agency accounts are billed in reais, so no conversion is applied. The token travels as the
+ * round checks `fetchCurrency` first and never compares a non-BRL account against a BRL budget. The token travels as the
  * `access_token` query parameter because the Graph API takes no Authorization header; it never
  * leaves this module — errors carry only static text and numeric codes, and no URL is ever logged.
  */
@@ -92,6 +92,19 @@ export class MetaAdsClient implements AdsPlatformClient {
       if (!next) return rows;
       url = next;
     }
+  }
+
+  async fetchCurrency(externalAccountId: string): Promise<string> {
+    const account = this.checkedAccountId(externalAccountId);
+    const url =
+      `${GRAPH_HOST}/${this.apiVersion}/act_${account}?fields=currency` +
+      `&access_token=${encodeURIComponent(this.accessToken)}`;
+    const { body } = await this.get(url);
+    const currency = (body as { currency?: unknown } | null)?.currency;
+    if (typeof currency !== "string" || currency.trim() === "") {
+      throw new AdsApiError("Resposta da plataforma inválida (moeda).");
+    }
+    return currency.trim().toUpperCase();
   }
 
   async fetchBalance(externalAccountId: string): Promise<AccountBalance | null> {

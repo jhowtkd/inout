@@ -19,6 +19,7 @@ export const AGENT_ALERT_KINDS = [
   "collection_failed",
   "run_missed",
   "balance_unknown",
+  "unsupported_currency",
 ] as const;
 export const AGENT_ALERT_SEVERITIES = ["critical", "warning", "info"] as const;
 export const AGENT_ALERT_STATES = ["open", "acknowledged", "resolved"] as const;

@@ -8,6 +8,10 @@ import type { AccountBalance, AdsPlatformClient, DailyInsight } from "./client";
 export class FakeAdsClient implements AdsPlatformClient {
   readonly platform = "meta" as const;
 
+  async fetchCurrency(_externalAccountId: string): Promise<string> {
+    return "BRL";
+  }
+
   async fetchDailyInsights(externalAccountId: string, from: string, to: string): Promise<DailyInsight[]> {
     const rows: DailyInsight[] = [];
     for (const day of eachDay(from, to)) rows.push(this.rowFor(externalAccountId, day));

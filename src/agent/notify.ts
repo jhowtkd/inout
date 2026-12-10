@@ -167,6 +167,17 @@ export async function resolveAccountBalanceUnknown(adAccountId: string): Promise
   );
 }
 
+/** Resolves the unsupported-currency warnings of one account once it reads as BRL. */
+export async function resolveAccountUnsupportedCurrency(adAccountId: string): Promise<ResolveOutcome> {
+  return resolveMatching(
+    and(
+      eq(agentAlerts.adAccountId, adAccountId),
+      eq(agentAlerts.kind, "unsupported_currency"),
+      inArray(agentAlerts.state, ["open", "acknowledged"]),
+    ),
+  );
+}
+
 /** Resolves the global alerts of a kind (no account) once their condition clears. */
 export async function resolveGlobalAlerts(kind: AgentAlertKind): Promise<ResolveOutcome> {
   return resolveMatching(

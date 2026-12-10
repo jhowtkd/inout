@@ -4,6 +4,7 @@ import { AdsApiError, type AdsPlatformClient, type DailyInsight } from "@/ads";
 export function stubClient(options: {
   rows?: Record<string, DailyInsight[]>;
   balances?: Record<string, number | null>;
+  currencies?: Record<string, string>;
   failures?: Set<string>;
   balanceFailures?: Set<string>;
   failAll?: boolean;
@@ -12,6 +13,10 @@ export function stubClient(options: {
 }): AdsPlatformClient {
   return {
     platform: "meta",
+    fetchCurrency: async (accountId) => {
+      if (options.failAll || options.failures?.has(accountId)) throw new AdsApiError("Falha simulada.");
+      return options.currencies?.[accountId] ?? "BRL";
+    },
     fetchDailyInsights: async (accountId, from, to) => {
       options.requested?.push({ from, to });
       if (options.failAll || options.failures?.has(accountId)) throw new AdsApiError("Falha simulada.");

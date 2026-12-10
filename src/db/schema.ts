@@ -273,6 +273,7 @@ export interface AgentAlertMetrics {
   daysElapsed?: number;
   remainingDays?: number;
   collectedAt?: string;
+  currency?: string;
   [key: string]: unknown;
 }
 

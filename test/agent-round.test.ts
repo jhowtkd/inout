@@ -157,6 +157,7 @@ describe("runMetaAdsRound", () => {
     const slow = {
       platform: "meta" as const,
       fetchDailyInsights: async () => gate,
+      fetchCurrency: async () => "BRL",
       fetchBalance: async () => null,
     };
     const pending = runMetaAdsRound(slow, now);
@@ -289,6 +290,7 @@ describe("mid-round changes", () => {
           (row) => row.day >= from && row.day <= to,
         );
       },
+      fetchCurrency: async () => "BRL",
       fetchBalance: async () => null,
     };
     await runMetaAdsRound(deactivating, new Date("2026-12-10T12:00:00-03:00"));
@@ -303,6 +305,7 @@ describe("mid-round changes", () => {
         await updateAdAccount(account.id, { active: false });
         throw new AdsApiError("Falha simulada.");
       },
+      fetchCurrency: async () => "BRL",
       fetchBalance: async () => null,
     };
     await runMetaAdsRound(failing, new Date("2026-12-10T12:00:00-03:00"));
@@ -317,6 +320,7 @@ describe("mid-round changes", () => {
         await updateClient(client.id, { archived: true });
         throw new AdsApiError("Falha simulada.");
       },
+      fetchCurrency: async () => "BRL",
       fetchBalance: async () => null,
     };
     await runMetaAdsRound(failing, new Date("2026-12-10T12:00:00-03:00"));
@@ -543,6 +547,7 @@ describe("watchdog", () => {
     const slow = {
       platform: "meta" as const,
       fetchDailyInsights: async () => gate,
+      fetchCurrency: async () => "BRL",
       fetchBalance: async () => null,
     };
     const pending = runMetaAdsRound(slow, start);
@@ -560,6 +565,29 @@ describe("watchdog", () => {
     expect(result.run.status).toBe("failed");
     // The late finish did not win the running → ok write, so the miss stays open.
     expect((await findLiveAlert("run_missed"))?.state).toBe("open");
+  });
+});
+
+describe("account currency", () => {
+  it("does not compare budget or pace for a non-BRL account and warns instead", async () => {
+    const { account } = await newAccount("300000000000038", { monthlyBudgetCents: 100000 });
+    const platform = stubClient({
+      currencies: { "300000000000038": "USD" },
+      rows: { "300000000000038": [row("2026-12-09", 150000)] },
+    });
+    const result = await runMetaAdsRound(platform, new Date("2026-12-10T12:00:00-03:00"));
+    expect(result.status).toBe("ran");
+    if (result.status !== "ran") return;
+    expect(result.run.status).toBe("ok");
+
+    const warning = await findLiveAlert(`${account.id}:unsupported_currency`);
+    expect(warning).toMatchObject({ kind: "unsupported_currency", severity: "warning", state: "open" });
+    expect(warning?.detail).toContain("USD");
+    expect(await findLiveAlert(`${account.id}:overspend_month:2026-12`)).toBeNull();
+    expect(await findLiveAlert(`${account.id}:pace_above:2026-12`)).toBeNull();
+    // Foreign-currency cents never enter the BRL spend store.
+    const stored = await getDb().db.select().from(adAccountDaily).where(eq(adAccountDaily.adAccountId, account.id));
+    expect(stored).toEqual([]);
   });
 });
 

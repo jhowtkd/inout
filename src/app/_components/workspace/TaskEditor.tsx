@@ -55,13 +55,26 @@ export const TASK_ACTIVITY_PAGE_SIZE = 5;
 
 /**
  * The "Atividade" section: who did what and when, newest first. The list carries no events, so this
- * loads the task's own activity when the editor opens and older pages on demand.
+ * loads the task's own activity when the editor opens, again after a save (its own, or one echoed back
+ * with a newer updatedAt), and older pages on demand.
  */
-export function TaskActivity({ taskId }: { taskId: string }) {
+export function TaskActivity({
+  taskId,
+  taskUpdatedAt,
+  refreshRevision = 0,
+}: {
+  taskId: string;
+  /** The update instant the editor last saw: a newer one reloads the first page. */
+  taskUpdatedAt?: Date;
+  /** Bumped by the editor after its own save, before the refreshed task arrives. */
+  refreshRevision?: number;
+}) {
   const runAction = useActionFeedback();
   const [events, setEvents] = useState<TaskEventWithAuthor[] | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
+  // Compare the instant, not the Date object: every list refresh hands down fresh row objects.
+  const updatedStamp = taskUpdatedAt instanceof Date ? taskUpdatedAt.getTime() : String(taskUpdatedAt ?? "");
 
   useEffect(() => {
     let cancelled = false;
@@ -77,7 +90,7 @@ export function TaskActivity({ taskId }: { taskId: string }) {
     return () => {
       cancelled = true;
     };
-  }, [taskId, runAction]);
+  }, [taskId, updatedStamp, refreshRevision, runAction]);
 
   if (events === null) {
     return (
@@ -371,6 +384,8 @@ export function TaskEditor({
   const [isSaving, setIsSaving] = useState(false);
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  // Bumped after each successful save, so the activity below reloads its first page at once
+  const [activityRevision, setActivityRevision] = useState(0);
 
   // Every change lands in the draft store, so a remount (group move, server refresh) restores it.
   useEffect(() => {
@@ -452,6 +467,8 @@ export function TaskEditor({
       landingPageUrl: links.landingPageUrl,
     });
     setTouched(new Set());
+    // The save just wrote events: show them in the activity without reopening the editor
+    setActivityRevision((revision) => revision + 1);
   };
 
   const remove = async () => {
@@ -582,7 +599,12 @@ export function TaskEditor({
       <Divider />
       <VStack gap={2}>
         <Heading level={4}>Atividade</Heading>
-        <TaskActivity key={task.id} taskId={task.id} />
+        <TaskActivity
+          key={task.id}
+          taskId={task.id}
+          taskUpdatedAt={task.updatedAt}
+          refreshRevision={activityRevision}
+        />
       </VStack>
       <AlertDialog
         isOpen={isConfirmingDelete}

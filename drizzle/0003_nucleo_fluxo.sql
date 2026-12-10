@@ -53,6 +53,8 @@ DROP TYPE "public"."task_status";--> statement-breakpoint
 CREATE TYPE "public"."task_status" AS ENUM('not_started', 'briefing', 'todo', 'in_progress', 'internal_review', 'client_review', 'awaiting_client', 'done');--> statement-breakpoint
 ALTER TABLE "tasks" ALTER COLUMN "status" SET DEFAULT 'not_started'::"public"."task_status";--> statement-breakpoint
 ALTER TABLE "tasks" ALTER COLUMN "status" SET DATA TYPE "public"."task_status" USING "status"::"public"."task_status";--> statement-breakpoint
+LOCK TABLE "subtasks" IN ACCESS EXCLUSIVE MODE;--> statement-breakpoint
+LOCK TABLE "tasks" IN ACCESS EXCLUSIVE MODE;--> statement-breakpoint
 INSERT INTO "tasks" ("client_id", "parent_id", "title", "status", "priority", "source", "position", "created_at")
 	SELECT "t"."client_id", "s"."task_id", "s"."label",
 		CASE WHEN "s"."done" THEN 'done'::"public"."task_status" ELSE 'not_started'::"public"."task_status" END,

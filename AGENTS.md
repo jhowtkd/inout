@@ -72,6 +72,22 @@ Na imagem de produção (sem tsx nem fonte), o CLI vai empacotado junto com a mi
 docker compose run --rm migrate node dist/auth/revoke-cli.js <google_sub_ou_email>
 ```
 
+## Papéis de usuário
+
+Toda conta tem um papel (`users.role`): `admin`, `manager` ou `member` (padrão). Por enquanto só o `admin` abre portas: configurar tipos de atividade e gerenciar frentes. A verificação é no servidor, em cada Server Action (`requireAdmin` em `src/app/actions.ts`); a interface só esconde os atalhos.
+
+Para dar ou tirar o papel de alguém:
+
+```bash
+pnpm user:role <email> <admin|manager|member>
+```
+
+O e-mail ignora maiúsculas e minúsculas e, se pertencer a mais de uma conta, troca o papel de todas e diz quantas encontrou. Em produção, dentro do contêiner pelo serviço `migrate`:
+
+```bash
+docker compose run --rm migrate node dist/auth/role-cli.js <email> <admin|manager|member>
+```
+
 ## Banco e migrações
 
 - A conexão vem de `PGHOST`, `PGUSER`, `PGPASSWORD` e `PGDATABASE`, lidas pelo `pg`; a senha não passa por URL.

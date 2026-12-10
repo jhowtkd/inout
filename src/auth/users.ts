@@ -2,14 +2,16 @@ import { eq } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { users } from "@/db/schema";
 import { pgErrorCode } from "@/data/errors";
+import type { UserRole } from "@/data/types";
 import type { GoogleProfile } from "./google";
 
-/** The user data the interface is allowed to see: identity and profile, nothing else. */
+/** The user data the interface is allowed to see: identity, profile and role, nothing else. */
 export interface AuthUser {
   id: string;
   email: string;
   name: string | null;
   avatarUrl: string | null;
+  role: UserRole;
 }
 
 const PROFILE_COLUMNS = {
@@ -17,6 +19,7 @@ const PROFILE_COLUMNS = {
   email: users.email,
   name: users.name,
   avatarUrl: users.avatarUrl,
+  role: users.role,
 } as const;
 
 /**

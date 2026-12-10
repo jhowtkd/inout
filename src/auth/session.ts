@@ -52,7 +52,7 @@ export async function findSessionByToken(
     .select({
       domain: sessions.domain,
       expiresAt: sessions.expiresAt,
-      user: { id: users.id, email: users.email, name: users.name, avatarUrl: users.avatarUrl },
+      user: { id: users.id, email: users.email, name: users.name, avatarUrl: users.avatarUrl, role: users.role },
     })
     .from(sessions)
     .innerJoin(users, eq(sessions.userId, users.id))

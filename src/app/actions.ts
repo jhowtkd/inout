@@ -8,30 +8,37 @@
 import { refresh } from "next/cache";
 import { requireAuth, signOutCurrentSession, UnauthenticatedError } from "@/auth/session";
 import {
+  createActivityType,
   createClient,
-  createSubtask,
   createTask,
+  createWorkstream,
+  DataError,
   deleteClient,
-  deleteSubtask,
   deleteTask,
   isDataError,
   pgErrorCode,
+  reorderActivityTypes,
   setTaskPriority,
   setTaskStatus,
+  updateActivityType,
   updateClient,
-  updateSubtask,
   updateTask,
+  updateWorkstream,
+  type ActivityType,
   type Client,
+  type CreateActivityTypeInput,
   type CreateClientInput,
-  type CreateSubtaskInput,
   type CreateTaskInput,
-  type Subtask,
+  type CreateWorkstreamInput,
   type Task,
+  type TaskActor,
   type TaskPriority,
   type TaskStatus,
+  type UpdateActivityTypeInput,
   type UpdateClientInput,
-  type UpdateSubtaskInput,
   type UpdateTaskInput,
+  type UpdateWorkstreamInput,
+  type Workstream,
 } from "@/data";
 import type { ActionResult } from "./action-result";
 
@@ -48,6 +55,19 @@ async function run<T>(operation: string, mutation: () => Promise<T>): Promise<Ac
     console.error("server action failed:", operation, pgErrorCode(error).code ?? "unknown");
     return { ok: false, error: "Não foi possível salvar agora. Tente de novo.", fieldErrors: {} };
   }
+}
+
+/** The session first (every action fails closed without one), then the administrator role. */
+async function requireAdmin() {
+  const session = await requireAuth();
+  if (session.user.role !== "admin") {
+    throw new DataError("forbidden", "Apenas administradores podem fazer isso.");
+  }
+  return session;
+}
+
+function userActor(userId: string): TaskActor {
+  return { type: "user", userId };
 }
 
 export async function createClientAction(input: CreateClientInput): Promise<ActionResult<Client>> {
@@ -83,28 +103,28 @@ export async function createTaskAction(input: CreateTaskInput): Promise<ActionRe
   return run("createTask", async () => {
     const { user } = await requireAuth();
     // Tasks are born assigned to whoever creates them; a caller-supplied assignee is never trusted
-    return createTask({ ...input, assigneeId: user.id });
+    return createTask({ ...input, assigneeId: user.id }, userActor(user.id));
   });
 }
 
 export async function updateTaskAction(id: string, input: UpdateTaskInput): Promise<ActionResult<Task>> {
   return run("updateTask", async () => {
-    await requireAuth();
-    return updateTask(id, input);
+    const { user } = await requireAuth();
+    return updateTask(id, input, userActor(user.id));
   });
 }
 
 export async function setTaskStatusAction(id: string, status: TaskStatus): Promise<ActionResult<Task>> {
   return run("setTaskStatus", async () => {
-    await requireAuth();
-    return setTaskStatus(id, status);
+    const { user } = await requireAuth();
+    return setTaskStatus(id, status, userActor(user.id));
   });
 }
 
 export async function setTaskPriorityAction(id: string, priority: TaskPriority): Promise<ActionResult<Task>> {
   return run("setTaskPriority", async () => {
-    await requireAuth();
-    return setTaskPriority(id, priority);
+    const { user } = await requireAuth();
+    return setTaskPriority(id, priority, userActor(user.id));
   });
 }
 
@@ -116,25 +136,44 @@ export async function deleteTaskAction(id: string): Promise<ActionResult<null>> 
   });
 }
 
-export async function createSubtaskAction(input: CreateSubtaskInput): Promise<ActionResult<Subtask>> {
-  return run("createSubtask", async () => {
-    await requireAuth();
-    return createSubtask(input);
+export async function createActivityTypeAction(input: CreateActivityTypeInput): Promise<ActionResult<ActivityType>> {
+  return run("createActivityType", async () => {
+    await requireAdmin();
+    return createActivityType(input);
   });
 }
 
-export async function updateSubtaskAction(id: string, input: UpdateSubtaskInput): Promise<ActionResult<Subtask>> {
-  return run("updateSubtask", async () => {
-    await requireAuth();
-    return updateSubtask(id, input);
+export async function updateActivityTypeAction(
+  id: string,
+  input: UpdateActivityTypeInput,
+): Promise<ActionResult<ActivityType>> {
+  return run("updateActivityType", async () => {
+    await requireAdmin();
+    return updateActivityType(id, input);
   });
 }
 
-export async function deleteSubtaskAction(id: string): Promise<ActionResult<null>> {
-  return run("deleteSubtask", async () => {
-    await requireAuth();
-    await deleteSubtask(id);
-    return null;
+export async function reorderActivityTypesAction(ids: string[]): Promise<ActionResult<ActivityType[]>> {
+  return run("reorderActivityTypes", async () => {
+    await requireAdmin();
+    return reorderActivityTypes(ids);
+  });
+}
+
+export async function createWorkstreamAction(input: CreateWorkstreamInput): Promise<ActionResult<Workstream>> {
+  return run("createWorkstream", async () => {
+    await requireAdmin();
+    return createWorkstream(input);
+  });
+}
+
+export async function updateWorkstreamAction(
+  id: string,
+  input: UpdateWorkstreamInput,
+): Promise<ActionResult<Workstream>> {
+  return run("updateWorkstream", async () => {
+    await requireAdmin();
+    return updateWorkstream(id, input);
   });
 }
 

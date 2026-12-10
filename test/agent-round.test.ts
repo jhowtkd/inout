@@ -547,6 +547,28 @@ describe("watchdog", () => {
     expect(await findLiveAlert("run_missed")).toBeNull();
   });
 
+  it("does not open run_missed after an on-time round whose only account bills in another currency", async () => {
+    const { account } = await newAccount("300000000000047", { monthlyBudgetCents: 100000 });
+    const platform = stubClient({
+      currencies: { "300000000000047": "USD" },
+      rows: { "300000000000047": [row("2026-12-08", 10000)] },
+    });
+    const result = await runMetaAdsRound(platform, new Date("2026-12-09T08:31:00-03:00"));
+    expect(result.status).toBe("ran");
+    if (result.status !== "ran") return;
+    // The account was consulted and answered (its currency), but its spend was never read: the
+    // round stays a failure with incomplete coverage, and only the currency warning is open.
+    expect(result.run.status).toBe("failed");
+    expect((await findLiveAlert(`${account.id}:unsupported_currency`))?.state).toBe("open");
+
+    // The routine did run on time, so the watchdog adds no missed-run alert on top of it.
+    expect(await checkMissedRun(new Date("2026-12-09T08:36:00-03:00"))).toBeNull();
+    expect(await findLiveAlert("run_missed")).toBeNull();
+    // The consultation is recorded on the run row, so the watchdog can tell this round apart
+    // from one where no account answered at all.
+    expect(result.run.accountsRead).toBe(1);
+  });
+
   it("still opens run_missed when the partial failure ran late", async () => {
     await newAccount("300000000000044", { monthlyBudgetCents: 310000 });
     await newAccount("300000000000045", { monthlyBudgetCents: 310000 });

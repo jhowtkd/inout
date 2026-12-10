@@ -145,7 +145,13 @@ async function collectAndEvaluate(client: AdsPlatformClient, now: Date, trigger:
   const todayKey = toAgentDayKey(now);
   const dataAsOf = previousDayKey(todayKey);
   const monthKey = monthKeyOf(todayKey);
-  let accountsRead = 0;
+  // accountsConsulted is what the run row records as accountsRead: the platform answered for the
+  // account (its spend was collected, or its currency turned out unsupported). The watchdog
+  // accepts an on-time failed round that consulted accounts as the round of the slot, while a
+  // round where no account answered still opens run_missed. spendRead is narrower: only the
+  // accounts whose spend was actually read and evaluated.
+  let accountsConsulted = 0;
+  let spendRead = 0;
   let alertsOpened = 0;
   let spendFailures = 0;
 
@@ -169,13 +175,16 @@ async function collectAndEvaluate(client: AdsPlatformClient, now: Date, trigger:
         await resolveAccountAlerts(account.id);
         continue;
       }
+      accountsConsulted += 1;
       // A non-BRL account was warned about, but its spend was never read or compared: incomplete
-      // coverage, so the round fails below instead of reading as fully checked.
+      // coverage, so the round fails below instead of reading as fully checked. It still counts
+      // as consulted above: the routine ran and the platform answered, so this is not a missed
+      // round for the watchdog.
       if (collected.unsupportedCurrency) {
         spendFailures += 1;
         continue;
       }
-      accountsRead += 1;
+      spendRead += 1;
       alertsOpened += await evaluateStoredAccount(
         account,
         dataAsOf,
@@ -191,7 +200,7 @@ async function collectAndEvaluate(client: AdsPlatformClient, now: Date, trigger:
       }
       await resolveAccountCollectionFailures(account.id);
     }
-    if (accountsRead > 0 && trigger === "scheduled") {
+    if (accountsConsulted > 0 && trigger === "scheduled") {
       await resolveGlobalAlerts("collection_failed");
     }
     // Any active account whose spend was not read fails the round (an unavailable balance does
@@ -200,9 +209,9 @@ async function collectAndEvaluate(client: AdsPlatformClient, now: Date, trigger:
     const finished = await finishRun(run.id, {
       status: failed ? "failed" : "ok",
       finishedAt: now,
-      accountsRead,
+      accountsRead: accountsConsulted,
       alertsOpened,
-      error: !failed ? null : accountsRead === 0 ? "Nenhuma conta pôde ser lida." : "Parte das contas não pôde ser lida.",
+      error: !failed ? null : spendRead === 0 ? "Nenhuma conta pôde ser lida." : "Parte das contas não pôde ser lida.",
     });
     // A late recovery leaves fresh data but keeps the miss: the morning stayed stale. Only a round
     // whose own running → ok write won (the watchdog did not fail it first) and that started on
@@ -210,7 +219,7 @@ async function collectAndEvaluate(client: AdsPlatformClient, now: Date, trigger:
     if (
       finished.won &&
       finished.run.status === "ok" &&
-      accountsRead > 0 &&
+      accountsConsulted > 0 &&
       trigger === "scheduled" &&
       roundOnTime(run.startedAt)
     ) {
@@ -222,7 +231,7 @@ async function collectAndEvaluate(client: AdsPlatformClient, now: Date, trigger:
     const finished = await finishRun(run.id, {
       status: "failed",
       finishedAt: now,
-      accountsRead,
+      accountsRead: accountsConsulted,
       alertsOpened,
       error: shortError(error),
     });

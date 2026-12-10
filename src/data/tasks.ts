@@ -196,6 +196,8 @@ async function ancestorIds(db: Queryable, taskId: string): Promise<string[]> {
 /**
  * What a childless umbrella displays. Provisional product decision (to confirm): "Não iniciado" until the
  * first child exists, whatever is stored. Kept in one function so the decision is easy to swap later.
+ * taskOpenCondition() encodes this same choice in SQL (a childless umbrella counts as open exactly when
+ * this status is open): change both together — the agreement test in nucleo-fluxo-r3 fails if they diverge.
  */
 export function childlessUmbrellaStatus(): TaskStatus {
   return "not_started";
@@ -212,8 +214,10 @@ function deriveUmbrellaStatus(_stored: TaskStatus, childStatuses: readonly TaskS
 
 /**
  * Whether a task counts as open, for SQL queries that already join the activity type. Plain tasks are open
- * while their stored status is not done; umbrellas mirror the read-time derivation on both levels (a
- * childless umbrella displays not_started, which is open). Level 2 loads no children, so a grandchild
+ * while their stored status is not done; umbrellas mirror the read-time derivation on both levels. The
+ * childless branches below (no children, no grandchildren, grandchild umbrella) encode
+ * childlessUmbrellaStatus() — today not_started, which is open: change both together, because the
+ * agreement test in nucleo-fluxo-r3 fails if they diverge. Level 2 loads no children, so a grandchild
  * umbrella always displays the childless status and counts as open. Assumes at most two levels below the
  * top task, which the writers enforce.
  */

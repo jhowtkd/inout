@@ -56,16 +56,21 @@ const STALE_FORM_MONTH =
   "O mês virou enquanto o formulário estava aberto. Feche e reabra o formulário para conferir as verbas antes de salvar.";
 
 /**
- * Refuses a budget save whose form opened in another month, before anything is written: the
- * numbers on screen belong to the months the form showed, never to the server's new ones.
+ * Refuses a budget save whose form opened in another month: the numbers on screen belong to the
+ * months the form showed, never to the server's new ones. Callers compute `current` once, inside
+ * the transaction, and write both budgets from that same value — so a save that waited on a row
+ * lock past midnight is refused and rolled back whole instead of landing in the new month.
  */
-function assertBudgetMonthIsCurrent(fields: {
-  budgetMonth?: string;
-  monthlyBudgetCents?: number | null;
-  nextMonthBudgetCents?: number | null;
-}): void {
+function assertBudgetMonthIsCurrent(
+  fields: {
+    budgetMonth?: string;
+    monthlyBudgetCents?: number | null;
+    nextMonthBudgetCents?: number | null;
+  },
+  current: string,
+): void {
   const touchesBudgets = fields.monthlyBudgetCents !== undefined || fields.nextMonthBudgetCents !== undefined;
-  if (touchesBudgets && fields.budgetMonth !== undefined && fields.budgetMonth !== currentMonthKey()) {
+  if (touchesBudgets && fields.budgetMonth !== undefined && fields.budgetMonth !== current) {
     throw new DataError("invalid_input", STALE_FORM_MONTH);
   }
 }
@@ -290,7 +295,6 @@ export async function createAdAccount(input: unknown): Promise<AdAccountWithBudg
   const reader = new InputReader(input, ACCOUNT_KEYS);
   const fields = readAccountFields(reader, "create");
   reader.done();
-  assertBudgetMonthIsCurrent(fields);
 
   const { db } = getDb();
   try {
@@ -312,6 +316,7 @@ export async function createAdAccount(input: unknown): Promise<AdAccountWithBudg
         .returning();
       const budgets: AdAccountBudget[] = [];
       const current = currentMonthKey();
+      assertBudgetMonthIsCurrent(fields, current);
       if (fields.monthlyBudgetCents !== undefined && fields.monthlyBudgetCents !== null) {
         await syncBudget(tx, created.id, current, fields.monthlyBudgetCents);
         budgets.push({ adAccountId: created.id, month: current, budgetCents: fields.monthlyBudgetCents });
@@ -339,7 +344,6 @@ export async function updateAdAccount(id: unknown, input: unknown): Promise<AdAc
   const reader = new InputReader(input, UPDATE_KEYS);
   const fields = readAccountFields(reader, "update");
   reader.done();
-  assertBudgetMonthIsCurrent(fields);
 
   const changes: PgUpdateSetSource<typeof adAccounts> = {};
   if (fields.name !== undefined) changes.name = fields.name;
@@ -359,8 +363,9 @@ export async function updateAdAccount(id: unknown, input: unknown): Promise<AdAc
     } else {
       [row] = await tx.select().from(adAccounts).where(eq(adAccounts.id, accountId));
     }
-    if (!row) throw new DataError("not_found", "Conta de anúncio não encontrada.");
     const current = currentMonthKey();
+    assertBudgetMonthIsCurrent(fields, current);
+    if (!row) throw new DataError("not_found", "Conta de anúncio não encontrada.");
     if (fields.monthlyBudgetCents !== undefined) await syncBudget(tx, accountId, current, fields.monthlyBudgetCents);
     if (fields.nextMonthBudgetCents !== undefined) {
       await syncBudget(tx, accountId, nextMonthKey(current), fields.nextMonthBudgetCents);

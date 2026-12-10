@@ -46,6 +46,20 @@ async function newClient() {
   return createClient({ name: fx.name(), slug: fx.slug() });
 }
 
+/** Waits until a backend is blocked on a lock by a query matching `pattern` (the save reached the database). */
+async function waitForLockWait(pattern: string): Promise<void> {
+  const { pool } = getDb();
+  for (let attempt = 0; attempt < 250; attempt += 1) {
+    const { rows } = await pool.query<{ waiting: number }>(
+      "select count(*)::int as waiting from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock' and query ilike $1",
+      [pattern],
+    );
+    if (rows[0].waiting > 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  throw new Error(`no backend waited on a lock for ${pattern}`);
+}
+
 describe("createAdAccount", () => {
   it("creates an account with the pace defaults", async () => {
     const client = await newClient();
@@ -247,6 +261,106 @@ describe("monthly budgets", () => {
       expect(updated.monthlyBudgetCents).toBe(60000);
       expect(await getAccountBudgetForMonth(account.id, "2027-01")).toBe(60000);
     } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("writes no budget when an update waiting on the account row crosses the month turn", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { pool } = getDb();
+    let holder: Awaited<ReturnType<typeof pool.connect>> | undefined;
+    try {
+      vi.setSystemTime(new Date("2026-12-15T12:00:00-03:00"));
+      const client = await newClient();
+      const account = await createAdAccount({
+        clientId: client.id,
+        platform: "meta",
+        externalAccountId: "100000000000052",
+        name: "Conta",
+        monthlyBudgetCents: 100000,
+        nextMonthBudgetCents: 50000,
+      });
+
+      // Another connection holds the account row, so the save waits in the database while the
+      // clock crosses midnight into January: the December numbers must land in no month at all.
+      vi.setSystemTime(new Date("2026-12-31T23:59:59-03:00"));
+      holder = await pool.connect();
+      await holder.query("begin");
+      await holder.query("select id from ad_accounts where id = $1 for update", [account.id]);
+
+      const save = updateAdAccount(account.id, {
+        name: "Conta Renomeada",
+        monthlyBudgetCents: 110000,
+        nextMonthBudgetCents: 55000,
+        budgetMonth: "2026-12",
+      });
+      const refused = expect(save).rejects.toThrow("reabra o formulário");
+      try {
+        await waitForLockWait("%ad_accounts%");
+        vi.setSystemTime(new Date("2027-01-01T00:00:01-03:00"));
+      } finally {
+        await holder.query("rollback");
+        holder.release();
+        holder = undefined;
+      }
+      await refused;
+
+      expect(await getAccountBudgetForMonth(account.id, "2026-12")).toBe(100000);
+      expect(await getAccountBudgetForMonth(account.id, "2027-01")).toBe(50000);
+      expect(await getAccountBudgetForMonth(account.id, "2027-02")).toBeNull();
+      const stored = await getAdAccount(account.id);
+      expect(stored.name).toBe("Conta");
+      expect(stored.monthlyBudgetCents).toBe(100000);
+    } finally {
+      if (holder) {
+        await holder.query("rollback").catch(() => undefined);
+        holder.release();
+      }
+      vi.useRealTimers();
+    }
+  });
+
+  it("creates no account when a creation waiting on the client row crosses the month turn", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { pool } = getDb();
+    let holder: Awaited<ReturnType<typeof pool.connect>> | undefined;
+    try {
+      vi.setSystemTime(new Date("2026-12-15T12:00:00-03:00"));
+      const client = await newClient();
+
+      // The creation locks the client row first (assertActiveClient): holding it makes the save
+      // wait in the database while the clock crosses midnight into January.
+      vi.setSystemTime(new Date("2026-12-31T23:59:59-03:00"));
+      holder = await pool.connect();
+      await holder.query("begin");
+      await holder.query("select id from clients where id = $1 for update", [client.id]);
+
+      const save = createAdAccount({
+        clientId: client.id,
+        platform: "meta",
+        externalAccountId: "100000000000053",
+        name: "Conta Nova",
+        monthlyBudgetCents: 110000,
+        nextMonthBudgetCents: 55000,
+        budgetMonth: "2026-12",
+      });
+      const refused = expect(save).rejects.toThrow("reabra o formulário");
+      try {
+        await waitForLockWait("%clients%");
+        vi.setSystemTime(new Date("2027-01-01T00:00:01-03:00"));
+      } finally {
+        await holder.query("rollback");
+        holder.release();
+        holder = undefined;
+      }
+      await refused;
+
+      expect(await listAdAccounts(client.id)).toHaveLength(0);
+    } finally {
+      if (holder) {
+        await holder.query("rollback").catch(() => undefined);
+        holder.release();
+      }
       vi.useRealTimers();
     }
   });

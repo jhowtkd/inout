@@ -527,6 +527,38 @@ describe("watchdog", () => {
     expect(await findLiveAlert("run_missed")).toBeNull();
   });
 
+  it("does not open run_missed after an on-time round with a partial failure", async () => {
+    await newAccount("300000000000042", { monthlyBudgetCents: 310000 });
+    const { account: broken } = await newAccount("300000000000043", { monthlyBudgetCents: 310000 });
+    const platform = stubClient({
+      rows: { "300000000000042": [row("2026-12-08", 10000)] },
+      failures: new Set(["300000000000043"]),
+    });
+    const result = await runMetaAdsRound(platform, new Date("2026-12-09T08:31:00-03:00"));
+    expect(result.status).toBe("ran");
+    if (result.status !== "ran") return;
+    // The partial failure stays visible: the round failed and the per-account alert is open.
+    expect(result.run.status).toBe("failed");
+    expect(result.run.accountsRead).toBe(1);
+    expect((await findLiveAlert(`${broken.id}:collection_failed:2026-12`))?.state).toBe("open");
+
+    // The routine did run on time: the watchdog opens no missed-run alert on top of it.
+    expect(await checkMissedRun(new Date("2026-12-09T08:36:00-03:00"))).toBeNull();
+    expect(await findLiveAlert("run_missed")).toBeNull();
+  });
+
+  it("still opens run_missed when the partial failure ran late", async () => {
+    await newAccount("300000000000044", { monthlyBudgetCents: 310000 });
+    await newAccount("300000000000045", { monthlyBudgetCents: 310000 });
+    const platform = stubClient({
+      rows: { "300000000000044": [row("2026-12-08", 10000)] },
+      failures: new Set(["300000000000045"]),
+    });
+    await runMetaAdsRound(platform, new Date("2026-12-09T09:31:00-03:00"));
+    const missed = await checkMissedRun(new Date("2026-12-09T09:36:00-03:00"));
+    expect(missed?.state).toBe("open");
+  });
+
   it("stays quiet while a fresh round runs, and fails a stuck one", async () => {
     const now = new Date("2026-12-09T09:00:00-03:00");
     await getDb().db.insert(agentRuns).values({ agent: "meta_ads", status: "running", startedAt: new Date(now.getTime() - 60_000) });

@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, lt } from "drizzle-orm";
+import { and, eq, gt, gte, inArray, lt, lte, or } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { agentRuns } from "@/db/schema";
 import type { AgentAlert } from "@/data/types";
@@ -29,17 +29,20 @@ export async function markStuckRuns(now: Date = new Date()): Promise<number> {
 
 /**
  * The silence guard: when the latest business-day slot left no fresh data, the missing round
- * itself becomes an alert through the anti-noise rule. Only a scheduled round covering the slot —
- * running or finished well — counts: manual rounds never satisfy the schedule, failed ones (a
- * failed recovery, a round the watchdog just marked stuck) leave the miss open, and the first beat
- * past the slot gets a grace period instead of an instant alert. Returns the live missed-run
- * alert, or null when the round happened (or is happening now).
+ * itself becomes an alert through the anti-noise rule. Only a scheduled round covering the slot
+ * counts — running, finished well, or finished with a partial failure after reading some accounts
+ * on time (the routine ran; that failure stays visible on the run and its per-account alert).
+ * Manual rounds never satisfy the schedule; failed ones that read nothing, ran late, or were just
+ * marked stuck leave the miss open, and the first beat past the slot gets a grace period instead
+ * of an instant alert. Returns the live missed-run alert, or null when the round happened (or is
+ * happening now).
  */
 export async function checkMissedRun(now: Date = new Date()): Promise<AgentAlert | null> {
   await markStuckRuns(now);
   const slot = lastSlotBefore(now);
   if (now.getTime() < slot.getTime() + MISSED_RUN_GRACE_MINUTES * 60_000) return null;
   const { db } = getDb();
+  const onTimeDeadline = new Date(slot.getTime() + MISSED_RUN_GRACE_MINUTES * 60_000);
   const [run] = await db
     .select({ id: agentRuns.id })
     .from(agentRuns)
@@ -48,7 +51,10 @@ export async function checkMissedRun(now: Date = new Date()): Promise<AgentAlert
         eq(agentRuns.agent, "meta_ads"),
         eq(agentRuns.trigger, "scheduled"),
         gte(agentRuns.startedAt, slot),
-        inArray(agentRuns.status, ["running", "ok"]),
+        or(
+          inArray(agentRuns.status, ["running", "ok"]),
+          and(eq(agentRuns.status, "failed"), gt(agentRuns.accountsRead, 0), lte(agentRuns.startedAt, onTimeDeadline)),
+        ),
       ),
     )
     .limit(1);

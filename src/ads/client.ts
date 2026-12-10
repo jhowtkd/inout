@@ -11,7 +11,7 @@ export interface DailyInsight {
   leads: number | null;
 }
 
-/** Last known balance of a prepaid account, in cents. */
+/** Prepaid funds available to spend, in cents. Never the invoice amount due. */
 export interface AccountBalance {
   balanceCents: number;
 }
@@ -24,7 +24,7 @@ export interface AdsPlatformClient {
   readonly platform: AdPlatform;
   /** Daily rows from `from` to `to` (both YYYY-MM-DD, inclusive). Days without spend may be absent. */
   fetchDailyInsights(externalAccountId: string, from: string, to: string): Promise<DailyInsight[]>;
-  /** Last known balance, or null when the platform reports none (postpaid accounts). */
+  /** Prepaid funds available, or null when unknown (the platform reports none). Null means "not checked", never zero. */
   fetchBalance(externalAccountId: string): Promise<AccountBalance | null>;
 }
 

@@ -1,6 +1,6 @@
 // The Meta credentials live here, in the worker: the web never reads them, and they never reach
 // a log, an error, the database or a response (MetaAdsClient builds its errors from codes only).
-export const DEFAULT_META_API_VERSION = "v24.0";
+export const DEFAULT_META_API_VERSION = "v27.0";
 
 export interface MetaConfig {
   accessToken: string;

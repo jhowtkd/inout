@@ -11,6 +11,9 @@ const GRAPH_HOST = "https://graph.facebook.com";
 // Meta answers insights oldest-first with at most `limit` rows per page; 100 covers a quarter in one page.
 const INSIGHTS_PAGE_LIMIT = 100;
 const MAX_RATE_LIMIT_RETRIES = 3;
+// An informed wait (Retry-After or the business header) past this long fails fast with a retryable
+// limit error instead of stalling the round; the next round tries again with a fresh quota.
+const MAX_INFORMED_WAIT_MS = 120_000;
 // Usage header (x-ad-account-usage) at or above this share of the quota pauses pagination briefly.
 const USAGE_SOFT_LIMIT_PCT = 75;
 const USAGE_HARD_LIMIT_PCT = 90;
@@ -36,7 +39,10 @@ interface PagedResponse {
  *
  * - Daily account insights (`spend`, `impressions`, `clicks`, plus leads from the `lead` action):
  *   `GET /{version}/act_{id}/insights` with `time_increment=1`, following `paging.next`.
- * - Balance (`balance`, integer cents): `GET /{version}/act_{id}?fields=balance`.
+ * - Balance: unknown. Meta documents `balance` as the invoice amount due, not prepaid funds, and
+ *   exposes no numeric prepaid-funds field under `ads_read` (`funding_source_details` carries
+ *   display text and needs `business_management`), so `fetchBalance` reports null and the round
+ *   warns that the balance could not be checked instead of inventing a number.
  *
  * Spend arrives as a decimal string in the account currency and is stored as integer cents; the
  * agency accounts are billed in reais, so no conversion is applied. The token travels as the
@@ -85,24 +91,10 @@ export class MetaAdsClient implements AdsPlatformClient {
   }
 
   async fetchBalance(externalAccountId: string): Promise<AccountBalance | null> {
-    const account = this.checkedAccountId(externalAccountId);
-    const url =
-      `${GRAPH_HOST}/${this.apiVersion}/act_${account}` +
-      `?fields=balance&access_token=${encodeURIComponent(this.accessToken)}`;
-    const { body, headers } = await this.get(url);
-    await this.respectUsage(headers);
-    if (typeof body !== "object" || body === null) throw new AdsApiError("Resposta da plataforma inválida.");
-    const balance = (body as { balance?: unknown }).balance;
-    // Postpaid accounts report no balance: null means "no balance", never zero.
-    if (balance === undefined || balance === null || balance === "") return null;
-    if (typeof balance !== "string") throw new AdsApiError("Resposta da plataforma inválida (balance).");
-    return { balanceCents: this.balanceToCents(balance) };
-  }
-
-  /** Meta money fields are integer cents ("9437" = R$ 94,37); a decimal string is read as units. */
-  private balanceToCents(value: string): number {
-    if (/^\d+$/.test(value)) return countToInt(value, "balance");
-    return spendToCents(value);
+    this.checkedAccountId(externalAccountId);
+    // No call: there is no prepaid-funds field to read (see the class comment). Null means
+    // "unknown", never zero — the round raises balance_unknown for prepaid accounts.
+    return null;
   }
 
   private checkedAccountId(externalAccountId: string): string {
@@ -156,14 +148,17 @@ export class MetaAdsClient implements AdsPlatformClient {
         throw new AdsApiError("Não foi possível falar com a Meta.", { retryable: true });
       }
       if (response.ok) return { body: await this.readBody(response), headers: response.headers };
-      const retryAfterMs = this.retryAfterMs(response.headers);
       const code = await this.errorCode(response);
-      if (this.isRateLimit(response.status, code) && attempt < MAX_RATE_LIMIT_RETRIES) {
-        attempt += 1;
-        await this.sleep(retryAfterMs ?? 2000 * attempt);
-        continue;
-      }
       if (this.isRateLimit(response.status, code)) {
+        const informedMs = this.retryAfterMs(response.headers) ?? this.businessWaitMs(response.headers);
+        if (informedMs !== null && informedMs > MAX_INFORMED_WAIT_MS) {
+          throw new AdsApiError("Limite da Meta atingido, tente mais tarde.", { retryable: true });
+        }
+        if (attempt < MAX_RATE_LIMIT_RETRIES) {
+          attempt += 1;
+          await this.sleep(informedMs ?? 2000 * attempt);
+          continue;
+        }
         throw new AdsApiError("Limite da Meta atingido, tente mais tarde.", { retryable: true });
       }
       if (code !== null) throw new AdsApiError(`Meta recusou a leitura (código ${code}).`);
@@ -189,14 +184,49 @@ export class MetaAdsClient implements AdsPlatformClient {
     }
   }
 
-  /** HTTP 429 or a Meta rate-limit code (17, 613, 80004...): the call deserves a retry, not a failure. */
+  /**
+   * HTTP 429 or a Meta rate-limit code (17, 613, 80000 for Insights, 80004...): the call deserves
+   * a retry, not a failure.
+   */
   private isRateLimit(status: number, code: number | null): boolean {
-    return status === 429 || code === 17 || code === 613 || code === 80004;
+    return status === 429 || code === 17 || code === 613 || code === 80000 || code === 80004;
   }
 
   private retryAfterMs(headers: Headers): number | null {
-    const seconds = Number(headers.get("retry-after"));
+    const raw = headers.get("retry-after");
+    if (raw === null) return null;
+    const seconds = Number(raw);
     return Number.isFinite(seconds) && seconds >= 0 ? seconds * 1000 : null;
+  }
+
+  /**
+   * Longest `estimated_time_to_regain_access` (minutes) across the `x-business-use-case-usage`
+   * entries, in milliseconds. The header is an object keyed by business id whose values are lists
+   * of per-use-case usage; anything else means "no informed wait".
+   */
+  private businessWaitMs(headers: Headers): number | null {
+    const raw = headers.get("x-business-use-case-usage");
+    if (!raw) return null;
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (typeof parsed !== "object" || parsed === null) return null;
+      let minutes: number | null = null;
+      for (const entry of Object.values(parsed)) {
+        const items = Array.isArray(entry) ? entry : [entry];
+        for (const item of items) {
+          const wait =
+            typeof item === "object" && item !== null
+              ? (item as { estimated_time_to_regain_access?: unknown }).estimated_time_to_regain_access
+              : undefined;
+          if (typeof wait === "number" && Number.isFinite(wait) && wait >= 0) {
+            minutes = minutes === null ? wait : Math.max(minutes, wait);
+          }
+        }
+      }
+      return minutes === null ? null : minutes * 60_000;
+    } catch {
+      return null;
+    }
   }
 
   /**

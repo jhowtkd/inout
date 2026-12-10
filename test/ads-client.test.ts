@@ -116,10 +116,26 @@ describe("MetaAdsClient insights", () => {
 });
 
 describe("MetaAdsClient balance", () => {
-  it("reads integer cents and reports null for postpaid accounts", async () => {
-    const meta = client((url) => json(url.includes("act_1?") ? { balance: "9437" } : {}));
-    expect(await meta.fetchBalance("1")).toEqual({ balanceCents: 9437 });
-    expect(await meta.fetchBalance("2")).toBeNull();
+  it("never reads the invoice balance as available funds: prepaid funds are unknown", async () => {
+    const seen: string[] = [];
+    const meta = client((url) => {
+      seen.push(url);
+      return json({ balance: "0" });
+    });
+    // A prepaid account with R$ 1.000 to spend and no invoice due answers balance "0": that zero
+    // is the bill, not the funds, so it must never become a balance of zero cents.
+    expect(await meta.fetchBalance("1")).toBeNull();
+    expect(seen.join(" ")).not.toContain("fields=balance");
+  });
+
+  it("rejects an invalid account id without calling the network", async () => {
+    let calls = 0;
+    const meta = client(() => {
+      calls += 1;
+      return json({});
+    });
+    await expect(meta.fetchBalance("act_1'; DROP")).rejects.toThrow("Conta de anúncio inválida.");
+    expect(calls).toBe(0);
   });
 });
 
@@ -153,6 +169,70 @@ describe("MetaAdsClient rate limits", () => {
     expect(failure).toBeInstanceOf(AdsApiError);
     expect((failure as AdsApiError).retryable).toBe(true);
     expect((failure as Error).message).toBe("Limite da Meta atingido, tente mais tarde.");
+  });
+
+  it("uses the default backoff when a rate limit carries no Retry-After", async () => {
+    const slept: number[] = [];
+    let calls = 0;
+    const meta = client(() => {
+      calls += 1;
+      return json({ error: { code: 17 } }, { status: 400 });
+    }, slept);
+    const failure = await meta.fetchDailyInsights("100000000000001", "2026-12-09", "2026-12-09").catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(AdsApiError);
+    expect((failure as AdsApiError).retryable).toBe(true);
+    expect(calls).toBe(4);
+    expect(slept).toEqual([2000, 4000, 6000]);
+  });
+
+  it("waits the business header delay on code 80000 when it fits the round budget", async () => {
+    const slept: number[] = [];
+    let calls = 0;
+    const meta = client(() => {
+      calls += 1;
+      if (calls === 1) {
+        return json(
+          { error: { code: 80000 } },
+          {
+            status: 400,
+            headers: {
+              "x-business-use-case-usage": JSON.stringify({
+                "100000000000001": [{ type: "ads_api", call_count: 100, estimated_time_to_regain_access: 1 }],
+              }),
+            },
+          },
+        );
+      }
+      return json({ data: [] });
+    }, slept);
+    expect(await meta.fetchDailyInsights("100000000000001", "2026-12-09", "2026-12-09")).toEqual([]);
+    expect(calls).toBe(2);
+    expect(slept).toEqual([60_000]);
+  });
+
+  it("fails fast on code 80000 when the informed wait exceeds the round budget", async () => {
+    const slept: number[] = [];
+    let calls = 0;
+    const meta = client(() => {
+      calls += 1;
+      return json(
+        { error: { code: 80000 } },
+        {
+          status: 400,
+          headers: {
+            "x-business-use-case-usage": JSON.stringify({
+              "100000000000001": [{ type: "ads_api", call_count: 100, estimated_time_to_regain_access: 7 }],
+            }),
+          },
+        },
+      );
+    }, slept);
+    const failure = await meta.fetchDailyInsights("100000000000001", "2026-12-09", "2026-12-09").catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(AdsApiError);
+    expect((failure as AdsApiError).retryable).toBe(true);
+    expect((failure as Error).message).toBe("Limite da Meta atingido, tente mais tarde.");
+    expect(calls).toBe(1);
+    expect(slept).toEqual([]);
   });
 });
 

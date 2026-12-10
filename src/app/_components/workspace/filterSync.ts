@@ -1,7 +1,7 @@
-// Navigations of client, status and search base on the last filter asked for, not on the last one that
-// landed: a filter click or a debounced search sent while another navigation is still in flight must build on the
-// newest request, or a late response overwrites it and the view ends on a stale filter. Only a URL change that
-// matches no request (browser back/forward) adopts the URL.
+// Navigations of client, status, front and search base on the last filter asked for, not on the last one
+// that landed: a filter click or a debounced search sent while another navigation is still in flight must build
+// on the newest request, or a late response overwrites it and the view ends on a stale filter. Only a URL change
+// that matches no request (browser back/forward) adopts the URL.
 
 import { normalizeSearch, type WorkspaceFilter } from "@/app/workspace-filter";
 
@@ -14,7 +14,9 @@ export interface FilterSyncState {
 
 /** Whether two filters ask for the same view. */
 export function sameWorkspaceFilter(a: WorkspaceFilter, b: WorkspaceFilter): boolean {
-  return a.clientSlug === b.clientSlug && a.status === b.status && a.search === b.search;
+  return (
+    a.clientSlug === b.clientSlug && a.status === b.status && a.workstreamId === b.workstreamId && a.search === b.search
+  );
 }
 
 export function initialFilterSync(filter: WorkspaceFilter): FilterSyncState {

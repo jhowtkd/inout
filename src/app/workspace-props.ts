@@ -1,5 +1,11 @@
-import { getCompanionSummary, listClients, listTasks } from "@/data";
-import type { ClientSummary, CompanionSummary, TaskWithDetails } from "@/data/types";
+import { getCompanionSummary, listActivityTypes, listClients, listTasks, listWorkstreams } from "@/data";
+import type {
+  ActivityType,
+  ClientSummary,
+  CompanionSummary,
+  TaskWithDetails,
+  Workstream,
+} from "@/data/types";
 import { parseWorkspaceFilter, type WorkspaceFilter } from "./workspace-filter";
 
 /** The props the home page hands to the workspace, built from the address and the database. */
@@ -7,6 +13,9 @@ export interface WorkspaceProps {
   clients: ClientSummary[];
   tasks: TaskWithDetails[];
   summary: CompanionSummary;
+  activityTypes: ActivityType[];
+  /** Every front, including archived ones (the client menu offers to unarchive them). */
+  workstreams: Workstream[];
   /** The effective filter: the client slug is kept only when that client is still listed. */
   filter: WorkspaceFilter;
   /** The client slug from the address, before the lookup erases it when the client left the list. */
@@ -27,20 +36,25 @@ export async function getWorkspaceProps(
   const clients = await listClients();
   const selectedClient = filter.clientSlug ? (clients.find((client) => client.slug === filter.clientSlug) ?? null) : null;
 
-  const [tasks, summary] = await Promise.all([
+  const [tasks, summary, activityTypes, workstreams] = await Promise.all([
     listTasks({
       ...(selectedClient ? { clientId: selectedClient.id } : {}),
       ...(filter.status ? { status: filter.status } : {}),
+      ...(filter.workstreamId ? { workstreamId: filter.workstreamId } : {}),
       ...(filter.search ? { search: filter.search } : {}),
     }),
     // Only the open count and the first deadline warnings: the open tasks themselves stay on the server
     getCompanionSummary(),
+    listActivityTypes(),
+    listWorkstreams(undefined, { includeArchived: true }),
   ]);
 
   return {
     clients,
     tasks,
     summary,
+    activityTypes,
+    workstreams,
     filter: { ...filter, clientSlug: selectedClient?.slug ?? null },
     pageClientSlug: filter.clientSlug,
   };

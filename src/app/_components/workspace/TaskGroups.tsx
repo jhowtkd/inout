@@ -8,7 +8,7 @@ import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { List } from "@astryxdesign/core/List";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { Text } from "@astryxdesign/core/Text";
-import type { ClientChannel, ClientSummary, TaskWithDetails } from "@/data/types";
+import type { ActivityType, ClientChannel, ClientSummary, TaskWithDetails, Workstream } from "@/data/types";
 import { STATUS_DOT_VARIANT, STATUS_GROUP_ORDER, STATUS_LABELS } from "./labels";
 import { TaskItem } from "./TaskItem";
 
@@ -17,10 +17,14 @@ export function TaskGroups({
   tasks,
   clients,
   today,
+  activityTypes,
+  workstreams,
 }: {
   tasks: TaskWithDetails[];
   clients: ClientSummary[];
   today: string;
+  activityTypes: ActivityType[];
+  workstreams: Workstream[];
 }) {
   const [expandedTaskId, setExpandedTaskId] = useState<string | null>(null);
   const channelByClient = new Map<string, ClientChannel>(clients.map((client) => [client.id, client.channel]));
@@ -28,7 +32,7 @@ export function TaskGroups({
   return (
     <VStack gap={5}>
       {STATUS_GROUP_ORDER.map((status) => {
-        const group = tasks.filter((task) => task.status === status);
+        const group = tasks.filter((task) => (task.derivedStatus ?? task.status) === status);
         if (group.length === 0) return null;
         return (
           <Collapsible
@@ -52,6 +56,9 @@ export function TaskGroups({
                     today={today}
                     isExpanded={expandedTaskId === task.id}
                     onToggleExpanded={() => setExpandedTaskId((current) => (current === task.id ? null : task.id))}
+                    activityTypes={activityTypes}
+                    workstreams={workstreams}
+                    depth={0}
                   />
                 ))}
               </List>

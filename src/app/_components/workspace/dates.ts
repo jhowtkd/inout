@@ -65,6 +65,20 @@ export function formatDay(date: Date): string {
   return shortDateFormat.format(date);
 }
 
+const dateTimeFormat = new Intl.DateTimeFormat("pt-BR", {
+  timeZone: APP_TIME_ZONE,
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+/** "10/01/2027, 14:30": when something happened, for the activity history. */
+export function formatDateTime(date: Date): string {
+  return dateTimeFormat.format(date);
+}
+
 export type DueState = "overdue" | "today" | "tomorrow" | "later";
 
 export function dueState(dueAt: Date | null, today: string): DueState | null {

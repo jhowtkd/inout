@@ -8,10 +8,11 @@ import { ListItem } from "@astryxdesign/core/List";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { Text } from "@astryxdesign/core/Text";
 import { setTaskStatusAction } from "@/app/actions";
-import type { ClientChannel, TaskStatus, TaskWithDetails } from "@/data/types";
+import { isOpenStatus, nextPipelineStatus, previousPipelineStatus } from "@/data/transitions";
+import type { ActivityType, ClientChannel, TaskStatus, TaskWithDetails, Workstream } from "@/data/types";
+import { ChildTaskList } from "./ChildTaskList";
 import { dueLabel } from "./dates";
 import { CHANNEL_LABELS, HEALTH_DOT_VARIANT, PRIORITY_DOT_VARIANT, PRIORITY_LABELS, STATUS_LABELS } from "./labels";
-import { SubtaskChecklist } from "./SubtaskList";
 import { TaskEditor } from "./TaskEditor";
 import { useActionFeedback } from "./useActionFeedback";
 
@@ -36,29 +37,57 @@ export function TaskRowToggle({
   );
 }
 
-/** One task row (prototype): done checkbox, code + title, client and priority line, subtasks, "Editar". */
+function shownStatus(task: Pick<TaskWithDetails, "status" | "derivedStatus">): TaskStatus {
+  return task.derivedStatus ?? task.status;
+}
+
+/** Counts the direct children (deliveries of a top task, steps of a delivery), done by displayed status. */
+function childCounts(task: TaskWithDetails): { done: number; total: number } {
+  const total = task.children.length;
+  const done = task.children.filter((child) => !isOpenStatus(shownStatus(child))).length;
+  return { done, total };
+}
+
+/** One task row (prototype): done checkbox, code + title, client and priority line, children, "Editar". */
 export function TaskItem({
   task,
   clientChannel,
   today,
   isExpanded,
   onToggleExpanded,
+  activityTypes,
+  workstreams,
+  depth,
 }: {
   task: TaskWithDetails;
   clientChannel: ClientChannel | null;
   today: string;
   isExpanded: boolean;
   onToggleExpanded: () => void;
+  activityTypes: ActivityType[];
+  workstreams: Workstream[];
+  depth: number;
 }) {
   const runAction = useActionFeedback();
   const [, startTransition] = useTransition();
   const [status, setOptimisticStatus] = useOptimistic<TaskStatus>(task.status);
-  const isDone = status === "done";
-  const doneSubtasks = task.subtasks.filter((subtask) => subtask.done).length;
+  const shown = task.derivedStatus ?? status;
+  const isDone = !isOpenStatus(shown);
+  const isUmbrella = task.activityType?.isUmbrella ?? false;
+  const { done: doneChildren, total: totalChildren } = childCounts(task);
 
-  const setDone = (checked: boolean) => {
-    // Unchecking a finished task puts it back in progress (prototype)
-    const next: TaskStatus = checked ? "done" : "in_progress";
+  // The checkbox walks the pipeline: checking advances one step (skipping the internal review when the type
+  // waives it), unchecking a finished task goes back one step. Umbrellas have no status of their own.
+  const advance = (checked: boolean) => {
+    if (isUmbrella) return;
+    const skips = task.activityType?.skipsInternalReview ?? false;
+    const next =
+      checked && shown === "in_progress" && skips
+        ? "client_review"
+        : checked
+          ? nextPipelineStatus(shown)
+          : previousPipelineStatus(shown);
+    if (!next) return;
     startTransition(async () => {
       setOptimisticStatus(next);
       await runAction(setTaskStatusAction(task.id, next), { success: `${task.code} → ${STATUS_LABELS[next]}` });
@@ -68,7 +97,8 @@ export function TaskItem({
   const meta = [
     PRIORITY_LABELS[task.priority],
     dueLabel(task.dueAt, today),
-    task.subtasks.length > 0 ? `${doneSubtasks}/${task.subtasks.length} subtarefas` : null,
+    task.activityType ? task.activityType.name : null,
+    totalChildren > 0 ? `${doneChildren}/${totalChildren} filhas` : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -77,7 +107,7 @@ export function TaskItem({
     <ListItem
       align="start"
       startContent={
-        <TaskRowToggle title={task.title} isDone={isDone} isDisabled={isExpanded} onChange={setDone} />
+        <TaskRowToggle title={task.title} isDone={isDone} isDisabled={isExpanded || isUmbrella} onChange={advance} />
       }
       label={
         <HStack gap={2} vAlign="center" wrap="wrap">
@@ -101,8 +131,27 @@ export function TaskItem({
               {meta}
             </Text>
           </HStack>
-          <SubtaskChecklist subtasks={task.subtasks} isEditing={isExpanded} />
-          {isExpanded ? <TaskEditor task={task} onClose={onToggleExpanded} /> : null}
+          <ChildTaskList
+            childTasks={task.children}
+            editor={(child, onClose) => (
+              <TaskEditor
+                task={child}
+                activityTypes={activityTypes}
+                workstreams={workstreams}
+                depth={depth + 1}
+                onClose={onClose}
+              />
+            )}
+          />
+          {isExpanded ? (
+            <TaskEditor
+              task={task}
+              activityTypes={activityTypes}
+              workstreams={workstreams}
+              depth={depth}
+              onClose={onToggleExpanded}
+            />
+          ) : null}
         </VStack>
       }
       endContent={

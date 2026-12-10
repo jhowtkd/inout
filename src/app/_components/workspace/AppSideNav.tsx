@@ -24,6 +24,7 @@ export function AppSideNav({
   alertCount,
   navView,
   selectedSlug,
+  isAdmin,
   onNavigate,
   onSelectClient,
   onCreateClient,
@@ -34,6 +35,7 @@ export function AppSideNav({
   alertCount: number;
   navView: NavView;
   selectedSlug: string | null;
+  isAdmin: boolean;
   onNavigate: (view: NavView) => void;
   onSelectClient: (slug: string) => void;
   onCreateClient: () => void;
@@ -104,6 +106,12 @@ export function AppSideNav({
             onClick={() => onNavigate("director")}
           />
         </SideNavSection>
+
+        {isAdmin ? (
+          <SideNavSection title="Administração">
+            <SideNavItem label="Tipos de atividade" icon="settings" href="/configuracoes/tipos-de-atividade" />
+          </SideNavSection>
+        ) : null}
 
         <SideNavSection title="Clientes (Espaços)">
           {clients.map((client) => (

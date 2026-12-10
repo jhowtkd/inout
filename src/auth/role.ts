@@ -1,5 +1,6 @@
 // Operator-assigned roles: the only way to make someone an administrator (there is no sign-up role
-// picker). One address may match several accounts (Workspace recycles addresses); all of them get the role.
+// picker). One address may match several accounts (Workspace recycles addresses); in that case nothing
+// changes until the operator picks one account with its Google identity (--sub).
 import { eq, sql } from "drizzle-orm";
 import { getDb, type DbHandle } from "@/db/client";
 import { users } from "@/db/schema";
@@ -14,6 +15,12 @@ export interface RoleResult {
   role: UserRole;
 }
 
+export interface SetUserRoleOptions {
+  /** The Google identity of the account to change, when the e-mail alone is ambiguous. */
+  sub?: string;
+  db?: DbHandle["db"];
+}
+
 type Db = DbHandle["db"];
 
 export function parseUserRole(value: string): UserRole {
@@ -23,15 +30,45 @@ export function parseUserRole(value: string): UserRole {
   });
 }
 
-/** Sets the role of every account with this e-mail (case-insensitive). Unknown e-mails match nothing. */
-export async function setUserRole(email: string, role: UserRole, db: Db = getDb().db): Promise<RoleResult> {
+/**
+ * Sets the role of the account with this e-mail (case-insensitive). Unknown e-mails match nothing.
+ * A recycled address matching several accounts changes none of them: the error lists the accounts
+ * (id and google_sub only) so the operator can retry with `sub` to pick exactly one.
+ */
+export async function setUserRole(
+  email: string,
+  role: UserRole,
+  options: SetUserRoleOptions = {},
+): Promise<RoleResult> {
+  const { sub, db: optionsDb } = options;
+  const db: Db = optionsDb ?? getDb().db;
   if (!email.includes("@")) {
     throw new DataError("invalid_input", "Informe um e-mail.", { email: "Informe um e-mail." });
   }
-  const updated = await db
-    .update(users)
-    .set({ role })
+  const matches = await db
+    .select({ id: users.id, googleSub: users.googleSub })
+    .from(users)
     .where(eq(sql<string>`lower(${users.email})`, email.toLowerCase()))
-    .returning({ id: users.id });
-  return { usersFound: updated.length, role };
+    .orderBy(users.googleSub, users.id);
+  if (sub !== undefined) {
+    const picked = matches.filter((match) => match.googleSub === sub);
+    if (picked.length === 0) {
+      const message = "Nenhuma conta desse e-mail tem esse google_sub.";
+      throw new DataError("invalid_input", message, { sub: message });
+    }
+    await db.update(users).set({ role }).where(eq(users.id, picked[0].id));
+    return { usersFound: 1, role };
+  }
+  if (matches.length > 1) {
+    const listed = matches
+      .map((match) => `${match.id} (google_sub ${match.googleSub ?? "ausente"})`)
+      .join("; ");
+    const message =
+      "Esse e-mail pertence a mais de uma conta; nada foi alterado. " +
+      `Repita com --sub <google_sub> para escolher uma: ${listed}.`;
+    throw new DataError("invalid_input", message, { sub: message });
+  }
+  if (matches.length === 0) return { usersFound: 0, role };
+  await db.update(users).set({ role }).where(eq(users.id, matches[0].id));
+  return { usersFound: 1, role };
 }

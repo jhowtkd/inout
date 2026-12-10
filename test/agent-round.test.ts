@@ -656,7 +656,8 @@ describe("account currency", () => {
     const result = await runMetaAdsRound(platform, new Date("2026-12-10T12:00:00-03:00"));
     expect(result.status).toBe("ran");
     if (result.status !== "ran") return;
-    expect(result.run.status).toBe("ok");
+    // The spend was never read, so the round reads as incomplete coverage, not success.
+    expect(result.run.status).toBe("failed");
 
     const warning = await findLiveAlert(`${account.id}:unsupported_currency`);
     expect(warning).toMatchObject({ kind: "unsupported_currency", severity: "warning", state: "open" });
@@ -666,6 +667,29 @@ describe("account currency", () => {
     // Foreign-currency cents never enter the BRL spend store.
     const stored = await getDb().db.select().from(adAccountDaily).where(eq(adAccountDaily.adAccountId, account.id));
     expect(stored).toEqual([]);
+  });
+
+  it("counts a non-BRL account as incomplete coverage even after the warning is seen", async () => {
+    const { account } = await newAccount("300000000000046", { monthlyBudgetCents: 100000 });
+    const now = new Date("2026-12-10T12:00:00-03:00");
+    const result = await runMetaAdsRound(
+      stubClient({ currencies: { "300000000000046": "USD" }, rows: { "300000000000046": [row("2026-12-09", 150000)] } }),
+      now,
+    );
+    expect(result.status).toBe("ran");
+    if (result.status !== "ran") return;
+    // The spend was never read: the round cannot read as "everything checked"...
+    expect(result.run.status).toBe("failed");
+    // ...and the account carries only the currency warning, no second collection failure.
+    const warning = await findLiveAlert(`${account.id}:unsupported_currency`);
+    expect(warning?.state).toBe("open");
+    expect(await findLiveAlert(`${account.id}:collection_failed:2026-12`)).toBeNull();
+
+    const viewer = await fx.createUser();
+    await acknowledgeAlert(warning!.id, viewer.id);
+    expect(await listAgentAlerts({ state: "open" })).toEqual([]);
+    const last = await getLastAgentRun("meta_ads");
+    expect(quietState(last, now)).toBe("failed");
   });
 });
 

@@ -163,15 +163,19 @@ async function collectAndEvaluate(client: AdsPlatformClient, now: Date, trigger:
         spendFailures += 1;
         continue;
       }
-      accountsRead += 1;
       // The account may have been deactivated (or its client archived) while the collection ran:
       // publish nothing for it, and leave no live alert behind.
       if (!(await isAccountCollectible(account.id))) {
         await resolveAccountAlerts(account.id);
         continue;
       }
-      // A non-BRL account was read and warned about; its spend is never compared in reais.
-      if (collected.unsupportedCurrency) continue;
+      // A non-BRL account was warned about, but its spend was never read or compared: incomplete
+      // coverage, so the round fails below instead of reading as fully checked.
+      if (collected.unsupportedCurrency) {
+        spendFailures += 1;
+        continue;
+      }
+      accountsRead += 1;
       alertsOpened += await evaluateStoredAccount(
         account,
         dataAsOf,

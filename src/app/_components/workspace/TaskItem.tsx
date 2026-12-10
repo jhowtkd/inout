@@ -19,7 +19,14 @@ import type {
 } from "@/data/types";
 import { ChildTaskList } from "./ChildTaskList";
 import { dueLabel } from "./dates";
-import { CHANNEL_LABELS, HEALTH_DOT_VARIANT, PRIORITY_DOT_VARIANT, PRIORITY_LABELS, STATUS_LABELS } from "./labels";
+import {
+  CHANNEL_LABELS,
+  HEALTH_DOT_VARIANT,
+  PRIORITY_DOT_VARIANT,
+  PRIORITY_LABELS,
+  STATUS_LABELS,
+  statusOptionsFor,
+} from "./labels";
 import { TaskEditor } from "./TaskEditor";
 import { clearEditorDraft } from "./taskEditorState";
 import { useActionFeedback } from "./useActionFeedback";
@@ -89,11 +96,16 @@ export function TaskItem({
   // The checkbox advances one pipeline step (skipping the internal review when the type waives it). A
   // finished task stays locked: done has no outgoing transition, so offering an uncheck would only fail.
   // Umbrellas have no status of their own.
+  const skips = task.activityType?.skipsInternalReview ?? false;
+  const nextStatus = shown === "in_progress" && skips ? "client_review" : nextPipelineStatus(shown);
+  // Same rule as the editor selector (statusOptionsFor): Briefing without a type does not offer A fazer,
+  // so the checkbox stays locked instead of offering an advance the server refuses.
+  const canAdvance =
+    nextStatus !== null &&
+    statusOptionsFor(shown, skips, task.activityTypeId !== null).some((option) => option.value === nextStatus);
   const advance = () => {
-    if (isUmbrella || isDone) return;
-    const skips = task.activityType?.skipsInternalReview ?? false;
-    const next = shown === "in_progress" && skips ? "client_review" : nextPipelineStatus(shown);
-    if (!next) return;
+    if (isUmbrella || isDone || !canAdvance || !nextStatus) return;
+    const next = nextStatus;
     startTransition(async () => {
       setOptimisticStatus(next);
       await runAction(setTaskStatusAction(task.id, next), { success: `${task.code} → ${STATUS_LABELS[next]}` });
@@ -122,7 +134,7 @@ export function TaskItem({
         <TaskRowToggle
           title={task.title}
           isDone={isDone}
-          isDisabled={isExpanded || isUmbrella || isDone}
+          isDisabled={isExpanded || isUmbrella || isDone || !canAdvance}
           onChange={advance}
         />
       }

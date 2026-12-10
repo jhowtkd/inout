@@ -1,9 +1,9 @@
-import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
-import { and, eq, inArray, isNull, like, notInArray } from "drizzle-orm";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { eq, like } from "drizzle-orm";
 import { AdsApiError, FakeAdsClient, type AdsPlatformClient, type DailyInsight } from "@/ads";
 import { applyDraft } from "@/agent/notify";
 import { checkMissedRun, findLiveAlert, markStuckRuns, recordMisconfiguredRun, runMetaAdsRound } from "@/agent";
-import { closeSharedDb, getDb } from "@/db/client";
+import { getDb } from "@/db/client";
 import { adAccountBalance, adAccountDaily, adAccounts, agentAlerts, agentRuns, clients } from "@/db/schema";
 import {
   acknowledgeAlert,
@@ -14,39 +14,28 @@ import {
   listAgentAlerts,
   storeDailyInsights,
 } from "@/data";
+import { setupAgentTestDb, teardownAgentTestDb } from "./agent-test-db";
 import { createFixtures } from "./fixtures";
 
 const fx = createFixtures();
-// Runs carry no client, so this file — the only one opening runs — snapshots the table before each
-// test and cleans and asserts only on rows it opened. Seed and other suites stay out of the way.
-let knownRunIds: string[] = [];
 
-beforeEach(async () => {
-  knownRunIds = (await getDb().db.select({ id: agentRuns.id }).from(agentRuns)).map((row) => row.id);
-});
+// This file owns a disposable database (see agent-test-db.ts): the round reads and writes every
+// active account, so nothing here may touch development. Cleanup wipes the agent tables outright —
+// every row in them belongs to this file — and the run-prefixed records everywhere else.
+beforeAll(setupAgentTestDb, 60_000);
 
 async function cleanup() {
   const { db } = getDb();
-  const ownClients = db.select({ id: clients.id }).from(clients).where(like(clients.slug, `${fx.run}-%`));
-  const ownAccounts = db.select({ id: adAccounts.id }).from(adAccounts).where(inArray(adAccounts.clientId, ownClients));
-  await db.delete(agentAlerts).where(inArray(agentAlerts.clientId, ownClients));
-  await db.delete(agentAlerts).where(isNull(agentAlerts.clientId));
-  // The fail-everything round raises collection failures on seed accounts too; only this file fails
-  // collections, so every such row is test fallout and goes.
-  await db
-    .delete(agentAlerts)
-    .where(and(eq(agentAlerts.kind, "collection_failed"), notInArray(agentAlerts.clientId, ownClients)));
-  await db.delete(adAccountDaily).where(inArray(adAccountDaily.adAccountId, ownAccounts));
-  await db.delete(adAccountBalance).where(inArray(adAccountBalance.adAccountId, ownAccounts));
-  await db.delete(adAccounts).where(inArray(adAccounts.id, ownAccounts));
-  await db
-    .delete(agentRuns)
-    .where(knownRunIds.length > 0 ? notInArray(agentRuns.id, knownRunIds) : undefined);
+  await db.delete(agentAlerts);
+  await db.delete(adAccountDaily);
+  await db.delete(adAccountBalance);
+  await db.delete(adAccounts);
+  await db.delete(agentRuns);
   await fx.cleanup();
 }
 
 afterEach(cleanup);
-afterAll(() => closeSharedDb());
+afterAll(teardownAgentTestDb);
 
 /** A platform client with scripted rows per account id, failing where told to (or everywhere). */
 function stubClient(options: {
@@ -87,11 +76,16 @@ async function newAccount(externalId: string, input: Record<string, unknown> = {
 }
 
 async function testRuns(): Promise<{ status: string }[]> {
-  return getDb()
-    .db.select({ status: agentRuns.status })
-    .from(agentRuns)
-    .where(knownRunIds.length > 0 ? notInArray(agentRuns.id, knownRunIds) : undefined);
+  return getDb().db.select({ status: agentRuns.status }).from(agentRuns);
 }
+
+describe("test isolation", () => {
+  it("runs in a disposable database, away from development and seed data", async () => {
+    expect(process.env.PGDATABASE).toMatch(/_agent_test$/);
+    const seed = await getDb().db.select({ id: clients.id }).from(clients).where(like(clients.slug, "demo-%"));
+    expect(seed).toEqual([]);
+  });
+});
 
 describe("runMetaAdsRound", () => {
   it("collects the last days, stores them and opens the month alerts", async () => {
@@ -104,11 +98,11 @@ describe("runMetaAdsRound", () => {
     const result = await runMetaAdsRound(platform, now);
     expect(result.status).toBe("ran");
     if (result.status !== "ran") return;
-    // The round reads every active account (seed and parallel suites included), so only lower bounds hold.
+    // The disposable database holds only this test's account, so the counts are exact.
     expect(result.run.status).toBe("ok");
     expect(result.run.error).toBeNull();
-    expect(result.run.accountsRead).toBeGreaterThanOrEqual(1);
-    expect(result.run.alertsOpened).toBeGreaterThanOrEqual(1);
+    expect(result.run.accountsRead).toBe(1);
+    expect(result.run.alertsOpened).toBe(1);
     expect(result.run.finishedAt).toEqual(now);
 
     const stored = await getDb()

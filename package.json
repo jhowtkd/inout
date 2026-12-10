@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "next dev",
     "worker:dev": "tsx watch --env-file-if-exists=.env src/worker/index.ts",
+    "agent:run": "tsx --env-file-if-exists=.env src/worker/run-agent-cli.ts",
     "build": "next build && pnpm build:node",
     "build:node": "node scripts/build-node.mjs",
     "db:generate": "drizzle-kit generate --name",

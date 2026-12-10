@@ -1,0 +1,214 @@
+import type { AgentAlertKind, AgentAlertSeverity } from "@/data/types";
+import type { AgentAlertMetrics } from "@/db/schema";
+import { daysInMonth, monthKeyOf, parseDayKey, previousDayKey, toAgentDayKey } from "./calendar";
+import { formatCentsBRL, formatDayKey, formatMonthKey } from "./format";
+
+export interface EvaluateAccountInput {
+  id: string;
+  name: string;
+  monthlyBudgetCents: number | null;
+  paceTolerancePct: number;
+  paceMinDiffCents: number;
+  isPrepaid: boolean;
+}
+
+export interface EvaluateDayInput {
+  day: string;
+  spendCents: number;
+}
+
+export interface EvaluateBalanceInput {
+  balanceCents: number;
+  /** Day the balance was collected, as YYYY-MM-DD. */
+  collectedDay: string;
+}
+
+export interface AlertDraft {
+  kind: AgentAlertKind;
+  severity: AgentAlertSeverity;
+  title: string;
+  detail: string;
+  metrics: AgentAlertMetrics;
+  /** Last day the data covers (yesterday), as YYYY-MM-DD; null when the draft has no data. */
+  dataAsOf: string | null;
+  dedupeKey: string;
+}
+
+const KIND_SEVERITY: Record<string, AgentAlertSeverity> = {
+  overspend_month: "critical",
+  pace_above: "warning",
+  pace_below: "warning",
+  low_balance: "warning",
+  no_spend_active: "info",
+};
+
+/**
+ * The month rules of the Meta Ads agent, as a pure function: given one active account, its
+ * month-to-date days, its last known balance and now, it drafts every alert the month deserves.
+ * No database, no network, no clock besides `today` — the caller persists the drafts.
+ *
+ * The platform reports with a 1-day delay, so everything is read "as of yesterday": the month
+ * total, the expected pace (budget × elapsed days ÷ month days) and the recent no-spend window.
+ * An undefined budget ("to be defined") disables the spend rules but never the no-spend one.
+ */
+export function evaluateAccount(
+  account: EvaluateAccountInput,
+  days: readonly EvaluateDayInput[],
+  balance: EvaluateBalanceInput | null,
+  today: Date,
+): AlertDraft[] {
+  const todayKey = toAgentDayKey(today);
+  const { year, month, day } = parseDayKey(todayKey);
+  const monthKey = monthKeyOf(todayKey);
+  const monthDays = daysInMonth(year, month);
+  // Fully elapsed days: data as of yesterday, so today never counts.
+  const elapsed = day - 1;
+  const dataAsOf = previousDayKey(todayKey);
+
+  const monthSpend = new Map<string, number>();
+  for (const row of days) {
+    if (row.day.startsWith(monthKey) && row.day <= dataAsOf) monthSpend.set(row.day, row.spendCents);
+  }
+  const monthTotal = [...monthSpend.values()].reduce((sum, spend) => sum + spend, 0);
+  const budget = account.monthlyBudgetCents;
+
+  const drafts: AlertDraft[] = [];
+  const draft = (
+    kind: AgentAlertKind,
+    title: string,
+    detail: string,
+    metrics: AgentAlertMetrics,
+  ): AlertDraft => ({
+    kind,
+    severity: KIND_SEVERITY[kind]!,
+    title,
+    detail,
+    metrics,
+    dataAsOf,
+    dedupeKey: `${account.id}:${kind}:${monthKey}`,
+  });
+
+  const monthLabel = formatMonthKey(monthKey);
+  const dataLabel = formatDayKey(dataAsOf);
+  const source = `Fonte: Meta Ads, dados até ${dataLabel} (1 dia de atraso).`;
+
+  // Overspend of the month total is the most serious warning, ahead of any tolerance.
+  const overspent = budget !== null && monthTotal > budget;
+  if (overspent && budget !== null) {
+    const over = monthTotal - budget;
+    drafts.push(
+      draft(
+        "overspend_month",
+        `Gasto de ${monthLabel} acima da verba`,
+        `A conta ${account.name} gastou ${formatCentsBRL(monthTotal)} até ${dataLabel}, ` +
+          `${formatCentsBRL(over)} acima da verba planejada de ${formatCentsBRL(budget)} para ${monthLabel}. ` +
+          `${source} Confira as campanhas com maior gasto e fale com o responsável antes de mudar a verba.`,
+        { monthTotalCents: monthTotal, monthlyBudgetCents: budget, overCents: over, daysElapsed: elapsed },
+      ),
+    );
+  }
+
+  // Pace: expected by yesterday = budget × elapsed ÷ month days; fires past both the share of the
+  // expected and the absolute floor. Skipped on the first day (nothing elapsed) and above the
+  // budget the month verdict already covers the "above" side.
+  if (budget !== null && elapsed >= 1 && !overspent) {
+    const expected = Math.round((budget * elapsed) / monthDays);
+    const diff = monthTotal - expected;
+    const tolerance = Math.round((expected * account.paceTolerancePct) / 100);
+    if (Math.abs(diff) > tolerance && Math.abs(diff) > account.paceMinDiffCents) {
+      if (diff > 0) {
+        drafts.push(
+          draft(
+            "pace_above",
+            "Ritmo de gasto acima do planejado",
+            `A conta ${account.name} gastou ${formatCentsBRL(monthTotal)} até ${dataLabel}, ` +
+              `${formatCentsBRL(diff)} acima do esperado (${formatCentsBRL(expected)}) para ${elapsed} dias corridos ` +
+              `de ${monthLabel} (verba ${formatCentsBRL(budget)}). ` +
+              `${source} Confira o ritmo das campanhas e veja com o responsável se o mês comporta esse gasto.`,
+            {
+              monthTotalCents: monthTotal,
+              monthlyBudgetCents: budget,
+              expectedCents: expected,
+              diffCents: diff,
+              daysElapsed: elapsed,
+            },
+          ),
+        );
+      } else {
+        drafts.push(
+          draft(
+            "pace_below",
+            "Ritmo de gasto abaixo do planejado",
+            `A conta ${account.name} gastou ${formatCentsBRL(monthTotal)} até ${dataLabel}, ` +
+              `${formatCentsBRL(-diff)} abaixo do esperado (${formatCentsBRL(expected)}) para ${elapsed} dias corridos ` +
+              `de ${monthLabel} (verba ${formatCentsBRL(budget)}). ` +
+              `${source} Confira se as campanhas estão entregando e se o orçamento não está limitado.`,
+            {
+              monthTotalCents: monthTotal,
+              monthlyBudgetCents: budget,
+              expectedCents: expected,
+              diffCents: diff,
+              daysElapsed: elapsed,
+            },
+          ),
+        );
+      }
+    }
+  }
+
+  // Prepaid balance: warns when it no longer covers the remaining days at the planned daily rate.
+  // The balance is collected fresh (unlike spend), so it also applies on the first day of the month.
+  if (account.isPrepaid && budget !== null && balance !== null) {
+    const remaining = monthDays - elapsed;
+    const needed = Math.ceil((budget * remaining) / monthDays);
+    if (balance.balanceCents < needed) {
+      drafts.push(
+        draft(
+          "low_balance",
+          "Saldo pode não cobrir o mês",
+          `O saldo da conta ${account.name} é ${formatCentsBRL(balance.balanceCents)}, abaixo dos ` +
+            `${formatCentsBRL(needed)} estimados para os ${remaining} dias restantes de ${monthLabel} no ritmo ` +
+            `planejado (verba ${formatCentsBRL(budget)}). ` +
+            `Fonte: Meta Ads, saldo de ${formatDayKey(balance.collectedDay)}. ` +
+            `Confira o saldo no Meta Ads e programe a recarga antes que a entrega pare.`,
+          {
+            balanceCents: balance.balanceCents,
+            neededCents: needed,
+            remainingDays: remaining,
+            monthlyBudgetCents: budget,
+          },
+        ),
+      );
+    }
+  }
+
+  // Active account with no spend in the recent window (up to 3 elapsed days): worth a look, not an alarm.
+  if (elapsed >= 1) {
+    let daysWithoutSpend = 0;
+    for (let back = 0; back < elapsed; back += 1) {
+      const key = addDaysSafe(dataAsOf, -back);
+      if ((monthSpend.get(key) ?? 0) > 0) break;
+      daysWithoutSpend += 1;
+    }
+    const window = Math.min(3, elapsed);
+    if (daysWithoutSpend >= window) {
+      drafts.push(
+        draft(
+          "no_spend_active",
+          "Conta ativa sem gasto recente",
+          `A conta ${account.name} não registrou gasto nos últimos ${daysWithoutSpend} dias (até ${dataLabel}). ` +
+            `${source} Confira se as campanhas estão ativas e se a conta não está pausada ou sem saldo.`,
+          { daysWithoutSpend, monthTotalCents: monthTotal },
+        ),
+      );
+    }
+  }
+
+  return drafts;
+}
+
+// addDaysKey on keys already known valid (derived from today), avoiding a re-parse per step.
+function addDaysSafe(dayKey: string, days: number): string {
+  const [year, month, day] = dayKey.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day + days, 12)).toISOString().slice(0, 10);
+}

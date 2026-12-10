@@ -1,0 +1,70 @@
+// Calendar math of the agents, in the agency time zone (America/Sao_Paulo, same as the interface).
+// Pure and deterministic: every function derives its answer from its arguments only.
+
+export const AGENT_TIME_ZONE = "America/Sao_Paulo";
+
+const dayKeyFormat = new Intl.DateTimeFormat("en-CA", {
+  timeZone: AGENT_TIME_ZONE,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+const DAY_KEY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** The calendar day of an instant in the agency zone, as "YYYY-MM-DD" (comparable as text). */
+export function toAgentDayKey(date: Date): string {
+  const parts = dayKeyFormat.formatToParts(date);
+  const value = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+  return `${value("year").padStart(4, "0")}-${value("month")}-${value("day")}`;
+}
+
+/** "YYYY-MM-DD" -> { year, month, day }; throws on anything else. */
+export function parseDayKey(dayKey: string): { year: number; month: number; day: number } {
+  const match = DAY_KEY_PATTERN.exec(dayKey);
+  if (!match) throw new Error(`invalid day key: ${dayKey}`);
+  return { year: Number(match[1]), month: Number(match[2]), day: Number(match[3]) };
+}
+
+/** Number of days of a month (month is 1-12). */
+export function daysInMonth(year: number, month: number): number {
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+/** "YYYY-MM" of a day key. */
+export function monthKeyOf(dayKey: string): string {
+  return dayKey.slice(0, 7);
+}
+
+/** A day key plus a number of days, as a day key. */
+export function addDaysKey(dayKey: string, days: number): string {
+  const { year, month, day } = parseDayKey(dayKey);
+  return new Date(Date.UTC(year, month - 1, day + days, 12)).toISOString().slice(0, 10);
+}
+
+/** Monday-Friday are business days; holidays are not modelled. */
+export function isBusinessDay(dayKey: string): boolean {
+  const { year, month, day } = parseDayKey(dayKey);
+  const weekday = new Date(Date.UTC(year, month - 1, day, 12)).getUTCDay();
+  return weekday >= 1 && weekday <= 5;
+}
+
+/**
+ * Business days strictly after `fromExclusive` up to and including `toInclusive` (0 when the range
+ * is empty or backwards). Used for "after N business days without change".
+ */
+export function businessDaysAfter(fromExclusive: string, toInclusive: string): number {
+  if (toInclusive <= fromExclusive) return 0;
+  let count = 0;
+  let cursor = addDaysKey(fromExclusive, 1);
+  while (cursor <= toInclusive) {
+    if (isBusinessDay(cursor)) count += 1;
+    cursor = addDaysKey(cursor, 1);
+  }
+  return count;
+}
+
+/** previousDayKey("2026-12-10") === "2026-12-09". */
+export function previousDayKey(dayKey: string): string {
+  return addDaysKey(dayKey, -1);
+}

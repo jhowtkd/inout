@@ -1,8 +1,8 @@
-import { desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, or } from "drizzle-orm";
 import { getDb, type Database } from "@/db/client";
 import { taskEvents, users } from "@/db/schema";
 import type { TaskActor, TaskEvent, TaskEventKind, TaskEventWithAuthor } from "./types";
-import { parseId } from "./validation";
+import { InputReader, parseId } from "./validation";
 
 type UserRow = typeof users.$inferSelect;
 
@@ -58,15 +58,55 @@ export async function authorsFor(userIds: readonly string[]): Promise<Map<string
   return authors;
 }
 
-/** The activity of one task, newest first, with each user author resolved. */
-export async function listTaskEvents(taskId: unknown): Promise<TaskEventWithAuthor[]> {
+const EVENT_PAGE_DEFAULT = 20;
+const EVENT_PAGE_MAX = 100;
+
+export interface ListTaskEventsOptions {
+  /** How many events a page holds (20 by default, at most 100). */
+  limit?: number;
+  /** The id of the last event of the previous page: the next page holds what is older than it. */
+  cursor?: string;
+}
+
+/**
+ * The activity of one task, newest first, with each user author resolved. Paginated by cursor: pass the
+ * last id of one page to read the older page that follows it. The task reads never include events (the
+ * list would load the whole history), so the editor calls this when it opens the activity.
+ */
+export async function listTaskEvents(
+  taskId: unknown,
+  options: ListTaskEventsOptions = {},
+): Promise<TaskEventWithAuthor[]> {
   const id = parseId(taskId, "Tarefa");
+  const reader = new InputReader(options, ["limit", "cursor"]);
+  const limit = reader.has("limit")
+    ? reader.int("limit", { min: 1, max: EVENT_PAGE_MAX, label: "Limite" })
+    : EVENT_PAGE_DEFAULT;
+  const cursor = reader.has("cursor") ? reader.uuid("cursor", "Cursor") : undefined;
+  reader.done();
+
   const { db } = getDb();
+  const conditions = [eq(taskEvents.taskId, id)];
+  if (cursor) {
+    const [anchor] = await db
+      .select({ createdAt: taskEvents.createdAt, id: taskEvents.id })
+      .from(taskEvents)
+      .where(and(eq(taskEvents.taskId, id), eq(taskEvents.id, cursor)));
+    // A cursor that no longer resolves (its event went away with its task) simply ends the pages.
+    if (!anchor) return [];
+    conditions.push(
+      or(
+        lt(taskEvents.createdAt, anchor.createdAt),
+        and(eq(taskEvents.createdAt, anchor.createdAt), lt(taskEvents.id, anchor.id)),
+      )!,
+    );
+  }
   const events = await db
     .select()
     .from(taskEvents)
-    .where(eq(taskEvents.taskId, id))
-    .orderBy(desc(taskEvents.createdAt));
+    .where(and(...conditions))
+    .orderBy(desc(taskEvents.createdAt), desc(taskEvents.id))
+    .limit(limit!);
   const authors = await authorsFor(events.map((event) => event.actorUserId).filter((userId) => userId !== null));
   return events.map((event) => withAuthor(event, authors));
 }

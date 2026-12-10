@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { inArray, like } from "drizzle-orm";
+import { eq, inArray, like, max } from "drizzle-orm";
 import { vi } from "vitest";
 import { randomToken } from "@/auth/crypto";
 import { createSession, hashSessionToken } from "@/auth/session";
 import { getDb } from "@/db/client";
-import { activityTypes, clients, sessions, tasks, users } from "@/db/schema";
+import { activityTypes, clients, sessions, taskEvents, tasks, users } from "@/db/schema";
 import { isDataError, listActivityTypes, reorderActivityTypes } from "@/data";
+import type { TaskPriority, TaskStatus } from "@/data";
 
 /** Obviously fake sign-in configuration for tests; never real credentials or a real domain. */
 export const TEST_AUTH_ENV = {
@@ -17,6 +18,60 @@ export const TEST_AUTH_ENV = {
 
 export function stubTestAuthEnv() {
   for (const [name, value] of Object.entries(TEST_AUTH_ENV)) vi.stubEnv(name, value);
+}
+
+export interface InsertTaskRowValues {
+  clientId: string;
+  title: string;
+  description?: string | null;
+  status?: TaskStatus;
+  priority?: TaskPriority;
+  activityTypeId?: string | null;
+  workstreamId?: string | null;
+  parentId?: string | null;
+  dueAt?: Date | string | null;
+  /** Appended at the end of the status group when omitted. */
+  position?: number;
+}
+
+/**
+ * Inserts a task row directly, like the seed and the migration do, with its created event. For setups
+ * that need a status other than not_started: the common creation always stores not_started. Sequential
+ * setups only (the end-of-group position is read without a lock). Children inherit nothing here: pass
+ * their client (and front) explicitly, as the migration does.
+ */
+export async function insertTaskRow(values: InsertTaskRowValues) {
+  const { db } = getDb();
+  const status = values.status ?? "not_started";
+  let position = values.position;
+  if (position === undefined) {
+    const [row] = await db.select({ value: max(tasks.position) }).from(tasks).where(eq(tasks.status, status));
+    position = (row?.value ?? -1) + 1;
+  }
+  const [inserted] = await db
+    .insert(tasks)
+    .values({
+      clientId: values.clientId,
+      title: values.title,
+      description: values.description ?? null,
+      status,
+      priority: values.priority ?? "normal",
+      activityTypeId: values.activityTypeId ?? null,
+      workstreamId: values.workstreamId ?? null,
+      parentId: values.parentId ?? null,
+      dueAt:
+        values.dueAt === undefined || values.dueAt === null
+          ? null
+          : values.dueAt instanceof Date
+            ? values.dueAt
+            : new Date(values.dueAt),
+      position,
+    })
+    .returning();
+  await db
+    .insert(taskEvents)
+    .values({ taskId: inserted.id, actorType: "system", actorLabel: "test", kind: "created" });
+  return inserted;
 }
 
 /** Puts the catalogue back in a previous relative order, retrying while parallel suites change it. */

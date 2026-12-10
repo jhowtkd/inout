@@ -55,8 +55,9 @@ export interface TaskEventWithAuthor extends TaskEvent {
 }
 
 /**
- * A task as the work area shows it: its client, type and front, its children (two levels at most), the
- * derived status for umbrella tasks, and its activity, newest first.
+ * A task as the work area shows it: its client, type and front, its children (two levels at most) and
+ * the derived status for umbrella tasks. Reads leave `events` empty on purpose (the list would otherwise
+ * load the whole history); the editor loads one task's activity on demand with listTaskEvents.
  */
 export interface TaskWithDetails extends Task {
   client: Pick<Client, "id" | "name" | "slug" | "healthStatus">;
@@ -118,6 +119,7 @@ export interface CreateTaskInput {
   clientId?: string;
   title: string;
   description?: string | null;
+  /** Creation validates this but never honors it (always not_started); update moves the task through it. */
   status?: TaskStatus;
   priority?: TaskPriority;
   source?: TaskSource;

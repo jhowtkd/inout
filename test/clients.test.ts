@@ -11,7 +11,7 @@ import {
   updateClient,
   type ClientSummary,
 } from "@/data";
-import { createFixtures } from "./fixtures";
+import { createFixtures, insertTaskRow } from "./fixtures";
 
 const fx = createFixtures();
 
@@ -134,7 +134,7 @@ describe("listClients", () => {
       "done",
       "done",
     ] as const) {
-      await createTask({ clientId: busy.id, title: `Tarefa ${status}`, status });
+      await insertTaskRow({ clientId: busy.id, title: `Tarefa ${status}`, status });
     }
 
     const mine = only(await listClients(), [busy.id, idle.id]);

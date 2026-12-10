@@ -1,10 +1,10 @@
-import { and, asc, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { getDb, type Database } from "@/db/client";
-import { activityTypes, clients, taskEvents, tasks, workstreams } from "@/db/schema";
+import { activityTypes, clients, tasks, workstreams } from "@/db/schema";
 import { assertActiveClient } from "./clients";
 import { DataError, pgErrorCode } from "./errors";
-import { authorsFor, withEventAuthor, writeTaskEvent } from "./task-events";
+import { writeTaskEvent } from "./task-events";
 import { STATUS_ORDER, canTransition, transitionErrorMessage } from "./transitions";
 import {
   TASK_PRIORITIES,
@@ -188,9 +188,17 @@ async function ancestorIds(db: Queryable, taskId: string): Promise<string[]> {
   return result.rows.map((row) => row.id);
 }
 
+/**
+ * What a childless umbrella displays. Provisional product decision (to confirm): "Não iniciado" until the
+ * first child exists, whatever is stored. Kept in one function so the decision is easy to swap later.
+ */
+export function childlessUmbrellaStatus(): TaskStatus {
+  return "not_started";
+}
+
 /** Umbrella display status: done when every child is done, otherwise the least advanced child status. */
-function deriveUmbrellaStatus(stored: TaskStatus, childStatuses: readonly TaskStatus[]): TaskStatus {
-  if (childStatuses.length === 0) return stored;
+function deriveUmbrellaStatus(_stored: TaskStatus, childStatuses: readonly TaskStatus[]): TaskStatus {
+  if (childStatuses.length === 0) return childlessUmbrellaStatus();
   if (childStatuses.every((status) => status === "done")) return "done";
   return childStatuses.reduce((least, status) =>
     STATUS_ORDER.indexOf(status) < STATUS_ORDER.indexOf(least) ? status : least,
@@ -198,9 +206,11 @@ function deriveUmbrellaStatus(stored: TaskStatus, childStatuses: readonly TaskSt
 }
 
 /**
- * Whether a task counts as open, for SQL queries that already join the activity type: anything but done,
- * except umbrellas, which are open while any child is open (a childless umbrella falls back to its stored
- * status, like the read-time derivation).
+ * Whether a task counts as open, for SQL queries that already join the activity type. Plain tasks are open
+ * while their stored status is not done; umbrellas mirror the read-time derivation on both levels (a
+ * childless umbrella displays not_started, which is open). Level 2 loads no children, so a grandchild
+ * umbrella always displays the childless status and counts as open. Assumes at most two levels below the
+ * top task, which the writers enforce.
  */
 export function taskOpenCondition(): SQL {
   return sql`(
@@ -210,12 +220,29 @@ export function taskOpenCondition(): SQL {
       and (
         exists(
           select 1 from ${tasks} as open_child
-          where open_child.parent_id = ${tasks.id} and open_child.status <> 'done'
+          left join ${activityTypes} as open_child_type on open_child_type.id = open_child.activity_type_id
+          where open_child.parent_id = ${tasks.id} and (
+            (open_child_type.is_umbrella is distinct from true and open_child.status <> 'done')
+            or (
+              open_child_type.is_umbrella is true
+              and (
+                exists(
+                  select 1 from ${tasks} as open_grandchild
+                  left join ${activityTypes} as open_grandchild_type
+                    on open_grandchild_type.id = open_grandchild.activity_type_id
+                  where open_grandchild.parent_id = open_child.id and (
+                    (open_grandchild_type.is_umbrella is distinct from true and open_grandchild.status <> 'done')
+                    or open_grandchild_type.is_umbrella is true
+                  )
+                )
+                or not exists(
+                  select 1 from ${tasks} as any_grandchild where any_grandchild.parent_id = open_child.id
+                )
+              )
+            )
+          )
         )
-        or (
-          not exists(select 1 from ${tasks} as any_child where any_child.parent_id = ${tasks.id})
-          and ${tasks.status} <> 'done'
-        )
+        or not exists(select 1 from ${tasks} as any_child where any_child.parent_id = ${tasks.id})
       )
     )
   )`;
@@ -237,7 +264,8 @@ function joinedTaskQuery(db: Database) {
     .leftJoin(workstreams, eq(tasks.workstreamId, workstreams.id));
 }
 
-const CHILD_ORDER = [asc(tasks.status), asc(tasks.position), asc(tasks.createdAt)] as const;
+/** Children read in checklist order: position first, so advancing one never reorders the others. */
+const CHILD_ORDER = [asc(tasks.position), asc(tasks.createdAt)] as const;
 
 async function attachDetails(rows: JoinedTaskRow[]): Promise<TaskWithDetails[]> {
   if (rows.length === 0) return [];
@@ -255,31 +283,13 @@ async function attachDetails(rows: JoinedTaskRow[]): Promise<TaskWithDetails[]> 
       : []
   ) as JoinedTaskRow[];
 
-  const events = await db
-    .select()
-    .from(taskEvents)
-    .where(
-      inArray(
-        taskEvents.taskId,
-        [...ids, ...childIds, ...grandchildRows.map((row) => row.task.id)],
-      ),
-    )
-    .orderBy(desc(taskEvents.createdAt), asc(taskEvents.kind));
-  const authors = await authorsFor(
-    events.map((event) => event.actorUserId).filter((userId): userId is string => userId !== null),
-  );
-
+  // No events here on purpose: the list would otherwise load the whole history on every visit.
+  // The editor loads one task's activity on demand (listTaskEvents, paginated).
   const childrenByParent = new Map<string, JoinedTaskRow[]>();
   for (const row of [...childRows, ...grandchildRows]) {
     const list = childrenByParent.get(row.task.parentId!) ?? [];
     list.push(row);
     childrenByParent.set(row.task.parentId!, list);
-  }
-  const eventsByTask = new Map<string, typeof events>();
-  for (const event of events) {
-    const list = eventsByTask.get(event.taskId) ?? [];
-    list.push(event);
-    eventsByTask.set(event.taskId, list);
   }
 
   const toDetails = (row: JoinedTaskRow): TaskWithDetails => {
@@ -310,22 +320,23 @@ async function attachDetails(rows: JoinedTaskRow[]): Promise<TaskWithDetails[]> 
             children.map((child) => child.derivedStatus ?? child.status),
           )
         : null,
-      events: (eventsByTask.get(row.task.id) ?? []).map((event) => withEventAuthor(event, authors)),
+      events: [],
     };
   };
   return rows.map(toDetails);
 }
 
 /**
- * Top-level tasks with their client, type, front, children and activity, ordered by status (pipeline order),
- * then position. A parentId filter lists the children of one parent instead. The filter is validated
- * strictly; an unknown key or status is an invalid_input error.
+ * Top-level tasks with their client, type, front and children (no events: the editor loads those per
+ * task), ordered by status (pipeline order), then position. A parentId filter lists the children of one
+ * parent instead. The status filter matches the displayed status (derived for umbrellas), so it applies
+ * after the derivation, reusing the same rule the list groups by. The filter is validated strictly; an
+ * unknown key or status is an invalid_input error.
  */
 export async function listTasks(filter: unknown = {}): Promise<TaskWithDetails[]> {
   const { clientId, statuses, search, workstreamId, parentId, includeArchivedClients } = parseFilter(filter);
   const conditions: SQL[] = [];
   if (clientId) conditions.push(eq(tasks.clientId, clientId));
-  if (statuses) conditions.push(inArray(tasks.status, statuses));
   if (workstreamId) conditions.push(eq(tasks.workstreamId, workstreamId));
   conditions.push(parentId === null ? isNull(tasks.parentId) : eq(tasks.parentId, parentId));
   if (!includeArchivedClients) conditions.push(isNull(clients.archivedAt));
@@ -338,7 +349,10 @@ export async function listTasks(filter: unknown = {}): Promise<TaskWithDetails[]
   const rows = (await joinedTaskQuery(db)
     .where(conditions.length > 0 ? and(...conditions) : undefined)
     .orderBy(asc(tasks.status), asc(tasks.position), asc(tasks.createdAt))) as JoinedTaskRow[];
-  return attachDetails(rows);
+  const detailed = await attachDetails(rows);
+  if (!statuses) return detailed;
+  const wanted = new Set<TaskStatus>(statuses);
+  return detailed.filter((task) => wanted.has(task.derivedStatus ?? task.status));
 }
 
 export async function getTask(id: unknown): Promise<TaskWithDetails> {
@@ -380,12 +394,6 @@ async function requireActivityType(tx: Tx, id: string): Promise<ActivityType> {
   return row;
 }
 
-async function requireParent(tx: Tx, id: string): Promise<TaskRow> {
-  const [row] = await tx.select().from(tasks).where(eq(tasks.id, id)).for("update");
-  if (!row) throw new DataError("not_found", "Tarefa mãe não encontrada.");
-  return row;
-}
-
 interface EventDraft {
   kind: TaskEventKind;
   from?: unknown;
@@ -403,8 +411,60 @@ function moveSnapshot(row: Pick<TaskRow, "clientId" | "workstreamId" | "parentId
 }
 
 /**
- * Quick create: a client and a title are enough; the task goes to the end of its status group. A child
- * (parentId) inherits the client and the front of its mother instead of taking them from the input.
+ * The single tree lock of every operation that creates, moves or re-homes tasks: the client rows first
+ * (in id order), then the task rows (in id order). One order everywhere means two writers touching the
+ * same rows never wait in a circle. The status-group advisory lock (when used) always comes before this
+ * one, so advisory and row locks never invert either. Callers re-read the placement on the locked rows:
+ * anything concluded before locking may already be stale.
+ */
+async function lockTreeForWrite(tx: Tx, clientIds: readonly string[], taskIds: readonly string[]): Promise<void> {
+  for (const id of [...new Set(clientIds)].sort()) await assertActiveClient(id, tx);
+  for (const id of [...new Set(taskIds)].sort()) {
+    await tx.select({ id: tasks.id }).from(tasks).where(eq(tasks.id, id)).for("update");
+  }
+}
+
+/**
+ * Locks a mother and her whole ancestor chain, following the chain until it stops moving: a reparent
+ * committed while this operation waited shows up on the re-read and its rows join the locked set. Once
+ * the whole chain is held, no concurrent tree writer can change it (every one of them locks through the
+ * same function), so the returned rows are the placement to validate against.
+ */
+async function lockMotherChain(tx: Tx, parentId: string): Promise<{ parent: TaskRow; ancestors: string[] }> {
+  const locked = new Set<string>();
+  for (;;) {
+    const [parent] = await tx.select().from(tasks).where(eq(tasks.id, parentId));
+    if (!parent) throw new DataError("not_found", "Tarefa mãe não encontrada.");
+    const ancestors = await ancestorIds(tx, parentId);
+    const missing = [parentId, ...ancestors].filter((id) => !locked.has(id));
+    if (missing.length === 0) return { parent, ancestors };
+    await lockTreeForWrite(tx, [], missing);
+    for (const id of missing) locked.add(id);
+  }
+}
+
+/**
+ * Locks a task and its whole subtree, following new children until none appear: a child committed while
+ * this operation waited shows up on the re-read and joins the locked set, so a move never leaves a
+ * newborn behind. Returns the descendant ids, stable while the locks are held.
+ */
+async function lockSubtree(tx: Tx, taskId: string): Promise<string[]> {
+  const locked = new Set<string>();
+  let descendants: string[] = [];
+  for (;;) {
+    descendants = await descendantIds(tx, taskId);
+    const missing = [taskId, ...descendants].filter((id) => !locked.has(id));
+    if (missing.length === 0) return descendants;
+    await lockTreeForWrite(tx, [], missing);
+    for (const id of missing) locked.add(id);
+  }
+}
+
+/**
+ * Quick create: a client and a title are enough; the task goes to the end of the not_started group. A
+ * child (parentId) inherits the client and the front of its mother instead of taking them from the input.
+ * Creation always stores not_started (an input status is validated but never honored): only the seed and
+ * the migration write other statuses directly, with SQL inserts instead of this function.
  */
 export async function createTask(input: unknown, actor?: TaskActor): Promise<Task> {
   const reader = new InputReader(input, TASK_KEYS);
@@ -416,21 +476,30 @@ export async function createTask(input: unknown, actor?: TaskActor): Promise<Tas
     throw new DataError("invalid_input", message, { clientId: message });
   }
 
-  const status = fields.status ?? "not_started";
+  const status = "not_started" as const;
   const { db } = getDb();
   try {
     const [task] = await db.transaction(async (tx) => {
-      // Lock order, same direction everywhere: client row first, then the status group, then the new row.
-      // Reads of the mother, front and type below lock their rows too, so a concurrent archival waits.
-      let clientId = fields.clientId ?? null;
+      // Planning read (no locks yet): only decides which client row to lock first. The placement is
+      // rechecked on locked rows below, so a concurrent move is seen, not missed.
+      let plannedClient = fields.clientId ?? null;
+      if (fields.parentId) {
+        const [planned] = await tx.select().from(tasks).where(eq(tasks.id, fields.parentId));
+        if (!planned) throw new DataError("not_found", "Tarefa mãe não encontrada.");
+        plannedClient = planned.clientId;
+      }
+      await lockStatusGroup(tx, status);
+      await lockTreeForWrite(tx, plannedClient ? [plannedClient] : [], []);
+
+      let clientId = plannedClient;
       let workstreamId: string | null = null;
       if (fields.parentId) {
-        const parent = await requireParent(tx, fields.parentId);
-        if ((await ancestorIds(tx, parent.id)).length >= MAX_TASK_DEPTH) {
+        const { parent, ancestors } = await lockMotherChain(tx, fields.parentId);
+        if (ancestors.length >= MAX_TASK_DEPTH) {
           const message = "No máximo dois níveis abaixo da tarefa principal.";
           throw new DataError("invalid_input", message, { parentId: message });
         }
-        if (clientId && clientId !== parent.clientId) {
+        if (fields.clientId && fields.clientId !== parent.clientId) {
           const message = "A filha herda o cliente da mãe.";
           throw new DataError("invalid_input", message, { clientId: message });
         }
@@ -438,10 +507,11 @@ export async function createTask(input: unknown, actor?: TaskActor): Promise<Tas
           const message = "A filha herda a frente da mãe.";
           throw new DataError("invalid_input", message, { workstreamId: message });
         }
+        // The mother may have moved to another client while this creation waited for the chain.
+        if (parent.clientId !== plannedClient) await lockTreeForWrite(tx, [parent.clientId], []);
         clientId = parent.clientId;
         workstreamId = parent.workstreamId;
       }
-      await assertActiveClient(clientId!, tx);
       if (!fields.parentId && fields.workstreamId) {
         const workstream = await requireWorkstream(tx, fields.workstreamId);
         if (workstream.clientId !== clientId) {
@@ -452,7 +522,6 @@ export async function createTask(input: unknown, actor?: TaskActor): Promise<Tas
       }
       if (fields.activityTypeId) await requireActivityType(tx, fields.activityTypeId);
 
-      await lockStatusGroup(tx, status);
       const [created] = await tx
         .insert(tasks)
         .values({
@@ -483,17 +552,10 @@ export async function createTask(input: unknown, actor?: TaskActor): Promise<Tas
   }
 }
 
-/** Locks task rows in id order, so two writers touching the same rows never wait in a circle. */
-async function lockTaskRowsOrdered(tx: Tx, ids: readonly string[]): Promise<void> {
-  const ordered = [...new Set(ids)].sort();
-  for (const id of ordered) {
-    await tx.select({ id: tasks.id }).from(tasks).where(eq(tasks.id, id)).for("update");
-  }
-}
-
 /**
- * Partial update. A status change moves the task to the end of the new status group; a client, front or
- * mother change moves the whole subtree with it. Every change appends its events in the same transaction.
+ * Partial update. A status change moves a top-level task to the end of the new status group (children
+ * keep their checklist position); a client, front or mother change moves the whole subtree with it.
+ * Every change appends its events in the same transaction.
  */
 export async function updateTask(id: unknown, input: unknown, actor?: TaskActor): Promise<Task> {
   const taskId = parseId(id, "Tarefa");
@@ -519,18 +581,23 @@ export async function updateTask(id: unknown, input: unknown, actor?: TaskActor)
         plannedClient = fields.clientId;
       }
 
-      // Lock order, same direction as createTask: the destination client row first, then the destination
-      // status group, then the task row (plus the mother chain when reparenting), then the front and type
-      // rows. The group lock is taken whenever a status was requested (even one that turns out unchanged)
-      // so the lock order never inverts.
+      // The single tree lock, same order as createTask: the status group first (advisory, whenever a
+      // status was requested, even one that turns out unchanged, so the order never inverts), then the
+      // client rows (current and planned, in id order), then the task row (plus the planned mother chain
+      // when reparenting and the whole subtree when the placement moves, so a concurrent creation under
+      // any of them waits here). Everything is rechecked on locked rows below.
       const touchesPlacement = fields.clientId !== undefined || fields.workstreamId !== undefined || fields.parentId !== undefined;
-      if (touchesPlacement) await assertActiveClient(plannedClient, tx);
       if (fields.status !== undefined) await lockStatusGroup(tx, fields.status);
-      if (fields.parentId) {
-        await lockTaskRowsOrdered(tx, [taskId, fields.parentId, ...(await ancestorIds(tx, fields.parentId))]);
-      } else {
-        await lockTaskRowsOrdered(tx, [taskId]);
-      }
+      let plannedChain: string[] = [];
+      if (fields.parentId) plannedChain = [fields.parentId, ...(await ancestorIds(tx, fields.parentId))];
+      await lockTreeForWrite(
+        tx,
+        touchesPlacement ? [planned.clientId, plannedClient] : [],
+        [taskId, ...plannedChain],
+      );
+      // The descendants, locked before they are listed below: a child committed while this update waited
+      // joins the set instead of being left behind on the old client.
+      const lockedDescendants = touchesPlacement ? await lockSubtree(tx, taskId) : [];
       const [current] = await tx.select().from(tasks).where(eq(tasks.id, taskId));
       if (!current) throw new DataError("not_found", "Tarefa não encontrada.");
 
@@ -544,8 +611,9 @@ export async function updateTask(id: unknown, input: unknown, actor?: TaskActor)
           const message = "Uma tarefa não pode ser mãe dela mesma.";
           throw new DataError("invalid_input", message, { parentId: message });
         }
-        const mother = await requireParent(tx, fields.parentId);
-        const chain = await ancestorIds(tx, mother.id);
+        // Re-read on locked rows: the chain is followed until it stops moving, so the depth below
+        // counts children committed while this update waited.
+        const { parent: mother, ancestors: chain } = await lockMotherChain(tx, fields.parentId);
         if (chain.includes(taskId)) {
           const message = "Não é possível mover: criaria um ciclo.";
           throw new DataError("invalid_input", message, { parentId: message });
@@ -606,8 +674,11 @@ export async function updateTask(id: unknown, input: unknown, actor?: TaskActor)
           }
         }
       }
-      // A move planned on stale reads may have locked the wrong client row: lock the resolved one too.
-      if (touchesPlacement && clientId !== plannedClient) await assertActiveClient(clientId, tx);
+      // A move planned on stale reads may have locked the wrong client rows: lock the resolved one
+      // too (through the same function, so the order stays clients before tasks).
+      if (touchesPlacement && clientId !== planned.clientId && clientId !== plannedClient) {
+        await lockTreeForWrite(tx, [clientId], []);
+      }
 
       // The activity type, resolved the same way: a change lands on an active type; an unchanged archived
       // type stays as history and still feeds the transition rules below.
@@ -653,7 +724,9 @@ export async function updateTask(id: unknown, input: unknown, actor?: TaskActor)
           throw new DataError("invalid_input", message, { activityTypeId: message });
         }
         changes.status = fields.status;
-        changes.position = endOfStatus(fields.status);
+        // Only top-level tasks move to the end of the new group: a child keeps its checklist position,
+        // so the mother's order never jumps when a step advances.
+        if (finalParentId === null) changes.position = endOfStatus(fields.status);
         drafts.push({ kind: "status_changed", from: current.status, to: fields.status });
       }
 
@@ -707,8 +780,9 @@ export async function updateTask(id: unknown, input: unknown, actor?: TaskActor)
       const [updated] = await tx.update(tasks).set(changes).where(eq(tasks.id, taskId)).returning();
 
       // The subtree follows a move in the same transaction, each descendant with its own moved event.
+      // The list is the one locked above: no child committed mid-move is missing from it.
       if (changes.clientId !== undefined || changes.workstreamId !== undefined) {
-        const descendants = await descendantIds(tx, taskId);
+        const descendants = lockedDescendants;
         if (descendants.length > 0) {
           const olds = await tx
             .select({

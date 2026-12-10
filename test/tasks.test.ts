@@ -20,7 +20,7 @@ import {
   type TaskStatus,
   type TaskWithDetails,
 } from "@/data";
-import { createFixtures } from "./fixtures";
+import { createFixtures, insertTaskRow } from "./fixtures";
 
 const fx = createFixtures();
 
@@ -73,9 +73,9 @@ describe("createTask", () => {
   it("places a new task at the end of its status group", async () => {
     const client = await newClient();
     // Positions only grow, so the new task lands above every position that existed before it
-    const before = await maxPosition("internal_review");
-    const first = await createTask({ clientId: client.id, title: "Primeira", status: "internal_review" });
-    const second = await createTask({ clientId: client.id, title: "Segunda", status: "internal_review" });
+    const before = await maxPosition("not_started");
+    const first = await createTask({ clientId: client.id, title: "Primeira" });
+    const second = await createTask({ clientId: client.id, title: "Segunda" });
     expect(first.position).toBeGreaterThan(before);
     expect(second.position).toBeGreaterThan(first.position);
   });
@@ -88,6 +88,7 @@ describe("createTask", () => {
       clientId: client.id,
       title: "Completa",
       description: "  Detalhes  ",
+      // Creation always stores not_started, whatever the caller asks for
       status: "in_progress",
       priority: "urgent",
       source: "agent",
@@ -101,7 +102,7 @@ describe("createTask", () => {
     });
     expect(task).toMatchObject({
       description: "Detalhes",
-      status: "in_progress",
+      status: "not_started",
       priority: "urgent",
       source: "agent",
       activityTypeId: type.id,
@@ -229,7 +230,7 @@ describe("positions under concurrent writes", () => {
     const client = await newClient();
     const created = await Promise.all(
       Array.from({ length: 10 }, (_, index) =>
-        createTask({ clientId: client.id, title: `Paralela ${index}`, status: "internal_review" }),
+        createTask({ clientId: client.id, title: `Paralela ${index}` }),
       ),
     );
     const positions = created.map((task) => task.position);
@@ -240,7 +241,7 @@ describe("positions under concurrent writes", () => {
     const client = await newClient();
     const created = [];
     for (let index = 0; index < 6; index += 1) {
-      created.push(await createTask({ clientId: client.id, title: `Mover ${index}`, status: "todo" }));
+      created.push(await insertTaskRow({ clientId: client.id, title: `Mover ${index}`, status: "todo" }));
     }
     const moved = await Promise.all(created.map((task) => setTaskStatus(task.id, "in_progress")));
     const positions = moved.map((task) => task.position);
@@ -361,8 +362,8 @@ describe("concurrent updates to one task", () => {
 describe("status and priority", () => {
   it("moves a task to the end of the new status group", async () => {
     const client = await newClient();
-    const moving = await createTask({ clientId: client.id, title: "Muda de grupo", status: "todo" });
-    const already = await createTask({ clientId: client.id, title: "Já fazendo", status: "in_progress" });
+    const moving = await insertTaskRow({ clientId: client.id, title: "Muda de grupo", status: "todo" });
+    const already = await insertTaskRow({ clientId: client.id, title: "Já fazendo", status: "in_progress" });
     const before = await maxPosition("in_progress");
 
     const moved = await setTaskStatus(moving.id, "in_progress");
@@ -474,10 +475,10 @@ describe("listTasks", () => {
   it("filters by client, by one status and by a list of statuses", async () => {
     const a = await newClient();
     const b = await newClient();
-    const aTodo = await createTask({ clientId: a.id, title: "A a fazer", status: "todo" });
-    const aDoing = await createTask({ clientId: a.id, title: "A fazendo", status: "in_progress" });
-    const aDone = await createTask({ clientId: a.id, title: "A concluída", status: "done" });
-    const bTodo = await createTask({ clientId: b.id, title: "B a fazer", status: "todo" });
+    const aTodo = await insertTaskRow({ clientId: a.id, title: "A a fazer", status: "todo" });
+    const aDoing = await insertTaskRow({ clientId: a.id, title: "A fazendo", status: "in_progress" });
+    const aDone = await insertTaskRow({ clientId: a.id, title: "A concluída", status: "done" });
+    const bTodo = await insertTaskRow({ clientId: b.id, title: "B a fazer", status: "todo" });
     const own = [aTodo, aDoing, aDone, bTodo];
 
     // Every task of client A was created here, so the whole result can be compared
@@ -490,11 +491,11 @@ describe("listTasks", () => {
 
   it("orders by status, then position", async () => {
     const client = await newClient();
-    const done = await createTask({ clientId: client.id, title: "Concluída", status: "done" });
-    const todo1 = await createTask({ clientId: client.id, title: "A fazer 1", status: "todo" });
-    const review = await createTask({ clientId: client.id, title: "Aprovação", status: "internal_review" });
-    const todo2 = await createTask({ clientId: client.id, title: "A fazer 2", status: "todo" });
-    const doing = await createTask({ clientId: client.id, title: "Fazendo", status: "in_progress" });
+    const done = await insertTaskRow({ clientId: client.id, title: "Concluída", status: "done" });
+    const todo1 = await insertTaskRow({ clientId: client.id, title: "A fazer 1", status: "todo" });
+    const review = await insertTaskRow({ clientId: client.id, title: "Aprovação", status: "internal_review" });
+    const todo2 = await insertTaskRow({ clientId: client.id, title: "A fazer 2", status: "todo" });
+    const doing = await insertTaskRow({ clientId: client.id, title: "Fazendo", status: "in_progress" });
     const fresh = await createTask({ clientId: client.id, title: "Não iniciada" });
 
     const order = (await listTasks({ clientId: client.id })).map((task) => task.id);
@@ -590,7 +591,7 @@ describe("listTasks", () => {
     });
   });
 
-  it("returns each task with its client, type, front, children and events", async () => {
+  it("returns each task with its client, type, front and children, but no events", async () => {
     const client = await newClient();
     const type = await newType();
     const front = await createWorkstream({ clientId: client.id, name: "Varejo" });
@@ -602,7 +603,8 @@ describe("listTasks", () => {
     expect(listed.workstream).toEqual({ id: front.id, name: front.name });
     expect(listed.children.map((entry) => entry.id)).toEqual([child.id]);
     expect(listed.derivedStatus).toBeNull();
-    expect(listed.events.map((event) => event.kind)).toEqual(["created"]);
+    // The list never loads the history: the editor reads one task's activity on demand.
+    expect(listed.events).toEqual([]);
     expect(task).toMatchObject({ id: listed.id });
   });
 });
@@ -619,7 +621,7 @@ describe("getCompanionSummary", () => {
       priority: "normal" | "high" | "urgent" = "normal",
       status: "todo" | "done" = "todo",
     ) =>
-      createTask({
+      insertTaskRow({
         clientId: client.id,
         title,
         description: "Descrição longa que não viaja ao painel",

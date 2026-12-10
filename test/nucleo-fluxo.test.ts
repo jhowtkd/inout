@@ -12,7 +12,7 @@ import {
   listTaskEvents,
   updateTask,
 } from "@/data";
-import { createFixtures } from "./fixtures";
+import { createFixtures, insertTaskRow } from "./fixtures";
 
 const fx = createFixtures();
 
@@ -36,7 +36,7 @@ describe("internal review waiver", () => {
   async function taskInExecution(skipsInternalReview: boolean) {
     const client = await newClient();
     const type = await newType({ skipsInternalReview });
-    const task = await createTask({ clientId: client.id, title: "Execução", activityTypeId: type.id, status: "todo" });
+    const task = await insertTaskRow({ clientId: client.id, title: "Execução", activityTypeId: type.id, status: "todo" });
     await updateTask(task.id, { status: "in_progress" });
     return task;
   }
@@ -68,7 +68,7 @@ describe("internal review waiver", () => {
 describe("briefing gate", () => {
   it("refuses briefing to todo without an activity type", async () => {
     const client = await newClient();
-    const task = await createTask({ clientId: client.id, title: "Sem tipo", status: "briefing" });
+    const task = await insertTaskRow({ clientId: client.id, title: "Sem tipo", status: "briefing" });
     await expect(updateTask(task.id, { status: "todo" })).rejects.toMatchObject({
       code: "invalid_input",
       fieldErrors: { activityTypeId: "Escolha o tipo de atividade antes de mover para A fazer." },
@@ -78,7 +78,7 @@ describe("briefing gate", () => {
   it("passes briefing to todo once the type is chosen, even in the same update", async () => {
     const client = await newClient();
     const type = await newType();
-    const task = await createTask({ clientId: client.id, title: "Sem tipo", status: "briefing" });
+    const task = await insertTaskRow({ clientId: client.id, title: "Sem tipo", status: "briefing" });
     await expect(updateTask(task.id, { activityTypeId: type.id, status: "todo" })).resolves.toMatchObject({
       status: "todo",
       activityTypeId: type.id,
@@ -257,11 +257,11 @@ describe("umbrella tasks", () => {
     const client = await newClient();
     const umbrellaType = await newType({ isUmbrella: true });
     const task = await createTask({ clientId: client.id, title: "Guarda-chuva", activityTypeId: umbrellaType.id });
-    // Childless: the stored status shows
+    // Childless: not_started shows until the first child exists
     await expect(getTask(task.id)).resolves.toMatchObject({ derivedStatus: "not_started" });
 
-    const first = await createTask({ parentId: task.id, title: "Filha 1", status: "done" });
-    await createTask({ parentId: task.id, title: "Filha 2", status: "todo" });
+    const first = await insertTaskRow({ clientId: client.id, parentId: task.id, title: "Filha 1", status: "done" });
+    await insertTaskRow({ clientId: client.id, parentId: task.id, title: "Filha 2", status: "todo" });
     await expect(getTask(task.id)).resolves.toMatchObject({ derivedStatus: "todo" });
 
     expect(first.status).toBe("done");
@@ -282,7 +282,7 @@ describe("umbrella tasks", () => {
     const umbrellaType = await newType({ isUmbrella: true });
     const top = await createTask({ clientId: client.id, title: "Topo", activityTypeId: umbrellaType.id });
     const middle = await createTask({ parentId: top.id, title: "Meio", activityTypeId: umbrellaType.id });
-    await createTask({ parentId: middle.id, title: "Etapa", status: "in_progress" });
+    await insertTaskRow({ clientId: client.id, parentId: middle.id, title: "Etapa", status: "in_progress" });
     await expect(getTask(top.id)).resolves.toMatchObject({ derivedStatus: "in_progress" });
     await expect(getTask(middle.id)).resolves.toMatchObject({ derivedStatus: "in_progress" });
   });
@@ -341,7 +341,7 @@ describe("task events", () => {
   it("leaves no event without a change and no change without an event", async () => {
     const client = await newClient();
     const type = await newType();
-    const task = await createTask({ clientId: client.id, title: "Atômica", activityTypeId: type.id, status: "todo" });
+    const task = await insertTaskRow({ clientId: client.id, title: "Atômica", activityTypeId: type.id, status: "todo" });
 
     // A refused move writes nothing: neither a status change nor an event
     await expect(updateTask(task.id, { status: "done" })).rejects.toMatchObject({ code: "invalid_input" });

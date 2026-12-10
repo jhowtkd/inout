@@ -8,7 +8,7 @@ import type { AccountBalance, AdsPlatformClient, DailyInsight } from "./client";
 export class FakeAdsClient implements AdsPlatformClient {
   readonly platform = "meta" as const;
 
-  async fetchCurrency(_externalAccountId: string): Promise<string> {
+  async fetchCurrency(): Promise<string> {
     return "BRL";
   }
 

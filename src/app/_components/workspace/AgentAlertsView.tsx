@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
@@ -59,33 +59,36 @@ export function AgentAlertsView({
   const showingOpen = stateFilter === "open";
   const visible = showingOpen ? alerts : fetched;
 
-  async function loadPage(
-    filter: Exclude<AgentAlertState | typeof ALL_STATES, "open">,
-    offset: number,
-    append: boolean,
-  ): Promise<void> {
-    const id = ++requestId.current;
-    setIsLoading(true);
-    setLoadError(false);
-    let result: Awaited<ReturnType<typeof listAgentAlertsAction>>;
-    try {
-      result = await listAgentAlertsAction({ state: filter, limit: ALERTS_PAGE_LIMIT, offset });
-    } catch {
+  const loadPage = useCallback(
+    async (
+      filter: Exclude<AgentAlertState | typeof ALL_STATES, "open">,
+      offset: number,
+      append: boolean,
+    ): Promise<void> => {
+      const id = ++requestId.current;
+      setIsLoading(true);
+      setLoadError(false);
+      let result: Awaited<ReturnType<typeof listAgentAlertsAction>>;
+      try {
+        result = await listAgentAlertsAction({ state: filter, limit: ALERTS_PAGE_LIMIT, offset });
+      } catch {
+        if (requestId.current !== id) return;
+        setIsLoading(false);
+        setLoadError(true);
+        return;
+      }
       if (requestId.current !== id) return;
       setIsLoading(false);
-      setLoadError(true);
-      return;
-    }
-    if (requestId.current !== id) return;
-    setIsLoading(false);
-    if (!result.ok) {
-      setLoadError(true);
-      return;
-    }
-    setFetched((previous) => (append ? [...previous, ...result.data] : result.data));
-    setFetchedOffset(offset + result.data.length);
-    setHasMore(result.data.length === ALERTS_PAGE_LIMIT);
-  }
+      if (!result.ok) {
+        setLoadError(true);
+        return;
+      }
+      setFetched((previous) => (append ? [...previous, ...result.data] : result.data));
+      setFetchedOffset(offset + result.data.length);
+      setHasMore(result.data.length === ALERTS_PAGE_LIMIT);
+    },
+    [],
+  );
 
   function changeFilter(value: string | null): void {
     requestId.current += 1;
@@ -117,73 +120,12 @@ export function AgentAlertsView({
   // After the table's own actions, reload the first page of the current filter so the row shows
   // the result (seen, task filed). loadPage takes a fresh request id, discarding older replies.
   // The open list ships with the page and refreshes through the server action already.
-  function reloadAfterAction(): void {
-    if (showingOpen) return;
+  const reloadAfterAction = useCallback((): void => {
+    if (stateFilter === "open") return;
     void loadPage(stateFilter, 0, false);
-  }
+  }, [loadPage, stateFilter]);
 
-  return (
-    <VStack gap={5} paddingBlockEnd={6}>
-      <HStack hAlign="between" vAlign="center" wrap="wrap" gap={2}>
-        <Text type="body" color="secondary">
-          {plural(visible.length, "aviso do agente", "avisos do agente")}
-          {hasMore && !showingOpen ? " (mostrando os primeiros)" : ""}
-        </Text>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <Selector
-            label="Filtrar por estado"
-            isLabelHidden
-            size="md"
-            options={ALERT_STATE_OPTIONS}
-            value={stateFilter}
-            onChange={changeFilter}
-            width={170}
-          />
-          <Button size="sm" variant="secondary" label="Mostrar todos" onClick={() => changeFilter(ALL_STATES)} />
-          <Button size="sm" variant="secondary" label="Voltar às tarefas" onClick={onBack} />
-        </HStack>
-      </HStack>
-
-      {showingOpen && visible.length === 0 ? (
-        <AgentAlertsEmptyState lastRun={lastRun} onBack={onBack} />
-      ) : loadError && !showingOpen ? (
-        <EmptyState
-          title="Não foi possível carregar os avisos"
-          description="Tente de novo em alguns segundos."
-          actions={<Button size="sm" variant="secondary" label="Tentar de novo" onClick={retry} />}
-        />
-      ) : visible.length === 0 && !isLoading ? (
-        <EmptyState
-          title="Nenhum aviso neste estado"
-          description="Ajuste o filtro de estado para ver os outros avisos."
-        />
-      ) : (
-        <Card padding={0}>
-          <Table
-            data={visible.map((alert) => ({ id: alert.id, alert }))}
-            columns={alertColumns(onOpenClient, reloadAfterAction)}
-            idKey="id"
-            hasHover
-            density="balanced"
-          />
-        </Card>
-      )}
-      {isLoading ? (
-        <Text type="supporting" color="secondary">
-          Carregando avisos…
-        </Text>
-      ) : null}
-      {hasMore && !showingOpen && !isLoading && !loadError ? (
-        <HStack hAlign="center">
-          <Button size="sm" variant="secondary" label="Carregar mais" onClick={loadMore} />
-        </HStack>
-      ) : null}
-    </VStack>
-  );
-}
-
-function alertColumns(onOpenClient: (slug: string) => void, onActionDone: () => void): TableColumn<AlertRow>[] {
-  return [
+  const columns: TableColumn<AlertRow>[] = [
     {
       key: "alert",
       header: "Aviso",
@@ -235,9 +177,70 @@ function alertColumns(onOpenClient: (slug: string) => void, onActionDone: () => 
       key: "actions",
       header: "Ações",
       width: proportional(1.4, { minWidth: 220 }),
-      renderCell: ({ alert }) => <AlertActions alert={alert} onOpenClient={onOpenClient} onActionDone={onActionDone} />,
+      renderCell: ({ alert }) => (
+        <AlertActions alert={alert} onOpenClient={onOpenClient} onActionDone={reloadAfterAction} />
+      ),
     },
   ];
+
+  return (
+    <VStack gap={5} paddingBlockEnd={6}>
+      <HStack hAlign="between" vAlign="center" wrap="wrap" gap={2}>
+        <Text type="body" color="secondary">
+          {plural(visible.length, "aviso do agente", "avisos do agente")}
+          {hasMore && !showingOpen ? " (mostrando os primeiros)" : ""}
+        </Text>
+        <HStack gap={2} vAlign="center" wrap="wrap">
+          <Selector
+            label="Filtrar por estado"
+            isLabelHidden
+            size="md"
+            options={ALERT_STATE_OPTIONS}
+            value={stateFilter}
+            onChange={changeFilter}
+            width={170}
+          />
+          <Button size="sm" variant="secondary" label="Mostrar todos" onClick={() => changeFilter(ALL_STATES)} />
+          <Button size="sm" variant="secondary" label="Voltar às tarefas" onClick={onBack} />
+        </HStack>
+      </HStack>
+
+      {showingOpen && visible.length === 0 ? (
+        <AgentAlertsEmptyState lastRun={lastRun} onBack={onBack} />
+      ) : loadError && !showingOpen ? (
+        <EmptyState
+          title="Não foi possível carregar os avisos"
+          description="Tente de novo em alguns segundos."
+          actions={<Button size="sm" variant="secondary" label="Tentar de novo" onClick={retry} />}
+        />
+      ) : visible.length === 0 && !isLoading ? (
+        <EmptyState
+          title="Nenhum aviso neste estado"
+          description="Ajuste o filtro de estado para ver os outros avisos."
+        />
+      ) : (
+        <Card padding={0}>
+          <Table
+            data={visible.map((alert) => ({ id: alert.id, alert }))}
+            columns={columns}
+            idKey="id"
+            hasHover
+            density="balanced"
+          />
+        </Card>
+      )}
+      {isLoading ? (
+        <Text type="supporting" color="secondary">
+          Carregando avisos…
+        </Text>
+      ) : null}
+      {hasMore && !showingOpen && !isLoading && !loadError ? (
+        <HStack hAlign="center">
+          <Button size="sm" variant="secondary" label="Carregar mais" onClick={loadMore} />
+        </HStack>
+      ) : null}
+    </VStack>
+  );
 }
 
 function agentSource(agent: string): string {

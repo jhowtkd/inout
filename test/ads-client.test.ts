@@ -71,7 +71,7 @@ describe("MetaAdsClient currency", () => {
   });
 
   it("reports BRL accounts in the fake client", async () => {
-    expect(await new FakeAdsClient().fetchCurrency("100000000000001")).toBe("BRL");
+    expect(await new FakeAdsClient().fetchCurrency()).toBe("BRL");
   });
 
   it("rejects a response without a currency", async () => {

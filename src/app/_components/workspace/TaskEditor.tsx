@@ -142,6 +142,19 @@ export function TaskActivity({
 }
 
 /**
+ * The status the selector shows and "Salvar" sends, computed in one place: Briefing offers A fazer only
+ * with a type (the server requires one), so a draft left at A fazer after the type was cleared — here, by
+ * another person's refresh, or in a restored draft — falls back to the saved status.
+ */
+function validEditorStatus(
+  status: TaskStatus,
+  savedStatus: TaskStatus,
+  activityTypeId: string | null,
+): TaskStatus {
+  return savedStatus === "briefing" && status === "todo" && activityTypeId === null ? savedStatus : status;
+}
+
+/**
  * The editor fields on their own: status, priority, due date, type, front, title, description, links and the
  * child line. The disabled state arrives as a prop so tests can render both states and read every control.
  */
@@ -212,11 +225,7 @@ export function TaskEditorFields({
   const offered = isUmbrella
     ? [{ value: status, label: `Calculado das filhas` }]
     : statusOptionsFor(savedStatus, selectedType?.skipsInternalReview ?? false, activityTypeId !== null);
-  // Briefing offers A fazer only with a type (the server requires one): a draft left at A fazer after
-  // the type was cleared falls back to the saved status instead of re-entering the options below.
-  const typelessAdvance =
-    !isUmbrella && savedStatus === "briefing" && status === "todo" && activityTypeId === null;
-  const shownStatus = typelessAdvance ? savedStatus : status;
+  const shownStatus = validEditorStatus(status, savedStatus, activityTypeId);
   // The draft may sit outside the offered options (its saved status moved on while it was unsaved):
   // keep it selectable instead of showing a blank selector.
   const statusOptions =
@@ -439,7 +448,18 @@ export function TaskEditor({
     setTouched((previous) => (previous.has(field) ? previous : new Set(previous).add(field)));
   };
 
-  const draft = { title, description, dueDay, status, priority, activityTypeId, workstreamId, ...links };
+  // The same valid status the selector shows: "Salvar" must not send an advance the fields fell back from.
+  const validStatus = validEditorStatus(status, original.status, activityTypeId);
+  const draft = {
+    title,
+    description,
+    dueDay,
+    status: validStatus,
+    priority,
+    activityTypeId,
+    workstreamId,
+    ...links,
+  };
   const changes = buildTaskChanges(original, draft, touched);
   const hasChanges = Object.keys(changes).length > 0;
 
@@ -462,7 +482,7 @@ export function TaskEditor({
       title: title.trim(),
       description: description.trim(),
       dueDay,
-      status,
+      status: validStatus,
       priority,
       activityTypeId,
       workstreamId,
@@ -515,7 +535,7 @@ export function TaskEditor({
       <Divider />
       <TaskEditorFields
         taskId={task.id}
-        status={status}
+        status={validStatus}
         savedStatus={original.status}
         priority={priority}
         dueDay={dueDay}

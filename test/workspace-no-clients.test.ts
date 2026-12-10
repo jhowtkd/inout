@@ -51,6 +51,7 @@ const user: AuthUser = {
   email: "equipe@agencia.example.test",
   name: "Equipe Fictícia",
   avatarUrl: null,
+  role: "member",
 };
 
 const summary: CompanionSummary = { openTaskCount: 0, warnings: [], warningCount: 0 };
@@ -85,7 +86,9 @@ function workspaceHtml(args: {
       clients: args.clients,
       tasks: [],
       summary,
-      filter: { clientSlug: args.filterClientSlug, status: null, search: "" },
+      activityTypes: [],
+      workstreams: [],
+      filter: { clientSlug: args.filterClientSlug, status: null, workstreamId: null, search: "" },
       pageClientSlug: args.pageClientSlug,
     }),
   );
@@ -101,7 +104,9 @@ function workspaceElement(args: {
     clients: args.clients,
     tasks: [],
     summary,
-    filter: { clientSlug: args.filterClientSlug, status: null, search: "" },
+    activityTypes: [],
+    workstreams: [],
+    filter: { clientSlug: args.filterClientSlug, status: null, workstreamId: null, search: "" },
     pageClientSlug: args.pageClientSlug,
   });
 }

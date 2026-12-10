@@ -5,7 +5,7 @@ import * as actions from "@/app/actions";
 import type { ActionResult } from "@/app/action-result";
 import { UNAUTHENTICATED_MESSAGE, findSessionByToken } from "@/auth/session";
 import { closeSharedDb, getDb } from "@/db/client";
-import { clients, sessions, subtasks, tasks, users } from "@/db/schema";
+import { activityTypes, clients, sessions, tasks, users, workstreams } from "@/db/schema";
 import { createClient } from "@/data";
 import { createFixtures, stubTestAuthEnv } from "./fixtures";
 
@@ -60,11 +60,11 @@ async function tableCounts() {
     clientIds.length === 0
       ? []
       : await db.select({ id: tasks.id }).from(tasks).where(inArray(tasks.clientId, clientIds));
-  const taskIds = taskRows.map((row) => row.id);
-  const subtaskRows =
-    taskIds.length === 0
+  const workstreamRows =
+    clientIds.length === 0
       ? []
-      : await db.select({ id: subtasks.id }).from(subtasks).where(inArray(subtasks.taskId, taskIds));
+      : await db.select({ id: workstreams.id }).from(workstreams).where(inArray(workstreams.clientId, clientIds));
+  const typeRows = await db.select({ id: activityTypes.id }).from(activityTypes).where(like(activityTypes.name, `${fx.run}%`));
   const sessionRows =
     userIds.length === 0
       ? []
@@ -72,7 +72,8 @@ async function tableCounts() {
   return {
     clients: clientRows.length,
     tasks: taskRows.length,
-    subtasks: subtaskRows.length,
+    workstreams: workstreamRows.length,
+    activityTypes: typeRows.length,
     users: userRows.length,
     sessions: sessionRows.length,
   };
@@ -92,9 +93,11 @@ describe("server actions without a session", () => {
       "setTaskStatusAction",
       "setTaskPriorityAction",
       "deleteTaskAction",
-      "createSubtaskAction",
-      "updateSubtaskAction",
-      "deleteSubtaskAction",
+      "createActivityTypeAction",
+      "updateActivityTypeAction",
+      "reorderActivityTypesAction",
+      "createWorkstreamAction",
+      "updateWorkstreamAction",
       "logoutAction",
     ]) {
       expect(names).toContain(expected);

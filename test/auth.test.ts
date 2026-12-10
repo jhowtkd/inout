@@ -342,7 +342,7 @@ describe("sessions", () => {
     const user = await fx.createUser();
     const token = await fx.createSession(user.id);
     expect(await findSessionByToken(token)).toEqual({
-      user: { id: user.id, email: user.email, name: null, avatarUrl: null },
+      user: { id: user.id, email: user.email, name: null, avatarUrl: null, role: "member" },
     });
     await deleteSessionByToken(token);
     expect(await findSessionByToken(token)).toBeNull();
@@ -403,7 +403,7 @@ describe("session domain check", () => {
     cookieJar.sessionToken = await fx.createSession(user.id, "a.example.test");
 
     expect(await getCurrentSession()).toEqual({
-      user: { id: user.id, email: user.email, name: null, avatarUrl: null },
+      user: { id: user.id, email: user.email, name: null, avatarUrl: null, role: "member" },
     });
 
     vi.stubEnv("GOOGLE_ALLOWED_DOMAIN", "b.example.test");
@@ -459,6 +459,7 @@ describe("completeGoogleLogin", () => {
         email: expect.stringContaining("@example.test"),
         name: "Colaboradora Fictícia",
         avatarUrl: "https://example.test/avatar.png",
+        role: "member",
       },
     });
     const stored = await getDb().db.select().from(users).where(eq(users.email, `${fx.run}-colaboradora@example.test`));
@@ -777,6 +778,7 @@ describe("GET /api/auth/google/callback", () => {
         email: expect.stringContaining("@example.test"),
         name: "Colaboradora Fictícia",
         avatarUrl: "https://example.test/avatar.png",
+        role: "member",
       },
     });
     // The used attempt is cleared while the session cookie is set

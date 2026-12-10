@@ -63,7 +63,7 @@ describe("revokeSessions", () => {
     const token = await fx.createSession(user.id);
     cookieJar.sessionToken = token;
     expect(await getCurrentSession()).toEqual({
-      user: { id: user.id, email: user.email, name: null, avatarUrl: null },
+      user: { id: user.id, email: user.email, name: null, avatarUrl: null, role: "member" },
     });
 
     const result = await revokeSessions(googleSub);

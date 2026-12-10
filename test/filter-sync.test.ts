@@ -12,9 +12,9 @@ import {
 } from "@/app/_components/workspace/filterSync";
 import { initialSearchSync, markSearchSubmitted, resolveSearchSync } from "@/app/_components/workspace/searchSync";
 
-const EMPTY: WorkspaceFilter = { clientSlug: null, status: null, search: "" };
-const LOJA: WorkspaceFilter = { clientSlug: "demo-loja-vento-sul", status: null, search: "" };
-const LOJA_BUSCA: WorkspaceFilter = { clientSlug: "demo-loja-vento-sul", status: null, search: "saldo" };
+const EMPTY: WorkspaceFilter = { clientSlug: null, status: null, workstreamId: null, search: "" };
+const LOJA: WorkspaceFilter = { clientSlug: "demo-loja-vento-sul", status: null, workstreamId: null, search: "" };
+const LOJA_BUSCA: WorkspaceFilter = { clientSlug: "demo-loja-vento-sul", status: null, workstreamId: null, search: "saldo" };
 
 describe("sameWorkspaceFilter", () => {
   it("compares every field of the filter", () => {
@@ -22,6 +22,7 @@ describe("sameWorkspaceFilter", () => {
     expect(sameWorkspaceFilter(EMPTY, LOJA)).toBe(false);
     expect(sameWorkspaceFilter(LOJA, LOJA_BUSCA)).toBe(false);
     expect(sameWorkspaceFilter(EMPTY, { ...EMPTY, status: "done" })).toBe(false);
+    expect(sameWorkspaceFilter(EMPTY, { ...EMPTY, workstreamId: "123e4567-e89b-12d3-a456-426614174000" })).toBe(false);
   });
 });
 
@@ -89,10 +90,11 @@ describe("filterClickNavigation", () => {
   });
 
   it("builds on the last requested filter and trims the search", () => {
-    const pending: WorkspaceFilter = { clientSlug: null, status: "review", search: "" };
+    const pending: WorkspaceFilter = { clientSlug: null, status: "internal_review", workstreamId: null, search: "" };
     expect(filterClickNavigation(pending, { clientSlug: "demo-loja-vento-sul" }, "  saldo  ")).toEqual({
       clientSlug: "demo-loja-vento-sul",
-      status: "review",
+      status: "internal_review",
+      workstreamId: null,
       search: "saldo",
     });
   });
@@ -103,7 +105,7 @@ describe("filterClickRequest", () => {
     // Typed "sal", clicked Loja Vento Sul, finished "saldo" while the page loaded: the click response lands
     // with "sal" and the field keeps "saldo" instead of going back to "sal"
     const { next, submittedSearch } = filterClickRequest(EMPTY, { clientSlug: "demo-loja-vento-sul" }, "sal");
-    expect(next).toEqual({ clientSlug: "demo-loja-vento-sul", status: null, search: "sal" });
+    expect(next).toEqual({ clientSlug: "demo-loja-vento-sul", status: null, workstreamId: null, search: "sal" });
     const sync = markSearchSubmitted(initialSearchSync(""), submittedSearch);
     expect(resolveSearchSync(sync, next.search).fieldText).toBeNull();
   });

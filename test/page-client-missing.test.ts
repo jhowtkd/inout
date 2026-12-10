@@ -60,7 +60,7 @@ describe("page client missing (page path)", () => {
     expect(props.filter.clientSlug).toBeNull();
 
     // The page hands the signed-in user to the workspace alongside those props; a fictional user stands in
-    const user: AuthUser = { id: "user-ficticio", email: "equipe@agencia.example.test", name: "Equipe Fictícia", avatarUrl: null };
+    const user: AuthUser = { id: "user-ficticio", email: "equipe@agencia.example.test", name: "Equipe Fictícia", avatarUrl: null, role: "member" };
     const html = renderToStaticMarkup(createElement(Workspace, { user, ...props }));
 
     // The bar's reducer starts with no destination for this address: an empty selector and a blocked submit

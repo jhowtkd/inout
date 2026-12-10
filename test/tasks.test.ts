@@ -3,21 +3,19 @@ import { eq, max, sql } from "drizzle-orm";
 import type { PoolClient } from "pg";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { closeSharedDb, getDb } from "@/db/client";
-import { subtasks, tasks, users } from "@/db/schema";
+import { taskEvents, tasks, users } from "@/db/schema";
 import {
+  createActivityType,
   createClient,
-  createSubtask,
   createTask,
-  deleteSubtask,
+  createWorkstream,
   deleteTask,
   getCompanionSummary,
   getTask,
-  listSubtasks,
   listTasks,
   setTaskPriority,
   setTaskStatus,
   updateClient,
-  updateSubtask,
   updateTask,
   type TaskStatus,
   type TaskWithDetails,
@@ -31,6 +29,10 @@ afterAll(() => closeSharedDb());
 
 function newClient() {
   return createClient({ name: fx.name(), slug: fx.slug() });
+}
+
+function newType() {
+  return createActivityType({ name: fx.name("Tipo"), area: "creative" });
 }
 
 function ids(list: TaskWithDetails[], own: { id: string }[]) {
@@ -51,10 +53,18 @@ describe("createTask", () => {
       clientId: client.id,
       title: "Revisar orçamento da campanha",
       description: null,
-      status: "todo",
+      status: "not_started",
       priority: "normal",
+      source: "manual",
       dueAt: null,
       assigneeId: null,
+      activityTypeId: null,
+      workstreamId: null,
+      parentId: null,
+      copyUrl: null,
+      kvUrl: null,
+      creativeUrl: null,
+      landingPageUrl: null,
     });
     expect(task.number).toBeGreaterThanOrEqual(101);
     expect(task.code).toBe(`IN-${task.number}`);
@@ -63,24 +73,44 @@ describe("createTask", () => {
   it("places a new task at the end of its status group", async () => {
     const client = await newClient();
     // Positions only grow, so the new task lands above every position that existed before it
-    const before = await maxPosition("review");
-    const first = await createTask({ clientId: client.id, title: "Primeira", status: "review" });
-    const second = await createTask({ clientId: client.id, title: "Segunda", status: "review" });
+    const before = await maxPosition("internal_review");
+    const first = await createTask({ clientId: client.id, title: "Primeira", status: "internal_review" });
+    const second = await createTask({ clientId: client.id, title: "Segunda", status: "internal_review" });
     expect(first.position).toBeGreaterThan(before);
     expect(second.position).toBeGreaterThan(first.position);
   });
 
   it("accepts every optional field", async () => {
     const client = await newClient();
+    const type = await newType();
+    const front = await createWorkstream({ clientId: client.id, name: "Varejo" });
     const task = await createTask({
       clientId: client.id,
       title: "Completa",
       description: "  Detalhes  ",
       status: "in_progress",
       priority: "urgent",
+      source: "agent",
       dueAt: "2027-03-01T15:00:00.000Z",
+      activityTypeId: type.id,
+      workstreamId: front.id,
+      copyUrl: "https://exemplo.test/copy",
+      kvUrl: "https://exemplo.test/kv",
+      creativeUrl: "https://exemplo.test/criativo",
+      landingPageUrl: "https://exemplo.test/lp",
     });
-    expect(task).toMatchObject({ description: "Detalhes", status: "in_progress", priority: "urgent" });
+    expect(task).toMatchObject({
+      description: "Detalhes",
+      status: "in_progress",
+      priority: "urgent",
+      source: "agent",
+      activityTypeId: type.id,
+      workstreamId: front.id,
+      copyUrl: "https://exemplo.test/copy",
+      kvUrl: "https://exemplo.test/kv",
+      creativeUrl: "https://exemplo.test/criativo",
+      landingPageUrl: "https://exemplo.test/lp",
+    });
     expect(task.dueAt).toEqual(new Date("2027-03-01T15:00:00.000Z"));
   });
 
@@ -104,6 +134,7 @@ describe("createTask", () => {
     ["a malformed client id", { clientId: "cliente-1" }, "clientId"],
     ["a status outside the enum", { status: "blocked" }, "status"],
     ["a priority outside the enum", { priority: "max" }, "priority"],
+    ["a source outside the enum", { source: "bot" }, "source"],
     ["an invalid due date", { dueAt: "amanhã" }, "dueAt"],
     ["a nonexistent calendar day", { dueAt: "2027-02-29T12:00:00.000Z" }, "dueAt"],
     ["a nonexistent calendar day with an offset", { dueAt: "2027-02-29T10:00:00-03:00" }, "dueAt"],
@@ -113,6 +144,12 @@ describe("createTask", () => {
     ["a due date whose offset lands it in year 0000", { dueAt: "0001-01-01T00:00:00+01:00" }, "dueAt"],
     ["an unknown key", { code: "IN-1" }, "code"],
     ["a malformed assignee id", { assigneeId: "eu" }, "assigneeId"],
+    ["a malformed activity type id", { activityTypeId: "design" }, "activityTypeId"],
+    ["a malformed workstream id", { workstreamId: "varejo" }, "workstreamId"],
+    ["a malformed parent id", { parentId: "mae" }, "parentId"],
+    ["a link without http", { copyUrl: "ftp://exemplo.test/a" }, "copyUrl"],
+    ["a link that is not a link", { kvUrl: "não é link" }, "kvUrl"],
+    ["a link above 2048 characters", { creativeUrl: `https://exemplo.test/${"a".repeat(2040)}` }, "creativeUrl"],
   ])("rejects %s with a field error", async (_case, override, field) => {
     const client = await newClient();
     await expect(createTask({ clientId: client.id, title: "Tarefa", ...override })).rejects.toMatchObject({
@@ -178,13 +215,22 @@ describe("createTask", () => {
     await getDb().db.delete(users).where(eq(users.id, user.id));
     await expect(getTask(task.id)).resolves.toMatchObject({ id: task.id, assigneeId: null });
   });
+
+  it("writes a created event in the same transaction", async () => {
+    const client = await newClient();
+    const task = await createTask({ clientId: client.id, title: "Com evento" });
+    const events = await getDb().db.select().from(taskEvents).where(eq(taskEvents.taskId, task.id));
+    expect(events.map((event) => event.kind)).toEqual(["created"]);
+  });
 });
 
 describe("positions under concurrent writes", () => {
   it("gives distinct positions to tasks created at the same time in one status group", async () => {
     const client = await newClient();
     const created = await Promise.all(
-      Array.from({ length: 10 }, (_, index) => createTask({ clientId: client.id, title: `Paralela ${index}`, status: "review" })),
+      Array.from({ length: 10 }, (_, index) =>
+        createTask({ clientId: client.id, title: `Paralela ${index}`, status: "internal_review" }),
+      ),
     );
     const positions = created.map((task) => task.position);
     expect(new Set(positions).size).toBe(positions.length);
@@ -193,19 +239,22 @@ describe("positions under concurrent writes", () => {
   it("gives distinct positions to tasks moved to the same status at the same time", async () => {
     const client = await newClient();
     const created = [];
-    for (let index = 0; index < 6; index += 1) created.push(await createTask({ clientId: client.id, title: `Mover ${index}` }));
+    for (let index = 0; index < 6; index += 1) {
+      created.push(await createTask({ clientId: client.id, title: `Mover ${index}`, status: "todo" }));
+    }
     const moved = await Promise.all(created.map((task) => setTaskStatus(task.id, "in_progress")));
     const positions = moved.map((task) => task.position);
     expect(new Set(positions).size).toBe(positions.length);
   });
 
-  it("numbers subtasks added at the same time 0..n-1", async () => {
+  it("gives distinct positions to children added at the same time", async () => {
     const client = await newClient();
-    const task = await createTask({ clientId: client.id, title: "Com subtarefas paralelas" });
+    const task = await createTask({ clientId: client.id, title: "Com filhas paralelas" });
     const added = await Promise.all(
-      Array.from({ length: 8 }, (_, index) => createSubtask({ taskId: task.id, label: `Passo ${index}` })),
+      Array.from({ length: 8 }, (_, index) => createTask({ parentId: task.id, title: `Passo ${index}` })),
     );
-    expect(added.map((subtask) => subtask.position).sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    const positions = added.map((child) => child.position);
+    expect(new Set(positions).size).toBe(positions.length);
   });
 });
 
@@ -281,25 +330,27 @@ describe("concurrent updates to one task", () => {
 
   it("decides the requested status after locking the task row", async () => {
     const client = await newClient();
-    const task = await createTask({ clientId: client.id, title: "Concorrente", description: "A" });
+    const type = await newType();
+    const task = await createTask({ clientId: client.id, title: "Concorrente", description: "A", activityTypeId: type.id });
     // Another writer holds the task row, like an update that has not committed yet
     const holder = await getDb().pool.connect();
     await holder.query("BEGIN");
     await holder.query("SELECT id FROM tasks WHERE id = $1 FOR UPDATE", [task.id]);
     try {
       // The update waits for the row instead of reading the status beforehand...
-      const pending = updateTask(task.id, { status: "todo", description: "B" });
+      const pending = updateTask(task.id, { status: "briefing", description: "B" });
       const waited = await Promise.race([pending.then(
         () => "finished",
         () => "finished",
       ), sleep(300).then(() => "waiting")]);
       expect(waited).toBe("waiting");
 
-      // ...so when the other writer moves the task first, the requested status still applies
-      await holder.query("UPDATE tasks SET status = 'done' WHERE id = $1", [task.id]);
+      // ...so when the other writer moves the task first, the requested status still applies against the
+      // status that landed (todo accepts a return to briefing)
+      await holder.query("UPDATE tasks SET status = 'todo' WHERE id = $1", [task.id]);
       await holder.query("COMMIT");
-      await expect(pending).resolves.toMatchObject({ status: "todo", description: "B" });
-      await expect(getTask(task.id)).resolves.toMatchObject({ status: "todo", description: "B" });
+      await expect(pending).resolves.toMatchObject({ status: "briefing", description: "B" });
+      await expect(getTask(task.id)).resolves.toMatchObject({ status: "briefing", description: "B" });
     } finally {
       await holder.query("ROLLBACK").catch(() => undefined);
       holder.release();
@@ -310,12 +361,12 @@ describe("concurrent updates to one task", () => {
 describe("status and priority", () => {
   it("moves a task to the end of the new status group", async () => {
     const client = await newClient();
-    const moving = await createTask({ clientId: client.id, title: "Muda de grupo" });
-    const already = await createTask({ clientId: client.id, title: "Já em revisão", status: "review" });
-    const before = await maxPosition("review");
+    const moving = await createTask({ clientId: client.id, title: "Muda de grupo", status: "todo" });
+    const already = await createTask({ clientId: client.id, title: "Já fazendo", status: "in_progress" });
+    const before = await maxPosition("in_progress");
 
-    const moved = await setTaskStatus(moving.id, "review");
-    expect(moved.status).toBe("review");
+    const moved = await setTaskStatus(moving.id, "in_progress");
+    expect(moved.status).toBe("in_progress");
     expect(moved.position).toBeGreaterThan(already.position);
     expect(moved.position).toBeGreaterThan(before);
     expect(moved.updatedAt.getTime()).toBeGreaterThanOrEqual(moving.updatedAt.getTime());
@@ -325,7 +376,10 @@ describe("status and priority", () => {
     const client = await newClient();
     const task = await createTask({ clientId: client.id, title: "Fica onde está" });
     await createTask({ clientId: client.id, title: "Outra" });
-    await expect(setTaskStatus(task.id, "todo")).resolves.toMatchObject({ status: "todo", position: task.position });
+    await expect(setTaskStatus(task.id, "not_started")).resolves.toMatchObject({
+      status: "not_started",
+      position: task.position,
+    });
   });
 
   it("changes the priority only", async () => {
@@ -333,7 +387,7 @@ describe("status and priority", () => {
     const task = await createTask({ clientId: client.id, title: "Prioridade" });
     await expect(setTaskPriority(task.id, "urgent")).resolves.toMatchObject({
       priority: "urgent",
-      status: "todo",
+      status: "not_started",
       position: task.position,
     });
   });
@@ -355,7 +409,7 @@ describe("status and priority", () => {
       code: "invalid_input",
       fieldErrors: { id: expect.any(String) },
     });
-    await expect(getTask(task.id)).resolves.toMatchObject({ status: "todo", priority: "normal" });
+    await expect(getTask(task.id)).resolves.toMatchObject({ status: "not_started", priority: "normal" });
   });
 });
 
@@ -364,7 +418,7 @@ describe("updateTask", () => {
     const client = await newClient();
     const task = await createTask({ clientId: client.id, title: "Original", description: "Texto", priority: "high" });
     const updated = await updateTask(task.id, { title: "  Título novo  ", description: "   " });
-    expect(updated).toMatchObject({ title: "Título novo", description: null, priority: "high", status: "todo" });
+    expect(updated).toMatchObject({ title: "Título novo", description: null, priority: "high", status: "not_started" });
   });
 
   it("accepts an ISO date string, a Date and null for dueAt", async () => {
@@ -420,10 +474,10 @@ describe("listTasks", () => {
   it("filters by client, by one status and by a list of statuses", async () => {
     const a = await newClient();
     const b = await newClient();
-    const aTodo = await createTask({ clientId: a.id, title: "A a fazer" });
-    const aDoing = await createTask({ clientId: a.id, title: "A em andamento", status: "in_progress" });
+    const aTodo = await createTask({ clientId: a.id, title: "A a fazer", status: "todo" });
+    const aDoing = await createTask({ clientId: a.id, title: "A fazendo", status: "in_progress" });
     const aDone = await createTask({ clientId: a.id, title: "A concluída", status: "done" });
-    const bTodo = await createTask({ clientId: b.id, title: "B a fazer" });
+    const bTodo = await createTask({ clientId: b.id, title: "B a fazer", status: "todo" });
     const own = [aTodo, aDoing, aDone, bTodo];
 
     // Every task of client A was created here, so the whole result can be compared
@@ -437,17 +491,18 @@ describe("listTasks", () => {
   it("orders by status, then position", async () => {
     const client = await newClient();
     const done = await createTask({ clientId: client.id, title: "Concluída", status: "done" });
-    const todo1 = await createTask({ clientId: client.id, title: "A fazer 1" });
-    const review = await createTask({ clientId: client.id, title: "Revisão", status: "review" });
-    const todo2 = await createTask({ clientId: client.id, title: "A fazer 2" });
-    const doing = await createTask({ clientId: client.id, title: "Em andamento", status: "in_progress" });
+    const todo1 = await createTask({ clientId: client.id, title: "A fazer 1", status: "todo" });
+    const review = await createTask({ clientId: client.id, title: "Aprovação", status: "internal_review" });
+    const todo2 = await createTask({ clientId: client.id, title: "A fazer 2", status: "todo" });
+    const doing = await createTask({ clientId: client.id, title: "Fazendo", status: "in_progress" });
+    const fresh = await createTask({ clientId: client.id, title: "Não iniciada" });
 
     const order = (await listTasks({ clientId: client.id })).map((task) => task.id);
-    expect(order).toEqual([todo1.id, todo2.id, doing.id, review.id, done.id]);
+    expect(order).toEqual([fresh.id, todo1.id, todo2.id, doing.id, review.id, done.id]);
 
-    await setTaskStatus(todo1.id, "review");
+    await setTaskStatus(todo1.id, "in_progress");
     const reordered = (await listTasks({ clientId: client.id })).map((task) => task.id);
-    expect(reordered).toEqual([todo2.id, doing.id, review.id, todo1.id, done.id]);
+    expect(reordered).toEqual([fresh.id, todo2.id, doing.id, todo1.id, review.id, done.id]);
   });
 
   it("searches title, description and code case-insensitively", async () => {
@@ -497,12 +552,35 @@ describe("listTasks", () => {
     expect(ids(await listTasks({ includeArchivedClients: true }), own)).toEqual([visible.id, hidden.id]);
   });
 
+  it("lists only top-level tasks by default, and the children of one parent on request", async () => {
+    const client = await newClient();
+    const top = await createTask({ clientId: client.id, title: "Mãe" });
+    const child = await createTask({ parentId: top.id, title: "Filha" });
+
+    expect((await listTasks({ clientId: client.id })).map((task) => task.id)).toEqual([top.id]);
+    expect((await listTasks({ parentId: top.id })).map((task) => task.id)).toEqual([child.id]);
+    expect((await listTasks({ parentId: null })).map((task) => task.id)).toContain(top.id);
+  });
+
+  it("filters by workstream", async () => {
+    const client = await newClient();
+    const varejo = await createWorkstream({ clientId: client.id, name: "Varejo" });
+    const atacado = await createWorkstream({ clientId: client.id, name: "Atacado" });
+    const inVarejo = await createTask({ clientId: client.id, title: "Na frente", workstreamId: varejo.id });
+    await createTask({ clientId: client.id, title: "Outra frente", workstreamId: atacado.id });
+    await createTask({ clientId: client.id, title: "Sem frente" });
+
+    expect((await listTasks({ workstreamId: varejo.id })).map((task) => task.id)).toEqual([inVarejo.id]);
+  });
+
   it.each([
     ["an unknown key", { cliente: "x" }, "cliente"],
     ["a status outside the enum", { status: "blocked" }, "status"],
     ["an empty status list", { status: [] }, "status"],
     ["a list with an invalid status", { status: ["todo", "blocked"] }, "status"],
     ["a malformed client id", { clientId: "demo" }, "clientId"],
+    ["a malformed workstream id", { workstreamId: "varejo" }, "workstreamId"],
+    ["a malformed parent id", { parentId: "mae" }, "parentId"],
     ["a non-boolean includeArchivedClients", { includeArchivedClients: "sim" }, "includeArchivedClients"],
     ["a non-text search", { search: 42 }, "search"],
   ])("rejects a filter with %s", async (_case, filter, field) => {
@@ -512,13 +590,20 @@ describe("listTasks", () => {
     });
   });
 
-  it("returns each task with its client and subtasks", async () => {
+  it("returns each task with its client, type, front, children and events", async () => {
     const client = await newClient();
-    const task = await createTask({ clientId: client.id, title: "Com detalhes" });
-    const subtask = await createSubtask({ taskId: task.id, label: "Passo" });
+    const type = await newType();
+    const front = await createWorkstream({ clientId: client.id, name: "Varejo" });
+    const task = await createTask({ clientId: client.id, title: "Com detalhes", activityTypeId: type.id, workstreamId: front.id });
+    const child = await createTask({ parentId: task.id, title: "Entrega" });
     const [listed] = await listTasks({ clientId: client.id });
     expect(listed.client).toEqual({ id: client.id, name: client.name, slug: client.slug, healthStatus: "ok" });
-    expect(listed.subtasks).toEqual([subtask]);
+    expect(listed.activityType).toMatchObject({ id: type.id, name: type.name });
+    expect(listed.workstream).toEqual({ id: front.id, name: front.name });
+    expect(listed.children.map((entry) => entry.id)).toEqual([child.id]);
+    expect(listed.derivedStatus).toBeNull();
+    expect(listed.events.map((event) => event.kind)).toEqual(["created"]);
+    expect(task).toMatchObject({ id: listed.id });
   });
 });
 
@@ -576,7 +661,7 @@ describe("getCompanionSummary", () => {
     expect(own.map((warning) => warning.state)).toEqual(["overdue", "overdue", "overdue", "today", "today"]);
     expect(own[0]).toMatchObject({ code: overdueUrgent.code, title: "Atrasada urgente", clientName: client.name });
     expect(own[0]?.dueAt).toEqual(new Date("2026-06-08T15:00:00.000Z"));
-    // The panel payload carries no description and no subtasks
+    // The panel payload carries no description and no children
     expect(Object.keys(own[0]!).sort()).toEqual(["clientName", "code", "dueAt", "id", "state", "title"]);
     expect(own.map((warning) => warning.id)).not.toContain(archivedOverdue.id);
 
@@ -588,16 +673,16 @@ describe("getCompanionSummary", () => {
 });
 
 describe("getTask and deleteTask", () => {
-  it("returns a task with its client and ordered subtasks", async () => {
+  it("returns a task with its client and ordered children", async () => {
     const client = await newClient();
     const task = await createTask({ clientId: client.id, title: "Detalhe" });
-    const first = await createSubtask({ taskId: task.id, label: "Primeiro" });
-    const second = await createSubtask({ taskId: task.id, label: "Segundo" });
+    const first = await createTask({ parentId: task.id, title: "Primeira" });
+    const second = await createTask({ parentId: task.id, title: "Segunda" });
 
     const found = await getTask(task.id);
     expect(found).toMatchObject({ ...task, updatedAt: expect.any(Date) });
     expect(found.client).toEqual({ id: client.id, name: client.name, slug: client.slug, healthStatus: client.healthStatus });
-    expect(found.subtasks.map((subtask) => subtask.id)).toEqual([first.id, second.id]);
+    expect(found.children.map((child) => child.id)).toEqual([first.id, second.id]);
   });
 
   it("reports missing and malformed ids", async () => {
@@ -612,98 +697,20 @@ describe("getTask and deleteTask", () => {
     await expect(getTask(task.id)).rejects.toMatchObject({ code: "not_found" });
     await expect(deleteTask(task.id)).rejects.toMatchObject({ code: "not_found" });
   });
-});
 
-describe("subtasks", () => {
-  async function newTask() {
+  it("deletes the children and the events with their task (cascade)", async () => {
     const client = await newClient();
-    return createTask({ clientId: client.id, title: "Tarefa com subtarefas" });
-  }
-
-  it("adds subtasks at the end with manual as the default source", async () => {
-    const task = await newTask();
-    const first = await createSubtask({ taskId: task.id, label: "  Aprovar texto  " });
-    const second = await createSubtask({ taskId: task.id, label: "Conferir pixel", source: "agent" });
-    const third = await createSubtask({ taskId: task.id, label: "Publicar" });
-
-    expect(first).toMatchObject({ taskId: task.id, label: "Aprovar texto", done: false, source: "manual", position: 0 });
-    expect(second).toMatchObject({ source: "agent", position: 1 });
-    expect(third).toMatchObject({ source: "manual", position: 2 });
-    await expect(listSubtasks(task.id)).resolves.toEqual([first, second, third]);
-  });
-
-  it("updates the label and done, and keeps the subtask for an empty update", async () => {
-    const task = await newTask();
-    const subtask = await createSubtask({ taskId: task.id, label: "Rascunho" });
-    await expect(updateSubtask(subtask.id, { label: "  Final  " })).resolves.toMatchObject({ label: "Final", done: false });
-    await expect(updateSubtask(subtask.id, { done: true })).resolves.toMatchObject({ label: "Final", done: true });
-    await expect(updateSubtask(subtask.id, {})).resolves.toMatchObject({ label: "Final", done: true });
-  });
-
-  it("writes the desired done state, so two tabs checking the same subtask both leave it done", async () => {
-    const task = await newTask();
-    const subtask = await createSubtask({ taskId: task.id, label: "Concluir" });
-    expect(subtask.done).toBe(false);
-    await expect(updateSubtask(subtask.id, { done: true })).resolves.toMatchObject({ done: true });
-    await expect(updateSubtask(subtask.id, { done: true })).resolves.toMatchObject({ done: true });
-    await expect(updateSubtask(subtask.id, { done: false })).resolves.toMatchObject({ done: false });
-    await expect(updateSubtask(subtask.id, { done: false })).resolves.toMatchObject({ done: false });
-  });
-
-  it("deletes a subtask once and reports not_found the second time", async () => {
-    const task = await newTask();
-    const kept = await createSubtask({ taskId: task.id, label: "Fica" });
-    const removed = await createSubtask({ taskId: task.id, label: "Sai" });
-    await deleteSubtask(removed.id);
-    await expect(listSubtasks(task.id)).resolves.toEqual([kept]);
-    await expect(deleteSubtask(removed.id)).rejects.toMatchObject({ code: "not_found" });
-    await expect(updateSubtask(removed.id, { done: true })).rejects.toMatchObject({ code: "not_found" });
-  });
-
-  it("rejects invalid input", async () => {
-    const task = await newTask();
-    await expect(createSubtask({ taskId: task.id, label: "  " })).rejects.toMatchObject({
-      code: "invalid_input",
-      fieldErrors: { label: expect.any(String) },
-    });
-    await expect(createSubtask({ taskId: task.id, label: "Origem", source: "bot" })).rejects.toMatchObject({
-      code: "invalid_input",
-      fieldErrors: { source: expect.any(String) },
-    });
-    await expect(createSubtask({ taskId: "x", label: "Sem tarefa" })).rejects.toMatchObject({
-      code: "invalid_input",
-      fieldErrors: { taskId: expect.any(String) },
-    });
-    const subtask = await createSubtask({ taskId: task.id, label: "Válida" });
-    await expect(updateSubtask(subtask.id, { label: "" })).rejects.toMatchObject({
-      code: "invalid_input",
-      fieldErrors: { label: expect.any(String) },
-    });
-    await expect(updateSubtask(subtask.id, { done: "sim" })).rejects.toMatchObject({
-      code: "invalid_input",
-      fieldErrors: { done: expect.any(String) },
-    });
-    await expect(updateSubtask(subtask.id, { position: 3 })).rejects.toMatchObject({
-      code: "invalid_input",
-      fieldErrors: { position: expect.any(String) },
-    });
-    await expect(listSubtasks(task.id)).resolves.toEqual([subtask]);
-  });
-
-  it("reports a missing task as not_found", async () => {
-    await expect(createSubtask({ taskId: randomUUID(), label: "Órfã" })).rejects.toMatchObject({ code: "not_found" });
-    await expect(listSubtasks(randomUUID())).resolves.toEqual([]);
-  });
-
-  it("deletes the subtasks with their task (cascade)", async () => {
-    const task = await newTask();
-    await createSubtask({ taskId: task.id, label: "Um" });
-    await createSubtask({ taskId: task.id, label: "Dois", source: "agent" });
+    const task = await createTask({ clientId: client.id, title: "Mãe" });
+    const child = await createTask({ parentId: task.id, title: "Filha" });
     const { db } = getDb();
-    const countSubtasks = async () => (await db.select().from(subtasks).where(eq(subtasks.taskId, task.id))).length;
-    expect(await countSubtasks()).toBe(2);
+    const countChildren = async () => (await db.select().from(tasks).where(eq(tasks.parentId, task.id))).length;
+    const countEvents = async () =>
+      (await db.select().from(taskEvents).where(eq(taskEvents.taskId, child.id))).length;
+    expect(await countChildren()).toBe(1);
+    expect(await countEvents()).toBe(1);
 
     await deleteTask(task.id);
-    expect(await countSubtasks()).toBe(0);
+    expect(await countChildren()).toBe(0);
+    expect(await countEvents()).toBe(0);
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SEED, assignStatusPositions } from "@/db/seed-data";
+import { SEED, assignStatusPositions, type SeedStatus, type SeedTask } from "@/db/seed-data";
 
 describe("assignStatusPositions", () => {
   it("numbers each status group 0, 1, 2... in creation order", () => {
@@ -8,10 +8,27 @@ describe("assignStatusPositions", () => {
   });
 
   it("numbers the seed tasks per status group, not per client", () => {
-    const statuses = SEED.flatMap((client) => client.tasks.map((task) => task.status));
-    // Creation order: in_progress, todo, done, review, todo, todo, todo, in_progress
-    expect(statuses).toEqual(["in_progress", "todo", "done", "review", "todo", "todo", "todo", "in_progress"]);
-    // Per-client numbering would give [0,1,2, 0,1, 0,1,2]; per-status gives:
-    expect(assignStatusPositions(statuses)).toEqual([0, 0, 0, 0, 1, 2, 3, 1]);
+    const flatten = (tasks: SeedTask[]): SeedStatus[] =>
+      tasks.flatMap((task) => [task.status, ...flatten(task.children ?? [])]);
+    const statuses = SEED.flatMap((client) => flatten(client.tasks));
+    // Creation order, parents before children: the umbrella campaign first, then its deliveries and steps
+    expect(statuses).toEqual([
+      "not_started",
+      "in_progress",
+      "client_review",
+      "internal_review",
+      "todo",
+      "not_started",
+      "awaiting_client",
+      "briefing",
+      "done",
+      "internal_review",
+      "todo",
+      "not_started",
+      "in_progress",
+      "client_review",
+      "briefing",
+    ]);
+    expect(assignStatusPositions(statuses)).toEqual([0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 2, 1, 1, 1]);
   });
 });

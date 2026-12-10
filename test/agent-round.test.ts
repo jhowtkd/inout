@@ -54,6 +54,10 @@ async function newAccount(externalId: string, input: Record<string, unknown> = {
     monthlyBudgetCents: 310000,
     ...input,
   });
+  // The simulated rounds run in December 2026: give that month the budget explicitly, whatever
+  // month the suite happens to run in (creation alone budgets the creation month).
+  const budget = input.monthlyBudgetCents === undefined ? 310000 : input.monthlyBudgetCents;
+  if (typeof budget === "number") await setAccountBudgetForMonth(account.id, "2026-12", budget);
   return { client, account };
 }
 

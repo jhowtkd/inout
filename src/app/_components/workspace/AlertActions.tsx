@@ -16,9 +16,12 @@ import { useActionFeedback } from "./useActionFeedback";
 export function AlertActions({
   alert,
   onOpenClient,
+  onActionDone,
 }: {
   alert: AgentAlertListItem;
   onOpenClient: (slug: string) => void;
+  /** Called after a successful action, so a locally fetched list can reload and show the result. */
+  onActionDone?: () => void;
 }) {
   const runAction = useActionFeedback();
   const showToast = useToast();
@@ -29,7 +32,10 @@ export function AlertActions({
     setBusy("task");
     const result = await runAction(createCorrectiveTaskAction(alert.id));
     setBusy(null);
-    if (result.ok) showToast({ body: `Tarefa corretiva criada (${result.data.task.code}).` });
+    if (result.ok) {
+      showToast({ body: `Tarefa corretiva criada (${result.data.task.code}).` });
+      onActionDone?.();
+    }
   };
 
   const markSeen = async () => {
@@ -37,7 +43,10 @@ export function AlertActions({
     setBusy("seen");
     const result = await runAction(acknowledgeAlertAction(alert.id));
     setBusy(null);
-    if (result.ok) showToast({ body: "Aviso marcado como visto." });
+    if (result.ok) {
+      showToast({ body: "Aviso marcado como visto." });
+      onActionDone?.();
+    }
   };
 
   return (

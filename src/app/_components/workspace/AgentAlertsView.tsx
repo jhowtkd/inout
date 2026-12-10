@@ -114,6 +114,14 @@ export function AgentAlertsView({
     void loadPage(stateFilter, 0, false);
   }
 
+  // After the table's own actions, reload the first page of the current filter so the row shows
+  // the result (seen, task filed). loadPage takes a fresh request id, discarding older replies.
+  // The open list ships with the page and refreshes through the server action already.
+  function reloadAfterAction(): void {
+    if (showingOpen) return;
+    void loadPage(stateFilter, 0, false);
+  }
+
   return (
     <VStack gap={5} paddingBlockEnd={6}>
       <HStack hAlign="between" vAlign="center" wrap="wrap" gap={2}>
@@ -153,7 +161,7 @@ export function AgentAlertsView({
         <Card padding={0}>
           <Table
             data={visible.map((alert) => ({ id: alert.id, alert }))}
-            columns={alertColumns(onOpenClient)}
+            columns={alertColumns(onOpenClient, reloadAfterAction)}
             idKey="id"
             hasHover
             density="balanced"
@@ -174,7 +182,7 @@ export function AgentAlertsView({
   );
 }
 
-function alertColumns(onOpenClient: (slug: string) => void): TableColumn<AlertRow>[] {
+function alertColumns(onOpenClient: (slug: string) => void, onActionDone: () => void): TableColumn<AlertRow>[] {
   return [
     {
       key: "alert",
@@ -227,7 +235,7 @@ function alertColumns(onOpenClient: (slug: string) => void): TableColumn<AlertRo
       key: "actions",
       header: "Ações",
       width: proportional(1.4, { minWidth: 220 }),
-      renderCell: ({ alert }) => <AlertActions alert={alert} onOpenClient={onOpenClient} />,
+      renderCell: ({ alert }) => <AlertActions alert={alert} onOpenClient={onOpenClient} onActionDone={onActionDone} />,
     },
   ];
 }

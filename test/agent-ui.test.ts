@@ -304,6 +304,91 @@ describe("AgentAlertsView", () => {
     });
     expect(host!.textContent).toContain("Não foi possível carregar os avisos");
   });
+
+  function buttonLabels(): string[] {
+    return [...host!.querySelectorAll("button")].map((button) => button.textContent ?? "");
+  }
+
+  it("reloads the first page after marking an alert as seen", async () => {
+    hoisted.listAgentAlertsAction.mockResolvedValueOnce({ ok: true, data: [alert()] });
+    await act(async () => {
+      root!.render(createElement(AgentAlertsView, { ...props, alerts: [] }));
+    });
+    await act(async () => {
+      click("Mostrar todos");
+    });
+    expect(buttonLabels()).toContain("Marcar como visto");
+
+    hoisted.listAgentAlertsAction.mockResolvedValueOnce({ ok: true, data: [alert({ state: "acknowledged" })] });
+    await act(async () => {
+      click("Marcar como visto");
+    });
+    expect(hoisted.acknowledgeAlertAction).toHaveBeenCalledWith("alerta-1");
+    expect(hoisted.listAgentAlertsAction).toHaveBeenCalledTimes(2);
+    expect(hoisted.listAgentAlertsAction).toHaveBeenLastCalledWith(expect.objectContaining({ state: "all", offset: 0 }));
+    expect(host!.textContent).toContain("Visto");
+    expect(buttonLabels()).not.toContain("Marcar como visto");
+  });
+
+  it("reloads the first page after creating the corrective task", async () => {
+    hoisted.listAgentAlertsAction.mockResolvedValueOnce({ ok: true, data: [alert()] });
+    await act(async () => {
+      root!.render(createElement(AgentAlertsView, { ...props, alerts: [] }));
+    });
+    await act(async () => {
+      click("Mostrar todos");
+    });
+    expect(buttonLabels()).toContain("Criar tarefa corretiva");
+
+    hoisted.listAgentAlertsAction.mockResolvedValueOnce({
+      ok: true,
+      data: [alert({ state: "acknowledged", createdTaskId: "tarefa-1" })],
+    });
+    await act(async () => {
+      click("Criar tarefa corretiva");
+    });
+    expect(hoisted.createCorrectiveTaskAction).toHaveBeenCalledWith("alerta-1");
+    expect(hoisted.listAgentAlertsAction).toHaveBeenLastCalledWith(expect.objectContaining({ state: "all", offset: 0 }));
+    expect(buttonLabels()).toContain("Tarefa criada");
+    expect(buttonLabels()).not.toContain("Criar tarefa corretiva");
+  });
+
+  it("discards a stale page that arrives after the post-action reload", async () => {
+    const first = Array.from({ length: 50 }, (_, index) =>
+      index === 0 ? alert({ id: "hist-0" }) : alert({ id: `hist-${index}`, state: "resolved", title: `Histórico ${index}` }),
+    );
+    hoisted.listAgentAlertsAction.mockResolvedValueOnce({ ok: true, data: first });
+    await act(async () => {
+      root!.render(createElement(AgentAlertsView, { ...props, alerts: [] }));
+    });
+    await act(async () => {
+      click("Mostrar todos");
+    });
+
+    let releaseStale!: (value: { ok: boolean; data: unknown[] }) => void;
+    const stale = new Promise<{ ok: boolean; data: unknown[] }>((resolve) => {
+      releaseStale = resolve;
+    });
+    hoisted.listAgentAlertsAction.mockReturnValueOnce(stale);
+    await act(async () => {
+      click("Carregar mais");
+    });
+
+    hoisted.listAgentAlertsAction.mockResolvedValueOnce({
+      ok: true,
+      data: [alert({ id: "hist-0", state: "acknowledged", title: "Atualizado após a ação" })],
+    });
+    await act(async () => {
+      click("Marcar como visto");
+    });
+    expect(host!.textContent).toContain("Atualizado após a ação");
+
+    await act(async () => {
+      releaseStale({ ok: true, data: [alert({ id: "velho", title: "Resposta antiga" })] });
+    });
+    expect(host!.textContent).not.toContain("Resposta antiga");
+    expect(host!.textContent).toContain("Atualizado após a ação");
+  });
 });
 
 describe("AdAccountsDialog signup", () => {

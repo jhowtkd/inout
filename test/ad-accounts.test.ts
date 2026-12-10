@@ -1,7 +1,7 @@
 import { afterAll, afterEach, describe, expect, it } from "vitest";
-import { inArray, isNull, like } from "drizzle-orm";
+import { inArray, like } from "drizzle-orm";
 import { closeSharedDb, getDb } from "@/db/client";
-import { adAccountBalance, adAccountDaily, adAccounts, agentAlerts, agentRuns, clients } from "@/db/schema";
+import { adAccountBalance, adAccountDaily, adAccounts, agentAlerts, clients } from "@/db/schema";
 import {
   createAdAccount,
   createClient,
@@ -25,11 +25,9 @@ async function cleanup() {
   const ownClients = db.select({ id: clients.id }).from(clients).where(like(clients.slug, `${fx.run}-%`));
   const ownAccounts = db.select({ id: adAccounts.id }).from(adAccounts).where(inArray(adAccounts.clientId, ownClients));
   await db.delete(agentAlerts).where(inArray(agentAlerts.clientId, ownClients));
-  await db.delete(agentAlerts).where(isNull(agentAlerts.clientId));
   await db.delete(adAccountDaily).where(inArray(adAccountDaily.adAccountId, ownAccounts));
   await db.delete(adAccountBalance).where(inArray(adAccountBalance.adAccountId, ownAccounts));
   await db.delete(adAccounts).where(inArray(adAccounts.id, ownAccounts));
-  await db.delete(agentRuns);
   await fx.cleanup();
 }
 

@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { inArray, isNull, like } from "drizzle-orm";
+import { and, eq, inArray, like } from "drizzle-orm";
 import { refresh } from "next/cache";
 import {
   acknowledgeAlertAction,
@@ -10,7 +10,7 @@ import {
 } from "@/app/actions";
 import { applyDraft } from "@/agent/notify";
 import { closeSharedDb, getDb } from "@/db/client";
-import { adAccountBalance, adAccountDaily, adAccounts, agentAlerts, agentRuns, clients } from "@/db/schema";
+import { adAccountBalance, adAccountDaily, adAccounts, agentAlerts, clients } from "@/db/schema";
 import { getAgentAlert, getTask } from "@/data";
 import { createFixtures, stubTestAuthEnv } from "./fixtures";
 
@@ -48,11 +48,9 @@ afterEach(async () => {
   const ownClients = db.select({ id: clients.id }).from(clients).where(like(clients.slug, `${fx.run}-%`));
   const ownAccounts = db.select({ id: adAccounts.id }).from(adAccounts).where(inArray(adAccounts.clientId, ownClients));
   await db.delete(agentAlerts).where(inArray(agentAlerts.clientId, ownClients));
-  await db.delete(agentAlerts).where(isNull(agentAlerts.clientId));
   await db.delete(adAccountDaily).where(inArray(adAccountDaily.adAccountId, ownAccounts));
   await db.delete(adAccountBalance).where(inArray(adAccountBalance.adAccountId, ownAccounts));
   await db.delete(adAccounts).where(inArray(adAccounts.id, ownAccounts));
-  await db.delete(agentRuns);
   await fx.cleanup();
   cookieJar.sessionToken = undefined;
   vi.unstubAllEnvs();
@@ -96,7 +94,11 @@ async function newAlert() {
 describe("agent server actions", () => {
   it("acknowledgeAlertAction marks the alert as seen and refreshes", async () => {
     const { account } = await newAlert();
-    const alerts = await getDb().db.select().from(agentAlerts).where(inArray(agentAlerts.adAccountId, [account.id]));
+    // Scoped by kind: a parallel round may raise a collection failure on this same account.
+    const alerts = await getDb()
+      .db.select()
+      .from(agentAlerts)
+      .where(and(inArray(agentAlerts.adAccountId, [account.id]), eq(agentAlerts.kind, "overspend_month")));
     expect(alerts).toHaveLength(1);
 
     const seen = expectOk(await acknowledgeAlertAction(alerts[0].id));
@@ -107,7 +109,10 @@ describe("agent server actions", () => {
 
   it("createCorrectiveTaskAction links the alert and the task, and refreshes", async () => {
     const { client, account } = await newAlert();
-    const alerts = await getDb().db.select().from(agentAlerts).where(inArray(agentAlerts.adAccountId, [account.id]));
+    const alerts = await getDb()
+      .db.select()
+      .from(agentAlerts)
+      .where(and(inArray(agentAlerts.adAccountId, [account.id]), eq(agentAlerts.kind, "overspend_month")));
 
     const { alert, task } = expectOk(await createCorrectiveTaskAction(alerts[0].id));
     expect(task).toMatchObject({ clientId: client.id, status: "todo" });

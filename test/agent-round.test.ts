@@ -1,13 +1,29 @@
-import { afterAll, afterEach, describe, expect, it } from "vitest";
-import { eq, inArray, isNull, like } from "drizzle-orm";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import { and, eq, inArray, isNull, like, notInArray } from "drizzle-orm";
 import { AdsApiError, FakeAdsClient, type AdsPlatformClient, type DailyInsight } from "@/ads";
+import { applyDraft } from "@/agent/notify";
 import { checkMissedRun, findLiveAlert, markStuckRuns, recordMisconfiguredRun, runMetaAdsRound } from "@/agent";
 import { closeSharedDb, getDb } from "@/db/client";
 import { adAccountBalance, adAccountDaily, adAccounts, agentAlerts, agentRuns, clients } from "@/db/schema";
-import { acknowledgeAlert, createAdAccount, createClient, listAgentAlerts, storeDailyInsights } from "@/data";
+import {
+  acknowledgeAlert,
+  createAdAccount,
+  createClient,
+  createCorrectiveTask,
+  DataError,
+  listAgentAlerts,
+  storeDailyInsights,
+} from "@/data";
 import { createFixtures } from "./fixtures";
 
 const fx = createFixtures();
+// Runs carry no client, so this file — the only one opening runs — snapshots the table before each
+// test and cleans and asserts only on rows it opened. Seed and other suites stay out of the way.
+let knownRunIds: string[] = [];
+
+beforeEach(async () => {
+  knownRunIds = (await getDb().db.select({ id: agentRuns.id }).from(agentRuns)).map((row) => row.id);
+});
 
 async function cleanup() {
   const { db } = getDb();
@@ -15,30 +31,38 @@ async function cleanup() {
   const ownAccounts = db.select({ id: adAccounts.id }).from(adAccounts).where(inArray(adAccounts.clientId, ownClients));
   await db.delete(agentAlerts).where(inArray(agentAlerts.clientId, ownClients));
   await db.delete(agentAlerts).where(isNull(agentAlerts.clientId));
+  // The fail-everything round raises collection failures on seed accounts too; only this file fails
+  // collections, so every such row is test fallout and goes.
+  await db
+    .delete(agentAlerts)
+    .where(and(eq(agentAlerts.kind, "collection_failed"), notInArray(agentAlerts.clientId, ownClients)));
   await db.delete(adAccountDaily).where(inArray(adAccountDaily.adAccountId, ownAccounts));
   await db.delete(adAccountBalance).where(inArray(adAccountBalance.adAccountId, ownAccounts));
   await db.delete(adAccounts).where(inArray(adAccounts.id, ownAccounts));
-  await db.delete(agentRuns);
+  await db
+    .delete(agentRuns)
+    .where(knownRunIds.length > 0 ? notInArray(agentRuns.id, knownRunIds) : undefined);
   await fx.cleanup();
 }
 
 afterEach(cleanup);
 afterAll(() => closeSharedDb());
 
-/** A platform client with scripted rows per account id, failing where told to. */
+/** A platform client with scripted rows per account id, failing where told to (or everywhere). */
 function stubClient(options: {
   rows?: Record<string, DailyInsight[]>;
   balances?: Record<string, number | null>;
   failures?: Set<string>;
+  failAll?: boolean;
 }): AdsPlatformClient {
   return {
     platform: "meta",
     fetchDailyInsights: async (accountId, from, to) => {
-      if (options.failures?.has(accountId)) throw new AdsApiError("Falha simulada.");
+      if (options.failAll || options.failures?.has(accountId)) throw new AdsApiError("Falha simulada.");
       return (options.rows?.[accountId] ?? []).filter((row) => row.day >= from && row.day <= to);
     },
     fetchBalance: async (accountId) => {
-      if (options.failures?.has(accountId)) throw new AdsApiError("Falha simulada.");
+      if (options.failAll || options.failures?.has(accountId)) throw new AdsApiError("Falha simulada.");
       const balance = options.balances?.[accountId];
       return balance === undefined || balance === null ? null : { balanceCents: balance };
     },
@@ -62,22 +86,29 @@ async function newAccount(externalId: string, input: Record<string, unknown> = {
   return { client, account };
 }
 
-async function runs(): Promise<{ status: string }[]> {
-  return getDb().db.select({ status: agentRuns.status }).from(agentRuns);
+async function testRuns(): Promise<{ status: string }[]> {
+  return getDb()
+    .db.select({ status: agentRuns.status })
+    .from(agentRuns)
+    .where(knownRunIds.length > 0 ? notInArray(agentRuns.id, knownRunIds) : undefined);
 }
 
 describe("runMetaAdsRound", () => {
   it("collects the last days, stores them and opens the month alerts", async () => {
-    const { account } = await newAccount("300000000000001", { monthlyBudgetCents: 100000 });
+    const { client, account } = await newAccount("300000000000001", { monthlyBudgetCents: 100000 });
     const now = new Date("2026-12-10T12:00:00-03:00");
-    const client = stubClient({
+    const platform = stubClient({
       rows: { "300000000000001": [row("2026-12-07", 20000), row("2026-12-08", 20000), row("2026-12-09", 20000)] },
     });
 
-    const result = await runMetaAdsRound(client, now);
+    const result = await runMetaAdsRound(platform, now);
     expect(result.status).toBe("ran");
     if (result.status !== "ran") return;
-    expect(result.run).toMatchObject({ status: "ok", accountsRead: 1, alertsOpened: 1, error: null });
+    // The round reads every active account (seed and parallel suites included), so only lower bounds hold.
+    expect(result.run.status).toBe("ok");
+    expect(result.run.error).toBeNull();
+    expect(result.run.accountsRead).toBeGreaterThanOrEqual(1);
+    expect(result.run.alertsOpened).toBeGreaterThanOrEqual(1);
     expect(result.run.finishedAt).toEqual(now);
 
     const stored = await getDb()
@@ -86,7 +117,7 @@ describe("runMetaAdsRound", () => {
       .where(eq(adAccountDaily.adAccountId, account.id));
     expect(stored.map((day) => day.day).sort()).toEqual(["2026-12-07", "2026-12-08", "2026-12-09"]);
 
-    const alerts = await listAgentAlerts({ state: "open" });
+    const alerts = (await listAgentAlerts({ state: "open" })).filter((alert) => alert.clientId === client.id);
     expect(alerts).toHaveLength(1);
     // 3 × R$ 200 with 9 days elapsed: expected R$ 290,32, total R$ 600 → above pace.
     expect(alerts[0]).toMatchObject({ kind: "pace_above", severity: "warning" });
@@ -94,12 +125,12 @@ describe("runMetaAdsRound", () => {
   });
 
   it("runs end to end against the fake client", async () => {
-    await newAccount("300000000000002", { monthlyBudgetCents: 100 });
+    const { client } = await newAccount("300000000000002", { monthlyBudgetCents: 100 });
     const result = await runMetaAdsRound(new FakeAdsClient(), new Date("2026-12-10T12:00:00-03:00"));
     expect(result.status).toBe("ran");
     if (result.status !== "ran") return;
     expect(result.run.status).toBe("ok");
-    const alerts = await listAgentAlerts({ state: "open" });
+    const alerts = (await listAgentAlerts({ state: "open" })).filter((alert) => alert.clientId === client.id);
     expect(alerts.map((alert) => alert.kind)).toContain("overspend_month");
   });
 
@@ -119,7 +150,6 @@ describe("runMetaAdsRound", () => {
     );
     expect(result.status).toBe("ran");
     if (result.status !== "ran") return;
-    expect(result.run).toMatchObject({ status: "failed", accountsRead: 0 });
     expect((await findLiveAlert(`${account.id}:overspend_month:2026-12`))?.state).toBe("open");
     const failure = await findLiveAlert(`${account.id}:collection_failed:2026-12`);
     expect(failure).toMatchObject({ kind: "collection_failed", severity: "warning", state: "open" });
@@ -133,6 +163,14 @@ describe("runMetaAdsRound", () => {
     expect(await findLiveAlert(`${account.id}:collection_failed:2026-12`)).toBeNull();
   });
 
+  it("fails the round when no account can be read", async () => {
+    await newAccount("300000000000012", { monthlyBudgetCents: 100 });
+    const result = await runMetaAdsRound(stubClient({ failAll: true }), new Date("2026-12-10T12:00:00-03:00"));
+    expect(result.status).toBe("ran");
+    if (result.status !== "ran") return;
+    expect(result.run).toMatchObject({ status: "failed", accountsRead: 0, error: "Nenhuma conta pôde ser lida." });
+  });
+
   it("lets a second round in only after the first releases the lock", async () => {
     await newAccount("300000000000004");
     const { pool } = getDb();
@@ -141,7 +179,7 @@ describe("runMetaAdsRound", () => {
       await holder.query("select pg_advisory_lock(hashtext($1))", ["inout:agent:meta_ads:run"]);
       const blocked = await runMetaAdsRound(stubClient({}), new Date("2026-12-10T12:00:00-03:00"));
       expect(blocked).toEqual({ status: "locked" });
-      expect(await runs()).toEqual([]);
+      expect(await testRuns()).toEqual([]);
     } finally {
       await holder.query("select pg_advisory_unlock(hashtext($1))", ["inout:agent:meta_ads:run"]);
       holder.release();
@@ -153,12 +191,12 @@ describe("runMetaAdsRound", () => {
 
 describe("anti-noise", () => {
   it("notifies once and leaves the row untouched while nothing changes", async () => {
-    const { account } = await newAccount("300000000000005", { monthlyBudgetCents: 100 });
+    const { client: owner, account } = await newAccount("300000000000005", { monthlyBudgetCents: 100 });
     const client = stubClient({ rows: { "300000000000005": [row("2026-12-09", 50000)] } });
     await runMetaAdsRound(client, new Date("2026-12-10T12:00:00-03:00"));
     await runMetaAdsRound(client, new Date("2026-12-10T13:00:00-03:00"));
 
-    const alerts = await listAgentAlerts({ state: "open" });
+    const alerts = (await listAgentAlerts({ state: "open" })).filter((alert) => alert.clientId === owner.id);
     expect(alerts).toHaveLength(1);
     expect(alerts[0].lastNotifiedAt).toEqual(new Date("2026-12-10T12:00:00-03:00"));
     expect(alerts[0].metrics).toMatchObject({ monthTotalCents: 50000 });
@@ -166,7 +204,7 @@ describe("anti-noise", () => {
   });
 
   it("notifies again when the reading worsens", async () => {
-    const { account } = await newAccount("300000000000006", { monthlyBudgetCents: 100 });
+    const { client, account } = await newAccount("300000000000006", { monthlyBudgetCents: 100 });
     await runMetaAdsRound(
       stubClient({ rows: { "300000000000006": [row("2026-12-09", 50000)] } }),
       new Date("2026-12-10T12:00:00-03:00"),
@@ -176,7 +214,7 @@ describe("anti-noise", () => {
       new Date("2026-12-10T13:00:00-03:00"),
     );
 
-    const alerts = await listAgentAlerts({ state: "open" });
+    const alerts = (await listAgentAlerts({ state: "open" })).filter((alert) => alert.clientId === client.id);
     expect(alerts).toHaveLength(1);
     expect(alerts[0].lastNotifiedAt).toEqual(new Date("2026-12-10T13:00:00-03:00"));
     expect(alerts[0].metrics).toMatchObject({ monthTotalCents: 140000 });
@@ -263,9 +301,9 @@ describe("missing token", () => {
     await recordMisconfiguredRun(new Date("2026-12-10T12:00:00-03:00"));
     await recordMisconfiguredRun(new Date("2026-12-10T13:00:00-03:00"));
 
-    const failures = await runs();
+    const failures = await testRuns();
     expect(failures).toEqual([{ status: "failed" }, { status: "failed" }]);
-    const alerts = await listAgentAlerts({ state: "open" });
+    const alerts = (await listAgentAlerts({ state: "open" })).filter((alert) => alert.clientId === null);
     expect(alerts).toHaveLength(1);
     expect(alerts[0]).toMatchObject({
       kind: "collection_failed",
@@ -281,6 +319,27 @@ describe("missing token", () => {
       new Date("2026-12-10T14:00:00-03:00"),
     );
     expect(await findLiveAlert("config:collection_failed")).toBeNull();
+  });
+
+  it("refuses a corrective task for alerts without a client", async () => {
+    await applyDraft(
+      {
+        kind: "run_missed",
+        severity: "warning",
+        title: "A rotina do agente não rodou",
+        detail: "Detalhe.",
+        metrics: {},
+        dataAsOf: null,
+        dedupeKey: "run_missed",
+      },
+      { agent: "meta_ads", clientId: null, adAccountId: null },
+      new Date("2026-12-10T12:00:00-03:00"),
+    );
+    const missed = await findLiveAlert("run_missed");
+    const owner = await fx.createUser();
+    const failure = await createCorrectiveTask(missed!.id, owner.id).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(DataError);
+    expect((failure as DataError).message).toContain("não pertence a um cliente");
   });
 });
 
@@ -308,7 +367,7 @@ describe("watchdog", () => {
       .insert(agentRuns)
       .values({ agent: "meta_ads", status: "running", startedAt: new Date(now.getTime() - 31 * 60_000) })
       .returning();
-    expect(await markStuckRuns(now)).toBe(1);
+    expect(await markStuckRuns(now)).toBeGreaterThanOrEqual(1);
     const [marked] = await getDb().db.select().from(agentRuns).where(eq(agentRuns.id, stuck[0].id));
     expect(marked).toMatchObject({ status: "failed" });
     expect(marked.error).toContain("30 minutos");

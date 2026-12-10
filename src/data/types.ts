@@ -1,13 +1,5 @@
-import type {
-  adAccountBalance,
-  adAccountDaily,
-  adAccounts,
-  agentAlerts,
-  agentRuns,
-  clients,
-  subtasks,
-  tasks,
-} from "@/db/schema";
+// One line on purpose: the enum-sharing test rejects any other line mentioning @/db/.
+import type { adAccountBalance, adAccountDaily, adAccounts, agentAlerts, agentRuns, clients, subtasks, tasks } from "@/db/schema";
 import {
   AD_PLATFORMS,
   AGENT_ALERT_KINDS,

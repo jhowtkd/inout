@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { inArray, like } from "drizzle-orm";
+import { eq, inArray, like, max } from "drizzle-orm";
 import { vi } from "vitest";
 import { randomToken } from "@/auth/crypto";
 import { createSession, hashSessionToken } from "@/auth/session";
 import { getDb } from "@/db/client";
-import { clients, sessions, tasks, users } from "@/db/schema";
+import { activityTypes, clients, sessions, taskEvents, tasks, users } from "@/db/schema";
+import { isDataError, listActivityTypes, reorderActivityTypes } from "@/data";
+import type { TaskPriority, TaskStatus } from "@/data";
 
 /** Obviously fake sign-in configuration for tests; never real credentials or a real domain. */
 export const TEST_AUTH_ENV = {
@@ -16,6 +18,77 @@ export const TEST_AUTH_ENV = {
 
 export function stubTestAuthEnv() {
   for (const [name, value] of Object.entries(TEST_AUTH_ENV)) vi.stubEnv(name, value);
+}
+
+export interface InsertTaskRowValues {
+  clientId: string;
+  title: string;
+  description?: string | null;
+  status?: TaskStatus;
+  priority?: TaskPriority;
+  activityTypeId?: string | null;
+  workstreamId?: string | null;
+  parentId?: string | null;
+  dueAt?: Date | string | null;
+  /** Appended at the end of the status group when omitted. */
+  position?: number;
+}
+
+/**
+ * Inserts a task row directly, like the seed and the migration do, with its created event. For setups
+ * that need a status other than not_started: the common creation always stores not_started. Sequential
+ * setups only (the end-of-group position is read without a lock). Children inherit nothing here: pass
+ * their client (and front) explicitly, as the migration does.
+ */
+export async function insertTaskRow(values: InsertTaskRowValues) {
+  const { db } = getDb();
+  const status = values.status ?? "not_started";
+  let position = values.position;
+  if (position === undefined) {
+    const [row] = await db.select({ value: max(tasks.position) }).from(tasks).where(eq(tasks.status, status));
+    position = (row?.value ?? -1) + 1;
+  }
+  const [inserted] = await db
+    .insert(tasks)
+    .values({
+      clientId: values.clientId,
+      title: values.title,
+      description: values.description ?? null,
+      status,
+      priority: values.priority ?? "normal",
+      activityTypeId: values.activityTypeId ?? null,
+      workstreamId: values.workstreamId ?? null,
+      parentId: values.parentId ?? null,
+      dueAt:
+        values.dueAt === undefined || values.dueAt === null
+          ? null
+          : values.dueAt instanceof Date
+            ? values.dueAt
+            : new Date(values.dueAt),
+      position,
+    })
+    .returning();
+  await db
+    .insert(taskEvents)
+    .values({ taskId: inserted.id, actorType: "system", actorLabel: "test", kind: "created" });
+  return inserted;
+}
+
+/** Puts the catalogue back in a previous relative order, retrying while parallel suites change it. */
+export async function restoreCatalogueOrder(before: string[]): Promise<void> {
+  const rank = new Map(before.map((id, index) => [id, index]));
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const current = (await listActivityTypes()).map((type) => type.id);
+    // Stable sort: known ids return to their slots, newcomers keep their relative tail
+    const target = [...current].sort((a, b) => (rank.get(a) ?? 1_000_000) - (rank.get(b) ?? 1_000_000));
+    try {
+      await reorderActivityTypes(target);
+      return;
+    } catch (error) {
+      if (!isDataError(error)) throw error;
+    }
+  }
+  throw new Error("catalogue restore never saw a quiet catalogue");
 }
 
 /**
@@ -60,12 +133,38 @@ export function createFixtures() {
       return token;
     },
 
-    /** Tasks first (tasks.client_id is RESTRICT), subtasks go with them in cascade, then clients and users. */
+    /**
+     * Reverses the whole catalogue order and asserts the reversal, retrying while parallel suites create or
+     * archive types mid-flight (reorder rightly rejects a stale list). Restores the previous relative order
+     * afterwards, newcomers appended, so no suite depends on the global order it found.
+     */
+    async reverseCatalogueOrder(): Promise<void> {
+      for (let attempt = 0; attempt < 20; attempt += 1) {
+        const before = (await listActivityTypes()).map((type) => type.id);
+        try {
+          const reversed = [...before].reverse();
+          const reordered = await reorderActivityTypes(reversed);
+          if (reordered.map((type) => type.id).join() !== reversed.join()) {
+            throw new Error("catalogue reversal did not stick");
+          }
+          await restoreCatalogueOrder(before);
+          return;
+        } catch (error) {
+          if (!isDataError(error)) throw error;
+        }
+      }
+      throw new Error("catalogue reversal never saw a quiet catalogue");
+    },
+
+    /** Tasks first (tasks.client_id is RESTRICT), children and events go with them in cascade,
+     * then clients, catalogue types and users. */
     async cleanup() {
       const { db } = getDb();
       const ownClients = db.select({ id: clients.id }).from(clients).where(like(clients.slug, `${run}-%`));
       await db.delete(tasks).where(inArray(tasks.clientId, ownClients));
       await db.delete(clients).where(like(clients.slug, `${run}-%`));
+      // Workstreams follow their clients (ON DELETE CASCADE); types are removed by their run-prefixed name
+      await db.delete(activityTypes).where(like(activityTypes.name, `${run}%`));
       // Sessions follow their users (ON DELETE CASCADE)
       await db.delete(users).where(like(users.email, `${run}-%`));
     },

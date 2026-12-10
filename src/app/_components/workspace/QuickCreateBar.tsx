@@ -8,7 +8,7 @@ import { Selector } from "@astryxdesign/core/Selector";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { useToast } from "@astryxdesign/core/Toast";
 import { createTaskAction } from "@/app/actions";
-import type { ClientSummary, TaskPriority } from "@/data/types";
+import type { ClientSummary, TaskPriority, Workstream } from "@/data/types";
 import { PRIORITY_OPTIONS, isTaskPriority } from "./labels";
 import { errorStatus, withoutError } from "./fieldErrors";
 import {
@@ -20,18 +20,21 @@ import {
 import { useActionFeedback } from "./useActionFeedback";
 
 /**
- * One-line task creation (prototype): title, client (only when no client is selected), priority, "Adicionar".
- * Enter in the title also creates. The destination is decided only by the reducer in quickCreateClient.ts.
+ * One-line task creation (prototype): title, client (only when no client is selected), front (optional, of
+ * the destination client), priority, "Adicionar". Enter in the title also creates. The destination is decided
+ * only by the reducer in quickCreateClient.ts.
  */
 export function QuickCreateBar({
   clients,
   selectedClient,
   pageClientSlug,
+  workstreams,
 }: {
   clients: ClientSummary[];
   selectedClient: ClientSummary | null;
   /** The client slug from the address, even when that client is no longer listed. */
   pageClientSlug: string | null;
+  workstreams: Workstream[];
 }) {
   const runAction = useActionFeedback();
   const showToast = useToast();
@@ -44,6 +47,7 @@ export function QuickCreateBar({
     }),
   );
   const [priority, setPriority] = useState<TaskPriority>("normal");
+  const [workstreamId, setWorkstreamId] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [isSaving, setIsSaving] = useState(false);
 
@@ -64,6 +68,13 @@ export function QuickCreateBar({
   const showClientSelector =
     clientId === null || syncedDestination.pageClientId === null || clientId !== syncedDestination.pageClientId;
 
+  // The front belongs to the destination client: a destination change that strands it clears it
+  const front = workstreamId ? (workstreams.find((candidate) => candidate.id === workstreamId) ?? null) : null;
+  if (front && front.clientId !== clientId) {
+    setWorkstreamId(null);
+  }
+  const destinationFronts = clientId ? workstreams.filter((candidate) => candidate.clientId === clientId) : [];
+
   const create = async () => {
     if (isSaving) return;
     if (!clientId) {
@@ -71,9 +82,17 @@ export function QuickCreateBar({
       return;
     }
     setIsSaving(true);
-    const result = await runAction(createTaskAction({ clientId, title, priority }), {
-      hasInlineFieldErrors: true,
-    });
+    // Resolved here (not from the render above): the destination may have moved since that render
+    const current = workstreamId ? (workstreams.find((candidate) => candidate.id === workstreamId) ?? null) : null;
+    const result = await runAction(
+      createTaskAction({
+        clientId,
+        title,
+        priority,
+        ...(current && current.clientId === clientId ? { workstreamId: current.id } : {}),
+      }),
+      { hasInlineFieldErrors: true },
+    );
     setIsSaving(false);
     if (result.ok) {
       setDestination((state) => quickCreateReducer(state, { type: "submitSucceeded" }));
@@ -121,6 +140,23 @@ export function QuickCreateBar({
             }}
             width={170}
             status={errorStatus(fieldErrors.clientId)}
+          />
+        ) : null}
+        {destinationFronts.length > 0 ? (
+          <Selector
+            label="Frente"
+            isLabelHidden
+            size="md"
+            placeholder="Frente"
+            hasClear
+            options={destinationFronts.map((candidate) => ({ value: candidate.id, label: candidate.name }))}
+            value={front?.id ?? null}
+            onChange={(value) => {
+              setWorkstreamId(value);
+              setFieldErrors((errors) => withoutError(errors, "workstreamId"));
+            }}
+            width={170}
+            status={errorStatus(fieldErrors.workstreamId)}
           />
         ) : null}
         <Selector

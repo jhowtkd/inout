@@ -22,6 +22,13 @@
       "when": 1796759460048,
       "tag": "0002_sessoes_e_identidade_google",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796922915620,
+      "tag": "0003_nucleo_fluxo",
+      "breakpoints": true
     }
   ]
 }

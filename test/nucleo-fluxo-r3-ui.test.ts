@@ -1,0 +1,379 @@
+// @vitest-environment happy-dom
+// Round-3 reproductions of review-nucleo-fluxo-r2 (interface): each test fails on the round-2 code
+// and passes once the finding is fixed. The two controls pass before and after.
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+
+const listTaskEventsAction = vi.fn(
+  async (
+    ..._call: [taskId: string, cursor?: string, limit?: number]
+  ): Promise<{ ok: true; data: import("@/data/types").TaskEventWithAuthor[] }> => {
+    void _call;
+    return { ok: true, data: [] };
+  },
+);
+const updateTaskAction = vi.fn(
+  async (..._call: [taskId: string, changes: unknown]): Promise<{ ok: true; data: Record<string, never> }> => {
+    void _call;
+    return { ok: true, data: {} };
+  },
+);
+
+vi.mock("@/app/actions", () => ({
+  updateTaskAction: (...args: [string, unknown]) => updateTaskAction(...args),
+  deleteTaskAction: async () => ({ ok: true, data: null }),
+  createTaskAction: async () => ({ ok: true, data: {} }),
+  setTaskStatusAction: async () => ({ ok: true, data: {} }),
+  listTaskEventsAction: (...args: [string, string?, number?]) => listTaskEventsAction(...args),
+}));
+
+import { TASK_ACTIVITY_PAGE_SIZE, TaskEditor, TaskEditorFields } from "@/app/_components/workspace/TaskEditor";
+import { TaskItem } from "@/app/_components/workspace/TaskItem";
+import { clearAllEditorDrafts } from "@/app/_components/workspace/taskEditorState";
+import type { ActivityType, TaskWithDetails } from "@/data/types";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+beforeEach(() => {
+  listTaskEventsAction.mockClear();
+  updateTaskAction.mockClear();
+  clearAllEditorDrafts();
+});
+
+function activityType(override: Partial<ActivityType> = {}): ActivityType {
+  return {
+    id: "type-id",
+    name: "Design",
+    area: "creative",
+    skipsInternalReview: false,
+    isUmbrella: false,
+    position: 0,
+    archivedAt: null,
+    createdAt: new Date("2027-01-10T12:00:00.000Z"),
+    updatedAt: new Date("2027-01-10T12:00:00.000Z"),
+    ...override,
+  };
+}
+
+let taskSequence = 0;
+function task(override: Partial<TaskWithDetails> = {}): TaskWithDetails {
+  taskSequence += 1;
+  return {
+    id: `task-id-${taskSequence}`,
+    number: 100 + taskSequence,
+    code: `IN-${100 + taskSequence}`,
+    clientId: "client-id",
+    assigneeId: null,
+    parentId: null,
+    activityTypeId: null,
+    workstreamId: null,
+    title: "Tarefa",
+    description: null,
+    status: "todo",
+    priority: "normal",
+    source: "manual",
+    dueAt: null,
+    copyUrl: null,
+    kvUrl: null,
+    creativeUrl: null,
+    landingPageUrl: null,
+    position: 0,
+    createdAt: new Date("2027-01-10T12:00:00.000Z"),
+    updatedAt: new Date("2027-01-10T12:00:00.000Z"),
+    client: { id: "client-id", name: "Loja Vento Sul", slug: "loja-vento-sul", healthStatus: "ok" },
+    activityType: null,
+    workstream: null,
+    children: [],
+    derivedStatus: null,
+    events: [],
+    ...override,
+  };
+}
+
+async function mounted(element: React.ReactElement): Promise<{
+  container: HTMLElement;
+  root: Root;
+  cleanup: () => Promise<void>;
+}> {
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root: Root = createRoot(container);
+  await act(async () => {
+    root.render(element);
+  });
+  return {
+    container,
+    root,
+    cleanup: async () => {
+      await act(async () => root.unmount());
+      container.remove();
+    },
+  };
+}
+
+async function typeInto(input: HTMLInputElement, value: string): Promise<void> {
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set;
+  await act(async () => {
+    if (setter) setter.call(input, value);
+    else input.value = value;
+    input.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+}
+
+async function click(element: HTMLElement): Promise<void> {
+  await act(async () => {
+    element.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+  });
+  await act(async () => {});
+}
+
+function editorElement(current: TaskWithDetails, types: ActivityType[] = []) {
+  return createElement(TaskEditor, {
+    task: current,
+    activityTypes: types,
+    workstreams: [],
+    clients: [],
+    depth: 0,
+    onClose: () => {},
+  });
+}
+
+function saveButton(container: HTMLElement): HTMLElement {
+  const found = [...container.querySelectorAll("button")].find((button) => button.textContent === "Salvar");
+  if (!found) throw new Error("save button not found");
+  return found;
+}
+
+function fieldOf(container: HTMLElement, label: string): Element {
+  for (const box of container.querySelectorAll('[role="combobox"]')) {
+    const field = box.closest(".astryx-field");
+    if (field?.querySelector("label")?.textContent === label) return field;
+  }
+  throw new Error(`selector ${label} not found`);
+}
+
+/** The option labels of a selector, read from its popup through its visible label. */
+function selectorOptions(container: HTMLElement, label: string): string[] {
+  return [...fieldOf(container, label).querySelectorAll('[role="option"]')].map(
+    (option) => option.textContent ?? "",
+  );
+}
+
+/** What a selector currently shows (its combobox button text). */
+function selectorText(container: HTMLElement, label: string): string {
+  const box = fieldOf(container, label).querySelector('[role="combobox"]');
+  return box?.textContent ?? "";
+}
+
+async function clickOption(container: HTMLElement, label: string, text: string): Promise<void> {
+  const option = [...fieldOf(container, label).querySelectorAll('[role="option"]')].find(
+    (candidate) => candidate.textContent === text,
+  );
+  if (!option) throw new Error(`option ${text} of ${label} not found`);
+  await click(option as HTMLElement);
+}
+
+async function clickClear(container: HTMLElement, label: string): Promise<void> {
+  const button = [...fieldOf(container, label).querySelectorAll("button")].find(
+    (candidate) => candidate.getAttribute("aria-label") === `Clear ${label}`,
+  );
+  if (!button) throw new Error(`clear button of ${label} not found`);
+  await click(button);
+}
+
+describe("r3 item 3: the activity reloads after a save", () => {
+  it("fetches the first page again when the task arrives with a new updatedAt", async () => {
+    const before = task({ id: "act-task", updatedAt: new Date("2027-01-10T12:00:00.000Z") });
+    const { container, root, cleanup } = await mounted(editorElement(before));
+    try {
+      await act(async () => {});
+      expect(listTaskEventsAction).toHaveBeenCalledTimes(1);
+      // The save echoes back: same id, newer updatedAt. The activity must show the change it recorded.
+      const after = task({
+        id: "act-task",
+        title: "Depois",
+        updatedAt: new Date("2027-01-10T12:05:00.000Z"),
+      });
+      await act(async () => {
+        root.render(editorElement(after));
+      });
+      await act(async () => {});
+      expect(listTaskEventsAction).toHaveBeenCalledTimes(2);
+      expect(listTaskEventsAction).toHaveBeenLastCalledWith("act-task", undefined, TASK_ACTIVITY_PAGE_SIZE);
+      void container;
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it("fetches the first page again right after its own successful save", async () => {
+    const { container, cleanup } = await mounted(editorElement(task({ id: "save-task", title: "Antes" })));
+    try {
+      await act(async () => {});
+      expect(listTaskEventsAction).toHaveBeenCalledTimes(1);
+      const titleInput = [...container.querySelectorAll("input")].find((input) => input.value === "Antes");
+      if (!titleInput) throw new Error("title input not found");
+      await typeInto(titleInput, "Depois");
+      await click(saveButton(container));
+      expect(updateTaskAction).toHaveBeenCalledTimes(1);
+      expect(listTaskEventsAction).toHaveBeenCalledTimes(2);
+      expect(listTaskEventsAction).toHaveBeenLastCalledWith("save-task", undefined, TASK_ACTIVITY_PAGE_SIZE);
+    } finally {
+      await cleanup();
+    }
+  });
+});
+
+describe("r3 item 4: clearing the type reverts an A fazer draft", () => {
+  it("does not offer A fazer for a briefing draft left at todo without a type", async () => {
+    const { container, cleanup } = await mounted(
+      createElement(TaskEditorFields, {
+        taskId: "task-id",
+        status: "todo",
+        savedStatus: "briefing",
+        priority: "normal",
+        dueDay: undefined,
+        title: "",
+        description: "",
+        activityTypeId: null,
+        workstreamId: null,
+        links: { copyUrl: "", kvUrl: "", creativeUrl: "", landingPageUrl: "" },
+        activityTypes: [activityType()],
+        workstreamOptions: [],
+        savedLinks: { copyUrl: null, kvUrl: null, creativeUrl: null, landingPageUrl: null },
+        fieldErrors: {},
+        isDisabled: false,
+        canAddChildren: true,
+        addChildPlaceholder: "Adicionar entrega...",
+        isWorkstreamLocked: false,
+        onStatusChange: () => {},
+        onPriorityChange: () => {},
+        onDueDayChange: () => {},
+        onActivityTypeChange: () => {},
+        onWorkstreamChange: () => {},
+        onTitleChange: () => {},
+        onDescriptionChange: () => {},
+        onLinkChange: () => {},
+        onSave: () => {},
+      }),
+    );
+    try {
+      expect(selectorOptions(container, "Status")).toEqual(["Briefing"]);
+      expect(selectorText(container, "Status")).toBe("Briefing");
+    } finally {
+      await cleanup();
+    }
+  });
+
+  function briefingWithType(): TaskWithDetails {
+    return task({
+      id: "briefing-task",
+      status: "briefing",
+      activityTypeId: "type-id",
+      activityType: {
+        id: "type-id",
+        name: "Design",
+        area: "creative",
+        skipsInternalReview: false,
+        isUmbrella: false,
+      },
+    });
+  }
+
+  it("reverts the form status to the saved one when the type is cleared after choosing A fazer", async () => {
+    const { container, cleanup } = await mounted(editorElement(briefingWithType(), [activityType()]));
+    try {
+      await clickOption(container, "Status", "A fazer");
+      expect(selectorText(container, "Status")).toBe("A fazer");
+      await clickClear(container, "Tipo de atividade");
+      expect(selectorOptions(container, "Status")).toEqual(["Briefing"]);
+      expect(selectorText(container, "Status")).toBe("Briefing");
+      // Saving now sends only the cleared type: no status the server would refuse.
+      await click(saveButton(container));
+      expect(updateTaskAction).toHaveBeenCalledTimes(1);
+      const changes = updateTaskAction.mock.calls[0]?.[1] as Record<string, unknown>;
+      expect(changes.activityTypeId).toBeNull();
+      expect(changes).not.toHaveProperty("status");
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it("control: keeps A fazer when the type stays chosen", async () => {
+    const { container, cleanup } = await mounted(editorElement(briefingWithType(), [activityType()]));
+    try {
+      await clickOption(container, "Status", "A fazer");
+      await click(saveButton(container));
+      const changes = updateTaskAction.mock.calls[0]?.[1] as Record<string, unknown>;
+      expect(changes.status).toBe("todo");
+    } finally {
+      await cleanup();
+    }
+  });
+});
+
+describe("r3 item 5: the row checkbox in briefing without a type", () => {
+  function itemElement(current: TaskWithDetails) {
+    return createElement(TaskItem, {
+      task: current,
+      clientChannel: null,
+      today: "2027-01-10",
+      isExpanded: false,
+      onToggleExpanded: () => {},
+      activityTypes: [],
+      workstreams: [],
+      clients: [],
+      depth: 0,
+    });
+  }
+
+  it("disables the checkbox in briefing without a type, like the editor hides A fazer", async () => {
+    const { container, cleanup } = await mounted(
+      itemElement(task({ id: "row-briefing", status: "briefing", activityTypeId: null })),
+    );
+    try {
+      const checkbox = container.querySelector('input[type="checkbox"]');
+      expect(checkbox?.getAttribute("aria-disabled")).toBe("true");
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it("control: leaves the checkbox free in briefing with a type", async () => {
+    const { container, cleanup } = await mounted(
+      itemElement(
+        task({
+          id: "row-typed",
+          status: "briefing",
+          activityTypeId: "type-id",
+          activityType: {
+            id: "type-id",
+            name: "Design",
+            area: "creative",
+            skipsInternalReview: false,
+            isUmbrella: false,
+          },
+        }),
+      ),
+    );
+    try {
+      const checkbox = container.querySelector('input[type="checkbox"]');
+      expect(checkbox?.getAttribute("aria-disabled")).not.toBe("true");
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it("control: leaves the checkbox free in todo without a type", async () => {
+    const { container, cleanup } = await mounted(
+      itemElement(task({ id: "row-todo", status: "todo", activityTypeId: null })),
+    );
+    try {
+      const checkbox = container.querySelector('input[type="checkbox"]');
+      expect(checkbox?.getAttribute("aria-disabled")).not.toBe("true");
+    } finally {
+      await cleanup();
+    }
+  });
+});

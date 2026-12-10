@@ -1,72 +1,250 @@
 "use client";
 
-import { useState, type ComponentProps } from "react";
+import { useEffect, useState, type ComponentProps } from "react";
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { Button } from "@astryxdesign/core/Button";
 import { DateInput } from "@astryxdesign/core/DateInput";
 import { Divider } from "@astryxdesign/core/Divider";
+import { Heading } from "@astryxdesign/core/Heading";
 import { HStack, VStack } from "@astryxdesign/core/Layout";
+import { Link } from "@astryxdesign/core/Link";
 import { Selector } from "@astryxdesign/core/Selector";
+import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
-import { deleteTaskAction, updateTaskAction } from "@/app/actions";
-import type { TaskPriority, TaskStatus, TaskWithDetails } from "@/data/types";
-import { dayKeyToDueAt, formatDay } from "./dates";
+import { deleteTaskAction, listTaskEventsAction, updateTaskAction } from "@/app/actions";
+import type {
+  ActivityType,
+  ClientSummary,
+  TaskEventWithAuthor,
+  TaskPriority,
+  TaskStatus,
+  TaskWithDetails,
+  Workstream,
+} from "@/data/types";
+import { dayKeyToDueAt, formatDay, formatDateTime } from "./dates";
 import { errorStatus, withoutError } from "./fieldErrors";
-import { PRIORITY_OPTIONS, STATUS_OPTIONS, isTaskPriority, isTaskStatus } from "./labels";
-import { buildTaskChanges, snapshotTask, type TaskEditorField } from "./taskEditorState";
-import { AddSubtaskInput } from "./SubtaskList";
+import {
+  LINK_FIELDS,
+  PRIORITY_OPTIONS,
+  STATUS_LABELS,
+  eventActorLabel,
+  eventDescription,
+  isTaskPriority,
+  isTaskStatus,
+  statusOptionsFor,
+  type LinkFieldKey,
+} from "./labels";
+import {
+  applyStoredDraft,
+  buildTaskChanges,
+  clearEditorDraft,
+  loadEditorDraft,
+  saveEditorDraft,
+  snapshotTask,
+  type TaskEditorField,
+} from "./taskEditorState";
+import { AddChildInput, ChildTaskList } from "./ChildTaskList";
 import { useActionFeedback } from "./useActionFeedback";
 
 // The day format DateInput works with (YYYY-MM-DD); toDayKey produces exactly that
 type IsoDay = NonNullable<ComponentProps<typeof DateInput>["value"]>;
 
+/** How many activity events the editor loads at once; older ones arrive page by page. */
+export const TASK_ACTIVITY_PAGE_SIZE = 5;
+
 /**
- * The editor fields on their own: status, priority, due date, title, description and the subtask line. The
- * disabled state arrives as a prop so tests can render both states and read every control.
+ * The "Atividade" section: who did what and when, newest first. The list carries no events, so this
+ * loads the task's own activity when the editor opens, again after a save (its own, or one echoed back
+ * with a newer updatedAt), and older pages on demand.
+ */
+export function TaskActivity({
+  taskId,
+  taskUpdatedAt,
+  refreshRevision = 0,
+}: {
+  taskId: string;
+  /** The update instant the editor last saw: a newer one reloads the first page. */
+  taskUpdatedAt?: Date;
+  /** Bumped by the editor after its own save, before the refreshed task arrives. */
+  refreshRevision?: number;
+}) {
+  const runAction = useActionFeedback();
+  const [events, setEvents] = useState<TaskEventWithAuthor[] | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  // Compare the instant, not the Date object: every list refresh hands down fresh row objects.
+  const updatedStamp = taskUpdatedAt instanceof Date ? taskUpdatedAt.getTime() : String(taskUpdatedAt ?? "");
+
+  useEffect(() => {
+    let cancelled = false;
+    void runAction(listTaskEventsAction(taskId, undefined, TASK_ACTIVITY_PAGE_SIZE)).then((result) => {
+      if (cancelled) return;
+      if (result.ok) {
+        setEvents(result.data);
+        setHasMore(result.data.length === TASK_ACTIVITY_PAGE_SIZE);
+      } else {
+        setEvents([]);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [taskId, updatedStamp, refreshRevision, runAction]);
+
+  if (events === null) {
+    return (
+      <Text type="supporting" color="secondary">
+        Carregando atividade...
+      </Text>
+    );
+  }
+  if (events.length === 0) {
+    return (
+      <Text type="supporting" color="secondary">
+        Nenhuma atividade registrada.
+      </Text>
+    );
+  }
+  const loadMore = async () => {
+    const last = events[events.length - 1];
+    if (!last || isLoadingMore) return;
+    setIsLoadingMore(true);
+    const result = await runAction(listTaskEventsAction(taskId, last.id, TASK_ACTIVITY_PAGE_SIZE));
+    setIsLoadingMore(false);
+    if (result.ok) {
+      setEvents((previous) => [...(previous ?? []), ...result.data]);
+      setHasMore(result.data.length === TASK_ACTIVITY_PAGE_SIZE);
+    }
+  };
+  return (
+    <VStack gap={2}>
+      {events.map((event) => (
+        <HStack key={event.id} gap={2} vAlign="center" wrap="wrap">
+          <Text weight="medium">{eventActorLabel(event)}</Text>
+          <Text type="supporting">{eventDescription(event)}</Text>
+          <Text type="supporting" color="secondary">
+            {formatDateTime(event.createdAt)}
+          </Text>
+        </HStack>
+      ))}
+      {hasMore ? (
+        <Button
+          size="sm"
+          variant="secondary"
+          label="Mostrar mais"
+          isLoading={isLoadingMore}
+          onClick={loadMore}
+        />
+      ) : null}
+    </VStack>
+  );
+}
+
+/**
+ * The status the selector shows and "Salvar" sends, computed in one place: Briefing offers A fazer only
+ * with a type (the server requires one), so a draft left at A fazer after the type was cleared — here, by
+ * another person's refresh, or in a restored draft — falls back to the saved status.
+ */
+function validEditorStatus(
+  status: TaskStatus,
+  savedStatus: TaskStatus,
+  activityTypeId: string | null,
+): TaskStatus {
+  return savedStatus === "briefing" && status === "todo" && activityTypeId === null ? savedStatus : status;
+}
+
+/**
+ * The editor fields on their own: status, priority, due date, type, front, title, description, links and the
+ * child line. The disabled state arrives as a prop so tests can render both states and read every control.
  */
 export function TaskEditorFields({
   taskId,
   status,
+  savedStatus,
   priority,
   dueDay,
   title,
   description,
+  activityTypeId,
+  workstreamId,
+  links,
+  activityTypes,
+  workstreamOptions,
+  savedLinks,
   fieldErrors,
   isDisabled,
+  canAddChildren,
+  addChildPlaceholder,
+  isWorkstreamLocked,
   onStatusChange,
   onPriorityChange,
   onDueDayChange,
+  onActivityTypeChange,
+  onWorkstreamChange,
   onTitleChange,
   onDescriptionChange,
+  onLinkChange,
   onSave,
 }: {
   taskId: string;
+  /** The draft status: what the selector shows. */
   status: TaskStatus;
+  /** The saved status: what the offered transitions start from (the server still sees this one). */
+  savedStatus: TaskStatus;
   priority: TaskPriority;
   dueDay: IsoDay | undefined;
   title: string;
   description: string;
+  activityTypeId: string | null;
+  workstreamId: string | null;
+  links: Record<LinkFieldKey, string>;
+  activityTypes: ActivityType[];
+  /** The front options, already grouped; the editor builds them from the clients and fronts. */
+  workstreamOptions: ComponentProps<typeof Selector>["options"];
+  /** The stored links: each opens in a new tab. */
+  savedLinks: Record<LinkFieldKey, string | null>;
   fieldErrors: Record<string, string>;
   isDisabled: boolean;
+  canAddChildren: boolean;
+  addChildPlaceholder: string;
+  /** A child inherits the front of its mother: the selector shows it but does not change it. */
+  isWorkstreamLocked: boolean;
   onStatusChange: (value: string) => void;
   onPriorityChange: (value: string) => void;
   onDueDayChange: (value: IsoDay | undefined) => void;
+  onActivityTypeChange: (value: string | null) => void;
+  onWorkstreamChange: (value: string | null) => void;
   onTitleChange: (value: string) => void;
   onDescriptionChange: (value: string) => void;
+  onLinkChange: (key: LinkFieldKey, value: string) => void;
   onSave: () => void;
 }) {
+  const selectedType = activityTypes.find((type) => type.id === activityTypeId) ?? null;
+  const isUmbrella = selectedType?.isUmbrella ?? false;
+  const offered = isUmbrella
+    ? [{ value: status, label: `Calculado das filhas` }]
+    : statusOptionsFor(savedStatus, selectedType?.skipsInternalReview ?? false, activityTypeId !== null);
+  const shownStatus = validEditorStatus(status, savedStatus, activityTypeId);
+  // The draft may sit outside the offered options (its saved status moved on while it was unsaved):
+  // keep it selectable instead of showing a blank selector.
+  const statusOptions =
+    offered.some((option) => option.value === shownStatus) || isUmbrella
+      ? offered
+      : [{ value: shownStatus, label: STATUS_LABELS[shownStatus] }, ...offered];
+
   return (
     <>
       <HStack gap={3} wrap="wrap" vAlign="center">
         <Selector
           label="Status"
           size="sm"
-          value={status}
-          options={STATUS_OPTIONS}
+          value={shownStatus}
+          options={statusOptions}
           onChange={onStatusChange}
-          width={150}
-          isDisabled={isDisabled}
+          width={190}
+          isDisabled={isDisabled || isUmbrella}
+          status={errorStatus(fieldErrors.status)}
         />
         <Selector
           label="Prioridade"
@@ -89,6 +267,38 @@ export function TaskEditorFields({
           status={errorStatus(fieldErrors.dueAt)}
         />
       </HStack>
+      <HStack gap={3} wrap="wrap" vAlign="center">
+        <Selector
+          label="Tipo de atividade"
+          size="sm"
+          value={activityTypeId}
+          hasClear
+          hasSearch
+          placeholder="Sem tipo"
+          options={activityTypes.map((type) => ({ value: type.id, label: type.name }))}
+          onChange={onActivityTypeChange}
+          width={220}
+          isDisabled={isDisabled}
+          status={errorStatus(fieldErrors.activityTypeId)}
+        />
+        <Selector
+          label="Frente"
+          size="sm"
+          value={workstreamId}
+          hasClear
+          placeholder="Sem frente"
+          options={workstreamOptions}
+          onChange={onWorkstreamChange}
+          width={200}
+          isDisabled={isDisabled || isWorkstreamLocked}
+          status={errorStatus(fieldErrors.workstreamId)}
+        />
+      </HStack>
+      {isUmbrella ? (
+        <Text type="supporting" color="secondary">
+          Tarefa guarda-chuva: o status dela é calculado das filhas e não pode ser mudado aqui.
+        </Text>
+      ) : null}
       <TextInput
         label="Título"
         size="sm"
@@ -109,30 +319,96 @@ export function TaskEditorFields({
         status={errorStatus(fieldErrors.description)}
         isDisabled={isDisabled}
       />
-      <AddSubtaskInput taskId={taskId} isDisabled={isDisabled} />
+      {LINK_FIELDS.map((field) => (
+        <HStack key={field.key} gap={2} vAlign="center" wrap="wrap">
+          <TextInput
+            label={field.label}
+            size="sm"
+            isOptional
+            placeholder="https://…"
+            value={links[field.key]}
+            onChange={(value) => onLinkChange(field.key, value)}
+            width={320}
+            status={errorStatus(fieldErrors[field.key])}
+            isDisabled={isDisabled}
+          />
+          {savedLinks[field.key] ? (
+            <Link href={savedLinks[field.key]!} isExternalLink>
+              Abrir
+            </Link>
+          ) : null}
+        </HStack>
+      ))}
+      {canAddChildren ? (
+        <AddChildInput parentId={taskId} placeholder={addChildPlaceholder} isDisabled={isDisabled} />
+      ) : null}
     </>
   );
 }
 
 /**
- * Inline editor opened by "Editar" on a task row. Status, priority, title, description and due date all save
- * with "Salvar" in a single update, so changing the status never drops a title draft typed in the same session.
+ * Inline editor opened by "Editar" on a task row. Every field saves with "Salvar" in a single update, so
+ * changing the status never drops a title draft typed in the same session.
  */
-export function TaskEditor({ task, onClose }: { task: TaskWithDetails; onClose: () => void }) {
+export function TaskEditor({
+  task,
+  activityTypes,
+  workstreams,
+  clients,
+  depth,
+  onClose,
+}: {
+  task: TaskWithDetails;
+  activityTypes: ActivityType[];
+  workstreams: Workstream[];
+  /** Every client, for the front groups of a top-level task. */
+  clients: ClientSummary[];
+  /** How deep this editor sits (0 for a top task): only levels 0 and 1 may gain children. */
+  depth: number;
+  onClose: () => void;
+}) {
   const runAction = useActionFeedback();
-  const [initial] = useState(() => snapshotTask(task));
-  const [title, setTitle] = useState(initial.title);
-  const [description, setDescription] = useState(initial.description);
-  const [dueDay, setDueDay] = useState<IsoDay | undefined>(initial.dueDay as IsoDay | undefined);
-  const [status, setStatus] = useState(initial.status);
-  const [priority, setPriority] = useState(initial.priority);
-  const [touched, setTouched] = useState<ReadonlySet<TaskEditorField>>(new Set());
+  // A remount (the task moved groups) restores the typed fields over the fresh server values; untouched
+  // fields always show what the server just sent. The baseline stays the fresh snapshot either way.
+  const [session] = useState(() => {
+    const fresh = snapshotTask(task);
+    const stored = loadEditorDraft(task.id);
+    return { fresh, restored: stored && stored.touched.size > 0 ? applyStoredDraft(fresh, stored) : null };
+  });
+  const start = session.restored?.values ?? session.fresh;
+  const [title, setTitle] = useState(start.title);
+  const [description, setDescription] = useState(start.description);
+  const [dueDay, setDueDay] = useState<IsoDay | undefined>(start.dueDay as IsoDay | undefined);
+  const [status, setStatus] = useState(start.status);
+  const [priority, setPriority] = useState(start.priority);
+  const [activityTypeId, setActivityTypeId] = useState(start.activityTypeId);
+  const [workstreamId, setWorkstreamId] = useState(start.workstreamId);
+  const [links, setLinks] = useState<Record<LinkFieldKey, string>>({
+    copyUrl: start.copyUrl,
+    kvUrl: start.kvUrl,
+    creativeUrl: start.creativeUrl,
+    landingPageUrl: start.landingPageUrl,
+  });
+  const [touched, setTouched] = useState<ReadonlySet<TaskEditorField>>(
+    session.restored?.touched ?? new Set(),
+  );
   // What "Salvar" compares against: the session start, then whatever the last save wrote
-  const [original, setOriginal] = useState(initial);
+  const [original, setOriginal] = useState(session.fresh);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [isSaving, setIsSaving] = useState(false);
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  // Bumped after each successful save, so the activity below reloads its first page at once
+  const [activityRevision, setActivityRevision] = useState(0);
+
+  // Every change lands in the draft store, so a remount (group move, server refresh) restores it.
+  useEffect(() => {
+    saveEditorDraft(
+      task.id,
+      { title, description, dueDay, status, priority, activityTypeId, workstreamId, ...links },
+      touched,
+    );
+  });
 
   // A server refresh (another person's edit, our own save echoing back) updates the fields this session
   // did not touch; touched fields keep what the person typed so their draft is never clobbered
@@ -145,13 +421,46 @@ export function TaskEditor({ task, onClose }: { task: TaskWithDetails; onClose: 
     if (!touched.has("dueAt")) setDueDay(fresh.dueDay as IsoDay | undefined);
     if (!touched.has("status")) setStatus(fresh.status);
     if (!touched.has("priority")) setPriority(fresh.priority);
+    if (!touched.has("activityType")) setActivityTypeId(fresh.activityTypeId);
+    if (!touched.has("workstream")) setWorkstreamId(fresh.workstreamId);
+    for (const field of LINK_FIELDS) {
+      if (!touched.has(field.key)) setLinks((previous) => ({ ...previous, [field.key]: fresh[field.key] }));
+    }
+    // The baseline follows the untouched fields: without this, clearing a link someone else just saved
+    // would compare against the empty session start and leave "Salvar" disabled.
+    setOriginal((previous) => ({
+      ...previous,
+      ...(touched.has("title") ? {} : { title: fresh.title }),
+      ...(touched.has("description") ? {} : { description: fresh.description }),
+      ...(touched.has("dueAt") ? {} : { dueDay: fresh.dueDay }),
+      ...(touched.has("status") ? {} : { status: fresh.status }),
+      ...(touched.has("priority") ? {} : { priority: fresh.priority }),
+      ...(touched.has("activityType") ? {} : { activityTypeId: fresh.activityTypeId }),
+      ...(touched.has("workstream") ? {} : { workstreamId: fresh.workstreamId }),
+      ...(touched.has("copyUrl") ? {} : { copyUrl: fresh.copyUrl }),
+      ...(touched.has("kvUrl") ? {} : { kvUrl: fresh.kvUrl }),
+      ...(touched.has("creativeUrl") ? {} : { creativeUrl: fresh.creativeUrl }),
+      ...(touched.has("landingPageUrl") ? {} : { landingPageUrl: fresh.landingPageUrl }),
+    }));
   }
 
   const touch = (field: TaskEditorField) => {
     setTouched((previous) => (previous.has(field) ? previous : new Set(previous).add(field)));
   };
 
-  const changes = buildTaskChanges(original, { title, description, dueDay, status, priority }, touched);
+  // The same valid status the selector shows: "Salvar" must not send an advance the fields fell back from.
+  const validStatus = validEditorStatus(status, original.status, activityTypeId);
+  const draft = {
+    title,
+    description,
+    dueDay,
+    status: validStatus,
+    priority,
+    activityTypeId,
+    workstreamId,
+    ...links,
+  };
+  const changes = buildTaskChanges(original, draft, touched);
   const hasChanges = Object.keys(changes).length > 0;
 
   const save = async () => {
@@ -167,9 +476,24 @@ export function TaskEditor({ task, onClose }: { task: TaskWithDetails; onClose: 
       return;
     }
     setFieldErrors({});
+    clearEditorDraft(task.id);
     // The draft is now the baseline: later server edits sync into every field again
-    setOriginal({ title: title.trim(), description: description.trim(), dueDay, status, priority });
+    setOriginal({
+      title: title.trim(),
+      description: description.trim(),
+      dueDay,
+      status: validStatus,
+      priority,
+      activityTypeId,
+      workstreamId,
+      copyUrl: links.copyUrl,
+      kvUrl: links.kvUrl,
+      creativeUrl: links.creativeUrl,
+      landingPageUrl: links.landingPageUrl,
+    });
     setTouched(new Set());
+    // The save just wrote events: show them in the activity without reopening the editor
+    setActivityRevision((revision) => revision + 1);
   };
 
   const remove = async () => {
@@ -177,21 +501,62 @@ export function TaskEditor({ task, onClose }: { task: TaskWithDetails; onClose: 
     const result = await runAction(deleteTaskAction(task.id), { success: `${task.code} excluída.` });
     setIsDeleting(false);
     setIsConfirmingDelete(false);
-    if (result.ok) onClose();
+    if (result.ok) {
+      clearEditorDraft(task.id);
+      onClose();
+    }
   };
+
+  // A top-level task may move to any active front (the server moves the client with it); a child shows
+  // only its own front, locked.
+  const activeFronts = workstreams.filter((front) => !front.archivedAt);
+  const workstreamOptions: ComponentProps<typeof Selector>["options"] =
+    task.parentId !== null
+      ? activeFronts
+          .filter((front) => front.id === workstreamId)
+          .map((front) => ({ value: front.id, label: front.name }))
+      : clients.flatMap((entry) => {
+          const fronts = activeFronts
+            .filter((front) => front.clientId === entry.id)
+            .map((front) => ({ value: front.id, label: front.name }));
+          return fronts.length === 0
+            ? []
+            : [{ type: "section" as const, title: entry.name, options: fronts }];
+        });
+
+  // A new key at every reload (own save, or a refreshed updatedAt) remounts the activity: the old page
+  // and a "Mostrar mais" still in flight from it are discarded instead of appending after the new page.
+  const activityKey = `${task.id}-${activityRevision}-${
+    task.updatedAt instanceof Date ? task.updatedAt.getTime() : String(task.updatedAt ?? "")
+  }`;
 
   return (
     <VStack gap={3} paddingBlockStart={3}>
       <Divider />
       <TaskEditorFields
         taskId={task.id}
-        status={status}
+        status={validStatus}
+        savedStatus={original.status}
         priority={priority}
         dueDay={dueDay}
         title={title}
         description={description}
+        activityTypeId={activityTypeId}
+        workstreamId={workstreamId}
+        links={links}
+        activityTypes={activityTypes}
+        workstreamOptions={workstreamOptions}
+        savedLinks={{
+          copyUrl: task.copyUrl,
+          kvUrl: task.kvUrl,
+          creativeUrl: task.creativeUrl,
+          landingPageUrl: task.landingPageUrl,
+        }}
         fieldErrors={fieldErrors}
         isDisabled={isSaving}
+        canAddChildren={depth < 2}
+        addChildPlaceholder={depth === 0 ? "Adicionar entrega..." : "Adicionar etapa..."}
+        isWorkstreamLocked={task.parentId !== null}
         onStatusChange={(value) => {
           if (isTaskStatus(value)) {
             setStatus(value);
@@ -209,6 +574,25 @@ export function TaskEditor({ task, onClose }: { task: TaskWithDetails; onClose: 
           touch("dueAt");
           setFieldErrors((errors) => withoutError(errors, "dueAt"));
         }}
+        onActivityTypeChange={(value) => {
+          setActivityTypeId(value);
+          touch("activityType");
+          setFieldErrors((errors) => withoutError(errors, "activityTypeId"));
+          // The new type may withdraw the chosen next step (clearing it withdraws Briefing -> A fazer,
+          // an umbrella withdraws every step): revert the form status to the saved one, which always saves.
+          const nextType = activityTypes.find((type) => type.id === value) ?? null;
+          const stillOffered =
+            !nextType?.isUmbrella &&
+            statusOptionsFor(original.status, nextType?.skipsInternalReview ?? false, value !== null).some(
+              (option) => option.value === status,
+            );
+          if (!stillOffered && status !== original.status) setStatus(original.status);
+        }}
+        onWorkstreamChange={(value) => {
+          setWorkstreamId(value);
+          touch("workstream");
+          setFieldErrors((errors) => withoutError(errors, "workstreamId"));
+        }}
         onTitleChange={(value) => {
           setTitle(value);
           touch("title");
@@ -219,8 +603,28 @@ export function TaskEditor({ task, onClose }: { task: TaskWithDetails; onClose: 
           touch("description");
           setFieldErrors((errors) => withoutError(errors, "description"));
         }}
+        onLinkChange={(key, value) => {
+          setLinks((previous) => ({ ...previous, [key]: value }));
+          touch(key);
+          setFieldErrors((errors) => withoutError(errors, key));
+        }}
         onSave={save}
       />
+      {task.children.length > 0 ? (
+        <ChildTaskList
+          childTasks={task.children}
+          editor={(child, onCloseChild) => (
+            <TaskEditor
+              task={child}
+              activityTypes={activityTypes}
+              workstreams={workstreams}
+              clients={clients}
+              depth={depth + 1}
+              onClose={onCloseChild}
+            />
+          )}
+        />
+      ) : null}
       <HStack gap={2} hAlign="between" vAlign="center" wrap="wrap">
         <Button size="sm" variant="destructive" label="Excluir tarefa" onClick={() => setIsConfirmingDelete(true)} />
         <Button
@@ -232,11 +636,21 @@ export function TaskEditor({ task, onClose }: { task: TaskWithDetails; onClose: 
           onClick={save}
         />
       </HStack>
+      <Divider />
+      <VStack gap={2}>
+        <Heading level={4}>Atividade</Heading>
+        <TaskActivity
+          key={activityKey}
+          taskId={task.id}
+          taskUpdatedAt={task.updatedAt}
+          refreshRevision={activityRevision}
+        />
+      </VStack>
       <AlertDialog
         isOpen={isConfirmingDelete}
         onOpenChange={(isOpen) => !isOpen && setIsConfirmingDelete(false)}
         title={`Excluir ${task.code}?`}
-        description="A tarefa e as subtarefas dela são apagadas de vez."
+        description="A tarefa e as filhas dela são apagadas de vez."
         actionLabel="Excluir"
         cancelLabel="Cancelar"
         isActionLoading={isDeleting}

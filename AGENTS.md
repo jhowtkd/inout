@@ -72,6 +72,28 @@ Na imagem de produção (sem tsx nem fonte), o CLI vai empacotado junto com a mi
 docker compose run --rm migrate node dist/auth/revoke-cli.js <google_sub_ou_email>
 ```
 
+## Papéis de usuário
+
+Toda conta tem um papel (`users.role`): `admin`, `manager` ou `member` (padrão). Por enquanto só o `admin` abre portas: configurar tipos de atividade e gerenciar frentes. A verificação é no servidor, em cada Server Action (`requireAdmin` em `src/app/actions.ts`); a interface só esconde os atalhos.
+
+Para dar ou tirar o papel de alguém:
+
+```bash
+pnpm user:role <email> <admin|manager|member>
+```
+
+O e-mail ignora maiúsculas e minúsculas. Um endereço reaproveitado pelo Google Workspace pode pertencer a mais de uma conta: nesse caso o comando não altera nenhuma e lista as contas (só `id` e `google_sub`) para o operador escolher uma com `--sub`:
+
+```bash
+pnpm user:role <email> <admin|manager|member> --sub <google_sub>
+```
+
+Em produção, dentro do contêiner pelo serviço `migrate`:
+
+```bash
+docker compose run --rm migrate node dist/auth/role-cli.js <email> <admin|manager|member> [--sub <google_sub>]
+```
+
 ## Banco e migrações
 
 - A conexão vem de `PGHOST`, `PGUSER`, `PGPASSWORD` e `PGDATABASE`, lidas pelo `pg`; a senha não passa por URL.
@@ -81,6 +103,10 @@ docker compose run --rm migrate node dist/auth/revoke-cli.js <google_sub_ou_emai
 - `pnpm db:seed` cria clientes e tarefas fictícios (slug `demo-*`) para desenvolver. Só para desenvolvimento: recusa rodar com `NODE_ENV=production`, e rodar de novo não duplica nada (cliente com o mesmo slug é mantido como está).
 - A web e a camada de dados usam um único pool por processo (`getDb()` em `src/db/client.ts`); `createDb()` abre um pool próprio, que quem chamou fecha (migração, worker, scripts).
 - Migração é aditiva e compatível com a versão que está no ar: primeiro adiciona, depois migra, por último remove.
+
+### Migrações que exigem parada
+
+A `drizzle/0003_nucleo_fluxo.sql` é a exceção: ela quebra a versão anterior (remove `subtasks` e troca os status), então o deploy é com parada — parar a web e o worker, migrar, subir a versão nova. A migração trava as tabelas antigas (`LOCK TABLE ... IN ACCESS EXCLUSIVE MODE`) antes de copiar o checklist, na mesma transação, para nenhuma edição confirmada se perder na cópia; voltar só a imagem da web não recupera o serviço (o banco já não tem `subtasks`).
 
 ## Dependências
 

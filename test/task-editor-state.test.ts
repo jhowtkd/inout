@@ -12,6 +12,12 @@ const ORIGINAL: TaskEditorValues = {
   dueDay: "2027-01-15",
   status: "todo",
   priority: "normal",
+  activityTypeId: null,
+  workstreamId: null,
+  copyUrl: "",
+  kvUrl: "",
+  creativeUrl: "",
+  landingPageUrl: "",
 };
 
 function touched(...fields: TaskEditorField[]): ReadonlySet<TaskEditorField> {
@@ -31,14 +37,14 @@ describe("buildTaskChanges", () => {
   });
 
   it("saves a typed title together with a changed status in one update", () => {
-    // The reported draft loss: a new title plus "Em revisão" reach "Salvar" as a single update, so the status
+    // The reported draft loss: a new title plus "Fazendo" reach "Salvar" as a single update, so the status
     // change never reopens the editor with the old title
     const changes = buildTaskChanges(
       ORIGINAL,
-      { ...ORIGINAL, title: "Título novo", status: "review" },
+      { ...ORIGINAL, title: "Título novo", status: "in_progress" },
       touched("title", "status"),
     );
-    expect(changes).toEqual({ title: "Título novo", status: "review" });
+    expect(changes).toEqual({ title: "Título novo", status: "in_progress" });
   });
 
   it("sends priority only when touched and changed", () => {
@@ -47,6 +53,36 @@ describe("buildTaskChanges", () => {
     ).toEqual({ priority: "urgent" });
     expect(buildTaskChanges(ORIGINAL, { ...ORIGINAL, priority: "urgent" }, touched())).toEqual({});
     expect(buildTaskChanges(ORIGINAL, { ...ORIGINAL }, touched("status", "priority"))).toEqual({});
+  });
+
+  it("sends the type, the front and the links only when touched and changed", () => {
+    const draft: TaskEditorValues = {
+      ...ORIGINAL,
+      activityTypeId: "type-id",
+      workstreamId: "front-id",
+      copyUrl: "https://exemplo.test/copy",
+      kvUrl: "  ",
+    };
+    expect(buildTaskChanges(ORIGINAL, draft, touched("activityType", "workstream", "copyUrl", "kvUrl"))).toEqual({
+      activityTypeId: "type-id",
+      workstreamId: "front-id",
+      copyUrl: "https://exemplo.test/copy",
+    });
+    // Untouched selections are never sent, even when they differ
+    expect(buildTaskChanges(ORIGINAL, draft, touched())).toEqual({});
+  });
+
+  it("clears the type, the front and a link with null", () => {
+    const filled: TaskEditorValues = {
+      ...ORIGINAL,
+      activityTypeId: "type-id",
+      workstreamId: "front-id",
+      copyUrl: "https://exemplo.test/copy",
+    };
+    const cleared: TaskEditorValues = { ...filled, activityTypeId: null, workstreamId: null, copyUrl: "  " };
+    expect(
+      buildTaskChanges(filled, cleared, touched("activityType", "workstream", "copyUrl")),
+    ).toEqual({ activityTypeId: null, workstreamId: null, copyUrl: "  " });
   });
 
   it("sends every touched field that differs from the session start", () => {
@@ -67,8 +103,25 @@ describe("buildTaskChanges", () => {
     expect(changes).toEqual({});
   });
 
+  it("skips a link reverted to blank when it started blank", () => {
+    const changes = buildTaskChanges(ORIGINAL, { ...ORIGINAL, kvUrl: "   " }, touched("kvUrl"));
+    expect(changes).toEqual({});
+  });
+
   it("converts a picked day to noon UTC", () => {
-    const original: TaskEditorValues = { title: "T", description: "", dueDay: undefined, status: "todo", priority: "low" };
+    const original: TaskEditorValues = {
+      title: "T",
+      description: "",
+      dueDay: undefined,
+      status: "todo",
+      priority: "low",
+      activityTypeId: null,
+      workstreamId: null,
+      copyUrl: "",
+      kvUrl: "",
+      creativeUrl: "",
+      landingPageUrl: "",
+    };
     const changes = buildTaskChanges(original, { ...original, dueDay: "2027-03-01" }, touched("dueAt"));
     expect(changes).toEqual({ dueAt: "2027-03-01T12:00:00.000Z" });
   });
@@ -76,12 +129,32 @@ describe("buildTaskChanges", () => {
 
 describe("snapshotTask", () => {
   it("reads the session baseline from a task", () => {
-    expect(snapshotTask({ title: "T", description: null, dueAt: null, status: "todo", priority: "low" })).toEqual({
+    expect(
+      snapshotTask({
+        title: "T",
+        description: null,
+        dueAt: null,
+        status: "todo",
+        priority: "low",
+        activityTypeId: null,
+        workstreamId: null,
+        copyUrl: null,
+        kvUrl: null,
+        creativeUrl: null,
+        landingPageUrl: null,
+      }),
+    ).toEqual({
       title: "T",
       description: "",
       dueDay: undefined,
       status: "todo",
       priority: "low",
+      activityTypeId: null,
+      workstreamId: null,
+      copyUrl: "",
+      kvUrl: "",
+      creativeUrl: "",
+      landingPageUrl: "",
     });
     // 09:00 UTC is 06:00 in São Paulo: still the same calendar day there
     expect(
@@ -89,9 +162,27 @@ describe("snapshotTask", () => {
         title: "T",
         description: "D",
         dueAt: new Date("2027-01-15T09:00:00.000Z"),
-        status: "review",
+        status: "internal_review",
         priority: "urgent",
+        activityTypeId: "type-id",
+        workstreamId: "front-id",
+        copyUrl: "https://exemplo.test/copy",
+        kvUrl: null,
+        creativeUrl: null,
+        landingPageUrl: null,
       }),
-    ).toEqual({ title: "T", description: "D", dueDay: "2027-01-15", status: "review", priority: "urgent" });
+    ).toEqual({
+      title: "T",
+      description: "D",
+      dueDay: "2027-01-15",
+      status: "internal_review",
+      priority: "urgent",
+      activityTypeId: "type-id",
+      workstreamId: "front-id",
+      copyUrl: "https://exemplo.test/copy",
+      kvUrl: "",
+      creativeUrl: "",
+      landingPageUrl: "",
+    });
   });
 });

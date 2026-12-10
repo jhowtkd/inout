@@ -1,24 +1,24 @@
 // Interface wording (pt-BR) for the data enums, and how each value is drawn. Presentation only: no logic here.
+import { allowedTransitions, STATUS_ORDER, TASK_STATUS_LABELS } from "@/data/transitions";
 import {
+  ACTIVITY_AREAS,
   CLIENT_CHANNELS,
   CLIENT_HEALTH_STATUSES,
   TASK_PRIORITIES,
   TASK_STATUSES,
+  type ActivityArea,
   type ClientChannel,
   type ClientHealthStatus,
+  type TaskEventWithAuthor,
   type TaskPriority,
   type TaskStatus,
 } from "@/data/types";
+import { formatDay } from "./dates";
 
-export const STATUS_LABELS: Record<TaskStatus, string> = {
-  todo: "A fazer",
-  in_progress: "Em andamento",
-  review: "Em revisão",
-  done: "Concluído",
-};
+export const STATUS_LABELS: Record<TaskStatus, string> = TASK_STATUS_LABELS;
 
-/** Order of the status groups in the work area, as in the approved prototype (work in progress first). */
-export const STATUS_GROUP_ORDER: readonly TaskStatus[] = ["in_progress", "todo", "review", "done"];
+/** Order of the status groups in the work area: the pipeline order. */
+export const STATUS_GROUP_ORDER: readonly TaskStatus[] = STATUS_ORDER;
 
 /** Order of priorities in selectors, most urgent first (prototype). */
 export const PRIORITY_ORDER: readonly TaskPriority[] = ["urgent", "high", "normal", "low"];
@@ -43,6 +43,14 @@ export const HEALTH_LABELS: Record<ClientHealthStatus, string> = {
   critical: "Crítico",
 };
 
+export const AREA_LABELS: Record<ActivityArea, string> = {
+  service: "Atendimento",
+  creative: "Criação",
+  traffic: "Tráfego",
+  automation: "Automação",
+  management: "Gestão",
+};
+
 /** StatusDot variant for each client health status. */
 export const HEALTH_DOT_VARIANT: Record<ClientHealthStatus, "success" | "warning" | "error"> = {
   ok: "success",
@@ -52,9 +60,13 @@ export const HEALTH_DOT_VARIANT: Record<ClientHealthStatus, "success" | "warning
 
 /** StatusDot variant of each status group header (prototype). */
 export const STATUS_DOT_VARIANT: Record<TaskStatus, "accent" | "neutral" | "warning" | "success"> = {
+  not_started: "neutral",
+  briefing: "accent",
+  todo: "accent",
   in_progress: "accent",
-  todo: "neutral",
-  review: "warning",
+  internal_review: "warning",
+  client_review: "warning",
+  awaiting_client: "warning",
   done: "success",
 };
 
@@ -67,9 +79,33 @@ export const PRIORITY_DOT_VARIANT: Record<TaskPriority, "error" | "warning" | "a
 };
 
 export const STATUS_OPTIONS = STATUS_GROUP_ORDER.map((value) => ({ value, label: STATUS_LABELS[value] }));
+
+/**
+ * What the task editor offers: the saved status plus only the allowed transitions from it (never from the
+ * unsaved draft, which the server would refuse). Briefing offers A fazer only once a type is chosen: the
+ * server requires the type for that step.
+ */
+export function statusOptionsFor(current: TaskStatus, skipsInternalReview: boolean, hasActivityType = true) {
+  const offered = [current, ...allowedTransitions(current, { skipsInternalReview })].filter(
+    (value) => hasActivityType || value !== "todo" || current !== "briefing",
+  );
+  return offered.map((value) => ({ value, label: STATUS_LABELS[value] }));
+}
+
 export const PRIORITY_OPTIONS = PRIORITY_ORDER.map((value) => ({ value, label: PRIORITY_LABELS[value] }));
 export const CHANNEL_OPTIONS = CLIENT_CHANNELS.map((value) => ({ value, label: CHANNEL_LABELS[value] }));
 export const HEALTH_OPTIONS = CLIENT_HEALTH_STATUSES.map((value) => ({ value, label: HEALTH_LABELS[value] }));
+export const AREA_OPTIONS = ACTIVITY_AREAS.map((value) => ({ value, label: AREA_LABELS[value] }));
+
+/** The four link fields of the task editor, in display order. */
+export const LINK_FIELDS = [
+  { key: "copyUrl", label: "Link do copy" },
+  { key: "kvUrl", label: "Link do KV" },
+  { key: "creativeUrl", label: "Link do criativo" },
+  { key: "landingPageUrl", label: "Link da LP/site" },
+] as const;
+
+export type LinkFieldKey = (typeof LINK_FIELDS)[number]["key"];
 
 export function isTaskStatus(value: string | null): value is TaskStatus {
   return value !== null && (TASK_STATUSES as readonly string[]).includes(value);
@@ -87,6 +123,10 @@ export function isClientHealthStatus(value: string | null): value is ClientHealt
   return value !== null && (CLIENT_HEALTH_STATUSES as readonly string[]).includes(value);
 }
 
+export function isActivityArea(value: string | null): value is ActivityArea {
+  return value !== null && (ACTIVITY_AREAS as readonly string[]).includes(value);
+}
+
 /** "1 tarefa" / "3 tarefas" */
 export function plural(count: number, singular: string, pluralForm: string): string {
   return `${count} ${count === 1 ? singular : pluralForm}`;
@@ -98,4 +138,64 @@ export function formatSla(minutes: number): string {
   const rest = minutes % 60;
   if (hours === 0) return `${rest} min`;
   return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
+}
+
+// ---- Activity history ("Atividade" section of the task editor) ----
+
+const EVENT_FIELD_LABELS: Record<string, string> = {
+  title: "Título",
+  description: "Descrição",
+  priority: "Prioridade",
+  source: "Origem",
+  activityType: "Tipo de atividade",
+  copyUrl: "Link do copy",
+  kvUrl: "Link do KV",
+  creativeUrl: "Link do criativo",
+  landingPageUrl: "Link da LP/site",
+};
+
+/** Who did it: the author's name, or the system/agent label. */
+export function eventActorLabel(event: Pick<TaskEventWithAuthor, "actorType" | "actorLabel" | "author">): string {
+  if (event.actorType === "user") return event.author?.name ?? event.author?.email ?? "Usuário";
+  return event.actorLabel ?? (event.actorType === "agent" ? "Agente" : "Sistema");
+}
+
+function statusName(value: unknown): string {
+  return typeof value === "string" && isTaskStatus(value) ? STATUS_LABELS[value] : String(value);
+}
+
+function dueName(value: unknown): string {
+  if (value === null || value === undefined) return "sem prazo";
+  const date = new Date(String(value));
+  return Number.isNaN(date.getTime()) ? String(value) : formatDay(date);
+}
+
+/** What happened, in one line: the event kind plus its from/to. Unknown payloads fall back to plain text. */
+export function eventDescription(event: Pick<TaskEventWithAuthor, "kind" | "from" | "to">): string {
+  switch (event.kind) {
+    case "created":
+      return "Tarefa criada";
+    case "status_changed":
+      return `Status: ${statusName(event.from)} → ${statusName(event.to)}`;
+    case "assignee_changed":
+      return "Responsável alterado";
+    case "due_changed":
+      return `Prazo: ${dueName(event.from)} → ${dueName(event.to)}`;
+    case "moved": {
+      const from = (event.from ?? {}) as Record<string, unknown>;
+      const to = (event.to ?? {}) as Record<string, unknown>;
+      const parts: string[] = [];
+      if (from.clientId !== to.clientId) parts.push("cliente");
+      if (from.workstreamId !== to.workstreamId) parts.push("frente");
+      if (from.parentId !== to.parentId) parts.push("tarefa mãe");
+      return parts.length > 0 ? `Movida (${parts.join(", ")})` : "Movida";
+    }
+    case "field_changed": {
+      const field = ((event.to ?? {}) as Record<string, unknown>).field;
+      const label = typeof field === "string" ? (EVENT_FIELD_LABELS[field] ?? field) : "?";
+      return `${label} alterado`;
+    }
+    case "archived":
+      return "Arquivada";
+  }
 }

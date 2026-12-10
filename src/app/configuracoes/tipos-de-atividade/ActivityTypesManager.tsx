@@ -1,0 +1,362 @@
+"use client";
+
+import { useState } from "react";
+import { Button } from "@astryxdesign/core/Button";
+import { Card } from "@astryxdesign/core/Card";
+import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
+import { Heading } from "@astryxdesign/core/Heading";
+import { HStack, VStack } from "@astryxdesign/core/Layout";
+import { Link } from "@astryxdesign/core/Link";
+import { Selector } from "@astryxdesign/core/Selector";
+import { Table, pixel, proportional, type TableColumn } from "@astryxdesign/core/Table";
+import { Text } from "@astryxdesign/core/Text";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import {
+  createActivityTypeAction,
+  reorderActivityTypesAction,
+  updateActivityTypeAction,
+} from "@/app/actions";
+import type { ActivityArea, ActivityType } from "@/data/types";
+import { errorStatus, withoutError } from "@/app/_components/workspace/fieldErrors";
+import { AREA_LABELS, AREA_OPTIONS, isActivityArea } from "@/app/_components/workspace/labels";
+import { ResponsiveDialog } from "@/app/_components/workspace/ResponsiveDialog";
+import { useActionFeedback } from "@/app/_components/workspace/useActionFeedback";
+
+interface TypeRow extends Record<string, unknown> {
+  id: string;
+  type: ActivityType;
+}
+
+function TypeFormFields({
+  name,
+  area,
+  skipsInternalReview,
+  isUmbrella,
+  fieldErrors,
+  isDisabled,
+  onNameChange,
+  onAreaChange,
+  onSkipsChange,
+  onUmbrellaChange,
+  onSave,
+}: {
+  name: string;
+  area: ActivityArea;
+  skipsInternalReview: boolean;
+  isUmbrella: boolean;
+  fieldErrors: Record<string, string>;
+  isDisabled: boolean;
+  onNameChange: (value: string) => void;
+  onAreaChange: (value: string) => void;
+  onSkipsChange: (value: boolean) => void;
+  onUmbrellaChange: (value: boolean) => void;
+  onSave: () => void;
+}) {
+  return (
+    <HStack gap={3} wrap="wrap" vAlign="center">
+      <TextInput
+        label="Nome do tipo"
+        size="sm"
+        placeholder="Ex.: Revisão final"
+        value={name}
+        onChange={onNameChange}
+        onEnter={onSave}
+        width={240}
+        status={errorStatus(fieldErrors.name)}
+        isDisabled={isDisabled}
+      />
+      <Selector
+        label="Área"
+        size="sm"
+        value={area}
+        options={AREA_OPTIONS}
+        onChange={onAreaChange}
+        width={160}
+        isDisabled={isDisabled}
+        status={errorStatus(fieldErrors.area)}
+      />
+      <CheckboxInput
+        label="Dispensa aprovação interna"
+        size="sm"
+        value={skipsInternalReview}
+        onChange={onSkipsChange}
+        isDisabled={isDisabled}
+      />
+      <CheckboxInput
+        label="Tarefa guarda-chuva"
+        size="sm"
+        value={isUmbrella}
+        onChange={onUmbrellaChange}
+        isDisabled={isDisabled}
+      />
+    </HStack>
+  );
+}
+
+/** Catalogue of activity types: create, rename, area and flags, reorder, archive and unarchive. */
+export function ActivityTypesManager({ types }: { types: ActivityType[] }) {
+  const runAction = useActionFeedback();
+  const [name, setName] = useState("");
+  const [area, setArea] = useState<ActivityArea>("service");
+  const [skips, setSkips] = useState(false);
+  const [umbrella, setUmbrella] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [isSaving, setIsSaving] = useState(false);
+  const [editing, setEditing] = useState<ActivityType | null>(null);
+  const [order, setOrder] = useState<string[] | null>(null);
+
+  const active = types.filter((type) => !type.archivedAt);
+  const archived = types.filter((type) => type.archivedAt);
+  const serverOrder = active.map((type) => type.id);
+  const visibleOrder = order ?? serverOrder;
+  if (order && (order.length !== serverOrder.length || order.some((id, index) => serverOrder[index] !== id && !serverOrder.includes(id)))) {
+    // A server refresh (our own save echoing back) adopts the new order
+    setOrder(null);
+  }
+  const ordered = visibleOrder
+    .map((id) => active.find((type) => type.id === id))
+    .filter((type): type is ActivityType => type !== undefined);
+  const orderDirty =
+    order !== null &&
+    (order.length !== serverOrder.length || order.some((id, index) => serverOrder[index] !== id));
+
+  const move = (id: string, delta: -1 | 1) => {
+    const current = [...(order ?? serverOrder)];
+    const index = current.indexOf(id);
+    const swapped = index + delta;
+    if (index < 0 || swapped < 0 || swapped >= current.length) return;
+    [current[index], current[swapped]] = [current[swapped]!, current[index]!];
+    setOrder(current);
+  };
+
+  const create = async () => {
+    if (isSaving) return;
+    setIsSaving(true);
+    const result = await runAction(
+      createActivityTypeAction({ name, area, skipsInternalReview: skips, isUmbrella: umbrella }),
+      { hasInlineFieldErrors: true, success: `Tipo ${name.trim()} criado.` },
+    );
+    setIsSaving(false);
+    if (result.ok) {
+      setName("");
+      setArea("service");
+      setSkips(false);
+      setUmbrella(false);
+      setFieldErrors({});
+    } else {
+      setFieldErrors(result.fieldErrors);
+    }
+  };
+
+  const saveOrder = async () => {
+    if (!order || isSaving) return;
+    setIsSaving(true);
+    const result = await runAction(reorderActivityTypesAction(order), { success: "Ordem salva." });
+    setIsSaving(false);
+    if (result.ok) setOrder(null);
+  };
+
+  const archive = (type: ActivityType, archivedFlag: boolean) => {
+    void runAction(updateActivityTypeAction(type.id, { archived: archivedFlag }), {
+      success: archivedFlag ? `Tipo ${type.name} arquivado.` : `Tipo ${type.name} de volta.`,
+    });
+  };
+
+  const columns: TableColumn<TypeRow>[] = [
+    {
+      key: "order",
+      header: "Ordem",
+      width: pixel(140),
+      renderCell: ({ type }) => (
+        <HStack gap={1}>
+          <Button size="sm" variant="ghost" label="Subir" onClick={() => move(type.id, -1)} />
+          <Button size="sm" variant="ghost" label="Descer" onClick={() => move(type.id, 1)} />
+        </HStack>
+      ),
+    },
+    {
+      key: "name",
+      header: "Nome",
+      width: proportional(1.4, { minWidth: 140 }),
+      renderCell: ({ type }) => <Text weight="semibold">{type.name}</Text>,
+    },
+    {
+      key: "area",
+      header: "Área",
+      width: proportional(1, { minWidth: 110 }),
+      renderCell: ({ type }) => <Text>{AREA_LABELS[type.area]}</Text>,
+    },
+    {
+      key: "skips",
+      header: "Dispensa aprovação",
+      width: pixel(150),
+      align: "center",
+      renderCell: ({ type }) => <Text>{type.skipsInternalReview ? "Sim" : "Não"}</Text>,
+    },
+    {
+      key: "umbrella",
+      header: "Guarda-chuva",
+      width: pixel(120),
+      align: "center",
+      renderCell: ({ type }) => <Text>{type.isUmbrella ? "Sim" : "Não"}</Text>,
+    },
+    {
+      key: "actions",
+      header: "Ações",
+      width: pixel(190),
+      align: "end",
+      renderCell: ({ type }) => (
+        <HStack gap={1} hAlign="end">
+          <Button size="sm" variant="ghost" label="Editar" onClick={() => setEditing(type)} />
+          <Button size="sm" variant="ghost" label="Arquivar" onClick={() => archive(type, true)} />
+        </HStack>
+      ),
+    },
+  ];
+
+  return (
+    <VStack gap={5} padding={6} paddingBlockEnd={6}>
+      <HStack hAlign="between" vAlign="center" gap={3} wrap="wrap">
+        <VStack gap={0.5}>
+          <Heading level={2}>Tipos de atividade</Heading>
+          <Text type="supporting" color="secondary">
+            O catálogo do que uma tarefa pode ser. Arquivar esconde dos seletores sem perder o histórico.
+          </Text>
+        </VStack>
+        <Link href="/">Voltar às tarefas</Link>
+      </HStack>
+
+      <Card padding={4}>
+        <VStack gap={3}>
+          <Text weight="semibold">Novo tipo</Text>
+          <TypeFormFields
+            name={name}
+            area={area}
+            skipsInternalReview={skips}
+            isUmbrella={umbrella}
+            fieldErrors={fieldErrors}
+            isDisabled={isSaving}
+            onNameChange={(value) => {
+              setName(value);
+              setFieldErrors((errors) => withoutError(errors, "name"));
+            }}
+            onAreaChange={(value) => {
+              if (isActivityArea(value)) setArea(value);
+            }}
+            onSkipsChange={setSkips}
+            onUmbrellaChange={setUmbrella}
+            onSave={create}
+          />
+          <HStack hAlign="end">
+            <Button size="sm" variant="primary" label="Criar tipo" isLoading={isSaving} onClick={create} />
+          </HStack>
+        </VStack>
+      </Card>
+
+      <VStack gap={3}>
+        <HStack hAlign="between" vAlign="center">
+          <Text weight="semibold">Ativos</Text>
+          {orderDirty ? (
+            <Button size="sm" variant="primary" label="Salvar ordem" isLoading={isSaving} onClick={saveOrder} />
+          ) : null}
+        </HStack>
+        {ordered.length > 0 ? (
+          <Card padding={0}>
+            <Table
+              data={ordered.map((type) => ({ id: type.id, type }))}
+              columns={columns}
+              idKey="id"
+              hasHover
+              density="balanced"
+            />
+          </Card>
+        ) : (
+          <Text type="supporting" color="secondary">
+            Nenhum tipo ativo. Crie o primeiro acima.
+          </Text>
+        )}
+      </VStack>
+
+      {archived.length > 0 ? (
+        <VStack gap={2}>
+          <Text weight="semibold">Arquivados</Text>
+          {archived.map((type) => (
+            <HStack key={type.id} gap={2} vAlign="center" hAlign="between">
+              <Text color="secondary">
+                {type.name} · {AREA_LABELS[type.area]}
+              </Text>
+              <Button size="sm" variant="ghost" label="Desarquivar" onClick={() => archive(type, false)} />
+            </HStack>
+          ))}
+        </VStack>
+      ) : null}
+
+      {editing ? (
+        <EditTypeDialog type={editing} onClose={() => setEditing(null)} />
+      ) : null}
+    </VStack>
+  );
+}
+
+function EditTypeDialog({ type, onClose }: { type: ActivityType; onClose: () => void }) {
+  const runAction = useActionFeedback();
+  const [name, setName] = useState(type.name);
+  const [area, setArea] = useState<ActivityArea>(type.area);
+  const [skips, setSkips] = useState(type.skipsInternalReview);
+  const [umbrella, setUmbrella] = useState(type.isUmbrella);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [isSaving, setIsSaving] = useState(false);
+
+  const save = async () => {
+    if (isSaving) return;
+    setIsSaving(true);
+    const result = await runAction(
+      updateActivityTypeAction(type.id, {
+        ...(name.trim() !== type.name ? { name } : {}),
+        ...(area !== type.area ? { area } : {}),
+        ...(skips !== type.skipsInternalReview ? { skipsInternalReview: skips } : {}),
+        ...(umbrella !== type.isUmbrella ? { isUmbrella: umbrella } : {}),
+      }),
+      { hasInlineFieldErrors: true, success: `Tipo ${name.trim()} atualizado.` },
+    );
+    setIsSaving(false);
+    if (result.ok) onClose();
+    else setFieldErrors(result.fieldErrors);
+  };
+
+  return (
+    <ResponsiveDialog
+      isOpen
+      onOpenChange={(isOpen) => {
+        if (!isOpen) onClose();
+      }}
+      title="Editar tipo"
+      subtitle={type.name}
+      footer={
+        <HStack gap={2} hAlign="end" wrap="wrap">
+          <Button label="Cancelar" variant="secondary" onClick={onClose} />
+          <Button label="Salvar alterações" variant="primary" isLoading={isSaving} onClick={save} />
+        </HStack>
+      }
+    >
+      <TypeFormFields
+        name={name}
+        area={area}
+        skipsInternalReview={skips}
+        isUmbrella={umbrella}
+        fieldErrors={fieldErrors}
+        isDisabled={isSaving}
+        onNameChange={(value) => {
+          setName(value);
+          setFieldErrors((errors) => withoutError(errors, "name"));
+        }}
+        onAreaChange={(value) => {
+          if (isActivityArea(value)) setArea(value);
+        }}
+        onSkipsChange={setSkips}
+        onUmbrellaChange={setUmbrella}
+        onSave={save}
+      />
+    </ResponsiveDialog>
+  );
+}

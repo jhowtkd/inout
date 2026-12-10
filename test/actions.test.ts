@@ -2,17 +2,22 @@ import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { refresh } from "next/cache";
 import {
+  createActivityTypeAction,
   createClientAction,
-  createSubtaskAction,
   createTaskAction,
+  createWorkstreamAction,
   deleteClientAction,
+  reorderActivityTypesAction,
   setClientArchivedAction,
-  setTaskStatusAction,
+  setTaskPriorityAction,
+  updateActivityTypeAction,
   updateClientAction,
-  updateSubtaskAction,
+  updateTaskAction,
+  updateWorkstreamAction,
 } from "@/app/actions";
 import { closeSharedDb } from "@/db/client";
-import { getClient } from "@/data";
+import { getClient, listActivityTypes } from "@/data";
+import { setUserRole } from "@/auth/role";
 import { createFixtures, stubTestAuthEnv } from "./fixtures";
 
 vi.mock("next/cache", () => ({ refresh: vi.fn() }));
@@ -41,6 +46,7 @@ beforeEach(async () => {
   stubTestAuthEnv();
   vi.mocked(refresh).mockClear();
   const user = await fx.createUser();
+  await setUserRole(user.email, "admin");
   cookieJar.sessionToken = await fx.createSession(user.id);
 });
 afterEach(async () => {
@@ -64,13 +70,31 @@ describe("server actions", () => {
     expect(refresh).toHaveBeenCalledTimes(1);
 
     const task = expectOk(await createTaskAction({ clientId: client.id, title: "Pela action" }));
-    expect(expectOk(await setTaskStatusAction(task.id, "done"))).toMatchObject({ id: task.id, status: "done" });
-    const subtask = expectOk(await createSubtaskAction({ taskId: task.id, label: "Passo" }));
-    expect(expectOk(await updateSubtaskAction(subtask.id, { done: true }))).toMatchObject({ done: true });
-    // A second tab checking the same subtask keeps it done instead of reopening it
-    expect(expectOk(await updateSubtaskAction(subtask.id, { done: true }))).toMatchObject({ done: true });
+    expect(task.status).toBe("not_started");
+    expect(expectOk(await updateTaskAction(task.id, { status: "briefing" }))).toMatchObject({
+      id: task.id,
+      status: "briefing",
+    });
+    expect(expectOk(await setTaskPriorityAction(task.id, "high"))).toMatchObject({ priority: "high" });
+    const child = expectOk(await createTaskAction({ parentId: task.id, title: "Entrega" }));
+    expect(child).toMatchObject({ parentId: task.id, clientId: client.id });
+    const front = expectOk(await createWorkstreamAction({ clientId: client.id, name: "Varejo" }));
+    expect(front).toMatchObject({ clientId: client.id, name: "Varejo" });
     expect(expectOk(await setClientArchivedAction(client.id, true)).archivedAt).toBeInstanceOf(Date);
     expect(refresh).toHaveBeenCalledTimes(7);
+  });
+
+  it("reorders the activity types", async () => {
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      const before = (await listActivityTypes()).map((type) => type.id);
+      expect(before.length).toBeGreaterThanOrEqual(20);
+      const result = await reorderActivityTypesAction([...before].reverse());
+      if (!result.ok) continue;
+      expect(result.data.map((type) => type.id)).toEqual([...before].reverse());
+      await fx.reverseCatalogueOrder();
+      return;
+    }
+    throw new Error("reorder never saw a quiet catalogue");
   });
 
   it("return null data for deletions", async () => {
@@ -103,6 +127,28 @@ describe("server actions", () => {
     vi.mocked(refresh).mockClear();
     await expect(deleteClientAction(taken.id)).resolves.toEqual({ ok: false, error: expect.any(String), fieldErrors: {} });
     expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("refuse the catalogue actions to non-administrators, without writing anything", async () => {
+    const member = await fx.createUser();
+    cookieJar.sessionToken = await fx.createSession(member.id);
+
+    // Invalid arguments on purpose: the role check runs before any validation or data access, so an action
+    // that forgot it answers with a validation error (or writes) instead of forbidden
+    const attempts: Array<[string, () => Promise<unknown>]> = [
+      ["createActivityTypeAction", () => createActivityTypeAction(undefined as never)],
+      ["updateActivityTypeAction", () => updateActivityTypeAction(undefined as never, undefined as never)],
+      ["reorderActivityTypesAction", () => reorderActivityTypesAction(undefined as never)],
+      ["createWorkstreamAction", () => createWorkstreamAction(undefined as never)],
+      ["updateWorkstreamAction", () => updateWorkstreamAction(undefined as never, undefined as never)],
+    ];
+    for (const [name, action] of attempts) {
+      const result = await action();
+      expect(result, name).toEqual({ ok: false, error: "Apenas administradores podem fazer isso.", fieldErrors: {} });
+    }
+    // Ordinary actions still work for non-administrators
+    const client = expectOk(await createClientAction({ name: fx.name(), slug: fx.slug() }));
+    await expect(createTaskAction({ clientId: client.id, title: "De membro" })).resolves.toMatchObject({ ok: true });
   });
 
   it("hide unexpected errors behind a generic message", async () => {

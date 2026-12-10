@@ -12,11 +12,20 @@ export type SeedTask = {
   description?: string;
   status: SeedStatus;
   priority: SeedPriority;
+  /** Activity type by name (must exist in the catalogue); omitted means no type. */
+  activityType?: string;
   dueInDays?: number;
-  subtasks?: { label: string; done?: boolean; source?: "manual" | "agent" }[];
+  copyUrl?: string;
+  kvUrl?: string;
+  creativeUrl?: string;
+  landingPageUrl?: string;
+  children?: SeedTask[];
 };
 
-export type SeedClient = Omit<typeof clients.$inferInsert, "id" | "createdAt" | "updatedAt"> & { tasks: SeedTask[] };
+export type SeedClient = Omit<typeof clients.$inferInsert, "id" | "createdAt" | "updatedAt"> & {
+  workstreams: string[];
+  tasks: (SeedTask & { workstream?: string })[];
+};
 
 export const SEED: SeedClient[] = [
   {
@@ -25,21 +34,61 @@ export const SEED: SeedClient[] = [
     channel: "meta_ads",
     healthStatus: "ok",
     slaTargetMinutes: 240,
+    workstreams: ["Varejo", "Encomendas"],
     tasks: [
+      {
+        title: "Campanha de Natal",
+        description: "Guarda-chuva da campanha de fim de ano: criativo e landing page.",
+        status: "not_started",
+        priority: "high",
+        activityType: "Tarefa Guarda-chuva",
+        workstream: "Varejo",
+        children: [
+          {
+            title: "Criativo da campanha",
+            status: "in_progress",
+            priority: "high",
+            activityType: "Design",
+            creativeUrl: "https://exemplo.test/criativo-natal",
+            children: [
+              {
+                title: "Copy do carrossel",
+                status: "client_review",
+                priority: "normal",
+                activityType: "Copy",
+                copyUrl: "https://exemplo.test/copy-natal",
+              },
+              { title: "Arte do carrossel", status: "internal_review", priority: "normal", activityType: "Design" },
+            ],
+          },
+          {
+            title: "Landing page de encomendas",
+            status: "todo",
+            priority: "normal",
+            activityType: "Landing page",
+            landingPageUrl: "https://exemplo.test/lp-natal",
+            children: [{ title: "Implementação da página", status: "not_started", priority: "normal" }],
+          },
+        ],
+      },
       {
         title: "Subir criativos da campanha de Natal",
         description: "Três variações de carrossel com o cardápio de fim de ano.",
-        status: "in_progress",
+        status: "awaiting_client",
         priority: "high",
+        activityType: "Tráfego pago",
+        workstream: "Varejo",
         dueInDays: 2,
-        subtasks: [
-          { label: "Aprovar textos com o cliente", done: true },
-          { label: "Exportar artes em 1080x1350" },
-          { label: "Conferir pixel na página de encomendas", source: "agent" },
-        ],
+        kvUrl: "https://exemplo.test/kv-natal",
       },
-      { title: "Relatório semanal de resultados", status: "todo", priority: "normal", dueInDays: 5 },
-      { title: "Revisar público de remarketing", status: "done", priority: "low" },
+      {
+        title: "Relatório semanal de resultados",
+        status: "briefing",
+        priority: "normal",
+        workstream: "Encomendas",
+        dueInDays: 5,
+      },
+      { title: "Revisar público de remarketing", status: "done", priority: "low", activityType: "Revisão campanha" },
     ],
   },
   {
@@ -48,19 +97,26 @@ export const SEED: SeedClient[] = [
     channel: "google_ads",
     healthStatus: "warning",
     slaTargetMinutes: 120,
+    workstreams: ["Captação"],
     tasks: [
       {
         title: "Ajustar lances das campanhas de pesquisa",
         description: "O custo por lead subiu nas últimas duas semanas.",
-        status: "review",
+        status: "internal_review",
         priority: "urgent",
+        activityType: "Tráfego pago",
+        workstream: "Captação",
         dueInDays: 1,
-        subtasks: [
-          { label: "Listar termos com custo acima da meta", done: true, source: "agent" },
-          { label: "Negativar termos irrelevantes" },
-        ],
       },
-      { title: "Criar landing page de check-up", status: "todo", priority: "high", dueInDays: 7 },
+      {
+        title: "Criar landing page de check-up",
+        status: "todo",
+        priority: "high",
+        activityType: "Landing page",
+        workstream: "Captação",
+        dueInDays: 7,
+      },
+      { title: "Planejar verba do próximo trimestre", status: "not_started", priority: "normal", activityType: "Planejamento" },
     ],
   },
   {
@@ -69,16 +125,25 @@ export const SEED: SeedClient[] = [
     channel: "both",
     healthStatus: "critical",
     slaTargetMinutes: 60,
+    workstreams: ["E-commerce"],
     tasks: [
       {
         title: "Recarregar saldo da conta de anúncios",
-        status: "todo",
+        status: "in_progress",
         priority: "urgent",
+        activityType: "Pagamento Mídia/NF",
+        workstream: "E-commerce",
         dueInDays: 0,
-        subtasks: [{ label: "Confirmar forma de pagamento com o financeiro" }],
       },
-      { title: "Planejar calendário de posts de janeiro", status: "todo", priority: "low", dueInDays: 14 },
-      { title: "Conferir estoque antes de escalar a campanha", status: "in_progress", priority: "normal" },
+      {
+        title: "Planejar calendário de posts de janeiro",
+        status: "client_review",
+        priority: "low",
+        activityType: "Cronograma Social Media",
+        workstream: "E-commerce",
+        dueInDays: 14,
+      },
+      { title: "Conferir estoque antes de escalar a campanha", status: "briefing", priority: "normal" },
     ],
   },
 ];

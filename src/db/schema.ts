@@ -4,25 +4,36 @@ import {
   customType,
   index,
   integer,
+  jsonb,
   pgEnum,
   pgTable,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import {
+  ACTIVITY_AREAS,
   CLIENT_CHANNELS,
   CLIENT_HEALTH_STATUSES,
-  SUBTASK_SOURCES,
+  TASK_EVENT_ACTORS,
+  TASK_EVENT_KINDS,
   TASK_PRIORITIES,
+  TASK_SOURCES,
   TASK_STATUSES,
+  USER_ROLES,
 } from "@/data/enums";
 
 export const clientChannel = pgEnum("client_channel", CLIENT_CHANNELS);
 export const clientHealthStatus = pgEnum("client_health_status", CLIENT_HEALTH_STATUSES);
 export const taskStatus = pgEnum("task_status", TASK_STATUSES);
 export const taskPriority = pgEnum("task_priority", TASK_PRIORITIES);
-export const subtaskSource = pgEnum("subtask_source", SUBTASK_SOURCES);
+export const taskSource = pgEnum("task_source", TASK_SOURCES);
+export const userRole = pgEnum("user_role", USER_ROLES);
+export const activityArea = pgEnum("activity_area", ACTIVITY_AREAS);
+export const taskEventActor = pgEnum("task_event_actor", TASK_EVENT_ACTORS);
+export const taskEventKind = pgEnum("task_event_kind", TASK_EVENT_KINDS);
 
 /**
  * A timestamptz read back exactly, including years below 0100. Drizzle hands this column the raw text
@@ -69,6 +80,7 @@ export const users = pgTable("users", {
   googleSub: text("google_sub").unique(),
   name: text("name"),
   avatarUrl: text("avatar_url"),
+  role: userRole("role").notNull().default("member"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
@@ -102,6 +114,51 @@ export const clients = pgTable("clients", {
   updatedAt: updatedAt(),
 });
 
+/**
+ * Activity types (Briefing, Design, Copy...): the agency's catalogue of what a task can be. Archived rows
+ * leave the selectors but keep the history; rows are never deleted.
+ */
+export const activityTypes = pgTable(
+  "activity_types",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    name: text("name").notNull(),
+    area: activityArea("area").notNull(),
+    skipsInternalReview: boolean("skips_internal_review").notNull().default(false),
+    isUmbrella: boolean("is_umbrella").notNull().default(false),
+    position: integer("position").notNull().default(0),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    // Names stay unique among the active rows; an archived name may be reused by a new row
+    uniqueIndex("activity_types_name_active_unique").on(table.name).where(sql`${table.archivedAt} is null`),
+  ],
+);
+
+/** Work fronts inside a client (Graduação, Pós-graduação, Institucional...): a task's client comes from its front. */
+export const workstreams = pgTable(
+  "workstreams",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    clientId: uuid("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    position: integer("position").notNull().default(0),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    index("workstreams_client_id_idx").on(table.clientId),
+    uniqueIndex("workstreams_client_name_active_unique")
+      .on(table.clientId, table.name)
+      .where(sql`${table.archivedAt} is null`),
+  ],
+);
+
 export const tasks = pgTable(
   "tasks",
   {
@@ -117,11 +174,20 @@ export const tasks = pgTable(
       .references(() => clients.id, { onDelete: "restrict" }),
     // Nullable until sign-in (PR 3) links tasks to the authenticated user
     assigneeId: uuid("assignee_id").references(() => users.id, { onDelete: "set null" }),
+    // A child inherits the client and the front of its parent; at most two levels below the top task
+    parentId: uuid("parent_id").references((): AnyPgColumn => tasks.id, { onDelete: "cascade" }),
+    activityTypeId: uuid("activity_type_id").references(() => activityTypes.id, { onDelete: "restrict" }),
+    workstreamId: uuid("workstream_id").references(() => workstreams.id, { onDelete: "restrict" }),
     title: text("title").notNull(),
     description: text("description"),
-    status: taskStatus("status").notNull().default("todo"),
+    status: taskStatus("status").notNull().default("not_started"),
     priority: taskPriority("priority").notNull().default("normal"),
+    source: taskSource("source").notNull().default("manual"),
     dueAt: exactTimestamptz("due_at"),
+    copyUrl: text("copy_url"),
+    kvUrl: text("kv_url"),
+    creativeUrl: text("creative_url"),
+    landingPageUrl: text("landing_page_url"),
     position: integer("position").notNull().default(0),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -130,21 +196,31 @@ export const tasks = pgTable(
     index("tasks_client_id_idx").on(table.clientId),
     index("tasks_assignee_id_idx").on(table.assigneeId),
     index("tasks_status_position_idx").on(table.status, table.position),
+    index("tasks_parent_id_idx").on(table.parentId),
+    index("tasks_workstream_id_idx").on(table.workstreamId),
+    index("tasks_activity_type_id_idx").on(table.activityTypeId),
   ],
 );
 
-export const subtasks = pgTable(
-  "subtasks",
+/**
+ * One row per change to a task: who did it, what changed, and when. Status changes always carry from and
+ * to, so a later delivery can report the time between creation and closing and the time in each status.
+ * Written in the same transaction as the change itself, never on its own.
+ */
+export const taskEvents = pgTable(
+  "task_events",
   {
     id: uuid("id").defaultRandom().primaryKey(),
     taskId: uuid("task_id")
       .notNull()
       .references(() => tasks.id, { onDelete: "cascade" }),
-    label: text("label").notNull(),
-    done: boolean("done").notNull().default(false),
-    source: subtaskSource("source").notNull().default("manual"),
-    position: integer("position").notNull().default(0),
+    actorType: taskEventActor("actor_type").notNull(),
+    actorUserId: uuid("actor_user_id").references(() => users.id, { onDelete: "set null" }),
+    actorLabel: text("actor_label"),
+    kind: taskEventKind("kind").notNull(),
+    from: jsonb("from").$type<unknown>(),
+    to: jsonb("to").$type<unknown>(),
     createdAt: createdAt(),
   },
-  (table) => [index("subtasks_task_id_position_idx").on(table.taskId, table.position)],
+  (table) => [index("task_events_task_id_created_at_idx").on(table.taskId, table.createdAt)],
 );

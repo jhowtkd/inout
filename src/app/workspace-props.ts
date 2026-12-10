@@ -15,7 +15,7 @@ export interface WorkspaceProps {
   clients: ClientSummary[];
   tasks: TaskWithDetails[];
   summary: CompanionSummary;
-  /** Every agent alert, critical first; the views filter by state on the client. */
+  /** Open agent alerts, critical first; the alerts view pages the other states on demand. */
   alerts: AgentAlertListItem[];
   /** Latest Meta Ads round, or null when the agent never ran. */
   agentRun: AgentRun | null;
@@ -53,7 +53,7 @@ export async function getWorkspaceProps(
     }),
     // Only the open count and the first deadline warnings: the open tasks themselves stay on the server
     getCompanionSummary(),
-    listAgentAlerts(),
+    listAgentAlerts({ state: "open" }),
     getLastAgentRun("meta_ads"),
     listAdAccounts(),
   ]);

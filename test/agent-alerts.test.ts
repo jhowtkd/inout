@@ -232,6 +232,26 @@ describe("createCorrectiveTask", () => {
     expect(await db.select().from(tasks).where(eq(tasks.clientId, client.id))).toEqual([]);
   });
 
+  it("pages the alert history in the database", async () => {
+    const client = await createClient({ name: fx.name(), slug: fx.slug() });
+    // Critical and notified in the future: ours sort before any seed or parallel-suite alert.
+    for (const [index, day] of ["08", "09", "10"].entries()) {
+      await applyDraft(
+        draft("overspend_month", `${fx.run}:paginacao:${index}:2026-12`),
+        { agent: "meta_ads", clientId: client.id, adAccountId: null },
+        new Date(`2027-01-${day}T12:00:00-03:00`),
+      );
+    }
+    const prefix = `${fx.run}:paginacao`;
+    const first = await listAgentAlerts({ state: "open" }, { limit: 2, offset: 0 });
+    expect(first).toHaveLength(2);
+    expect(first.every((alert) => alert.dedupeKey.startsWith(prefix))).toBe(true);
+    const second = await listAgentAlerts({ state: "open" }, { limit: 2, offset: 2 });
+    expect(second[0].dedupeKey.startsWith(prefix)).toBe(true);
+    const ids = [...first, ...second].map((alert) => alert.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
   it("refuses resolved alerts", async () => {
     const owner = await fx.createUser();
     const client = await createClient({ name: fx.name(), slug: fx.slug() });

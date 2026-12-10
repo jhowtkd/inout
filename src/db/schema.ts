@@ -309,5 +309,7 @@ export const agentAlerts = pgTable(
       .on(table.dedupeKey)
       .where(sql`${table.state} = 'open'`),
     index("agent_alerts_client_state_idx").on(table.clientId, table.state),
+    // The alerts view pages one state at a time; the open-only workspace query uses it too.
+    index("agent_alerts_state_notified_idx").on(table.state, table.lastNotifiedAt),
   ],
 );

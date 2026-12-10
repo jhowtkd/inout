@@ -13,6 +13,9 @@ const hoisted = vi.hoisted(() => ({
     ok: true as const,
     data: { alert: null, task: { code: "IN-101" } },
   })),
+  listAgentAlertsAction: vi.fn(
+    async (): Promise<{ ok: boolean; data?: unknown[]; error?: string }> => ({ ok: true, data: [] }),
+  ),
 }));
 vi.mock("@/app/actions", () => ({
   createTaskAction: vi.fn(async () => ({ ok: true as const, data: null })),
@@ -33,11 +36,13 @@ vi.mock("@/app/actions", () => ({
   setAdAccountActiveAction: vi.fn(async () => ({ ok: true as const, data: null })),
   acknowledgeAlertAction: hoisted.acknowledgeAlertAction,
   createCorrectiveTaskAction: hoisted.createCorrectiveTaskAction,
+  listAgentAlertsAction: hoisted.listAgentAlertsAction,
 }));
 
 import { AgentAlertsView } from "@/app/_components/workspace/AgentAlertsView";
 import { AppSideNav } from "@/app/_components/workspace/AppSideNav";
 import { CompanionPanel } from "@/app/_components/workspace/CompanionPanel";
+import { lastSlotBefore } from "@/agent/schedule";
 import type { AuthUser } from "@/auth/users";
 import type { AgentAlertListItem, AgentRun, ClientSummary, CompanionSummary } from "@/data/types";
 
@@ -97,6 +102,17 @@ function run(overrides: Partial<AgentRun> = {}): AgentRun {
     error: null,
     ...overrides,
   };
+}
+
+/** A successful run covering the latest slot (never in the future). */
+function freshRun(overrides: Partial<AgentRun> = {}): AgentRun {
+  const now = new Date();
+  return run({ startedAt: new Date(Math.min(now.getTime(), lastSlotBefore(now).getTime() + 60_000)), ...overrides });
+}
+
+/** A successful run older than the latest slot. */
+function staleRun(overrides: Partial<AgentRun> = {}): AgentRun {
+  return run({ startedAt: new Date(lastSlotBefore(new Date()).getTime() - 24 * 3600_000), ...overrides });
 }
 
 function client(overrides: Partial<ClientSummary> = {}): ClientSummary {
@@ -236,33 +252,101 @@ describe("AgentAlertsView", () => {
     expect(text).toContain("Abrir conta");
   });
 
-  it("shows only open alerts by default and reveals the rest through Mostrar todos", async () => {
+  it("loads other states on demand instead of carrying the whole history", async () => {
+    const seen = alert({ id: "visto-1", state: "acknowledged", title: "Ritmo abaixo do planejado" });
+    hoisted.listAgentAlertsAction.mockResolvedValueOnce({ ok: true, data: [seen] });
     await act(async () => {
-      root!.render(
-        createElement(AgentAlertsView, {
-          ...props,
-          alerts: [alert({ id: "visto-1", state: "acknowledged", title: "Ritmo abaixo do planejado" })],
-        }),
-      );
+      root!.render(createElement(AgentAlertsView, { ...props, alerts: [alert()] }));
     });
-    expect(host!.textContent).toContain("Nenhum aviso neste estado");
+    expect(host!.textContent).toContain("Gasto de dezembro acima da verba");
+    expect(host!.textContent).not.toContain("Ritmo abaixo do planejado");
     await act(async () => {
       click("Mostrar todos");
     });
     expect(host!.textContent).toContain("Ritmo abaixo do planejado");
+    expect(hoisted.listAgentAlertsAction).toHaveBeenCalledWith(expect.objectContaining({ state: "all", offset: 0 }));
   });
 
-  it("explains the quiet states: all clear with the latest round, or never ran", async () => {
+  it("pages through history with Carregar mais", async () => {
+    const first = Array.from({ length: 50 }, (_, index) =>
+      alert({ id: `hist-${index}`, state: "resolved", title: `Histórico ${index}` }),
+    );
+    hoisted.listAgentAlertsAction.mockResolvedValueOnce({ ok: true, data: first });
     await act(async () => {
       root!.render(createElement(AgentAlertsView, { ...props, alerts: [] }));
     });
-    expect(host!.textContent).toContain("Tudo dentro do planejado");
-    expect(host!.textContent).toContain("Última rodada");
-
     await act(async () => {
-      root!.render(createElement(AgentAlertsView, { ...props, alerts: [], lastRun: null }));
+      click("Mostrar todos");
     });
-    expect(host!.textContent).toContain("O agente ainda não rodou");
+    expect(host!.textContent).toContain("Histórico 0");
+    expect(host!.textContent).toContain("Carregar mais");
+
+    hoisted.listAgentAlertsAction.mockResolvedValueOnce({
+      ok: true,
+      data: [alert({ id: "hist-50", state: "resolved", title: "Histórico 50" })],
+    });
+    await act(async () => {
+      click("Carregar mais");
+    });
+    expect(host!.textContent).toContain("Histórico 50");
+    expect(hoisted.listAgentAlertsAction).toHaveBeenCalledWith(expect.objectContaining({ offset: 50 }));
+  });
+
+  it("explains when the history fails to load", async () => {
+    hoisted.listAgentAlertsAction.mockResolvedValueOnce({ ok: false, error: "Falha." });
+    await act(async () => {
+      root!.render(createElement(AgentAlertsView, { ...props, alerts: [] }));
+    });
+    await act(async () => {
+      click("Mostrar todos");
+    });
+    expect(host!.textContent).toContain("Não foi possível carregar os avisos");
+  });
+});
+
+describe("quiet states", () => {
+  async function companionText(lastRun: AgentRun | null): Promise<string> {
+    await act(async () => {
+      root!.render(
+        createElement(CompanionPanel, { summary: SUMMARY, alerts: [], lastRun, today: "2026-12-10", onOpenClient: () => undefined }),
+      );
+    });
+    return host!.textContent ?? "";
+  }
+
+  async function emptyViewText(lastRun: AgentRun | null): Promise<string> {
+    await act(async () => {
+      root!.render(
+        createElement(AgentAlertsView, { alerts: [], lastRun, onBack: () => undefined, onOpenClient: () => undefined }),
+      );
+    });
+    return host!.textContent ?? "";
+  }
+
+  it("celebrates only a fresh successful round", async () => {
+    expect(await companionText(freshRun())).toContain("Tudo dentro do planejado");
+    expect(await emptyViewText(freshRun())).toContain("Tudo dentro do planejado");
+  });
+
+  it("explains a running round instead of celebrating", async () => {
+    const running = freshRun({ status: "running", finishedAt: null });
+    expect(await companionText(running)).toContain("Rodada em andamento");
+    expect(await companionText(running)).toContain("desatualizados");
+    expect(await emptyViewText(running)).toContain("Rodada em andamento");
+  });
+
+  it("explains a stale round instead of celebrating", async () => {
+    expect(await companionText(staleRun())).toContain("Rodada atrasada");
+    expect(await companionText(staleRun())).toContain("desatualizados");
+    expect(await emptyViewText(staleRun())).toContain("Rodada atrasada");
+  });
+
+  it("keeps the failure and never-ran explanations", async () => {
+    const failed = freshRun({ status: "failed", error: "Nenhuma conta pôde ser lida." });
+    expect(await companionText(failed)).toContain("Falha na coleta");
+    expect(await emptyViewText(failed)).toContain("Falha na coleta");
+    expect(await companionText(null)).toContain("O agente ainda não rodou");
+    expect(await emptyViewText(null)).toContain("O agente ainda não rodou");
   });
 });
 

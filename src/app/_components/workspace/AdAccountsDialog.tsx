@@ -16,7 +16,7 @@ import {
   updateAdAccountAction,
 } from "@/app/actions";
 import type { AdAccount, AdPlatform, ClientSummary, UpdateAdAccountInput } from "@/data/types";
-import { PLATFORM_LABELS, PLATFORM_OPTIONS, isAdPlatform } from "./labels";
+import { PLATFORM_LABELS, SIGNUP_PLATFORM_OPTIONS, isAdPlatform } from "./labels";
 import { ResponsiveDialog } from "./ResponsiveDialog";
 import { errorStatus, withoutError } from "./fieldErrors";
 import { useActionFeedback } from "./useActionFeedback";
@@ -224,13 +224,16 @@ function AdAccountForm({
           <>
             <Selector
               label="Plataforma"
-              options={PLATFORM_OPTIONS}
+              options={SIGNUP_PLATFORM_OPTIONS}
               value={platform}
               onChange={(value) => {
                 if (isAdPlatform(value)) setPlatform(value);
               }}
               status={errorStatus(fieldErrors.platform)}
             />
+            <Text type="supporting" color="secondary">
+              Por enquanto, só contas Meta Ads. A integração com Google Ads vem em breve.
+            </Text>
             <TextInput
               label="ID na plataforma"
               value={externalAccountId}

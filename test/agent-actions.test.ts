@@ -6,6 +6,7 @@ import {
   createAdAccountAction,
   createClientAction,
   createCorrectiveTaskAction,
+  listAgentAlertsAction,
   updateAdAccountAction,
 } from "@/app/actions";
 import { applyDraft } from "@/agent/notify";
@@ -133,6 +134,43 @@ describe("agent server actions", () => {
     const invalid = await updateAdAccountAction(account.id, { paceTolerancePct: 150 });
     expect(invalid.ok).toBe(false);
     if (!invalid.ok) expect(invalid.fieldErrors.paceTolerancePct).toContain("entre 0 e 100");
+  });
+
+  it("lists one page of alerts in the requested state", async () => {
+    const { client } = await newAlert();
+    await applyDraft(
+      {
+        kind: "pace_below",
+        severity: "info",
+        title: "Ritmo abaixo do planejado",
+        detail: "Detalhe com números e fonte.",
+        metrics: {},
+        dataAsOf: "2026-12-09",
+        dedupeKey: `${fx.run}:acao:pagina:2026-12`,
+      },
+      { agent: "meta_ads", clientId: client.id, adAccountId: null },
+      new Date("2026-12-10T12:00:00-03:00"),
+    );
+    const page = await listAgentAlertsAction({ state: "open", limit: 100, offset: 0 });
+    expect(page.ok).toBe(true);
+    if (!page.ok) return;
+    expect(page.data.every((alert) => alert.state === "open")).toBe(true);
+    expect(page.data.map((alert) => alert.dedupeKey)).toContain(`${fx.run}:acao:pagina:2026-12`);
+
+    const empty = await listAgentAlertsAction({ state: "resolved", limit: 1, offset: 100000 });
+    expect(empty).toMatchObject({ ok: true, data: [] });
+  });
+
+  it("refuses Google accounts while only Meta is supported", async () => {
+    const client = expectOk(await createClientAction({ name: fx.name(), slug: fx.slug() }));
+    const refused = await createAdAccountAction({
+      clientId: client.id,
+      platform: "google",
+      externalAccountId: String(520000000000001 + externalSeq++),
+      name: "Conta Google",
+    });
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) expect(refused.error).toContain("Meta");
   });
 
   it("refuses every agent action without a session", async () => {

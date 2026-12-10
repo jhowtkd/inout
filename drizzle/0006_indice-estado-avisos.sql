@@ -1,0 +1,1 @@
+CREATE INDEX "agent_alerts_state_notified_idx" ON "agent_alerts" USING btree ("state","last_notified_at");

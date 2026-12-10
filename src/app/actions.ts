@@ -8,6 +8,7 @@
 import { refresh } from "next/cache";
 import { requireAuth, signOutCurrentSession, UnauthenticatedError } from "@/auth/session";
 import {
+  DataError,
   acknowledgeAlert,
   createAdAccount,
   createClient,
@@ -18,6 +19,7 @@ import {
   deleteSubtask,
   deleteTask,
   isDataError,
+  listAgentAlerts,
   pgErrorCode,
   setTaskPriority,
   setTaskStatus,
@@ -27,6 +29,8 @@ import {
   updateTask,
   type AdAccount,
   type AgentAlert,
+  type AgentAlertListItem,
+  type AgentAlertState,
   type Client,
   type CreateAdAccountInput,
   type CreateClientInput,
@@ -149,6 +153,10 @@ export async function deleteSubtaskAction(id: string): Promise<ActionResult<null
 export async function createAdAccountAction(input: CreateAdAccountInput): Promise<ActionResult<AdAccount>> {
   return run("createAdAccount", async () => {
     await requireAuth();
+    // Only Meta is supported for now; the schema keeps Google for the future integration.
+    if (input.platform !== "meta") {
+      throw new DataError("invalid_input", "Por enquanto, só contas Meta Ads. A integração com Google Ads vem em breve.");
+    }
     return createAdAccount(input);
   });
 }
@@ -178,6 +186,22 @@ export async function createCorrectiveTaskAction(id: string): Promise<ActionResu
   return run("createCorrectiveTask", async () => {
     const { user } = await requireAuth();
     return createCorrectiveTask(id, user.id);
+  });
+}
+
+/**
+ * One page of agent alerts in the requested state ("all" for every state). The workspace ships
+ * open alerts only; the alerts view pages the rest through here instead of loading the history.
+ */
+export async function listAgentAlertsAction(input: {
+  state?: AgentAlertState | "all";
+  limit?: number;
+  offset?: number;
+}): Promise<ActionResult<AgentAlertListItem[]>> {
+  return run("listAgentAlerts", async () => {
+    await requireAuth();
+    const { state, limit, offset } = input ?? {};
+    return listAgentAlerts(state === "all" || state === undefined ? {} : { state }, { limit, offset });
   });
 }
 

@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { adAccounts, agentAlerts, agentRuns, clients, tasks, users } from "@/db/schema";
 import { DataError } from "./errors";
@@ -33,11 +33,27 @@ function parseAlertFilter(filter: unknown): { states?: AgentAlertState[] } {
   return { states };
 }
 
-/** Alerts with their client and account names, critical first, then most recently notified. */
-export async function listAgentAlerts(filter: unknown = {}): Promise<AgentAlertListItem[]> {
+function parseAlertPage(page: unknown): { limit?: number; offset?: number } {
+  const reader = new InputReader(page ?? {}, ["limit", "offset"]);
+  const limit = reader.has("limit")
+    ? reader.int("limit", { min: 1, max: 200, label: "Limite" })
+    : undefined;
+  const offset = reader.has("offset")
+    ? reader.int("offset", { min: 0, max: 1000000, label: "Deslocamento" })
+    : undefined;
+  reader.done();
+  return { limit, offset };
+}
+
+/**
+ * Alerts with their client and account names, critical first, then most recently notified. The
+ * optional page (limit/offset) slices in the database, so the history view never loads everything.
+ */
+export async function listAgentAlerts(filter: unknown = {}, page: unknown = {}): Promise<AgentAlertListItem[]> {
   const { states } = parseAlertFilter(filter);
+  const { limit, offset } = parseAlertPage(page);
   const { db } = getDb();
-  const rows = await db
+  const query = db
     .select({
       alert: agentAlerts,
       clientName: clients.name,
@@ -48,7 +64,10 @@ export async function listAgentAlerts(filter: unknown = {}): Promise<AgentAlertL
     .leftJoin(clients, eq(agentAlerts.clientId, clients.id))
     .leftJoin(adAccounts, eq(agentAlerts.adAccountId, adAccounts.id))
     .where(states ? inArray(agentAlerts.state, states) : undefined)
-    .orderBy(SEVERITY_RANK, desc(agentAlerts.lastNotifiedAt), desc(agentAlerts.createdAt));
+    .orderBy(SEVERITY_RANK, desc(agentAlerts.lastNotifiedAt), desc(agentAlerts.createdAt), asc(agentAlerts.id));
+  if (limit !== undefined) query.limit(limit);
+  if (offset !== undefined) query.offset(offset);
+  const rows = await query;
   return rows.map((row) => ({ ...row.alert, clientName: row.clientName, clientSlug: row.clientSlug, accountName: row.accountName }));
 }
 

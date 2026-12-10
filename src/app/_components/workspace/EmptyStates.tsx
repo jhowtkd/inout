@@ -4,6 +4,7 @@ import { Button } from "@astryxdesign/core/Button";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import type { AgentRun } from "@/data/types";
 import { timeAgo } from "./labels";
+import { quietState } from "./quietState";
 
 /** No client yet: the first step of the product. */
 export function NoClientsState({ onCreateClient }: { onCreateClient: () => void }) {
@@ -37,23 +38,51 @@ export function NoResultsState({ onClear }: { onClear: () => void }) {
   );
 }
 
-/** "Alertas do Agente" view without alerts: all clear with the latest round, or never ran. */
+/** "Alertas do Agente" view without alerts: the quiet story matching the latest round. */
 export function AgentAlertsEmptyState({ lastRun, onBack }: { lastRun: AgentRun | null; onBack: () => void }) {
-  if (!lastRun) {
-    return (
-      <EmptyState
-        title="O agente ainda não rodou"
-        description="A primeira rodada acontece em dia útil às 8h30. Quando ela terminar, os avisos preventivos aparecem aqui."
-        actions={<Button size="sm" variant="secondary" label="Voltar às tarefas" onClick={onBack} />}
-      />
-    );
+  const back = <Button size="sm" variant="secondary" label="Voltar às tarefas" onClick={onBack} />;
+  switch (quietState(lastRun, new Date())) {
+    case "never":
+      return (
+        <EmptyState
+          title="O agente ainda não rodou"
+          description="A primeira rodada acontece em dia útil às 8h30. Quando ela terminar, os avisos preventivos aparecem aqui."
+          actions={back}
+        />
+      );
+    case "running":
+      return (
+        <EmptyState
+          title="Rodada em andamento"
+          description="A coleta está rodando agora e ainda não há avisos abertos. Os números podem estar desatualizados até ela terminar."
+          actions={back}
+        />
+      );
+    case "failed":
+      return (
+        <EmptyState
+          title="Falha na coleta"
+          description="A última rodada falhou e os dados podem estar desatualizados. Confira se o worker está no ar e avise o responsável."
+          actions={back}
+        />
+      );
+    case "stale":
+      return (
+        <EmptyState
+          title="Rodada atrasada"
+          description="A última rodada bem-sucedida não cobriu o horário de hoje, então os dados podem estar desatualizados."
+          actions={back}
+        />
+      );
+    case "ok": {
+      const when = lastRun!.finishedAt ?? lastRun!.startedAt;
+      return (
+        <EmptyState
+          title="Tudo dentro do planejado"
+          description={`Última rodada ${timeAgo(when, new Date())}, sem avisos. Quando o ritmo sair do plano, o aviso aparece aqui.`}
+          actions={back}
+        />
+      );
+    }
   }
-  const when = lastRun.finishedAt ?? lastRun.startedAt;
-  return (
-    <EmptyState
-      title="Tudo dentro do planejado"
-      description={`Última rodada ${timeAgo(when, new Date())}, sem avisos. Quando o ritmo sair do plano, o aviso aparece aqui.`}
-      actions={<Button size="sm" variant="secondary" label="Voltar às tarefas" onClick={onBack} />}
-    />
-  );
 }

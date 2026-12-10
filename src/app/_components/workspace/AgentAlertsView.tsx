@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
@@ -10,6 +10,7 @@ import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { Table, proportional, type TableColumn } from "@astryxdesign/core/Table";
 import { Text } from "@astryxdesign/core/Text";
 import { formatDayKey } from "@/agent/format";
+import { listAgentAlertsAction } from "@/app/actions";
 import type { AgentAlertListItem, AgentAlertState, AgentRun } from "@/data/types";
 import { AlertActions } from "./AlertActions";
 import { AgentAlertsEmptyState } from "./EmptyStates";
@@ -29,7 +30,13 @@ interface AlertRow extends Record<string, unknown> {
 
 const ALL_STATES = "all";
 
-/** "Alertas do Agente" view: every alert by severity and client, filterable by state. */
+/** History page size for the non-open states (the open alerts ship with the page). */
+export const ALERTS_PAGE_LIMIT = 50;
+
+/**
+ * "Alertas do Agente" view: the open alerts ship with the page; every other state loads from the
+ * database one page at a time, so years of history never travel to the browser at once.
+ */
 export function AgentAlertsView({
   alerts,
   lastRun,
@@ -42,15 +49,77 @@ export function AgentAlertsView({
   onOpenClient: (slug: string) => void;
 }) {
   const [stateFilter, setStateFilter] = useState<AgentAlertState | typeof ALL_STATES>("open");
-  const filtered = stateFilter === ALL_STATES ? alerts : alerts.filter((alert) => alert.state === stateFilter);
+  const [fetched, setFetched] = useState<AgentAlertListItem[]>([]);
+  const [fetchedOffset, setFetchedOffset] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const requestId = useRef(0);
 
-  if (alerts.length === 0) return <AgentAlertsEmptyState lastRun={lastRun} onBack={onBack} />;
+  const showingOpen = stateFilter === "open";
+  const visible = showingOpen ? alerts : fetched;
+
+  async function loadPage(
+    filter: Exclude<AgentAlertState | typeof ALL_STATES, "open">,
+    offset: number,
+    append: boolean,
+  ): Promise<void> {
+    const id = ++requestId.current;
+    setIsLoading(true);
+    setLoadError(false);
+    let result: Awaited<ReturnType<typeof listAgentAlertsAction>>;
+    try {
+      result = await listAgentAlertsAction({ state: filter, limit: ALERTS_PAGE_LIMIT, offset });
+    } catch {
+      if (requestId.current !== id) return;
+      setIsLoading(false);
+      setLoadError(true);
+      return;
+    }
+    if (requestId.current !== id) return;
+    setIsLoading(false);
+    if (!result.ok) {
+      setLoadError(true);
+      return;
+    }
+    setFetched((previous) => (append ? [...previous, ...result.data] : result.data));
+    setFetchedOffset(offset + result.data.length);
+    setHasMore(result.data.length === ALERTS_PAGE_LIMIT);
+  }
+
+  function changeFilter(value: string | null): void {
+    requestId.current += 1;
+    const next = isAlertState(value) ? value : ALL_STATES;
+    setStateFilter(next);
+    if (next === "open") {
+      setFetched([]);
+      setFetchedOffset(0);
+      setHasMore(false);
+      setLoadError(false);
+    } else {
+      setFetched([]);
+      setFetchedOffset(0);
+      setHasMore(false);
+      void loadPage(next, 0, false);
+    }
+  }
+
+  function loadMore(): void {
+    if (showingOpen || isLoading) return;
+    void loadPage(stateFilter, fetchedOffset, true);
+  }
+
+  function retry(): void {
+    if (showingOpen) return;
+    void loadPage(stateFilter, 0, false);
+  }
 
   return (
     <VStack gap={5} paddingBlockEnd={6}>
       <HStack hAlign="between" vAlign="center" wrap="wrap" gap={2}>
         <Text type="body" color="secondary">
-          {plural(filtered.length, "aviso do agente", "avisos do agente")}
+          {plural(visible.length, "aviso do agente", "avisos do agente")}
+          {hasMore && !showingOpen ? " (mostrando os primeiros)" : ""}
         </Text>
         <HStack gap={2} vAlign="center" wrap="wrap">
           <Selector
@@ -59,23 +128,31 @@ export function AgentAlertsView({
             size="md"
             options={ALERT_STATE_OPTIONS}
             value={stateFilter}
-            onChange={(value) => setStateFilter(isAlertState(value) ? value : ALL_STATES)}
+            onChange={changeFilter}
             width={170}
           />
+          <Button size="sm" variant="secondary" label="Mostrar todos" onClick={() => changeFilter(ALL_STATES)} />
           <Button size="sm" variant="secondary" label="Voltar às tarefas" onClick={onBack} />
         </HStack>
       </HStack>
 
-      {filtered.length === 0 ? (
+      {showingOpen && visible.length === 0 ? (
+        <AgentAlertsEmptyState lastRun={lastRun} onBack={onBack} />
+      ) : loadError && !showingOpen ? (
+        <EmptyState
+          title="Não foi possível carregar os avisos"
+          description="Tente de novo em alguns segundos."
+          actions={<Button size="sm" variant="secondary" label="Tentar de novo" onClick={retry} />}
+        />
+      ) : visible.length === 0 && !isLoading ? (
         <EmptyState
           title="Nenhum aviso neste estado"
           description="Ajuste o filtro de estado para ver os outros avisos."
-          actions={<Button size="sm" variant="secondary" label="Mostrar todos" onClick={() => setStateFilter(ALL_STATES)} />}
         />
       ) : (
         <Card padding={0}>
           <Table
-            data={filtered.map((alert) => ({ id: alert.id, alert }))}
+            data={visible.map((alert) => ({ id: alert.id, alert }))}
             columns={alertColumns(onOpenClient)}
             idKey="id"
             hasHover
@@ -83,6 +160,16 @@ export function AgentAlertsView({
           />
         </Card>
       )}
+      {isLoading ? (
+        <Text type="supporting" color="secondary">
+          Carregando avisos…
+        </Text>
+      ) : null}
+      {hasMore && !showingOpen && !isLoading && !loadError ? (
+        <HStack hAlign="center">
+          <Button size="sm" variant="secondary" label="Carregar mais" onClick={loadMore} />
+        </HStack>
+      ) : null}
     </VStack>
   );
 }

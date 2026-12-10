@@ -15,6 +15,7 @@ import type { AgentAlertListItem, AgentRun, CompanionSummary } from "@/data/type
 import { AlertActions } from "./AlertActions";
 import { dueLabel } from "./dates";
 import { plural, timeAgo } from "./labels";
+import { quietState } from "./quietState";
 
 const MAX_DEADLINE_BANNERS = 3;
 
@@ -180,23 +181,53 @@ function AgentStatus({ lastRun, now }: { lastRun: AgentRun | null; now: Date }) 
 }
 
 function QuietBanner({ lastRun, now }: { lastRun: AgentRun | null; now: Date }) {
-  if (!lastRun) {
-    return (
-      <Banner
-        status="info"
-        title="O agente ainda não rodou"
-        description="A primeira rodada acontece em dia útil às 8h30. Os avisos preventivos aparecem aqui."
-        collapsible={false}
-      />
-    );
+  switch (quietState(lastRun, now)) {
+    case "never":
+      return (
+        <Banner
+          status="info"
+          title="O agente ainda não rodou"
+          description="A primeira rodada acontece em dia útil às 8h30. Os avisos preventivos aparecem aqui."
+          collapsible={false}
+        />
+      );
+    case "running":
+      return (
+        <Banner
+          status="info"
+          title="Rodada em andamento"
+          description="A coleta está rodando agora; os números podem estar desatualizados até ela terminar."
+          collapsible={false}
+        />
+      );
+    case "failed":
+      return (
+        <Banner
+          status="warning"
+          title="Falha na coleta"
+          description="A última rodada falhou, então os dados podem estar desatualizados. Confira se o worker está no ar."
+          collapsible={false}
+        />
+      );
+    case "stale":
+      return (
+        <Banner
+          status="warning"
+          title="Rodada atrasada"
+          description="A última rodada bem-sucedida não cobriu o horário de hoje; os dados podem estar desatualizados."
+          collapsible={false}
+        />
+      );
+    case "ok": {
+      const when = lastRun!.finishedAt ?? lastRun!.startedAt;
+      return (
+        <Banner
+          status="info"
+          title="Tudo dentro do planejado"
+          description={`Última rodada ${timeAgo(when, now)}, sem avisos novos.`}
+          collapsible={false}
+        />
+      );
+    }
   }
-  const when = lastRun.finishedAt ?? lastRun.startedAt;
-  return (
-    <Banner
-      status="info"
-      title="Tudo dentro do planejado"
-      description={`Última rodada ${timeAgo(when, now)}, sem avisos novos.`}
-      collapsible={false}
-    />
-  );
 }

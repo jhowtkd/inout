@@ -126,6 +126,9 @@ export const ALERT_STATE_OPTIONS = [
 
 export const PLATFORM_OPTIONS = AD_PLATFORMS.map((value) => ({ value, label: PLATFORM_LABELS[value] }));
 
+/** Signup offers Meta only until the Google integration lands; the schema keeps both. */
+export const SIGNUP_PLATFORM_OPTIONS = PLATFORM_OPTIONS.filter((option) => option.value === "meta");
+
 export function isAlertState(value: string | null): value is AgentAlertState {
   return value !== null && (AGENT_ALERT_STATES as readonly string[]).includes(value);
 }

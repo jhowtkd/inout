@@ -97,6 +97,45 @@ describe("r3 item 2: a new step lands after its siblings", () => {
     const full = await getTask(mother.id);
     expect(full.children.map((child) => child.title)).toEqual(["Passo A", "Passo B", "Passo C"]);
   });
+
+  it("appends after migrated checklist items, done ones included", async () => {
+    const client = await newClient();
+    const mother = await createTask({ clientId: client.id, title: "Entrega migrada" });
+    // Rows as the migration writes them: the old per-task checklist positions kept verbatim (here lifted
+    // above the shared tables, as in the test above) and finished items kept as done.
+    await insertTaskRow({
+      clientId: client.id,
+      parentId: mother.id,
+      title: "Passo migrado 1",
+      status: "done",
+      position: 2_000_000,
+    });
+    await insertTaskRow({
+      clientId: client.id,
+      parentId: mother.id,
+      title: "Passo migrado 2",
+      status: "done",
+      position: 2_000_001,
+    });
+    await insertTaskRow({
+      clientId: client.id,
+      parentId: mother.id,
+      title: "Passo migrado 3",
+      status: "done",
+      position: 2_000_002,
+    });
+
+    const added = await createTask({ parentId: mother.id, title: "Passo novo" });
+    expect(added.position).toBe(2_000_003);
+
+    const full = await getTask(mother.id);
+    expect(full.children.map((child) => child.title)).toEqual([
+      "Passo migrado 1",
+      "Passo migrado 2",
+      "Passo migrado 3",
+      "Passo novo",
+    ]);
+  });
 });
 
 describe("r3 item 6: creation racing two front moves", () => {

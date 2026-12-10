@@ -4,5 +4,6 @@ export * from "./clients";
 export * from "./errors";
 export * from "./subtasks";
 export * from "./tasks";
+export * from "./taskStatus";
 export * from "./types";
 export { slugify } from "./validation";

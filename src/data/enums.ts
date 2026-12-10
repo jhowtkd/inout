@@ -6,3 +6,17 @@ export const CLIENT_HEALTH_STATUSES = ["ok", "warning", "critical"] as const;
 export const TASK_STATUSES = ["todo", "in_progress", "review", "done"] as const;
 export const TASK_PRIORITIES = ["low", "normal", "high", "urgent"] as const;
 export const SUBTASK_SOURCES = ["manual", "agent"] as const;
+export const AD_PLATFORMS = ["meta", "google"] as const;
+export const AGENT_NAMES = ["meta_ads"] as const;
+export const AGENT_RUN_STATUSES = ["running", "ok", "failed"] as const;
+export const AGENT_ALERT_KINDS = [
+  "overspend_month",
+  "pace_above",
+  "pace_below",
+  "low_balance",
+  "no_spend_active",
+  "collection_failed",
+  "run_missed",
+] as const;
+export const AGENT_ALERT_SEVERITIES = ["critical", "warning", "info"] as const;
+export const AGENT_ALERT_STATES = ["open", "acknowledged", "resolved"] as const;

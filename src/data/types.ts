@@ -1,5 +1,20 @@
-import type { clients, subtasks, tasks } from "@/db/schema";
+import type {
+  adAccountBalance,
+  adAccountDaily,
+  adAccounts,
+  agentAlerts,
+  agentRuns,
+  clients,
+  subtasks,
+  tasks,
+} from "@/db/schema";
 import {
+  AD_PLATFORMS,
+  AGENT_ALERT_KINDS,
+  AGENT_ALERT_SEVERITIES,
+  AGENT_ALERT_STATES,
+  AGENT_NAMES,
+  AGENT_RUN_STATUSES,
   CLIENT_CHANNELS,
   CLIENT_HEALTH_STATUSES,
   SUBTASK_SOURCES,
@@ -7,17 +22,40 @@ import {
   TASK_STATUSES,
 } from "./enums";
 
-export { CLIENT_CHANNELS, CLIENT_HEALTH_STATUSES, SUBTASK_SOURCES, TASK_PRIORITIES, TASK_STATUSES };
+export {
+  AD_PLATFORMS,
+  AGENT_ALERT_KINDS,
+  AGENT_ALERT_SEVERITIES,
+  AGENT_ALERT_STATES,
+  AGENT_NAMES,
+  AGENT_RUN_STATUSES,
+  CLIENT_CHANNELS,
+  CLIENT_HEALTH_STATUSES,
+  SUBTASK_SOURCES,
+  TASK_PRIORITIES,
+  TASK_STATUSES,
+};
 
 export type ClientChannel = (typeof CLIENT_CHANNELS)[number];
 export type ClientHealthStatus = (typeof CLIENT_HEALTH_STATUSES)[number];
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 export type TaskPriority = (typeof TASK_PRIORITIES)[number];
 export type SubtaskSource = (typeof SUBTASK_SOURCES)[number];
+export type AdPlatform = (typeof AD_PLATFORMS)[number];
+export type AgentName = (typeof AGENT_NAMES)[number];
+export type AgentRunStatus = (typeof AGENT_RUN_STATUSES)[number];
+export type AgentAlertKind = (typeof AGENT_ALERT_KINDS)[number];
+export type AgentAlertSeverity = (typeof AGENT_ALERT_SEVERITIES)[number];
+export type AgentAlertState = (typeof AGENT_ALERT_STATES)[number];
 
 export type Client = typeof clients.$inferSelect;
 export type Task = typeof tasks.$inferSelect;
 export type Subtask = typeof subtasks.$inferSelect;
+export type AdAccount = typeof adAccounts.$inferSelect;
+export type AdAccountDaily = typeof adAccountDaily.$inferSelect;
+export type AdAccountBalance = typeof adAccountBalance.$inferSelect;
+export type AgentRun = typeof agentRuns.$inferSelect;
+export type AgentAlert = typeof agentAlerts.$inferSelect;
 
 /** A client with the counters shown in the side navigation. */
 export interface ClientSummary extends Client {

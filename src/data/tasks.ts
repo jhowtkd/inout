@@ -465,12 +465,19 @@ async function lockSubtree(tx: Tx, taskId: string): Promise<string[]> {
   }
 }
 
+/** Internal signal: the mother changed clients mid-creation, so this attempt rolls back and restarts. */
+class MotherMovedDuringCreate extends Error {}
+
+/** How many times a creation restarts when its mother keeps changing clients. */
+const CREATE_TASK_MAX_ATTEMPTS = 5;
+
 /**
  * Quick create: a client and a title are enough; the task goes to the end of the not_started group. A
  * child (parentId) inherits the client and the front of its mother instead of taking them from the input,
- * and goes to the end of the mother's children (the status group orders top-level tasks only). Creation
- * always stores not_started (an input status is validated but never honored): only the seed and the
- * migration write other statuses directly, with SQL inserts instead of this function.
+ * and goes to the end of the mother's children (the status group orders top-level tasks only). If the
+ * mother changes clients while the creation waits, the attempt restarts, so the locks always come in
+ * tree order. Creation always stores not_started (an input status is validated but never honored): only
+ * the seed and the migration write other statuses directly, with SQL inserts instead of this function.
  */
 export async function createTask(input: unknown, actor?: TaskActor): Promise<Task> {
   const reader = new InputReader(input, TASK_KEYS);
@@ -484,77 +491,85 @@ export async function createTask(input: unknown, actor?: TaskActor): Promise<Tas
 
   const status = "not_started" as const;
   const { db } = getDb();
-  try {
-    const [task] = await db.transaction(async (tx) => {
-      // Planning read (no locks yet): only decides which client row to lock first. The placement is
-      // rechecked on locked rows below, so a concurrent move is seen, not missed.
-      let plannedClient = fields.clientId ?? null;
-      if (fields.parentId) {
-        const [planned] = await tx.select().from(tasks).where(eq(tasks.id, fields.parentId));
-        if (!planned) throw new DataError("not_found", "Tarefa mãe não encontrada.");
-        plannedClient = planned.clientId;
-      }
-      await lockStatusGroup(tx, status);
-      await lockTreeForWrite(tx, plannedClient ? [plannedClient] : [], []);
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      const [task] = await db.transaction(async (tx) => {
+        // Planning read (no locks yet): only decides which client row to lock first. The placement is
+        // rechecked on locked rows below, so a concurrent move is seen, not missed.
+        let plannedClient = fields.clientId ?? null;
+        if (fields.parentId) {
+          const [planned] = await tx.select().from(tasks).where(eq(tasks.id, fields.parentId));
+          if (!planned) throw new DataError("not_found", "Tarefa mãe não encontrada.");
+          plannedClient = planned.clientId;
+        }
+        await lockStatusGroup(tx, status);
+        await lockTreeForWrite(tx, plannedClient ? [plannedClient] : [], []);
 
-      let clientId = plannedClient;
-      let workstreamId: string | null = null;
-      if (fields.parentId) {
-        const { parent, ancestors } = await lockMotherChain(tx, fields.parentId);
-        if (ancestors.length >= MAX_TASK_DEPTH) {
-          const message = "No máximo dois níveis abaixo da tarefa principal.";
-          throw new DataError("invalid_input", message, { parentId: message });
+        let clientId = plannedClient;
+        let workstreamId: string | null = null;
+        if (fields.parentId) {
+          const { parent, ancestors } = await lockMotherChain(tx, fields.parentId);
+          if (ancestors.length >= MAX_TASK_DEPTH) {
+            const message = "No máximo dois níveis abaixo da tarefa principal.";
+            throw new DataError("invalid_input", message, { parentId: message });
+          }
+          if (fields.clientId && fields.clientId !== parent.clientId) {
+            const message = "A filha herda o cliente da mãe.";
+            throw new DataError("invalid_input", message, { clientId: message });
+          }
+          if (fields.workstreamId !== undefined && fields.workstreamId !== parent.workstreamId) {
+            const message = "A filha herda a frente da mãe.";
+            throw new DataError("invalid_input", message, { workstreamId: message });
+          }
+          // The mother moved to another client while this creation waited for the chain. Locking that
+          // client now would invert the tree order (tasks before clients) and can deadlock against a
+          // writer holding it: roll back instead, so the next attempt locks the right client first.
+          if (parent.clientId !== plannedClient) throw new MotherMovedDuringCreate();
+          clientId = parent.clientId;
+          workstreamId = parent.workstreamId;
         }
-        if (fields.clientId && fields.clientId !== parent.clientId) {
-          const message = "A filha herda o cliente da mãe.";
-          throw new DataError("invalid_input", message, { clientId: message });
+        if (!fields.parentId && fields.workstreamId) {
+          const workstream = await requireWorkstream(tx, fields.workstreamId);
+          if (workstream.clientId !== clientId) {
+            const message = "A frente pertence a outro cliente.";
+            throw new DataError("invalid_input", message, { workstreamId: message });
+          }
+          workstreamId = workstream.id;
         }
-        if (fields.workstreamId !== undefined && fields.workstreamId !== parent.workstreamId) {
-          const message = "A filha herda a frente da mãe.";
-          throw new DataError("invalid_input", message, { workstreamId: message });
-        }
-        // The mother may have moved to another client while this creation waited for the chain.
-        if (parent.clientId !== plannedClient) await lockTreeForWrite(tx, [parent.clientId], []);
-        clientId = parent.clientId;
-        workstreamId = parent.workstreamId;
-      }
-      if (!fields.parentId && fields.workstreamId) {
-        const workstream = await requireWorkstream(tx, fields.workstreamId);
-        if (workstream.clientId !== clientId) {
-          const message = "A frente pertence a outro cliente.";
-          throw new DataError("invalid_input", message, { workstreamId: message });
-        }
-        workstreamId = workstream.id;
-      }
-      if (fields.activityTypeId) await requireActivityType(tx, fields.activityTypeId);
+        if (fields.activityTypeId) await requireActivityType(tx, fields.activityTypeId);
 
-      const [created] = await tx
-        .insert(tasks)
-        .values({
-          clientId: clientId!,
-          title: fields.title!,
-          description: fields.description ?? null,
-          status,
-          priority: fields.priority ?? "normal",
-          source: fields.source ?? "manual",
-          dueAt: fields.dueAt ?? null,
-          assigneeId: fields.assigneeId ?? null,
-          activityTypeId: fields.activityTypeId ?? null,
-          workstreamId,
-          parentId: fields.parentId ?? null,
-          copyUrl: fields.copyUrl ?? null,
-          kvUrl: fields.kvUrl ?? null,
-          creativeUrl: fields.creativeUrl ?? null,
-          landingPageUrl: fields.landingPageUrl ?? null,
-          position: fields.parentId ? endOfChildren(fields.parentId) : endOfStatus(status),
-        })
-        .returning();
-      await appendEvents(tx, created.id, actor, [{ kind: "created" }]);
-      return [created];
-    });
-    return task;
-  } catch (error) {
-    rethrowReference(error);
+        const [created] = await tx
+          .insert(tasks)
+          .values({
+            clientId: clientId!,
+            title: fields.title!,
+            description: fields.description ?? null,
+            status,
+            priority: fields.priority ?? "normal",
+            source: fields.source ?? "manual",
+            dueAt: fields.dueAt ?? null,
+            assigneeId: fields.assigneeId ?? null,
+            activityTypeId: fields.activityTypeId ?? null,
+            workstreamId,
+            parentId: fields.parentId ?? null,
+            copyUrl: fields.copyUrl ?? null,
+            kvUrl: fields.kvUrl ?? null,
+            creativeUrl: fields.creativeUrl ?? null,
+            landingPageUrl: fields.landingPageUrl ?? null,
+            position: fields.parentId ? endOfChildren(fields.parentId) : endOfStatus(status),
+          })
+          .returning();
+        await appendEvents(tx, created.id, actor, [{ kind: "created" }]);
+        return [created];
+      });
+      return task;
+    } catch (error) {
+      if (error instanceof MotherMovedDuringCreate) {
+        if (attempt < CREATE_TASK_MAX_ATTEMPTS) continue;
+        throw new DataError("conflict", "A tarefa mãe mudou de cliente durante a criação. Tente criar de novo.");
+      }
+      rethrowReference(error);
+    }
   }
 }
 

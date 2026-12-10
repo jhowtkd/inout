@@ -162,7 +162,9 @@ describe("r3 item 6: creation racing two front moves", () => {
     const holder = await pool.connect();
     const acquired: number[] = [];
     const onAcquire = (client: PoolClient) => {
-      if (typeof client.processID === "number") acquired.push(client.processID);
+      // pg sets the backend pid on the client at connect time; the types do not declare it.
+      const pid = (client as unknown as { processID?: unknown }).processID;
+      if (typeof pid === "number") acquired.push(pid);
     };
     pool.on("acquire", onAcquire);
     try {

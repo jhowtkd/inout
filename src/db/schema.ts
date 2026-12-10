@@ -22,6 +22,7 @@ import {
   AGENT_ALERT_STATES,
   AGENT_NAMES,
   AGENT_RUN_STATUSES,
+  AGENT_RUN_TRIGGERS,
   CLIENT_CHANNELS,
   CLIENT_HEALTH_STATUSES,
   SUBTASK_SOURCES,
@@ -37,6 +38,7 @@ export const subtaskSource = pgEnum("subtask_source", SUBTASK_SOURCES);
 export const adPlatform = pgEnum("ad_platform", AD_PLATFORMS);
 export const agentName = pgEnum("agent_name", AGENT_NAMES);
 export const agentRunStatus = pgEnum("agent_run_status", AGENT_RUN_STATUSES);
+export const agentRunTrigger = pgEnum("agent_run_trigger", AGENT_RUN_TRIGGERS);
 export const agentAlertKind = pgEnum("agent_alert_kind", AGENT_ALERT_KINDS);
 export const agentAlertSeverity = pgEnum("agent_alert_severity", AGENT_ALERT_SEVERITIES);
 export const agentAlertState = pgEnum("agent_alert_state", AGENT_ALERT_STATES);
@@ -248,6 +250,9 @@ export const agentRuns = pgTable(
     startedAt: timestamp("started_at", { withTimezone: true }).defaultNow().notNull(),
     finishedAt: timestamp("finished_at", { withTimezone: true }),
     status: agentRunStatus("status").notNull().default("running"),
+    // Who started the round: the worker schedule, or a manual CLI run. Manual rounds neither hold
+    // the schedule off nor satisfy the watchdog — only the scheduled round of the slot does.
+    trigger: agentRunTrigger("trigger").notNull().default("scheduled"),
     accountsRead: integer("accounts_read").notNull().default(0),
     alertsOpened: integer("alerts_opened").notNull().default(0),
     // Short failure note (never a token or a payload)

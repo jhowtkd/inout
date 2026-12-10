@@ -36,6 +36,13 @@
       "when": 1796926340082,
       "tag": "0004_regras-fechamento-saldo",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796926706062,
+      "tag": "0005_origem-da-rodada",
+      "breakpoints": true
     }
   ]
 }

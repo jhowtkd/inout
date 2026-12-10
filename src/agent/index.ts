@@ -8,8 +8,15 @@ export type {
   EvaluateDayInput,
 } from "./evaluate";
 export { recordMisconfiguredRun, runMetaAdsRound } from "./run";
-export type { RoundResult } from "./run";
-export { AGENT_RUN_HOUR, AGENT_RUN_MINUTE, lastSlotBefore, shouldRunNow, slotInstant } from "./schedule";
+export type { RoundOptions, RoundResult } from "./run";
+export {
+  AGENT_RUN_HOUR,
+  AGENT_RUN_MINUTE,
+  lastSlotBefore,
+  MISSED_RUN_GRACE_MINUTES,
+  shouldRunNow,
+  slotInstant,
+} from "./schedule";
 export { checkMissedRun, markStuckRuns, RUN_MISSED_DEDUPE_KEY, STUCK_RUN_MINUTES } from "./watchdog";
 export {
   addDaysKey,

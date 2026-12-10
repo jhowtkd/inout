@@ -1,11 +1,11 @@
-import { and, eq, gte, lt } from "drizzle-orm";
+import { and, eq, gte, inArray, lt } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { agentRuns } from "@/db/schema";
 import type { AgentAlert } from "@/data/types";
 import { toAgentDayKey } from "./calendar";
 import { formatDayKey } from "./format";
 import { applyDraft, findLiveAlert } from "./notify";
-import { lastSlotBefore } from "./schedule";
+import { lastSlotBefore, MISSED_RUN_GRACE_MINUTES } from "./schedule";
 
 /** A run stuck in `running` past this long counts as failed. */
 export const STUCK_RUN_MINUTES = 30;
@@ -28,15 +28,30 @@ export async function markStuckRuns(now: Date = new Date()): Promise<number> {
 }
 
 /**
- * The silence guard: when the latest business-day slot has no run at all, the missing round
- * itself becomes an alert through the anti-noise rule. Returns the live missed-run alert, or null
- * when the round happened (or is happening now).
+ * The silence guard: when the latest business-day slot left no fresh data, the missing round
+ * itself becomes an alert through the anti-noise rule. Only a scheduled round covering the slot —
+ * running or finished well — counts: manual rounds never satisfy the schedule, failed ones (a
+ * failed recovery, a round the watchdog just marked stuck) leave the miss open, and the first beat
+ * past the slot gets a grace period instead of an instant alert. Returns the live missed-run
+ * alert, or null when the round happened (or is happening now).
  */
 export async function checkMissedRun(now: Date = new Date()): Promise<AgentAlert | null> {
   await markStuckRuns(now);
   const slot = lastSlotBefore(now);
+  if (now.getTime() < slot.getTime() + MISSED_RUN_GRACE_MINUTES * 60_000) return null;
   const { db } = getDb();
-  const [run] = await db.select({ id: agentRuns.id }).from(agentRuns).where(gte(agentRuns.startedAt, slot)).limit(1);
+  const [run] = await db
+    .select({ id: agentRuns.id })
+    .from(agentRuns)
+    .where(
+      and(
+        eq(agentRuns.agent, "meta_ads"),
+        eq(agentRuns.trigger, "scheduled"),
+        gte(agentRuns.startedAt, slot),
+        inArray(agentRuns.status, ["running", "ok"]),
+      ),
+    )
+    .limit(1);
   if (run) return null;
 
   const todayKey = toAgentDayKey(now);
@@ -46,7 +61,7 @@ export async function checkMissedRun(now: Date = new Date()): Promise<AgentAlert
       severity: "warning",
       title: "A rotina do agente não rodou",
       detail:
-        `A rodada de ${formatDayKey(toAgentDayKey(slot))} (dia útil, 8h30) não aconteceu até ` +
+        `A rodada de ${formatDayKey(toAgentDayKey(slot))} (dia útil, 8h30) não deixou dados novos até ` +
         `${formatDayKey(todayKey)}. Sem rodada, sem avisos novos — o painel pode estar desatualizado. ` +
         `Confira se o worker está no ar e avise o responsável.`,
       metrics: {},

@@ -91,6 +91,7 @@ function run(overrides: Partial<AgentRun> = {}): AgentRun {
     startedAt,
     finishedAt: startedAt,
     status: "ok",
+    trigger: "scheduled",
     accountsRead: 1,
     alertsOpened: 1,
     error: null,

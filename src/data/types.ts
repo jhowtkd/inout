@@ -7,6 +7,7 @@ import {
   AGENT_ALERT_STATES,
   AGENT_NAMES,
   AGENT_RUN_STATUSES,
+  AGENT_RUN_TRIGGERS,
   CLIENT_CHANNELS,
   CLIENT_HEALTH_STATUSES,
   SUBTASK_SOURCES,
@@ -21,6 +22,7 @@ export {
   AGENT_ALERT_STATES,
   AGENT_NAMES,
   AGENT_RUN_STATUSES,
+  AGENT_RUN_TRIGGERS,
   CLIENT_CHANNELS,
   CLIENT_HEALTH_STATUSES,
   SUBTASK_SOURCES,
@@ -36,6 +38,7 @@ export type SubtaskSource = (typeof SUBTASK_SOURCES)[number];
 export type AdPlatform = (typeof AD_PLATFORMS)[number];
 export type AgentName = (typeof AGENT_NAMES)[number];
 export type AgentRunStatus = (typeof AGENT_RUN_STATUSES)[number];
+export type AgentRunTrigger = (typeof AGENT_RUN_TRIGGERS)[number];
 export type AgentAlertKind = (typeof AGENT_ALERT_KINDS)[number];
 export type AgentAlertSeverity = (typeof AGENT_ALERT_SEVERITIES)[number];
 export type AgentAlertState = (typeof AGENT_ALERT_STATES)[number];

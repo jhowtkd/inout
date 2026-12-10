@@ -9,6 +9,7 @@ export const SUBTASK_SOURCES = ["manual", "agent"] as const;
 export const AD_PLATFORMS = ["meta", "google"] as const;
 export const AGENT_NAMES = ["meta_ads"] as const;
 export const AGENT_RUN_STATUSES = ["running", "ok", "failed"] as const;
+export const AGENT_RUN_TRIGGERS = ["scheduled", "manual"] as const;
 export const AGENT_ALERT_KINDS = [
   "overspend_month",
   "pace_above",

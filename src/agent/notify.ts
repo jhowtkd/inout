@@ -1,9 +1,14 @@
 import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
-import { getDb } from "@/db/client";
+import { getDb, type Database } from "@/db/client";
 import { agentAlerts, type AgentAlertMetrics } from "@/db/schema";
+import { pgErrorCode } from "@/data/errors";
 import type { AgentAlert, AgentAlertKind, AgentName } from "@/data/types";
 import { businessDaysAfter, toAgentDayKey } from "./calendar";
 import type { AlertDraft } from "./evaluate";
+
+type DbTransaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+/** The shared database or a transaction of it: drafts apply inside the caller's unit of work. */
+export type DbExecutor = Database | DbTransaction;
 
 /** Business days without change after which an open alert is notified again. */
 export const RENOTIFY_BUSINESS_DAYS = 3;
@@ -44,10 +49,15 @@ export function isWorse(kind: AgentAlertKind, previous: AgentAlertMetrics, curre
  * The anti-noise rule: notify once, then again only when the reading worsens or after 3 business
  * days without change; otherwise leave the row untouched. Re-notifying an acknowledged alert puts
  * it back open (there is news again); a resolved alert never blocks a fresh one, since only open
- * rows are unique per dedupe key.
+ * rows are unique per dedupe key. A concurrent insert winning the race reads as silent, never as
+ * an error.
  */
-export async function applyDraft(draft: AlertDraft, context: NotifyContext, now: Date): Promise<ApplyOutcome> {
-  const { db } = getDb();
+export async function applyDraft(
+  draft: AlertDraft,
+  context: NotifyContext,
+  now: Date,
+  db: DbExecutor = getDb().db,
+): Promise<ApplyOutcome> {
   const [existing] = await db
     .select()
     .from(agentAlerts)
@@ -55,20 +65,26 @@ export async function applyDraft(draft: AlertDraft, context: NotifyContext, now:
     .orderBy(desc(agentAlerts.createdAt))
     .limit(1);
   if (!existing) {
-    await db.insert(agentAlerts).values({
-      agent: context.agent,
-      clientId: context.clientId,
-      adAccountId: context.adAccountId,
-      kind: draft.kind,
-      severity: draft.severity,
-      state: "open",
-      title: draft.title,
-      detail: draft.detail,
-      metrics: draft.metrics,
-      dataAsOf: draft.dataAsOf,
-      dedupeKey: draft.dedupeKey,
-      lastNotifiedAt: now,
-    });
+    try {
+      await db.insert(agentAlerts).values({
+        agent: context.agent,
+        clientId: context.clientId,
+        adAccountId: context.adAccountId,
+        kind: draft.kind,
+        severity: draft.severity,
+        state: "open",
+        title: draft.title,
+        detail: draft.detail,
+        metrics: draft.metrics,
+        dataAsOf: draft.dataAsOf,
+        dedupeKey: draft.dedupeKey,
+        lastNotifiedAt: now,
+      });
+    } catch (error) {
+      const { code, constraint } = pgErrorCode(error);
+      if (code === "23505" && constraint === "agent_alerts_open_dedupe_uniq") return "silent";
+      throw error;
+    }
     return "opened";
   }
 

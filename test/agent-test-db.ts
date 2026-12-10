@@ -7,6 +7,7 @@ import { closeSharedDb } from "@/db/client";
 const SUFFIX = "_agent_test";
 
 let devDatabase: string | null = null;
+let testDatabase: string | null = null;
 
 function pgBase() {
   return {
@@ -22,17 +23,19 @@ function quoted(name: string): string {
 }
 
 /**
- * Moves this test file to a disposable database: `<PGDATABASE>_agent_test`, dropped and recreated
- * empty, then migrated. The agent round reads and writes every active account, so it must never run
- * against the development database (seed and interface data stay untouched). Each test file runs in
- * its own worker with its own copy of `process.env`, and the teardown restores PGDATABASE, so other
- * suites never see the switch.
+ * Moves this test file to a disposable database: `<PGDATABASE>_agent_test[_<tag>]`, dropped and
+ * recreated empty, then migrated. The agent round reads and writes every active account, so it must
+ * never run against the development database (seed and interface data stay untouched). Each test
+ * file runs in its own worker with its own copy of `process.env`, and the teardown restores
+ * PGDATABASE, so other suites never see the switch. Files running rounds in parallel take distinct
+ * tags so they never share a database.
  */
-export async function setupAgentTestDb(): Promise<void> {
+export async function setupAgentTestDb(tag = ""): Promise<void> {
   const current = process.env.PGDATABASE;
   if (!current) throw new Error("PGDATABASE must be set");
-  devDatabase = current.endsWith(SUFFIX) ? current.slice(0, -SUFFIX.length) : current;
-  const testDb = `${devDatabase}${SUFFIX}`;
+  devDatabase = current.includes(SUFFIX) ? current.slice(0, current.indexOf(SUFFIX)) : current;
+  const testDb = `${devDatabase}${SUFFIX}${tag ? `_${tag}` : ""}`;
+  testDatabase = testDb;
   const admin = new Pool({ ...pgBase(), database: "postgres" });
   try {
     await admin.query(`DROP DATABASE IF EXISTS ${quoted(testDb)} WITH (FORCE)`);
@@ -51,16 +54,17 @@ export async function setupAgentTestDb(): Promise<void> {
 
 /** Closes the pools, drops the disposable database and points PGDATABASE back at development. */
 export async function teardownAgentTestDb(): Promise<void> {
-  const testDb = process.env.PGDATABASE;
+  const testDb = testDatabase;
   await closeSharedDb();
-  if (devDatabase && testDb === `${devDatabase}${SUFFIX}`) {
+  if (devDatabase && testDb) {
     const admin = new Pool({ ...pgBase(), database: "postgres" });
     try {
       await admin.query(`DROP DATABASE IF EXISTS ${quoted(testDb)} WITH (FORCE)`);
     } finally {
       await admin.end();
     }
-    process.env.PGDATABASE = devDatabase;
+    if (process.env.PGDATABASE === testDb) process.env.PGDATABASE = devDatabase;
   }
   devDatabase = null;
+  testDatabase = null;
 }

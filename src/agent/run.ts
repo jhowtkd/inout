@@ -1,7 +1,8 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { AdsApiError, type AdsPlatformClient } from "@/ads";
 import { getDb } from "@/db/client";
 import { agentRuns } from "@/db/schema";
+import { getLastAgentRun } from "@/data/agentAlerts";
 import { DataError, pgErrorCode } from "@/data/errors";
 import {
   getLastCollectedDay,
@@ -11,7 +12,7 @@ import {
   storeBalance,
   storeDailyInsights,
 } from "@/data/adAccounts";
-import type { AdAccount, AgentRun } from "@/data/types";
+import type { AdAccount, AgentRun, AgentRunTrigger } from "@/data/types";
 import { addDaysKey, lastDayKeyOfMonth, monthKeyOf, previousDayKey, toAgentDayKey } from "./calendar";
 import { evaluateAccount, evaluateClosedMonth, type AlertDraft, type EvaluateBalanceInput } from "./evaluate";
 import { formatDayKey } from "./format";
@@ -22,8 +23,16 @@ import {
   resolveGlobalAlerts,
   resolveStaleAccountAlerts,
 } from "./notify";
+import { lastSlotBefore, MISSED_RUN_GRACE_MINUTES, shouldRunNow } from "./schedule";
 
-export type RoundResult = { status: "ran"; run: AgentRun } | { status: "locked" };
+export type RoundResult = { status: "ran"; run: AgentRun } | { status: "locked" } | { status: "skipped" };
+
+export interface RoundOptions {
+  /** Who started the round: the worker schedule, or a manual CLI run. Defaults to scheduled. */
+  trigger?: AgentRunTrigger;
+  /** Re-check the schedule inside the lock and skip when another round already covered the slot. */
+  skipUnlessDue?: boolean;
+}
 
 // The collection always rereads the last 3 days so late Meta adjustments land on the stored rows,
 // on top of the backfill (first collection) and any gap left by an outage.
@@ -31,19 +40,18 @@ const COLLECTION_DAYS = 3;
 const ROUND_LOCK_KEY = "inout:agent:meta_ads:run";
 
 /**
- * One Meta Ads round: collects the last days of every active account, stores the balances,
- * evaluates the month rules and applies the drafts through the anti-noise rule. A single round
- * runs at a time (advisory lock); a round that finds the lock held reports `locked` and touches
- * nothing. Failures are recorded on the run row and raised as alerts — never silence.
+ * Runs `work` under the single-round advisory lock. Every round — collection or misconfiguration —
+ * passes here, so concurrent beats and manual runs never interleave; a round finding the lock held
+ * reports `locked` and touches nothing.
  */
-export async function runMetaAdsRound(client: AdsPlatformClient, now: Date = new Date()): Promise<RoundResult> {
+async function withRoundLock<T>(work: () => Promise<T>): Promise<T | { status: "locked" }> {
   const { pool } = getDb();
   const holder = await pool.connect();
   try {
     const locked = await holder.query("select pg_try_advisory_lock(hashtext($1)) as locked", [ROUND_LOCK_KEY]);
     if (!locked.rows[0].locked) return { status: "locked" };
     try {
-      return { status: "ran", run: await collectAndEvaluate(client, now) };
+      return await work();
     } finally {
       await holder.query("select pg_advisory_unlock(hashtext($1))", [ROUND_LOCK_KEY]).catch(() => undefined);
     }
@@ -52,52 +60,84 @@ export async function runMetaAdsRound(client: AdsPlatformClient, now: Date = new
   }
 }
 
-/**
- * The configuration-failure round: without META_ACCESS_TOKEN the worker calls no API, records the
- * round as failed and raises the single global collection alert. The worker stays alive.
- */
-export async function recordMisconfiguredRun(now: Date = new Date()): Promise<AgentRun> {
-  const { db } = getDb();
-  const todayKey = toAgentDayKey(now);
-  const [run] = await db
-    .insert(agentRuns)
-    .values({ agent: "meta_ads", status: "running", startedAt: now })
-    .returning();
-  const outcome = await applyDraft(
-    {
-      kind: "collection_failed",
-      severity: "warning",
-      title: "Coleta do Meta Ads sem token",
-      detail:
-        `O worker está sem o token do Meta Ads, então nenhuma conta foi lida na rodada de ${formatDayKey(todayKey)}. ` +
-        `Os avisos de mídia paga podem estar desatualizados — nada foi concluído sobre o mês. ` +
-        `Confira o token do worker com o responsável.`,
-      metrics: {},
-      dataAsOf: null,
-      dedupeKey: "config:collection_failed",
-    },
-    { agent: "meta_ads", clientId: null, adAccountId: null },
-    now,
-  );
-  const [failed] = await db
-    .update(agentRuns)
-    .set({
-      status: "failed",
-      finishedAt: now,
-      accountsRead: 0,
-      alertsOpened: outcome === "opened" ? 1 : 0,
-      error: "Token do Meta Ads não configurado.",
-    })
-    .where(eq(agentRuns.id, run.id))
-    .returning();
-  return failed;
+/** Whether the slot still wants a scheduled round: re-checked inside the lock by automatic runs. */
+async function scheduledRoundDue(now: Date): Promise<boolean> {
+  const last = await getLastAgentRun("meta_ads", "scheduled");
+  return shouldRunNow(last?.startedAt ?? null, now);
 }
 
-async function collectAndEvaluate(client: AdsPlatformClient, now: Date): Promise<AgentRun> {
+/**
+ * One Meta Ads round: collects the last days of every active account, stores the balances,
+ * evaluates the month rules and applies the drafts through the anti-noise rule. Failures are
+ * recorded on the run row and raised as alerts — never silence.
+ */
+export async function runMetaAdsRound(
+  client: AdsPlatformClient,
+  now: Date = new Date(),
+  options: RoundOptions = {},
+): Promise<RoundResult> {
+  const trigger = options.trigger ?? "scheduled";
+  return withRoundLock(async (): Promise<RoundResult> => {
+    if (options.skipUnlessDue && !(await scheduledRoundDue(now))) return { status: "skipped" };
+    return { status: "ran", run: await collectAndEvaluate(client, now, trigger) };
+  });
+}
+
+/**
+ * The configuration-failure round: without META_ACCESS_TOKEN the worker calls no API, records the
+ * round as failed and raises the single global collection alert. The worker stays alive. The run
+ * row and its alert commit together, under the same lock as a collection.
+ */
+export async function recordMisconfiguredRun(now: Date = new Date(), options: RoundOptions = {}): Promise<RoundResult> {
+  const trigger = options.trigger ?? "scheduled";
+  return withRoundLock(async (): Promise<RoundResult> => {
+    if (options.skipUnlessDue && !(await scheduledRoundDue(now))) return { status: "skipped" };
+    const { db } = getDb();
+    const todayKey = toAgentDayKey(now);
+    const failed = await db.transaction(async (tx) => {
+      const [run] = await tx
+        .insert(agentRuns)
+        .values({ agent: "meta_ads", status: "running", startedAt: now, trigger })
+        .returning();
+      const outcome = await applyDraft(
+        {
+          kind: "collection_failed",
+          severity: "warning",
+          title: "Coleta do Meta Ads sem token",
+          detail:
+            `O worker está sem o token do Meta Ads, então nenhuma conta foi lida na rodada de ${formatDayKey(todayKey)}. ` +
+            `Os avisos de mídia paga podem estar desatualizados — nada foi concluído sobre o mês. ` +
+            `Confira o token do worker com o responsável.`,
+          metrics: {},
+          dataAsOf: null,
+          dedupeKey: "config:collection_failed",
+        },
+        { agent: "meta_ads", clientId: null, adAccountId: null },
+        now,
+        tx,
+      );
+      const [finished] = await tx
+        .update(agentRuns)
+        .set({
+          status: "failed",
+          finishedAt: now,
+          accountsRead: 0,
+          alertsOpened: outcome === "opened" ? 1 : 0,
+          error: "Token do Meta Ads não configurado.",
+        })
+        .where(eq(agentRuns.id, run.id))
+        .returning();
+      return finished;
+    });
+    return { status: "ran", run: failed };
+  });
+}
+
+async function collectAndEvaluate(client: AdsPlatformClient, now: Date, trigger: AgentRunTrigger): Promise<AgentRun> {
   const { db } = getDb();
   const [run] = await db
     .insert(agentRuns)
-    .values({ agent: "meta_ads", status: "running", startedAt: now })
+    .values({ agent: "meta_ads", status: "running", startedAt: now, trigger })
     .returning();
 
   const todayKey = toAgentDayKey(now);
@@ -122,32 +162,56 @@ async function collectAndEvaluate(client: AdsPlatformClient, now: Date): Promise
       );
       await resolveAccountCollectionFailures(account.id);
     }
-    if (accountsRead > 0) {
+    if (accountsRead > 0 && trigger === "scheduled") {
       await resolveGlobalAlerts("collection_failed");
-      await resolveGlobalAlerts("run_missed");
+      // A late recovery leaves fresh data but keeps the miss: the morning stayed stale. Only an
+      // on-time round resolves it.
+      if (roundOnTime(now)) await resolveGlobalAlerts("run_missed");
     }
     const failed = accounts.length > 0 && accountsRead === 0;
-    const [finished] = await db
-      .update(agentRuns)
-      .set({
-        status: failed ? "failed" : "ok",
-        finishedAt: now,
-        accountsRead,
-        alertsOpened,
-        error: failed ? "Nenhuma conta pôde ser lida." : null,
-      })
-      .where(eq(agentRuns.id, run.id))
-      .returning();
-    return finished;
+    return finishRun(run.id, {
+      status: failed ? "failed" : "ok",
+      finishedAt: now,
+      accountsRead,
+      alertsOpened,
+      error: failed ? "Nenhuma conta pôde ser lida." : null,
+    });
   } catch (error) {
     console.error("agent round failed:", shortError(error), pgErrorCode(error).code ?? "");
-    const [failed] = await db
-      .update(agentRuns)
-      .set({ status: "failed", finishedAt: now, accountsRead, alertsOpened, error: shortError(error) })
-      .where(eq(agentRuns.id, run.id))
-      .returning();
-    return failed;
+    return finishRun(run.id, {
+      status: "failed",
+      finishedAt: now,
+      accountsRead,
+      alertsOpened,
+      error: shortError(error),
+    });
   }
+}
+
+/** Whether a round finishing `now` still counts as the on-time round of its slot. */
+function roundOnTime(now: Date): boolean {
+  const slot = lastSlotBefore(now);
+  return now.getTime() <= slot.getTime() + MISSED_RUN_GRACE_MINUTES * 60_000;
+}
+
+/**
+ * Finishes a run, but only from `running`: when the watchdog already failed a stuck round, a late
+ * collection finishing afterwards keeps the watchdog verdict instead of flipping it to success.
+ */
+async function finishRun(
+  id: string,
+  patch: { status: "ok" | "failed"; finishedAt: Date; accountsRead: number; alertsOpened: number; error: string | null },
+): Promise<AgentRun> {
+  const { db } = getDb();
+  const [finished] = await db
+    .update(agentRuns)
+    .set(patch)
+    .where(and(eq(agentRuns.id, id), eq(agentRuns.status, "running")))
+    .returning();
+  if (finished) return finished;
+  const [current] = await db.select().from(agentRuns).where(eq(agentRuns.id, id));
+  if (!current) throw new Error("A rodada do agente sumiu antes de terminar.");
+  return current;
 }
 
 interface CollectedAccount {

@@ -1,6 +1,6 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { eq, like } from "drizzle-orm";
-import { AdsApiError, FakeAdsClient, type AdsPlatformClient, type DailyInsight } from "@/ads";
+import { FakeAdsClient, type DailyInsight } from "@/ads";
 import { applyDraft } from "@/agent/notify";
 import { checkMissedRun, findLiveAlert, markStuckRuns, recordMisconfiguredRun, runMetaAdsRound } from "@/agent";
 import { getDb } from "@/db/client";
@@ -14,6 +14,7 @@ import {
   listAgentAlerts,
   storeDailyInsights,
 } from "@/data";
+import { row, stubClient } from "./agent-helpers";
 import { setupAgentTestDb, teardownAgentTestDb } from "./agent-test-db";
 import { createFixtures } from "./fixtures";
 
@@ -22,7 +23,7 @@ const fx = createFixtures();
 // This file owns a disposable database (see agent-test-db.ts): the round reads and writes every
 // active account, so nothing here may touch development. Cleanup wipes the agent tables outright —
 // every row in them belongs to this file — and the run-prefixed records everywhere else.
-beforeAll(setupAgentTestDb, 60_000);
+beforeAll(() => setupAgentTestDb(), 60_000);
 
 async function cleanup() {
   const { db } = getDb();
@@ -37,38 +38,6 @@ async function cleanup() {
 
 afterEach(cleanup);
 afterAll(teardownAgentTestDb);
-
-/** A platform client with scripted rows per account id, failing where told to (or everywhere). */
-function stubClient(options: {
-  rows?: Record<string, DailyInsight[]>;
-  balances?: Record<string, number | null>;
-  failures?: Set<string>;
-  balanceFailures?: Set<string>;
-  failAll?: boolean;
-  requested?: { from: string; to: string }[];
-  balanceRequested?: string[];
-}): AdsPlatformClient {
-  return {
-    platform: "meta",
-    fetchDailyInsights: async (accountId, from, to) => {
-      options.requested?.push({ from, to });
-      if (options.failAll || options.failures?.has(accountId)) throw new AdsApiError("Falha simulada.");
-      return (options.rows?.[accountId] ?? []).filter((row) => row.day >= from && row.day <= to);
-    },
-    fetchBalance: async (accountId) => {
-      options.balanceRequested?.push(accountId);
-      if (options.failAll || options.failures?.has(accountId) || options.balanceFailures?.has(accountId)) {
-        throw new AdsApiError("Falha simulada.");
-      }
-      const balance = options.balances?.[accountId];
-      return balance === undefined || balance === null ? null : { balanceCents: balance };
-    },
-  };
-}
-
-function row(day: string, spendCents: number): DailyInsight {
-  return { day, spendCents, impressions: 100, clicks: 10, leads: null };
-}
 
 async function newAccount(externalId: string, input: Record<string, unknown> = {}) {
   const client = await createClient({ name: fx.name(), slug: fx.slug() });
@@ -171,6 +140,31 @@ describe("runMetaAdsRound", () => {
     expect(result.status).toBe("ran");
     if (result.status !== "ran") return;
     expect(result.run).toMatchObject({ status: "failed", accountsRead: 0, error: "Nenhuma conta pôde ser lida." });
+  });
+
+  it("keeps the watchdog verdict when a late collection finishes", async () => {
+    await newAccount("300000000000030");
+    const now = new Date("2026-12-10T12:00:00-03:00");
+    let release!: (rows: DailyInsight[]) => void;
+    const gate = new Promise<DailyInsight[]>((resolve) => {
+      release = resolve;
+    });
+    const slow = {
+      platform: "meta" as const,
+      fetchDailyInsights: async () => gate,
+      fetchBalance: async () => null,
+    };
+    const pending = runMetaAdsRound(slow, now);
+    await vi.waitFor(async () => {
+      expect(await testRuns()).toEqual([{ status: "running" }]);
+    });
+    await markStuckRuns(new Date(now.getTime() + 31 * 60_000));
+    release([]);
+    const result = await pending;
+    expect(result.status).toBe("ran");
+    if (result.status !== "ran") return;
+    expect(result.run.status).toBe("failed");
+    expect(result.run.error).toContain("30 minutos");
   });
 
   it("lets a second round in only after the first releases the lock", async () => {
@@ -412,6 +406,26 @@ describe("missing token", () => {
     expect(await findLiveAlert("config:collection_failed")).toBeNull();
   });
 
+  it("serializes misconfigured rounds through the same lock", async () => {
+    const now = new Date("2026-12-10T12:00:00-03:00");
+    const [first, second] = await Promise.all([recordMisconfiguredRun(now), recordMisconfiguredRun(now)]);
+    expect([first.status, second.status].sort()).toEqual(["locked", "ran"]);
+    expect(await testRuns()).toEqual([{ status: "failed" }]);
+    const alerts = (await listAgentAlerts({ state: "open" })).filter(
+      (alert) => alert.dedupeKey === "config:collection_failed",
+    );
+    expect(alerts).toHaveLength(1);
+  });
+
+  it("skips a second scheduled misconfigured round for the same slot", async () => {
+    const now = new Date("2026-12-10T12:00:00-03:00");
+    const first = await recordMisconfiguredRun(now, { trigger: "scheduled", skipUnlessDue: true });
+    expect(first.status).toBe("ran");
+    const second = await recordMisconfiguredRun(now, { trigger: "scheduled", skipUnlessDue: true });
+    expect(second.status).toBe("skipped");
+    expect(await testRuns()).toEqual([{ status: "failed" }]);
+  });
+
   it("refuses a corrective task for alerts without a client", async () => {
     await applyDraft(
       {
@@ -443,9 +457,13 @@ describe("watchdog", () => {
     const again = await checkMissedRun(new Date("2026-12-09T10:00:00-03:00"));
     expect(again?.id).toBe(missed?.id);
 
-    // A round happening resolves the miss.
+    // A late round recovers the data but leaves the miss: the morning stayed stale.
     await newAccount("300000000000011");
     await runMetaAdsRound(stubClient({}), new Date("2026-12-09T11:00:00-03:00"));
+    expect((await findLiveAlert("run_missed"))?.state).toBe("open");
+
+    // The next on-time round resolves it.
+    await runMetaAdsRound(stubClient({}), new Date("2026-12-10T08:33:00-03:00"));
     expect(await findLiveAlert("run_missed")).toBeNull();
   });
 

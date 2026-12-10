@@ -5,6 +5,12 @@ export const AGENT_RUN_HOUR = 8;
 export const AGENT_RUN_MINUTE = 30;
 
 /**
+ * Small allowance after the slot: the first beat past 8:30 runs the round instead of crying
+ * missed, and a round starting inside it still counts as on time.
+ */
+export const MISSED_RUN_GRACE_MINUTES = 5;
+
+/**
  * The instant of the 8:30 slot of a day key. São Paulo stays on UTC-3 year-round (no daylight
  * saving time), so 8:30 there is always 11:30 UTC.
  */

@@ -244,6 +244,24 @@ describe("MetaAdsClient errors", () => {
     );
   });
 
+  it("gives up on a call that never answers", async () => {
+    const meta = new MetaAdsClient({
+      accessToken: TOKEN,
+      apiVersion: "v99.0",
+      timeoutMs: 20,
+      fetchImpl: ((_url: unknown, init?: { signal?: AbortSignal }) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+        })) as typeof fetch,
+    });
+    const failure = await meta
+      .fetchDailyInsights("100000000000001", "2026-12-09", "2026-12-09")
+      .catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(AdsApiError);
+    expect((failure as AdsApiError).retryable).toBe(true);
+    expect((failure as Error).message).toBe("Não foi possível falar com a Meta.");
+  });
+
   it("never leaks the token, the URL or the payload in any error", async () => {
     const bodies: unknown[] = [
       { error: { code: 190, message: `vazamento ${TOKEN}` } },

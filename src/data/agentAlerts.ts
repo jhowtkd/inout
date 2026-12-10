@@ -10,6 +10,7 @@ import {
   type AgentAlertState,
   type AgentName,
   type AgentRun,
+  type AgentRunTrigger,
   type Task,
   type TaskPriority,
 } from "./types";
@@ -136,13 +137,13 @@ export async function createCorrectiveTask(alertId: unknown, userId: unknown): P
   return { alert: current, task: existing };
 }
 
-/** Latest run of an agent, or null when it never ran. */
-export async function getLastAgentRun(agent: AgentName = "meta_ads"): Promise<AgentRun | null> {
+/** Latest run of an agent (scheduled ones only when asked), or null when it never ran. */
+export async function getLastAgentRun(agent: AgentName = "meta_ads", trigger?: AgentRunTrigger): Promise<AgentRun | null> {
   const { db } = getDb();
   const [run] = await db
     .select()
     .from(agentRuns)
-    .where(eq(agentRuns.agent, agent))
+    .where(trigger ? and(eq(agentRuns.agent, agent), eq(agentRuns.trigger, trigger)) : eq(agentRuns.agent, agent))
     .orderBy(desc(agentRuns.startedAt))
     .limit(1);
   return run ?? null;

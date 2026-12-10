@@ -55,12 +55,15 @@ export class MetaAdsClient implements AdsPlatformClient {
   private readonly apiVersion: string;
   private readonly fetchImpl: FetchImpl;
   private readonly sleep: (ms: number) => Promise<void>;
+  private readonly timeoutMs: number;
 
   constructor(options: {
     accessToken: string;
     apiVersion: string;
     fetchImpl?: FetchImpl;
     sleep?: (ms: number) => Promise<void>;
+    /** Per-call deadline; a call past it fails retryable instead of hanging the round. */
+    timeoutMs?: number;
   }) {
     if (!options.accessToken) throw new AdsApiError("Token da Meta ausente.");
     if (!options.apiVersion) throw new AdsApiError("Versão da API da Meta ausente.");
@@ -68,6 +71,7 @@ export class MetaAdsClient implements AdsPlatformClient {
     this.apiVersion = options.apiVersion;
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+    this.timeoutMs = options.timeoutMs ?? 30_000;
   }
 
   async fetchDailyInsights(externalAccountId: string, from: string, to: string): Promise<DailyInsight[]> {
@@ -143,7 +147,7 @@ export class MetaAdsClient implements AdsPlatformClient {
     for (;;) {
       let response: Response;
       try {
-        response = await this.fetchImpl(url);
+        response = await this.fetchImpl(url, { signal: AbortSignal.timeout(this.timeoutMs) });
       } catch {
         throw new AdsApiError("Não foi possível falar com a Meta.", { retryable: true });
       }

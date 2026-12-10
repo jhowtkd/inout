@@ -139,8 +139,15 @@ describe("beat", () => {
     expect(Date.now() - alive).toBeLessThan(60_000);
 
     release([]);
-    await vi.waitFor(async () => {
-      expect(await getDb().db.select().from(agentRuns)).toHaveLength(1);
-    });
+    // The run row already exists while the round is still running: wait for its final status, so
+    // the cleanup cannot start while the round may still publish an alert for the test client.
+    await vi.waitFor(
+      async () => {
+        const runs = await getDb().db.select({ status: agentRuns.status }).from(agentRuns);
+        expect(runs).toHaveLength(1);
+        expect(runs[0].status).not.toBe("running");
+      },
+      { timeout: 5_000 },
+    );
   });
 });

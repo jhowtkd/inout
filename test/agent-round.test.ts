@@ -59,7 +59,8 @@ async function testRuns(): Promise<{ status: string }[]> {
 
 describe("test isolation", () => {
   it("runs in a disposable database, away from development and seed data", async () => {
-    expect(process.env.PGDATABASE).toMatch(/_agent_test$/);
+    expect(process.env.PGDATABASE).toMatch(/^agent_test_[a-z0-9_]+$/);
+    expect(process.env.PGDATABASE!.length).toBeLessThan(63);
     const seed = await getDb().db.select({ id: clients.id }).from(clients).where(like(clients.slug, "demo-%"));
     expect(seed).toEqual([]);
   });

@@ -1,4 +1,4 @@
-export type DataErrorCode = "invalid_input" | "not_found" | "conflict";
+export type DataErrorCode = "invalid_input" | "not_found" | "conflict" | "forbidden";
 
 /**
  * The only error the data layer throws on purpose. Messages are in Portuguese because the interface shows them;

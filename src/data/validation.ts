@@ -66,6 +66,37 @@ export class InputReader {
     return this.fail(key, `${label}: valor inválido.`);
   }
 
+  int(key: string, options: { min: number; max: number; label: string }): number | undefined {
+    const value = this.input[key];
+    if (typeof value !== "number" || !Number.isInteger(value)) {
+      return this.fail(key, `${options.label}: informe um número inteiro.`);
+    }
+    if (value < options.min || value > options.max) {
+      return this.fail(key, `${options.label}: entre ${options.min} e ${options.max}.`);
+    }
+    return value;
+  }
+
+  /** An http(s) link up to 2.048 characters; null or blank clears the value. */
+  nullableUrl(key: string, options: { label: string }): string | null | undefined {
+    const value = this.input[key];
+    if (value === null) return null;
+    if (typeof value !== "string") return this.fail(key, `${options.label}: informe um link.`);
+    const trimmed = value.trim();
+    if (trimmed === "") return null;
+    if (trimmed.length > 2_048) return this.fail(key, `${options.label}: máximo de 2048 caracteres.`);
+    let protocol: string;
+    try {
+      protocol = new URL(trimmed).protocol;
+    } catch {
+      return this.fail(key, `${options.label}: informe um link http ou https válido.`);
+    }
+    if (protocol !== "http:" && protocol !== "https:") {
+      return this.fail(key, `${options.label}: use um link http ou https.`);
+    }
+    return trimmed;
+  }
+
   nullableInt(key: string, options: { min: number; max: number; label: string }): number | null | undefined {
     const value = this.input[key];
     if (value === null) return null;

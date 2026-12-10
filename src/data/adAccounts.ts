@@ -1,7 +1,8 @@
-import { and, asc, between, eq, lte, notInArray, sql } from "drizzle-orm";
+import { and, asc, between, eq, isNull, lte, notInArray, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { getDb } from "@/db/client";
-import { adAccountBalance, adAccountCollectedDays, adAccountDaily, adAccounts } from "@/db/schema";
+import { adAccountBalance, adAccountCollectedDays, adAccountDaily, adAccounts, clients } from "@/db/schema";
+import { resolveAccountAlerts } from "./agentAlerts";
 import { assertActiveClient } from "./clients";
 import { DataError, pgErrorCode } from "./errors";
 import { AD_PLATFORMS, type AdAccount, type AdAccountBalance, type AdAccountDaily, type AdPlatform } from "./types";
@@ -71,14 +72,42 @@ export async function listAdAccounts(clientId?: unknown): Promise<AdAccount[]> {
   return db.select().from(adAccounts).where(eq(adAccounts.clientId, id)).orderBy(asc(adAccounts.name), asc(adAccounts.id));
 }
 
-/** Active accounts of a platform, for the collection round, in stable order. */
+/** Active accounts of a platform with live clients, for the collection round, in stable order. */
 export async function listActiveAdAccounts(platform: AdPlatform): Promise<AdAccount[]> {
   const { db } = getDb();
   return db
-    .select()
+    .select({
+      id: adAccounts.id,
+      clientId: adAccounts.clientId,
+      platform: adAccounts.platform,
+      externalAccountId: adAccounts.externalAccountId,
+      name: adAccounts.name,
+      monthlyBudgetCents: adAccounts.monthlyBudgetCents,
+      paceTolerancePct: adAccounts.paceTolerancePct,
+      paceMinDiffCents: adAccounts.paceMinDiffCents,
+      isPrepaid: adAccounts.isPrepaid,
+      active: adAccounts.active,
+      createdAt: adAccounts.createdAt,
+      updatedAt: adAccounts.updatedAt,
+    })
     .from(adAccounts)
-    .where(and(eq(adAccounts.platform, platform), eq(adAccounts.active, true)))
+    .innerJoin(clients, eq(adAccounts.clientId, clients.id))
+    .where(and(eq(adAccounts.platform, platform), eq(adAccounts.active, true), isNull(clients.archivedAt)))
     .orderBy(asc(adAccounts.name), asc(adAccounts.id));
+}
+
+/**
+ * Whether the round may publish for an account right now: still active, and its client not
+ * archived since the round listed it. The round re-checks after collecting, before publishing.
+ */
+export async function isAccountCollectible(accountId: string): Promise<boolean> {
+  const { db } = getDb();
+  const [row] = await db
+    .select({ id: adAccounts.id })
+    .from(adAccounts)
+    .innerJoin(clients, eq(adAccounts.clientId, clients.id))
+    .where(and(eq(adAccounts.id, accountId), eq(adAccounts.active, true), isNull(clients.archivedAt)));
+  return row !== undefined;
 }
 
 export async function getAdAccount(id: unknown): Promise<AdAccount> {
@@ -138,6 +167,7 @@ export async function updateAdAccount(id: unknown, input: unknown): Promise<AdAc
   const { db } = getDb();
   const [account] = await db.update(adAccounts).set(changes).where(eq(adAccounts.id, accountId)).returning();
   if (!account) throw new DataError("not_found", "Conta de anúncio não encontrada.");
+  if (fields.active === false) await resolveAccountAlerts(account.id);
   return account;
 }
 

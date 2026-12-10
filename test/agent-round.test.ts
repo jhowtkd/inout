@@ -13,6 +13,7 @@ import {
   DataError,
   listAgentAlerts,
   storeDailyInsights,
+  updateAdAccount,
 } from "@/data";
 import { row, stubClient } from "./agent-helpers";
 import { setupAgentTestDb, teardownAgentTestDb } from "./agent-test-db";
@@ -270,6 +271,24 @@ describe("spend without balance", () => {
     await runMetaAdsRound(stubClient({ rows: { [id]: [row("2026-12-09", 10000)] } }), new Date("2026-12-10T13:00:00-03:00"));
     expect(await findLiveAlert(`${account.id}:low_balance:2026-12`)).toBeNull();
     expect((await findLiveAlert(`${account.id}:balance_unknown`))?.state).toBe("open");
+  });
+});
+
+describe("mid-round changes", () => {
+  it("skips publishing for accounts deactivated mid-round", async () => {
+    const { account } = await newAccount("300000000000031", { monthlyBudgetCents: 100000 });
+    const deactivating = {
+      platform: "meta" as const,
+      fetchDailyInsights: async (_externalId: string, from: string, to: string) => {
+        await updateAdAccount(account.id, { active: false });
+        return [{ day: "2026-12-09", spendCents: 150000, impressions: 100, clicks: 10, leads: null }].filter(
+          (row) => row.day >= from && row.day <= to,
+        );
+      },
+      fetchBalance: async () => null,
+    };
+    await runMetaAdsRound(deactivating, new Date("2026-12-10T12:00:00-03:00"));
+    expect(await findLiveAlert(`${account.id}:overspend_month:2026-12`)).toBeNull();
   });
 });
 

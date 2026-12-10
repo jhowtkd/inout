@@ -1,4 +1,4 @@
-export { countOpenAlerts, findLiveAlert, isWorse, RENOTIFY_BUSINESS_DAYS } from "./notify";
+export { findLiveAlert, isWorse, RENOTIFY_BUSINESS_DAYS } from "./notify";
 export { evaluateAccount, evaluateClosedMonth } from "./evaluate";
 export type {
   AlertDraft,

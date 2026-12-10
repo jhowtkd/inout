@@ -66,22 +66,25 @@ async function assertUser(userId: string): Promise<void> {
   if (!user) throw new DataError("invalid_input", "Usuário não encontrado.");
 }
 
-/** Marks an open alert as seen. Seeing twice keeps the first acknowledgement; resolved stays resolved. */
+/**
+ * Marks an open alert as seen. The write lands only while the alert is still open, so a worker
+ * resolving it in parallel wins over the acknowledgement; seeing twice keeps the first viewer.
+ */
 export async function acknowledgeAlert(id: unknown, userId: unknown): Promise<AgentAlert> {
   const alertId = parseId(id, "Aviso");
   const viewerId = parseId(userId, "Usuário");
   await assertUser(viewerId);
   const { db } = getDb();
-  const [alert] = await db.select().from(agentAlerts).where(eq(agentAlerts.id, alertId));
-  if (!alert) throw new DataError("not_found", "Aviso não encontrado.");
-  if (alert.state === "resolved") throw new DataError("conflict", "Este aviso já foi resolvido.");
-  if (alert.state === "acknowledged") return alert;
   const [seen] = await db
     .update(agentAlerts)
     .set({ state: "acknowledged", acknowledgedBy: viewerId })
-    .where(eq(agentAlerts.id, alertId))
+    .where(and(eq(agentAlerts.id, alertId), eq(agentAlerts.state, "open")))
     .returning();
-  return seen;
+  if (seen) return seen;
+  const [current] = await db.select().from(agentAlerts).where(eq(agentAlerts.id, alertId));
+  if (!current) throw new DataError("not_found", "Aviso não encontrado.");
+  if (current.state === "acknowledged") return current;
+  throw new DataError("conflict", "Este aviso já foi resolvido.");
 }
 
 const CORRECTIVE_PRIORITY: Record<AgentAlert["severity"], TaskPriority> = {
@@ -92,8 +95,10 @@ const CORRECTIVE_PRIORITY: Record<AgentAlert["severity"], TaskPriority> = {
 
 /**
  * Creates the corrective task of an alert: a top-level task of the alert client through the data
- * layer, linked back on `created_task_id`, with the alert acknowledged. Calling twice returns the
- * same task instead of a second one; alerts without a client (a missed run) have nowhere to file it.
+ * layer, linked back on `created_task_id`, with the alert acknowledged. The alert row is locked
+ * and task plus link commit in one transaction, so a second click waits and returns the same task
+ * instead of a duplicate, and any failure leaves no orphan task behind. Alerts without a client (a
+ * missed run) have nowhere to file it.
  */
 export async function createCorrectiveTask(alertId: unknown, userId: unknown): Promise<{ alert: AgentAlert; task: Task }> {
   const id = parseId(alertId, "Aviso");
@@ -101,40 +106,69 @@ export async function createCorrectiveTask(alertId: unknown, userId: unknown): P
   await assertUser(ownerId);
   const { db } = getDb();
 
-  const [alert] = await db.select().from(agentAlerts).where(eq(agentAlerts.id, id));
-  if (!alert) throw new DataError("not_found", "Aviso não encontrado.");
-  if (alert.state === "resolved") throw new DataError("conflict", "Este aviso já foi resolvido.");
-  if (!alert.clientId) throw new DataError("invalid_input", "Este aviso não pertence a um cliente.");
-  if (alert.createdTaskId) {
-    const [task] = await db.select().from(tasks).where(eq(tasks.id, alert.createdTaskId));
-    if (task) return { alert, task };
-  }
+  return db.transaction(async (tx) => {
+    const [alert] = await tx.select().from(agentAlerts).where(eq(agentAlerts.id, id)).for("update");
+    if (!alert) throw new DataError("not_found", "Aviso não encontrado.");
+    if (alert.state === "resolved") throw new DataError("conflict", "Este aviso já foi resolvido.");
+    if (!alert.clientId) throw new DataError("invalid_input", "Este aviso não pertence a um cliente.");
+    if (alert.createdTaskId) {
+      const [task] = await tx.select().from(tasks).where(eq(tasks.id, alert.createdTaskId));
+      if (task) return { alert, task };
+    }
 
-  const task = await createTask({
-    clientId: alert.clientId,
-    title: `Corrigir: ${alert.title}`.slice(0, 200),
-    description: `Aviso do agente ${alert.agent} (${alert.kind}) com dados até ${alert.dataAsOf ?? "—"}.\n\n${alert.detail}`.slice(0, 5000),
-    priority: CORRECTIVE_PRIORITY[alert.severity],
-    assigneeId: ownerId,
+    const task = await createTask(
+      {
+        clientId: alert.clientId,
+        title: `Corrigir: ${alert.title}`.slice(0, 200),
+        description: `Aviso do agente ${alert.agent} (${alert.kind}) com dados até ${alert.dataAsOf ?? "—"}.\n\n${alert.detail}`.slice(
+          0,
+          5000,
+        ),
+        priority: CORRECTIVE_PRIORITY[alert.severity],
+        assigneeId: ownerId,
+      },
+      tx,
+    );
+    const [claimed] = await tx
+      .update(agentAlerts)
+      .set({ createdTaskId: task.id, state: "acknowledged", acknowledgedBy: ownerId })
+      .where(eq(agentAlerts.id, id))
+      .returning();
+    return { alert: claimed, task };
   });
+}
 
-  // The claim is conditional so two clicks racing each other link the same first task: the loser
-  // removes the duplicate it just created and returns the winner instead.
-  const [claimed] = await db
+/**
+ * Resolves every live alert of an account (deactivation) or a client (archiving), without erasing
+ * the history: unwatched accounts and archived clients leave the open queue and the counters.
+ */
+export async function resolveAccountAlerts(adAccountId: string): Promise<{ resolved: number }> {
+  return resolveLive(and(eq(agentAlerts.adAccountId, adAccountId), liveStates()));
+}
+
+/** Resolves every live alert of a client, without erasing the history. */
+export async function resolveClientAlerts(clientId: string): Promise<{ resolved: number }> {
+  return resolveLive(and(eq(agentAlerts.clientId, clientId), liveStates()));
+}
+
+function liveStates() {
+  return inArray(agentAlerts.state, ["open", "acknowledged"]);
+}
+
+async function resolveLive(condition: ReturnType<typeof and>): Promise<{ resolved: number }> {
+  const { db } = getDb();
+  const rows = await db.select({ id: agentAlerts.id }).from(agentAlerts).where(condition);
+  if (rows.length === 0) return { resolved: 0 };
+  await db
     .update(agentAlerts)
-    .set({ createdTaskId: task.id, state: "acknowledged", acknowledgedBy: ownerId })
-    .where(and(eq(agentAlerts.id, id), sql`${agentAlerts.createdTaskId} is null`, sql`${agentAlerts.state} != 'resolved'`))
-    .returning();
-  if (claimed) return { alert: claimed, task };
-
-  await db.delete(tasks).where(eq(tasks.id, task.id));
-  const [current] = await db.select().from(agentAlerts).where(eq(agentAlerts.id, id));
-  if (!current || current.state === "resolved" || !current.createdTaskId) {
-    throw new DataError("conflict", "Este aviso já foi resolvido.");
-  }
-  const [existing] = await db.select().from(tasks).where(eq(tasks.id, current.createdTaskId));
-  if (!existing) throw new DataError("conflict", "A tarefa corretiva deste aviso foi excluída.");
-  return { alert: current, task: existing };
+    .set({ state: "resolved" })
+    .where(
+      inArray(
+        agentAlerts.id,
+        rows.map((row) => row.id),
+      ),
+    );
+  return { resolved: rows.length };
 }
 
 /** Latest run of an agent (scheduled ones only when asked), or null when it never ran. */

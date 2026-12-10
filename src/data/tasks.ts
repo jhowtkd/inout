@@ -1,6 +1,6 @@
 import { and, asc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
-import { getDb, type Database } from "@/db/client";
+import { getDb, type Database, type DbTransaction } from "@/db/client";
 import { clients, subtasks, tasks } from "@/db/schema";
 import { assertActiveClient } from "./clients";
 import { DataError, pgErrorCode } from "./errors";
@@ -143,33 +143,38 @@ export async function getTask(id: unknown): Promise<TaskWithDetails> {
   return task;
 }
 
-/** Quick create: a client and a title are enough; the task goes to the end of its status group. */
-export async function createTask(input: unknown): Promise<Task> {
+/**
+ * Quick create: a client and a title are enough; the task goes to the end of its status group.
+ * With a transaction, the task joins it instead of opening its own (the corrective-task link needs
+ * task and link in one unit of work).
+ */
+export async function createTask(input: unknown, tx?: DbTransaction): Promise<Task> {
   const reader = new InputReader(input, TASK_KEYS);
   const fields = readTaskFields(reader, "create");
   reader.done();
 
   const status = fields.status ?? "todo";
+  const write = async (executor: Database | DbTransaction) => {
+    // Client row first, status group second: every writer takes locks in this order, so none wait in a circle
+    await assertActiveClient(fields.clientId!, executor);
+    await lockStatusGroup(executor, status);
+    return executor
+      .insert(tasks)
+      .values({
+        clientId: fields.clientId!,
+        title: fields.title!,
+        description: fields.description ?? null,
+        status,
+        priority: fields.priority ?? "normal",
+        dueAt: fields.dueAt ?? null,
+        assigneeId: fields.assigneeId ?? null,
+        position: endOfStatus(status),
+      })
+      .returning();
+  };
   const { db } = getDb();
   try {
-    const [task] = await db.transaction(async (tx) => {
-      // Client row first, status group second: every writer takes locks in this order, so none wait in a circle
-      await assertActiveClient(fields.clientId!, tx);
-      await lockStatusGroup(tx, status);
-      return tx
-        .insert(tasks)
-        .values({
-          clientId: fields.clientId!,
-          title: fields.title!,
-          description: fields.description ?? null,
-          status,
-          priority: fields.priority ?? "normal",
-          dueAt: fields.dueAt ?? null,
-          assigneeId: fields.assigneeId ?? null,
-          position: endOfStatus(status),
-        })
-        .returning();
-    });
+    const [task] = tx ? await write(tx) : await db.transaction(write);
     return task;
   } catch (error) {
     rethrowAssignee(error);

@@ -1,12 +1,11 @@
-import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
-import { getDb, type Database } from "@/db/client";
+import { and, desc, eq, inArray, isNull, ne } from "drizzle-orm";
+import { getDb, type Database, type DbTransaction } from "@/db/client";
 import { agentAlerts, type AgentAlertMetrics } from "@/db/schema";
 import { pgErrorCode } from "@/data/errors";
 import type { AgentAlert, AgentAlertKind, AgentName } from "@/data/types";
 import { businessDaysAfter, toAgentDayKey } from "./calendar";
 import type { AlertDraft } from "./evaluate";
 
-type DbTransaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 /** The shared database or a transaction of it: drafts apply inside the caller's unit of work. */
 export type DbExecutor = Database | DbTransaction;
 
@@ -203,18 +202,4 @@ export async function findLiveAlert(dedupeKey: string): Promise<AgentAlert | nul
   return row ?? null;
 }
 
-/** Counts of open alerts by severity, for the side navigation and the Companion panel. */
-export async function countOpenAlerts(): Promise<{ total: number; critical: number; warning: number; info: number }> {
-  const { db } = getDb();
-  const rows = await db
-    .select({ severity: agentAlerts.severity, count: sql<number>`count(*)::int` })
-    .from(agentAlerts)
-    .where(eq(agentAlerts.state, "open"))
-    .groupBy(agentAlerts.severity);
-  const counts = { total: 0, critical: 0, warning: 0, info: 0 };
-  for (const row of rows) {
-    counts[row.severity] += row.count;
-    counts.total += row.count;
-  }
-  return counts;
-}
+

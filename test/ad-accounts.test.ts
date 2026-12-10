@@ -1,5 +1,7 @@
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { inArray, like } from "drizzle-orm";
+import { findLiveAlert } from "@/agent";
+import { applyDraft } from "@/agent/notify";
 import { closeSharedDb, getDb } from "@/db/client";
 import { adAccountBalance, adAccountCollectedDays, adAccountDaily, adAccounts, agentAlerts, clients } from "@/db/schema";
 import {
@@ -10,6 +12,7 @@ import {
   getBalance,
   getLastCollectedDay,
   listAdAccounts,
+  listAgentAlerts,
   listDailyInsights,
   markDaysCollected,
   monthSpendTotal,
@@ -151,6 +154,68 @@ describe("updateAdAccount", () => {
     await expect(updateAdAccount("00000000-0000-4000-8000-000000000000", { name: "x" })).rejects.toThrow(
       "Conta de anúncio não encontrada.",
     );
+  });
+});
+
+describe("deactivation", () => {
+  it("resolves the live alerts without erasing the history", async () => {
+    const client = await newClient();
+    const account = await createAdAccount({
+      clientId: client.id,
+      platform: "meta",
+      externalAccountId: "100000000000030",
+      name: "Conta",
+    });
+    const dedupeKey = `${account.id}:overspend_month:2026-12`;
+    await applyDraft(
+      {
+        kind: "overspend_month",
+        severity: "critical",
+        title: "Gasto acima da verba",
+        detail: "Detalhe com números e fonte.",
+        metrics: { monthTotalCents: 150000 },
+        dataAsOf: "2026-12-09",
+        dedupeKey,
+      },
+      { agent: "meta_ads", clientId: client.id, adAccountId: account.id },
+      new Date("2026-12-10T12:00:00-03:00"),
+    );
+    expect((await findLiveAlert(dedupeKey))?.state).toBe("open");
+
+    await updateAdAccount(account.id, { active: false });
+
+    expect(await findLiveAlert(dedupeKey)).toBeNull();
+    const resolved = await listAgentAlerts({ state: "resolved" });
+    expect(resolved.map((alert) => alert.dedupeKey)).toContain(dedupeKey);
+  });
+
+  it("resolves the client alerts when the client is archived", async () => {
+    const client = await newClient();
+    const account = await createAdAccount({
+      clientId: client.id,
+      platform: "meta",
+      externalAccountId: "100000000000031",
+      name: "Conta",
+    });
+    const dedupeKey = `${account.id}:pace_above:2026-12`;
+    await applyDraft(
+      {
+        kind: "pace_above",
+        severity: "warning",
+        title: "Ritmo acima",
+        detail: "Detalhe com números e fonte.",
+        metrics: {},
+        dataAsOf: "2026-12-09",
+        dedupeKey,
+      },
+      { agent: "meta_ads", clientId: client.id, adAccountId: account.id },
+      new Date("2026-12-10T12:00:00-03:00"),
+    );
+    expect((await findLiveAlert(dedupeKey))?.state).toBe("open");
+
+    await updateClient(client.id, { archived: true });
+
+    expect(await findLiveAlert(dedupeKey)).toBeNull();
   });
 });
 

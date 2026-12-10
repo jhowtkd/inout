@@ -2,10 +2,11 @@ import { and, eq } from "drizzle-orm";
 import { AdsApiError, type AdsPlatformClient } from "@/ads";
 import { getDb } from "@/db/client";
 import { agentRuns } from "@/db/schema";
-import { getLastAgentRun } from "@/data/agentAlerts";
+import { getLastAgentRun, resolveAccountAlerts } from "@/data/agentAlerts";
 import { DataError, pgErrorCode } from "@/data/errors";
 import {
   getLastCollectedDay,
+  isAccountCollectible,
   listActiveAdAccounts,
   listDailyInsights,
   markDaysCollected,
@@ -152,6 +153,12 @@ async function collectAndEvaluate(client: AdsPlatformClient, now: Date, trigger:
       const collected = await collectAccount(client, account, dataAsOf, monthKey, todayKey, now);
       if (!collected.collected) continue;
       accountsRead += 1;
+      // The account may have been deactivated (or its client archived) while the collection ran:
+      // publish nothing for it, and leave no live alert behind.
+      if (!(await isAccountCollectible(account.id))) {
+        await resolveAccountAlerts(account.id);
+        continue;
+      }
       alertsOpened += await evaluateStoredAccount(
         account,
         dataAsOf,

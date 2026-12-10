@@ -1,5 +1,5 @@
 import { afterAll, afterEach, describe, expect, it } from "vitest";
-import { inArray, like } from "drizzle-orm";
+import { eq, inArray, like, sql } from "drizzle-orm";
 import { applyDraft } from "@/agent/notify";
 import type { AlertDraft } from "@/agent/evaluate";
 import { closeSharedDb, getDb } from "@/db/client";
@@ -98,6 +98,37 @@ describe("acknowledgeAlert", () => {
   });
 });
 
+describe("acknowledgeAlert races", () => {
+  it("never overwrites a parallel resolution", async () => {
+    const client = await createClient({ name: fx.name(), slug: fx.slug() });
+    const dedupeKey = `${fx.run}:corrida:pace:2026-12`;
+    await applyDraft(
+      draft("pace_below", dedupeKey),
+      { agent: "meta_ads", clientId: client.id, adAccountId: null },
+      new Date("2026-12-10T12:00:00-03:00"),
+    );
+    const [alert] = (await listAgentAlerts({ state: "open" })).filter((row) => row.dedupeKey === dedupeKey);
+    const viewer = await fx.createUser();
+
+    const holder = await getDb().pool.connect();
+    try {
+      await holder.query("begin");
+      await holder.query("select 1 from agent_alerts where id = $1 for update", [alert.id]);
+      const pending = acknowledgeAlert(alert.id, viewer.id);
+      // The acknowledgement reaches its write and blocks on the held row; meanwhile the worker
+      // resolves the alert and commits first.
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      await holder.query("update agent_alerts set state = 'resolved' where id = $1", [alert.id]);
+      await holder.query("commit");
+
+      await expect(pending).rejects.toThrow("Este aviso já foi resolvido.");
+      expect((await getAgentAlert(alert.id)).state).toBe("resolved");
+    } finally {
+      holder.release();
+    }
+  });
+});
+
 describe("createCorrectiveTask", () => {
   it("files a top-level task in the client, links it and acknowledges the alert, exactly once", async () => {
     const client = await createClient({ name: fx.name(), slug: fx.slug() });
@@ -134,6 +165,71 @@ describe("createCorrectiveTask", () => {
     expect(second.task.id).toBe(task.id);
     const filed = await getDb().db.select().from(tasks).where(inArray(tasks.clientId, [client.id]));
     expect(filed).toHaveLength(1);
+  });
+
+  it("files exactly one task for parallel clicks", async () => {
+    const client = await createClient({ name: fx.name(), slug: fx.slug() });
+    const account = await createAdAccount({
+      clientId: client.id,
+      platform: "meta",
+      externalAccountId: "400000000000002",
+      name: "Conta Principal",
+    });
+    await applyDraft(
+      draft("overspend_month", `${account.id}:overspend_month:2026-12`),
+      { agent: "meta_ads", clientId: client.id, adAccountId: account.id },
+      new Date("2026-12-10T12:00:00-03:00"),
+    );
+    const [alert] = (await listAgentAlerts({ state: "open" })).filter(
+      (row) => row.dedupeKey === `${account.id}:overspend_month:2026-12`,
+    );
+    const first = await fx.createUser();
+    const second = await fx.createUser();
+
+    const [a, b] = await Promise.all([
+      createCorrectiveTask(alert.id, first.id),
+      createCorrectiveTask(alert.id, second.id),
+    ]);
+    expect(a.task.id).toBe(b.task.id);
+    const filed = await getDb().db.select().from(tasks).where(inArray(tasks.clientId, [client.id]));
+    expect(filed).toHaveLength(1);
+  });
+
+  it("leaves no task behind when the link cannot be saved", async () => {
+    const client = await createClient({ name: fx.name(), slug: fx.slug() });
+    const account = await createAdAccount({
+      clientId: client.id,
+      platform: "meta",
+      externalAccountId: "400000000000003",
+      name: "Conta Principal",
+    });
+    await applyDraft(
+      draft("overspend_month", `${account.id}:overspend_month:2026-12`),
+      { agent: "meta_ads", clientId: client.id, adAccountId: account.id },
+      new Date("2026-12-10T12:00:00-03:00"),
+    );
+    const [alert] = (await listAgentAlerts({ state: "open" })).filter(
+      (row) => row.dedupeKey === `${account.id}:overspend_month:2026-12`,
+    );
+    const owner = await fx.createUser();
+
+    // Fault injection scoped to this alert row: linking it fails, nothing else is touched.
+    const { db } = getDb();
+    await db.execute(sql`create or replace function raise_boom_test() returns trigger language plpgsql as $$
+      begin raise exception 'boom de teste'; end; $$`);
+    await db.execute(sql.raw(`drop trigger if exists boom_link_test on agent_alerts`));
+    await db.execute(
+      sql.raw(
+        `create trigger boom_link_test before update on agent_alerts for each row ` +
+          `when (old.id = '${alert.id}') execute function raise_boom_test()`,
+      ),
+    );
+    try {
+      await expect(createCorrectiveTask(alert.id, owner.id)).rejects.toThrow();
+    } finally {
+      await db.execute(sql.raw(`drop trigger if exists boom_link_test on agent_alerts`));
+    }
+    expect(await db.select().from(tasks).where(eq(tasks.clientId, client.id))).toEqual([]);
   });
 
   it("refuses resolved alerts", async () => {

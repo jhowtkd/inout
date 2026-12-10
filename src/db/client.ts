@@ -6,6 +6,8 @@ const REQUIRED_VARIABLES = ["PGHOST", "PGUSER", "PGDATABASE"] as const;
 const CONNECTION_VARIABLES = ["PGHOST", "PGPORT", "PGUSER", "PGPASSWORD", "PGDATABASE"] as const;
 
 export type Database = ReturnType<typeof drizzle<typeof schema>>;
+/** A transaction of the shared database: data functions accept one to join the caller's unit of work. */
+export type DbTransaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 export interface DbHandle {
   db: Database;
   pool: Pool;

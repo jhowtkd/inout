@@ -1,0 +1,235 @@
+import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { inArray, isNull, like } from "drizzle-orm";
+import { closeSharedDb, getDb } from "@/db/client";
+import { adAccountBalance, adAccountDaily, adAccounts, agentAlerts, agentRuns, clients } from "@/db/schema";
+import {
+  createAdAccount,
+  createClient,
+  DataError,
+  getAdAccount,
+  getBalance,
+  listAdAccounts,
+  listDailyInsights,
+  monthSpendTotal,
+  storeBalance,
+  storeDailyInsights,
+  updateAdAccount,
+  updateClient,
+} from "@/data";
+import { createFixtures } from "./fixtures";
+
+const fx = createFixtures();
+
+async function cleanup() {
+  const { db } = getDb();
+  const ownClients = db.select({ id: clients.id }).from(clients).where(like(clients.slug, `${fx.run}-%`));
+  const ownAccounts = db.select({ id: adAccounts.id }).from(adAccounts).where(inArray(adAccounts.clientId, ownClients));
+  await db.delete(agentAlerts).where(inArray(agentAlerts.clientId, ownClients));
+  await db.delete(agentAlerts).where(isNull(agentAlerts.clientId));
+  await db.delete(adAccountDaily).where(inArray(adAccountDaily.adAccountId, ownAccounts));
+  await db.delete(adAccountBalance).where(inArray(adAccountBalance.adAccountId, ownAccounts));
+  await db.delete(adAccounts).where(inArray(adAccounts.id, ownAccounts));
+  await db.delete(agentRuns);
+  await fx.cleanup();
+}
+
+afterEach(cleanup);
+afterAll(() => closeSharedDb());
+
+async function newClient() {
+  return createClient({ name: fx.name(), slug: fx.slug() });
+}
+
+describe("createAdAccount", () => {
+  it("creates an account with the pace defaults", async () => {
+    const client = await newClient();
+    const account = await createAdAccount({
+      clientId: client.id,
+      platform: "meta",
+      externalAccountId: "100000000000001",
+      name: "Conta Principal",
+      monthlyBudgetCents: 310000,
+    });
+    expect(account).toMatchObject({
+      clientId: client.id,
+      platform: "meta",
+      externalAccountId: "100000000000001",
+      name: "Conta Principal",
+      monthlyBudgetCents: 310000,
+      paceTolerancePct: 10,
+      paceMinDiffCents: 20000,
+      isPrepaid: false,
+      active: true,
+    });
+  });
+
+  it("accepts an undefined budget and custom limits", async () => {
+    const client = await newClient();
+    const account = await createAdAccount({
+      clientId: client.id,
+      platform: "google",
+      externalAccountId: "200000000000002",
+      name: "Conta Futura",
+      monthlyBudgetCents: null,
+      paceTolerancePct: 25,
+      paceMinDiffCents: 50000,
+      isPrepaid: true,
+    });
+    expect(account).toMatchObject({ monthlyBudgetCents: null, paceTolerancePct: 25, paceMinDiffCents: 50000, isPrepaid: true });
+  });
+
+  it("rejects a duplicate platform id, an invalid id and an archived client", async () => {
+    const client = await newClient();
+    await createAdAccount({ clientId: client.id, platform: "meta", externalAccountId: "100000000000003", name: "Uma" });
+    await expect(
+      createAdAccount({ clientId: client.id, platform: "meta", externalAccountId: "100000000000003", name: "Outra" }),
+    ).rejects.toThrowError(DataError);
+    // The same id on another platform is a different account.
+    const other = await createAdAccount({
+      clientId: client.id,
+      platform: "google",
+      externalAccountId: "100000000000003",
+      name: "Outra",
+    });
+    expect(other.platform).toBe("google");
+
+    await expect(
+      createAdAccount({ clientId: client.id, platform: "meta", externalAccountId: "act_zzz", name: "Ruim" }),
+    ).rejects.toThrow("ID na plataforma: só números.");
+
+    await updateClient(client.id, { archived: true });
+    await expect(
+      createAdAccount({ clientId: client.id, platform: "meta", externalAccountId: "100000000000004", name: "Nova" }),
+    ).rejects.toThrow("Cliente arquivado não recebe tarefas novas.");
+  });
+});
+
+describe("updateAdAccount", () => {
+  it("updates the budget, limits and flags, and deactivates instead of deleting", async () => {
+    const client = await newClient();
+    const account = await createAdAccount({
+      clientId: client.id,
+      platform: "meta",
+      externalAccountId: "100000000000005",
+      name: "Conta",
+      monthlyBudgetCents: 100000,
+    });
+    const updated = await updateAdAccount(account.id, {
+      name: "Conta Renomeada",
+      monthlyBudgetCents: 200000,
+      paceTolerancePct: 15,
+      paceMinDiffCents: 30000,
+      isPrepaid: true,
+    });
+    expect(updated).toMatchObject({
+      name: "Conta Renomeada",
+      monthlyBudgetCents: 200000,
+      paceTolerancePct: 15,
+      paceMinDiffCents: 30000,
+      isPrepaid: true,
+      active: true,
+    });
+    const cleared = await updateAdAccount(account.id, { monthlyBudgetCents: null });
+    expect(cleared.monthlyBudgetCents).toBeNull();
+    const off = await updateAdAccount(account.id, { active: false });
+    expect(off.active).toBe(false);
+    // Still there: deactivating keeps the history.
+    expect((await getAdAccount(account.id)).active).toBe(false);
+  });
+
+  it("refuses identity changes and unknown accounts", async () => {
+    const client = await newClient();
+    const account = await createAdAccount({
+      clientId: client.id,
+      platform: "meta",
+      externalAccountId: "100000000000006",
+      name: "Conta",
+    });
+    await expect(updateAdAccount(account.id, { platform: "google" })).rejects.toThrowError(DataError);
+    await expect(updateAdAccount(account.id, { externalAccountId: "999" })).rejects.toThrowError(DataError);
+    await expect(updateAdAccount("00000000-0000-4000-8000-000000000000", { name: "x" })).rejects.toThrow(
+      "Conta de anúncio não encontrada.",
+    );
+  });
+});
+
+describe("listAdAccounts", () => {
+  it("lists by client ordered by name", async () => {
+    const first = await newClient();
+    const second = await newClient();
+    await createAdAccount({ clientId: first.id, platform: "meta", externalAccountId: "100000000000007", name: "Zeta" });
+    await createAdAccount({ clientId: first.id, platform: "meta", externalAccountId: "100000000000008", name: "Alfa" });
+    await createAdAccount({ clientId: second.id, platform: "meta", externalAccountId: "100000000000009", name: "Beta" });
+    expect((await listAdAccounts(first.id)).map((account) => account.name)).toEqual(["Alfa", "Zeta"]);
+    expect((await listAdAccounts(second.id)).map((account) => account.name)).toEqual(["Beta"]);
+  });
+});
+
+describe("daily storage", () => {
+  it("reimporting the same day updates instead of duplicating", async () => {
+    const client = await newClient();
+    const account = await createAdAccount({
+      clientId: client.id,
+      platform: "meta",
+      externalAccountId: "100000000000010",
+      name: "Conta",
+    });
+    const collected = new Date("2026-12-10T12:00:00-03:00");
+    await storeDailyInsights(
+      account.id,
+      [{ day: "2026-12-09", spendCents: 10000, impressions: 100, clicks: 10, leads: 2 }],
+      collected,
+    );
+    await storeDailyInsights(
+      account.id,
+      [{ day: "2026-12-09", spendCents: 12000, impressions: 110, clicks: 11, leads: null }],
+      collected,
+    );
+    const rows = await listDailyInsights(account.id, "2026-12-01", "2026-12-09");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ day: "2026-12-09", spendCents: 12000, impressions: 110, clicks: 11, leads: null });
+    expect(await monthSpendTotal(account.id, "2026-12-01", "2026-12-09")).toBe(12000);
+  });
+
+  it("leaves no row for a day without spend, and clears a row adjusted to zero", async () => {
+    const client = await newClient();
+    const account = await createAdAccount({
+      clientId: client.id,
+      platform: "meta",
+      externalAccountId: "100000000000011",
+      name: "Conta",
+    });
+    const collected = new Date("2026-12-10T12:00:00-03:00");
+    await storeDailyInsights(
+      account.id,
+      [
+        { day: "2026-12-08", spendCents: 0, impressions: 0, clicks: 0, leads: null },
+        { day: "2026-12-09", spendCents: 5000, impressions: 50, clicks: 5, leads: null },
+      ],
+      collected,
+    );
+    expect((await listDailyInsights(account.id, "2026-12-01", "2026-12-09")).map((row) => row.day)).toEqual(["2026-12-09"]);
+    await storeDailyInsights(
+      account.id,
+      [{ day: "2026-12-09", spendCents: 0, impressions: 0, clicks: 0, leads: null }],
+      collected,
+    );
+    expect(await listDailyInsights(account.id, "2026-12-01", "2026-12-09")).toEqual([]);
+    expect(await monthSpendTotal(account.id, "2026-12-01", "2026-12-09")).toBe(0);
+  });
+
+  it("overwrites the last known balance", async () => {
+    const client = await newClient();
+    const account = await createAdAccount({
+      clientId: client.id,
+      platform: "meta",
+      externalAccountId: "100000000000012",
+      name: "Conta",
+    });
+    expect(await getBalance(account.id)).toBeNull();
+    await storeBalance(account.id, 50000, new Date("2026-12-09T12:00:00-03:00"));
+    await storeBalance(account.id, 40000, new Date("2026-12-10T12:00:00-03:00"));
+    const balance = await getBalance(account.id);
+    expect(balance?.balanceCents).toBe(40000);
+  });
+});

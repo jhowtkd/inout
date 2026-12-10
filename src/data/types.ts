@@ -128,6 +128,40 @@ export interface TaskFilter {
   includeArchivedClients?: boolean;
 }
 
+export interface CreateAdAccountInput {
+  clientId: string;
+  platform: AdPlatform;
+  /** The account id on the platform (digits only). */
+  externalAccountId: string;
+  name: string;
+  /** Monthly planned spend in cents; null means "to be defined" (no pace alerts). */
+  monthlyBudgetCents?: number | null;
+  paceTolerancePct?: number;
+  paceMinDiffCents?: number;
+  isPrepaid?: boolean;
+}
+
+export interface UpdateAdAccountInput {
+  name?: string;
+  monthlyBudgetCents?: number | null;
+  paceTolerancePct?: number;
+  paceMinDiffCents?: number;
+  isPrepaid?: boolean;
+  /** Deactivating keeps the history while the worker skips the account; accounts are never deleted. */
+  active?: boolean;
+}
+
+/** An alert as the interface lists it: with the client and account names for display. */
+export interface AgentAlertListItem extends AgentAlert {
+  clientName: string | null;
+  clientSlug: string | null;
+  accountName: string | null;
+}
+
+export interface AgentAlertFilter {
+  state?: AgentAlertState | AgentAlertState[];
+}
+
 export interface CreateSubtaskInput {
   taskId: string;
   label: string;

@@ -66,6 +66,13 @@ export class InputReader {
     return this.fail(key, `${label}: valor inválido.`);
   }
 
+  /** A required integer (nullableInt that refuses null). */
+  int(key: string, options: { min: number; max: number; label: string }): number | undefined {
+    const value = this.nullableInt(key, options);
+    if (value === null) return this.fail(key, `${options.label}: obrigatório.`);
+    return value;
+  }
+
   nullableInt(key: string, options: { min: number; max: number; label: string }): number | null | undefined {
     const value = this.input[key];
     if (value === null) return null;

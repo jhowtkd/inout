@@ -1,5 +1,6 @@
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { inArray, like } from "drizzle-orm";
+import type { PoolClient } from "pg";
 import { findLiveAlert, monthKeyOf, nextMonthKey, toAgentDayKey } from "@/agent";
 import { applyDraft } from "@/agent/notify";
 import { closeSharedDb, getDb } from "@/db/client";
@@ -268,7 +269,7 @@ describe("monthly budgets", () => {
   it("writes no budget when an update waiting on the account row crosses the month turn", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const { pool } = getDb();
-    let holder: Awaited<ReturnType<typeof pool.connect>> | undefined;
+    let holder: PoolClient | undefined;
     try {
       vi.setSystemTime(new Date("2026-12-15T12:00:00-03:00"));
       const client = await newClient();
@@ -285,8 +286,9 @@ describe("monthly budgets", () => {
       // clock crosses midnight into January: the December numbers must land in no month at all.
       vi.setSystemTime(new Date("2026-12-31T23:59:59-03:00"));
       holder = await pool.connect();
-      await holder.query("begin");
-      await holder.query("select id from ad_accounts where id = $1 for update", [account.id]);
+      const held = holder;
+      await held.query("begin");
+      await held.query("select id from ad_accounts where id = $1 for update", [account.id]);
 
       const save = updateAdAccount(account.id, {
         name: "Conta Renomeada",
@@ -299,8 +301,8 @@ describe("monthly budgets", () => {
         await waitForLockWait("%ad_accounts%");
         vi.setSystemTime(new Date("2027-01-01T00:00:01-03:00"));
       } finally {
-        await holder.query("rollback");
-        holder.release();
+        await held.query("rollback");
+        held.release();
         holder = undefined;
       }
       await refused;
@@ -323,7 +325,7 @@ describe("monthly budgets", () => {
   it("creates no account when a creation waiting on the client row crosses the month turn", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const { pool } = getDb();
-    let holder: Awaited<ReturnType<typeof pool.connect>> | undefined;
+    let holder: PoolClient | undefined;
     try {
       vi.setSystemTime(new Date("2026-12-15T12:00:00-03:00"));
       const client = await newClient();
@@ -332,8 +334,9 @@ describe("monthly budgets", () => {
       // wait in the database while the clock crosses midnight into January.
       vi.setSystemTime(new Date("2026-12-31T23:59:59-03:00"));
       holder = await pool.connect();
-      await holder.query("begin");
-      await holder.query("select id from clients where id = $1 for update", [client.id]);
+      const held = holder;
+      await held.query("begin");
+      await held.query("select id from clients where id = $1 for update", [client.id]);
 
       const save = createAdAccount({
         clientId: client.id,
@@ -349,8 +352,8 @@ describe("monthly budgets", () => {
         await waitForLockWait("%clients%");
         vi.setSystemTime(new Date("2027-01-01T00:00:01-03:00"));
       } finally {
-        await holder.query("rollback");
-        holder.release();
+        await held.query("rollback");
+        held.release();
         holder = undefined;
       }
       await refused;

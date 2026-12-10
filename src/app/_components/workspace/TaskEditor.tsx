@@ -212,12 +212,17 @@ export function TaskEditorFields({
   const offered = isUmbrella
     ? [{ value: status, label: `Calculado das filhas` }]
     : statusOptionsFor(savedStatus, selectedType?.skipsInternalReview ?? false, activityTypeId !== null);
+  // Briefing offers A fazer only with a type (the server requires one): a draft left at A fazer after
+  // the type was cleared falls back to the saved status instead of re-entering the options below.
+  const typelessAdvance =
+    !isUmbrella && savedStatus === "briefing" && status === "todo" && activityTypeId === null;
+  const shownStatus = typelessAdvance ? savedStatus : status;
   // The draft may sit outside the offered options (its saved status moved on while it was unsaved):
   // keep it selectable instead of showing a blank selector.
   const statusOptions =
-    offered.some((option) => option.value === status) || isUmbrella
+    offered.some((option) => option.value === shownStatus) || isUmbrella
       ? offered
-      : [{ value: status, label: STATUS_LABELS[status] }, ...offered];
+      : [{ value: shownStatus, label: STATUS_LABELS[shownStatus] }, ...offered];
 
   return (
     <>
@@ -225,7 +230,7 @@ export function TaskEditorFields({
         <Selector
           label="Status"
           size="sm"
-          value={status}
+          value={shownStatus}
           options={statusOptions}
           onChange={onStatusChange}
           width={190}
@@ -547,6 +552,15 @@ export function TaskEditor({
           setActivityTypeId(value);
           touch("activityType");
           setFieldErrors((errors) => withoutError(errors, "activityTypeId"));
+          // The new type may withdraw the chosen next step (clearing it withdraws Briefing -> A fazer,
+          // an umbrella withdraws every step): revert the form status to the saved one, which always saves.
+          const nextType = activityTypes.find((type) => type.id === value) ?? null;
+          const stillOffered =
+            !nextType?.isUmbrella &&
+            statusOptionsFor(original.status, nextType?.skipsInternalReview ?? false, value !== null).some(
+              (option) => option.value === status,
+            );
+          if (!stillOffered && status !== original.status) setStatus(original.status);
         }}
         onWorkstreamChange={(value) => {
           setWorkstreamId(value);

@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, lt, or } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { getDb, type Database } from "@/db/client";
 import { taskEvents, users } from "@/db/schema";
 import type { TaskActor, TaskEvent, TaskEventKind, TaskEventWithAuthor } from "./types";
@@ -88,17 +88,12 @@ export async function listTaskEvents(
   const { db } = getDb();
   const conditions = [eq(taskEvents.taskId, id)];
   if (cursor) {
-    const [anchor] = await db
-      .select({ createdAt: taskEvents.createdAt, id: taskEvents.id })
-      .from(taskEvents)
-      .where(and(eq(taskEvents.taskId, id), eq(taskEvents.id, cursor)));
-    // A cursor that no longer resolves (its event went away with its task) simply ends the pages.
-    if (!anchor) return [];
+    // The anchor comparison stays in the database: reading its timestamp into JavaScript would
+    // truncate microseconds to milliseconds, and a page ending mid-group (one save stamps all of
+    // its events equal) would skip the group's unseen rest. A cursor that no longer resolves (its
+    // event went away with its task) matches no row, which simply ends the pages.
     conditions.push(
-      or(
-        lt(taskEvents.createdAt, anchor.createdAt),
-        and(eq(taskEvents.createdAt, anchor.createdAt), lt(taskEvents.id, anchor.id)),
-      )!,
+      sql`(${taskEvents.createdAt}, ${taskEvents.id}) < (select ${taskEvents.createdAt}, ${taskEvents.id} from ${taskEvents} where ${taskEvents.id} = ${cursor} and ${taskEvents.taskId} = ${id})`,
     );
   }
   const events = await db

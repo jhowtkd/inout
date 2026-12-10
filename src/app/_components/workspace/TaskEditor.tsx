@@ -504,6 +504,12 @@ export function TaskEditor({
             : [{ type: "section" as const, title: entry.name, options: fronts }];
         });
 
+  // A new key at every reload (own save, or a refreshed updatedAt) remounts the activity: the old page
+  // and a "Mostrar mais" still in flight from it are discarded instead of appending after the new page.
+  const activityKey = `${task.id}-${activityRevision}-${
+    task.updatedAt instanceof Date ? task.updatedAt.getTime() : String(task.updatedAt ?? "")
+  }`;
+
   return (
     <VStack gap={3} paddingBlockStart={3}>
       <Divider />
@@ -614,7 +620,7 @@ export function TaskEditor({
       <VStack gap={2}>
         <Heading level={4}>Atividade</Heading>
         <TaskActivity
-          key={task.id}
+          key={activityKey}
           taskId={task.id}
           taskUpdatedAt={task.updatedAt}
           refreshRevision={activityRevision}

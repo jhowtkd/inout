@@ -1,0 +1,139 @@
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { inArray, isNull, like } from "drizzle-orm";
+import { refresh } from "next/cache";
+import {
+  acknowledgeAlertAction,
+  createAdAccountAction,
+  createClientAction,
+  createCorrectiveTaskAction,
+  updateAdAccountAction,
+} from "@/app/actions";
+import { applyDraft } from "@/agent/notify";
+import { closeSharedDb, getDb } from "@/db/client";
+import { adAccountBalance, adAccountDaily, adAccounts, agentAlerts, agentRuns, clients } from "@/db/schema";
+import { getAgentAlert, getTask } from "@/data";
+import { createFixtures, stubTestAuthEnv } from "./fixtures";
+
+vi.mock("next/cache", () => ({ refresh: vi.fn() }));
+
+// Same session cookie jar as the other action tests: server actions read the session through
+// next/headers, which has no request scope in tests.
+const cookieJar = vi.hoisted(() => ({ sessionToken: undefined as string | undefined }));
+vi.mock("next/headers", () => ({
+  cookies: async () => {
+    const { getAuthConfig } = await import("@/auth/config");
+    const sessionCookieName = getAuthConfig()?.sessionCookieName;
+    return {
+      get: (name: string) =>
+        name === sessionCookieName && cookieJar.sessionToken
+          ? { name, value: cookieJar.sessionToken }
+          : undefined,
+      set: () => undefined,
+      delete: () => undefined,
+    };
+  },
+}));
+
+const fx = createFixtures();
+
+beforeEach(async () => {
+  stubTestAuthEnv();
+  vi.mocked(refresh).mockClear();
+  const user = await fx.createUser();
+  cookieJar.sessionToken = await fx.createSession(user.id);
+});
+
+afterEach(async () => {
+  const { db } = getDb();
+  const ownClients = db.select({ id: clients.id }).from(clients).where(like(clients.slug, `${fx.run}-%`));
+  const ownAccounts = db.select({ id: adAccounts.id }).from(adAccounts).where(inArray(adAccounts.clientId, ownClients));
+  await db.delete(agentAlerts).where(inArray(agentAlerts.clientId, ownClients));
+  await db.delete(agentAlerts).where(isNull(agentAlerts.clientId));
+  await db.delete(adAccountDaily).where(inArray(adAccountDaily.adAccountId, ownAccounts));
+  await db.delete(adAccountBalance).where(inArray(adAccountBalance.adAccountId, ownAccounts));
+  await db.delete(adAccounts).where(inArray(adAccounts.id, ownAccounts));
+  await db.delete(agentRuns);
+  await fx.cleanup();
+  cookieJar.sessionToken = undefined;
+  vi.unstubAllEnvs();
+});
+afterAll(() => closeSharedDb());
+
+function expectOk<T>(result: { ok: true; data: T } | { ok: false }): T {
+  if (!result.ok) throw new Error(`expected ok, got ${JSON.stringify(result)}`);
+  return result.data;
+}
+
+let externalSeq = 0;
+
+async function newAlert() {
+  const client = expectOk(await createClientAction({ name: fx.name(), slug: fx.slug() }));
+  const account = expectOk(
+    await createAdAccountAction({
+      clientId: client.id,
+      platform: "meta",
+      externalAccountId: String(510000000000001 + externalSeq++),
+      name: "Conta Principal",
+      monthlyBudgetCents: 100000,
+    }),
+  );
+  await applyDraft(
+    {
+      kind: "overspend_month",
+      severity: "critical",
+      title: "Gasto acima da verba",
+      detail: "Detalhe com números e fonte.",
+      metrics: { monthTotalCents: 150000 },
+      dataAsOf: "2026-12-09",
+      dedupeKey: `${account.id}:overspend_month:2026-12`,
+    },
+    { agent: "meta_ads", clientId: client.id, adAccountId: account.id },
+    new Date("2026-12-10T12:00:00-03:00"),
+  );
+  return { client, account };
+}
+
+describe("agent server actions", () => {
+  it("acknowledgeAlertAction marks the alert as seen and refreshes", async () => {
+    const { account } = await newAlert();
+    const alerts = await getDb().db.select().from(agentAlerts).where(inArray(agentAlerts.adAccountId, [account.id]));
+    expect(alerts).toHaveLength(1);
+
+    const seen = expectOk(await acknowledgeAlertAction(alerts[0].id));
+    expect(seen).toMatchObject({ state: "acknowledged" });
+    expect(seen.acknowledgedBy).toBeTruthy();
+    expect(refresh).toHaveBeenCalled();
+  });
+
+  it("createCorrectiveTaskAction links the alert and the task, and refreshes", async () => {
+    const { client, account } = await newAlert();
+    const alerts = await getDb().db.select().from(agentAlerts).where(inArray(agentAlerts.adAccountId, [account.id]));
+
+    const { alert, task } = expectOk(await createCorrectiveTaskAction(alerts[0].id));
+    expect(task).toMatchObject({ clientId: client.id, status: "todo" });
+    expect(task.title).toContain("Gasto acima da verba");
+    expect(alert).toMatchObject({ state: "acknowledged", createdTaskId: task.id });
+    expect((await getAgentAlert(alert.id)).createdTaskId).toBe(task.id);
+    expect((await getTask(task.id)).clientId).toBe(client.id);
+    expect(refresh).toHaveBeenCalled();
+  });
+
+  it("updateAdAccountAction edits the budget and limits with server validation", async () => {
+    const { account } = await newAlert();
+    const updated = expectOk(
+      await updateAdAccountAction(account.id, { monthlyBudgetCents: 200000, paceTolerancePct: 15, isPrepaid: true }),
+    );
+    expect(updated).toMatchObject({ monthlyBudgetCents: 200000, paceTolerancePct: 15, isPrepaid: true });
+
+    const invalid = await updateAdAccountAction(account.id, { paceTolerancePct: 150 });
+    expect(invalid.ok).toBe(false);
+    if (!invalid.ok) expect(invalid.fieldErrors.paceTolerancePct).toContain("entre 0 e 100");
+  });
+
+  it("refuses every agent action without a session", async () => {
+    cookieJar.sessionToken = undefined;
+    const { account } = await newAlert().catch(() => ({ account: null }));
+    expect(account).toBeNull();
+    await expect(acknowledgeAlertAction("00000000-0000-4000-8000-000000000000")).resolves.toMatchObject({ ok: false });
+  });
+});

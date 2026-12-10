@@ -1,0 +1,222 @@
+import {
+  AdsApiError,
+  countToInt,
+  spendToCents,
+  type AccountBalance,
+  type AdsPlatformClient,
+  type DailyInsight,
+} from "./client";
+
+const GRAPH_HOST = "https://graph.facebook.com";
+// Meta answers insights oldest-first with at most `limit` rows per page; 100 covers a quarter in one page.
+const INSIGHTS_PAGE_LIMIT = 100;
+const MAX_RATE_LIMIT_RETRIES = 3;
+// Usage header (x-ad-account-usage) at or above this share of the quota pauses pagination briefly.
+const USAGE_SOFT_LIMIT_PCT = 75;
+const USAGE_HARD_LIMIT_PCT = 90;
+
+type FetchImpl = typeof fetch;
+
+interface InsightsRow {
+  date_start?: unknown;
+  spend?: unknown;
+  impressions?: unknown;
+  clicks?: unknown;
+  actions?: unknown;
+}
+
+interface PagedResponse {
+  data?: unknown;
+  paging?: { next?: unknown };
+  error?: { code?: unknown; message?: unknown };
+}
+
+/**
+ * Reads a Meta ad account through the Graph API.
+ *
+ * - Daily account insights (`spend`, `impressions`, `clicks`, plus leads from the `lead` action):
+ *   `GET /{version}/act_{id}/insights` with `time_increment=1`, following `paging.next`.
+ * - Balance (`balance`, integer cents): `GET /{version}/act_{id}?fields=balance`.
+ *
+ * Spend arrives as a decimal string in the account currency and is stored as integer cents; the
+ * agency accounts are billed in reais, so no conversion is applied. The token travels as the
+ * `access_token` query parameter because the Graph API takes no Authorization header; it never
+ * leaves this module — errors carry only static text and numeric codes, and no URL is ever logged.
+ */
+export class MetaAdsClient implements AdsPlatformClient {
+  readonly platform = "meta" as const;
+  private readonly accessToken: string;
+  private readonly apiVersion: string;
+  private readonly fetchImpl: FetchImpl;
+  private readonly sleep: (ms: number) => Promise<void>;
+
+  constructor(options: {
+    accessToken: string;
+    apiVersion: string;
+    fetchImpl?: FetchImpl;
+    sleep?: (ms: number) => Promise<void>;
+  }) {
+    if (!options.accessToken) throw new AdsApiError("Token da Meta ausente.");
+    if (!options.apiVersion) throw new AdsApiError("Versão da API da Meta ausente.");
+    this.accessToken = options.accessToken;
+    this.apiVersion = options.apiVersion;
+    this.fetchImpl = options.fetchImpl ?? fetch;
+    this.sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+  }
+
+  async fetchDailyInsights(externalAccountId: string, from: string, to: string): Promise<DailyInsight[]> {
+    const account = this.checkedAccountId(externalAccountId);
+    const timeRange = JSON.stringify({ since: from, until: to });
+    let url =
+      `${GRAPH_HOST}/${this.apiVersion}/act_${account}/insights` +
+      `?fields=spend,impressions,clicks,actions&time_increment=1` +
+      `&time_range=${encodeURIComponent(timeRange)}&limit=${INSIGHTS_PAGE_LIMIT}` +
+      `&access_token=${encodeURIComponent(this.accessToken)}`;
+    const rows: DailyInsight[] = [];
+    for (;;) {
+      const { body, headers } = await this.get(url);
+      const page = this.asPage(body);
+      for (const row of this.asRows(page)) rows.push(this.toInsight(row));
+      await this.respectUsage(headers);
+      const next = typeof page.paging?.next === "string" ? page.paging.next : null;
+      if (!next) return rows;
+      url = next;
+    }
+  }
+
+  async fetchBalance(externalAccountId: string): Promise<AccountBalance | null> {
+    const account = this.checkedAccountId(externalAccountId);
+    const url =
+      `${GRAPH_HOST}/${this.apiVersion}/act_${account}` +
+      `?fields=balance&access_token=${encodeURIComponent(this.accessToken)}`;
+    const { body, headers } = await this.get(url);
+    await this.respectUsage(headers);
+    if (typeof body !== "object" || body === null) throw new AdsApiError("Resposta da plataforma inválida.");
+    const balance = (body as { balance?: unknown }).balance;
+    // Postpaid accounts report no balance: null means "no balance", never zero.
+    if (balance === undefined || balance === null || balance === "") return null;
+    if (typeof balance !== "string") throw new AdsApiError("Resposta da plataforma inválida (balance).");
+    return { balanceCents: this.balanceToCents(balance) };
+  }
+
+  /** Meta money fields are integer cents ("9437" = R$ 94,37); a decimal string is read as units. */
+  private balanceToCents(value: string): number {
+    if (/^\d+$/.test(value)) return countToInt(value, "balance");
+    return spendToCents(value);
+  }
+
+  private checkedAccountId(externalAccountId: string): string {
+    if (!/^\d{1,32}$/.test(externalAccountId)) throw new AdsApiError("Conta de anúncio inválida.");
+    return externalAccountId;
+  }
+
+  private toInsight(row: InsightsRow): DailyInsight {
+    const day = typeof row.date_start === "string" ? row.date_start.slice(0, 10) : "";
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new AdsApiError("Resposta da plataforma inválida (data).");
+    if (typeof row.spend !== "string") throw new AdsApiError("Resposta da plataforma inválida (spend).");
+    if (typeof row.impressions !== "string") throw new AdsApiError("Resposta da plataforma inválida (impressions).");
+    if (typeof row.clicks !== "string") throw new AdsApiError("Resposta da plataforma inválida (clicks).");
+    return {
+      day,
+      spendCents: spendToCents(row.spend),
+      impressions: countToInt(row.impressions, "impressions"),
+      clicks: countToInt(row.clicks, "clicks"),
+      leads: this.leadsFrom(row.actions),
+    };
+  }
+
+  /** Leads from the `lead` action only; anything else (or no actions) means "not reported". */
+  private leadsFrom(actions: unknown): number | null {
+    if (!Array.isArray(actions)) return null;
+    for (const action of actions) {
+      if (typeof action !== "object" || action === null) continue;
+      const { action_type: type, value } = action as { action_type?: unknown; value?: unknown };
+      if (type === "lead" && typeof value === "string") return countToInt(value, "leads");
+    }
+    return null;
+  }
+
+  private asPage(body: unknown): PagedResponse {
+    if (typeof body !== "object" || body === null) throw new AdsApiError("Resposta da plataforma inválida.");
+    return body as PagedResponse;
+  }
+
+  private asRows(page: PagedResponse): InsightsRow[] {
+    if (!Array.isArray(page.data)) throw new AdsApiError("Resposta da plataforma inválida.");
+    return page.data as InsightsRow[];
+  }
+
+  private async get(url: string): Promise<{ body: unknown; headers: Headers }> {
+    let attempt = 0;
+    for (;;) {
+      let response: Response;
+      try {
+        response = await this.fetchImpl(url);
+      } catch {
+        throw new AdsApiError("Não foi possível falar com a Meta.", { retryable: true });
+      }
+      if (response.ok) return { body: await this.readBody(response), headers: response.headers };
+      const retryAfterMs = this.retryAfterMs(response.headers);
+      const code = await this.errorCode(response);
+      if (this.isRateLimit(response.status, code) && attempt < MAX_RATE_LIMIT_RETRIES) {
+        attempt += 1;
+        await this.sleep(retryAfterMs ?? 2000 * attempt);
+        continue;
+      }
+      if (this.isRateLimit(response.status, code)) {
+        throw new AdsApiError("Limite da Meta atingido, tente mais tarde.", { retryable: true });
+      }
+      if (code !== null) throw new AdsApiError(`Meta recusou a leitura (código ${code}).`);
+      throw new AdsApiError(`Meta respondeu com erro (HTTP ${response.status}).`);
+    }
+  }
+
+  private async readBody(response: Response): Promise<unknown> {
+    try {
+      return (await response.json()) as unknown;
+    } catch {
+      throw new AdsApiError("Resposta da plataforma inválida.");
+    }
+  }
+
+  /** Numeric Meta error code of a failed call, or null when the body carries none. */
+  private async errorCode(response: Response): Promise<number | null> {
+    try {
+      const body = (await response.json()) as { error?: { code?: unknown } };
+      return typeof body?.error?.code === "number" ? body.error.code : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** HTTP 429 or a Meta rate-limit code (17, 613, 80004...): the call deserves a retry, not a failure. */
+  private isRateLimit(status: number, code: number | null): boolean {
+    return status === 429 || code === 17 || code === 613 || code === 80004;
+  }
+
+  private retryAfterMs(headers: Headers): number | null {
+    const seconds = Number(headers.get("retry-after"));
+    return Number.isFinite(seconds) && seconds >= 0 ? seconds * 1000 : null;
+  }
+
+  /**
+   * Backs off from the quota before the next page: the `x-ad-account-usage` header carries the share
+   * already spent (`{"acc_id_util_pct": 81.2, ...}`), and waiting early avoids the hard limit mid-collection.
+   */
+  private async respectUsage(headers: Headers): Promise<void> {
+    const pct = this.usagePct(headers.get("x-ad-account-usage"));
+    if (pct === null) return;
+    if (pct >= USAGE_HARD_LIMIT_PCT) await this.sleep(30_000);
+    else if (pct >= USAGE_SOFT_LIMIT_PCT) await this.sleep(5_000);
+  }
+
+  private usagePct(header: string | null): number | null {
+    if (!header) return null;
+    try {
+      const parsed = JSON.parse(header) as { acc_id_util_pct?: unknown };
+      return typeof parsed.acc_id_util_pct === "number" ? parsed.acc_id_util_pct : null;
+    } catch {
+      return null;
+    }
+  }
+}

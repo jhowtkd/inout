@@ -13,7 +13,7 @@ import {
   storeBalance,
   storeDailyInsights,
 } from "@/data/adAccounts";
-import type { AdAccount, AgentRun, AgentRunTrigger } from "@/data/types";
+import type { AdAccount, AdAccountWithBudgets, AgentRun, AgentRunTrigger } from "@/data/types";
 import { addDaysKey, lastDayKeyOfMonth, monthKeyOf, previousDayKey, toAgentDayKey } from "./calendar";
 import { evaluateAccount, evaluateClosedMonth, type AlertDraft, type EvaluateBalanceInput } from "./evaluate";
 import { formatDayKey } from "./format";
@@ -428,7 +428,7 @@ async function raiseBalanceUnknown(
 }
 
 async function evaluateStoredAccount(
-  account: AdAccount,
+  account: AdAccountWithBudgets,
   dataAsOf: string,
   todayKey: string,
   balance: EvaluateBalanceInput | null,
@@ -447,13 +447,18 @@ async function evaluateStoredAccount(
     if (outcome === "opened") opened += 1;
   };
 
+  // Each month is judged against its own planned budget: no budget for a month means no
+  // comparison for it — never another month's number as a substitute.
+  const budgetFor = (month: string): number | null =>
+    account.budgets.find((budget) => budget.month === month)?.budgetCents ?? null;
+
   const monthStart = `${monthKeyOf(dataAsOf)}-01`;
   const rows = await listDailyInsights(account.id, monthStart, dataAsOf);
   const drafts = evaluateAccount(
     {
       id: account.id,
       name: account.name,
-      monthlyBudgetCents: account.monthlyBudgetCents,
+      monthlyBudgetCents: budgetFor(monthKeyOf(todayKey)),
       paceTolerancePct: account.paceTolerancePct,
       paceMinDiffCents: account.paceMinDiffCents,
       isPrepaid: account.isPrepaid,
@@ -473,7 +478,7 @@ async function evaluateStoredAccount(
     evaluated.add(closed);
     const closedRows = await listDailyInsights(account.id, `${closed}-01`, lastDayKeyOfMonth(closed));
     const closing = evaluateClosedMonth(
-      { id: account.id, name: account.name, monthlyBudgetCents: account.monthlyBudgetCents },
+      { id: account.id, name: account.name, monthlyBudgetCents: budgetFor(closed) },
       closedRows,
       closed,
     );

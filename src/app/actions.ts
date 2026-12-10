@@ -27,7 +27,7 @@ import {
   updateClient,
   updateSubtask,
   updateTask,
-  type AdAccount,
+  type AdAccountWithBudgets,
   type AgentAlert,
   type AgentAlertListItem,
   type AgentAlertState,
@@ -150,7 +150,7 @@ export async function deleteSubtaskAction(id: string): Promise<ActionResult<null
   });
 }
 
-export async function createAdAccountAction(input: CreateAdAccountInput): Promise<ActionResult<AdAccount>> {
+export async function createAdAccountAction(input: CreateAdAccountInput): Promise<ActionResult<AdAccountWithBudgets>> {
   return run("createAdAccount", async () => {
     await requireAuth();
     // Only Meta is supported for now; the schema keeps Google for the future integration.
@@ -161,14 +161,14 @@ export async function createAdAccountAction(input: CreateAdAccountInput): Promis
   });
 }
 
-export async function updateAdAccountAction(id: string, input: UpdateAdAccountInput): Promise<ActionResult<AdAccount>> {
+export async function updateAdAccountAction(id: string, input: UpdateAdAccountInput): Promise<ActionResult<AdAccountWithBudgets>> {
   return run("updateAdAccount", async () => {
     await requireAuth();
     return updateAdAccount(id, input);
   });
 }
 
-export async function setAdAccountActiveAction(id: string, active: boolean): Promise<ActionResult<AdAccount>> {
+export async function setAdAccountActiveAction(id: string, active: boolean): Promise<ActionResult<AdAccountWithBudgets>> {
   return run("setAdAccountActive", async () => {
     await requireAuth();
     return updateAdAccount(id, { active });

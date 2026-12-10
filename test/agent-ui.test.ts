@@ -39,14 +39,15 @@ vi.mock("@/app/actions", () => ({
   listAgentAlertsAction: hoisted.listAgentAlertsAction,
 }));
 
-import { createAdAccountAction } from "@/app/actions";
+import { formatMonthKey, monthKeyOf, nextMonthKey, toAgentDayKey } from "@/agent";
+import { createAdAccountAction, updateAdAccountAction } from "@/app/actions";
 import { AdAccountsDialog } from "@/app/_components/workspace/AdAccountsDialog";
 import { AgentAlertsView } from "@/app/_components/workspace/AgentAlertsView";
 import { AppSideNav } from "@/app/_components/workspace/AppSideNav";
 import { CompanionPanel } from "@/app/_components/workspace/CompanionPanel";
 import { lastSlotBefore } from "@/agent/schedule";
 import type { AuthUser } from "@/auth/users";
-import type { AgentAlertListItem, AgentRun, ClientSummary, CompanionSummary } from "@/data/types";
+import type { AdAccountWithBudgets, AgentAlertListItem, AgentRun, ClientSummary, CompanionSummary } from "@/data/types";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 if (!window.matchMedia) {
@@ -404,6 +405,46 @@ describe("AdAccountsDialog signup", () => {
       click("Cadastrar conta");
     });
     expect(vi.mocked(createAdAccountAction)).toHaveBeenCalledWith(expect.objectContaining({ platform: "meta" }));
+  });
+
+  it("edits the current and next month budgets in separate fields", async () => {
+    const current = monthKeyOf(toAgentDayKey(new Date()));
+    const next = nextMonthKey(current);
+    const account: AdAccountWithBudgets = {
+      id: "conta-1",
+      clientId: "cliente-1",
+      platform: "meta",
+      externalAccountId: "123456789012345",
+      name: "Conta principal",
+      monthlyBudgetCents: 100000,
+      paceTolerancePct: 10,
+      paceMinDiffCents: 20000,
+      isPrepaid: false,
+      active: true,
+      createdAt: new Date("2026-12-01T12:00:00.000Z"),
+      updatedAt: new Date("2026-12-01T12:00:00.000Z"),
+      budgets: [
+        { adAccountId: "conta-1", month: current, budgetCents: 100000 },
+        { adAccountId: "conta-1", month: next, budgetCents: 50000 },
+      ],
+    };
+    await act(async () => {
+      root!.render(createElement(AdAccountsDialog, { client: client(), accounts: [account], onClose: () => undefined }));
+    });
+    expect(host!.textContent).toContain("no próximo mês");
+    await act(async () => {
+      click("Editar");
+    });
+    const text = host!.textContent ?? "";
+    expect(text).toContain("Verba deste mês");
+    expect(text).toContain("Verba do próximo mês");
+    expect(text).toContain(formatMonthKey(current));
+    expect(text).toContain(formatMonthKey(next));
+    await act(async () => {
+      click("Salvar alterações");
+    });
+    // Saving untouched keeps each month as registered: nothing is sent to overwrite either one.
+    expect(vi.mocked(updateAdAccountAction)).toHaveBeenCalledWith("conta-1", {});
   });
 });
 

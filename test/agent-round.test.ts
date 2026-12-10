@@ -14,6 +14,7 @@ import {
   DataError,
   getLastAgentRun,
   listAgentAlerts,
+  setAccountBudgetForMonth,
   storeDailyInsights,
   updateAdAccount,
   updateClient,
@@ -565,6 +566,47 @@ describe("watchdog", () => {
     expect(result.run.status).toBe("failed");
     // The late finish did not win the running → ok write, so the miss stays open.
     expect((await findLiveAlert("run_missed"))?.state).toBe("open");
+  });
+});
+
+describe("budgets by month", () => {
+  it("closes December against the December budget after the January budget is registered", async () => {
+    // Created in December with a R$ 1.000 budget (the current-month budget of the creation).
+    const { account } = await newAccount("300000000000040", { monthlyBudgetCents: 100000 });
+    const id = "300000000000040";
+    await runMetaAdsRound(
+      stubClient({ rows: { [id]: [row("2026-12-30", 80000)] } }),
+      new Date("2026-12-31T12:00:00-03:00"),
+    );
+    // The January budget (R$ 500) lands before the last December day is collected.
+    await setAccountBudgetForMonth(account.id, "2027-01", 50000);
+    await runMetaAdsRound(
+      stubClient({ rows: { [id]: [row("2026-12-30", 80000), row("2026-12-31", 10000)] } }),
+      new Date("2027-01-01T12:00:00-03:00"),
+    );
+    // December total R$ 900 fits its own R$ 1.000 budget: no closing overspend, even though the
+    // same total would burst the January budget.
+    expect(await findLiveAlert(`${account.id}:overspend_month:2026-12`)).toBeNull();
+
+    // January itself is judged against the January budget.
+    await runMetaAdsRound(
+      stubClient({ rows: { [id]: [row("2027-01-09", 60000)] } }),
+      new Date("2027-01-10T12:00:00-03:00"),
+    );
+    const january = await findLiveAlert(`${account.id}:overspend_month:2027-01`);
+    expect(january?.state).toBe("open");
+    expect(january?.metrics).toMatchObject({ monthTotalCents: 60000, monthlyBudgetCents: 50000, overCents: 10000 });
+  });
+
+  it("does not judge a closing month without a budget of its own", async () => {
+    const { account } = await newAccount("300000000000041", { monthlyBudgetCents: null });
+    await setAccountBudgetForMonth(account.id, "2027-01", 50000);
+    await runMetaAdsRound(
+      stubClient({ rows: { "300000000000041": [row("2026-12-31", 90000)] } }),
+      new Date("2027-01-01T12:00:00-03:00"),
+    );
+    // No December budget: the January one is never borrowed as a substitute.
+    expect(await findLiveAlert(`${account.id}:overspend_month:2026-12`)).toBeNull();
   });
 });
 

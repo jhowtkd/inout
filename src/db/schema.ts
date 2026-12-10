@@ -199,6 +199,22 @@ export const adAccounts = pgTable(
   ],
 );
 
+// Planned budget per account and month ("YYYY-MM"): the month closing judges a month against its
+// own budget, so registering next month's budget early never rewrites this month's verdict. A
+// missing row means "to be defined" for that month. ad_accounts.monthly_budget_cents mirrors the
+// current month for display.
+export const adAccountBudgets = pgTable(
+  "ad_account_budgets",
+  {
+    adAccountId: uuid("ad_account_id")
+      .notNull()
+      .references(() => adAccounts.id, { onDelete: "cascade" }),
+    month: text("month").notNull(),
+    budgetCents: integer("budget_cents").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.adAccountId, table.month] })],
+);
+
 // One row per account and day with the collected spend. Reimporting the same day overwrites it
 // (ON CONFLICT DO UPDATE); a day without spend leaves no row.
 export const adAccountDaily = pgTable(

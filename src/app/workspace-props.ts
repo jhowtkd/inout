@@ -1,6 +1,6 @@
 import { getCompanionSummary, getLastAgentRun, listAdAccounts, listAgentAlerts, listClients, listTasks } from "@/data";
 import type {
-  AdAccount,
+  AdAccountWithBudgets,
   AgentAlertListItem,
   AgentAlertSeverity,
   AgentRun,
@@ -20,7 +20,7 @@ export interface WorkspaceProps {
   /** Latest Meta Ads round, or null when the agent never ran. */
   agentRun: AgentRun | null;
   /** Every ad account; the client dialog filters its own. */
-  adAccounts: AdAccount[];
+  adAccounts: AdAccountWithBudgets[];
   /** Worst open alert severity per client, for the side navigation dots. */
   clientAlertSeverity: Partial<Record<string, AgentAlertSeverity>>;
   /** The effective filter: the client slug is kept only when that client is still listed. */

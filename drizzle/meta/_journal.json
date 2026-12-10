@@ -57,6 +57,13 @@
       "when": 1796929535171,
       "tag": "0007_moeda-nao-suportada",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796929774771,
+      "tag": "0008_verba-por-mes",
+      "breakpoints": true
     }
   ]
 }

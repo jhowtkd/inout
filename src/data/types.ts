@@ -1,5 +1,5 @@
 // One line on purpose: the enum-sharing test rejects any other line mentioning @/db/.
-import type { adAccountBalance, adAccountDaily, adAccounts, agentAlerts, agentRuns, clients, subtasks, tasks } from "@/db/schema";
+import type { adAccountBalance, adAccountBudgets, adAccountDaily, adAccounts, agentAlerts, agentRuns, clients, subtasks, tasks } from "@/db/schema";
 import {
   AD_PLATFORMS,
   AGENT_ALERT_KINDS,
@@ -47,6 +47,12 @@ export type Client = typeof clients.$inferSelect;
 export type Task = typeof tasks.$inferSelect;
 export type Subtask = typeof subtasks.$inferSelect;
 export type AdAccount = typeof adAccounts.$inferSelect;
+export type AdAccountBudget = typeof adAccountBudgets.$inferSelect;
+
+/** An ad account with its planned budgets by month ("YYYY-MM"), oldest first. */
+export interface AdAccountWithBudgets extends AdAccount {
+  budgets: AdAccountBudget[];
+}
 export type AdAccountDaily = typeof adAccountDaily.$inferSelect;
 export type AdAccountBalance = typeof adAccountBalance.$inferSelect;
 export type AgentRun = typeof agentRuns.$inferSelect;
@@ -129,8 +135,10 @@ export interface CreateAdAccountInput {
   /** The account id on the platform (digits only). */
   externalAccountId: string;
   name: string;
-  /** Monthly planned spend in cents; null means "to be defined" (no pace alerts). */
+  /** Planned spend of the current month in cents; null means "to be defined" (no pace alerts). */
   monthlyBudgetCents?: number | null;
+  /** Planned spend of next month in cents, registered ahead of the turn; null clears it. */
+  nextMonthBudgetCents?: number | null;
   paceTolerancePct?: number;
   paceMinDiffCents?: number;
   isPrepaid?: boolean;
@@ -139,6 +147,7 @@ export interface CreateAdAccountInput {
 export interface UpdateAdAccountInput {
   name?: string;
   monthlyBudgetCents?: number | null;
+  nextMonthBudgetCents?: number | null;
   paceTolerancePct?: number;
   paceMinDiffCents?: number;
   isPrepaid?: boolean;

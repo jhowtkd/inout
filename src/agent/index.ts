@@ -26,6 +26,7 @@ export {
   isBusinessDay,
   lastDayKeyOfMonth,
   monthKeyOf,
+  nextMonthKey,
   parseDayKey,
   previousDayKey,
   toAgentDayKey,

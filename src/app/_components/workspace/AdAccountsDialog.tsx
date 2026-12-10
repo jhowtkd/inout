@@ -8,19 +8,31 @@ import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { Switch } from "@astryxdesign/core/Switch";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
-import { formatCentsBRL } from "@/agent/format";
+import { monthKeyOf, nextMonthKey, toAgentDayKey } from "@/agent/calendar";
+import { formatCentsBRL, formatMonthKey } from "@/agent/format";
 import {
   createAdAccountAction,
   setAdAccountActiveAction,
   updateAdAccountAction,
 } from "@/app/actions";
-import type { AdAccount, ClientSummary, UpdateAdAccountInput } from "@/data/types";
+import type { AdAccountWithBudgets, ClientSummary, UpdateAdAccountInput } from "@/data/types";
 import { PLATFORM_LABELS } from "./labels";
 import { ResponsiveDialog } from "./ResponsiveDialog";
 import { errorStatus, withoutError } from "./fieldErrors";
 import { useActionFeedback } from "./useActionFeedback";
 
-type FormState = { account: AdAccount | null } | null;
+type FormState = { account: AdAccountWithBudgets | null } | null;
+
+/** The "YYYY-MM" being planned now, in the agency zone. */
+function currentMonthKey(): string {
+  return monthKeyOf(toAgentDayKey(new Date()));
+}
+
+/** The planned budget of a month, or null when undefined (the column mirrors the current month). */
+function budgetOf(account: AdAccountWithBudgets | null, month: string, current: string): number | null {
+  if (!account) return null;
+  return account.budgets.find((budget) => budget.month === month)?.budgetCents ?? (month === current ? account.monthlyBudgetCents : null);
+}
 
 /** Ad accounts of a client: list, create, edit (budget, limits, prepaid) and deactivate. */
 export function AdAccountsDialog({
@@ -29,7 +41,7 @@ export function AdAccountsDialog({
   onClose,
 }: {
   client: ClientSummary;
-  accounts: AdAccount[];
+  accounts: AdAccountWithBudgets[];
   onClose: () => void;
 }) {
   const [form, setForm] = useState<FormState>(null);
@@ -76,12 +88,16 @@ export function AdAccountsDialog({
   );
 }
 
-function AdAccountRow({ account, onEdit }: { account: AdAccount; onEdit: () => void }) {
+function AdAccountRow({ account, onEdit }: { account: AdAccountWithBudgets; onEdit: () => void }) {
   const runAction = useActionFeedback();
   const [isBusy, setIsBusy] = useState(false);
+  const current = currentMonthKey();
+  const currentBudget = budgetOf(account, current, current);
+  const nextBudget = budgetOf(account, nextMonthKey(current), current);
   const parts = [
     PLATFORM_LABELS[account.platform],
-    account.monthlyBudgetCents === null ? "verba a definir" : `verba ${formatCentsBRL(account.monthlyBudgetCents)}/mês`,
+    currentBudget === null ? "verba a definir" : `verba ${formatCentsBRL(currentBudget)}/mês`,
+    nextBudget === null ? null : `${formatCentsBRL(nextBudget)} no próximo mês`,
     account.isPrepaid ? "pré-paga" : null,
     account.active ? null : "desativada",
   ].filter(Boolean);
@@ -124,7 +140,7 @@ function AdAccountForm({
 }: {
   clientId: string;
   clientName: string;
-  account: AdAccount | null;
+  account: AdAccountWithBudgets | null;
   onBack: () => void;
   onClose: () => void;
 }) {
@@ -132,10 +148,15 @@ function AdAccountForm({
   const runAction = useActionFeedback();
   const [name, setName] = useState(account?.name ?? "");
   const [externalAccountId, setExternalAccountId] = useState("");
+  const current = currentMonthKey();
+  const next = nextMonthKey(current);
+  const initialBudgetCents = budgetOf(account, current, current);
+  const initialNextBudgetCents = budgetOf(account, next, current);
   const [budgetReais, setBudgetReais] = useState<number | null>(
-    account?.monthlyBudgetCents === null || account?.monthlyBudgetCents === undefined
-      ? null
-      : account.monthlyBudgetCents / 100,
+    initialBudgetCents === null ? null : initialBudgetCents / 100,
+  );
+  const [nextBudgetReais, setNextBudgetReais] = useState<number | null>(
+    initialNextBudgetCents === null ? null : initialNextBudgetCents / 100,
   );
   const [paceTolerancePct, setPaceTolerancePct] = useState<number | null>(account?.paceTolerancePct ?? 10);
   const [minDiffReais, setMinDiffReais] = useState<number | null>((account?.paceMinDiffCents ?? 20000) / 100);
@@ -148,6 +169,7 @@ function AdAccountForm({
     if (isSaving) return;
     setIsSaving(true);
     const monthlyBudgetCents = budgetReais === null ? null : Math.round(budgetReais * 100);
+    const nextMonthBudgetCents = nextBudgetReais === null ? null : Math.round(nextBudgetReais * 100);
     const paceMinDiffCents = minDiffReais === null ? null : Math.round(minDiffReais * 100);
     let action;
     if (isNew) {
@@ -157,6 +179,7 @@ function AdAccountForm({
         externalAccountId: externalAccountId.trim(),
         name,
         monthlyBudgetCents,
+        nextMonthBudgetCents,
         paceTolerancePct: paceTolerancePct ?? 10,
         paceMinDiffCents: paceMinDiffCents ?? 20000,
         isPrepaid,
@@ -164,7 +187,8 @@ function AdAccountForm({
     } else {
       const changes: UpdateAdAccountInput = {};
       if (name !== account.name) changes.name = name;
-      if (monthlyBudgetCents !== account.monthlyBudgetCents) changes.monthlyBudgetCents = monthlyBudgetCents;
+      if (monthlyBudgetCents !== initialBudgetCents) changes.monthlyBudgetCents = monthlyBudgetCents;
+      if (nextMonthBudgetCents !== initialNextBudgetCents) changes.nextMonthBudgetCents = nextMonthBudgetCents;
       if ((paceTolerancePct ?? 10) !== account.paceTolerancePct) changes.paceTolerancePct = paceTolerancePct ?? 10;
       if ((paceMinDiffCents ?? 20000) !== account.paceMinDiffCents) changes.paceMinDiffCents = paceMinDiffCents ?? 20000;
       if (isPrepaid !== account.isPrepaid) changes.isPrepaid = isPrepaid;
@@ -180,6 +204,7 @@ function AdAccountForm({
     // Money errors arrive in cents fields; show them on the reais inputs they came from.
     const mapped = { ...result.fieldErrors };
     if (mapped.monthlyBudgetCents && !mapped.budgetReais) mapped.budgetReais = mapped.monthlyBudgetCents;
+    if (mapped.nextMonthBudgetCents && !mapped.nextBudgetReais) mapped.nextBudgetReais = mapped.nextMonthBudgetCents;
     if (mapped.paceMinDiffCents && !mapped.minDiffReais) mapped.minDiffReais = mapped.paceMinDiffCents;
     setFieldErrors(mapped);
   };
@@ -239,8 +264,8 @@ function AdAccountForm({
           </>
         ) : null}
         <NumberInput
-          label="Verba do mês"
-          description="Planejado da conta no mês, em reais. Em branco, fica a definir (sem avisos de ritmo)."
+          label="Verba deste mês"
+          description={`Planejado para ${formatMonthKey(current)}, em reais. Em branco, fica a definir (sem avisos de ritmo).`}
           value={budgetReais}
           onChange={(value) => {
             setBudgetReais(Number.isFinite(value) ? value : null);
@@ -251,6 +276,20 @@ function AdAccountForm({
           isOptional
           hasClear
           status={errorStatus(fieldErrors.budgetReais)}
+        />
+        <NumberInput
+          label="Verba do próximo mês"
+          description={`Planejado para ${formatMonthKey(next)}, em reais. Pode cadastrar antes da virada, sem mudar a deste mês.`}
+          value={nextBudgetReais}
+          onChange={(value) => {
+            setNextBudgetReais(Number.isFinite(value) ? value : null);
+            setFieldErrors((errors) => withoutError(errors, "nextBudgetReais"));
+          }}
+          units="R$"
+          min={0.01}
+          isOptional
+          hasClear
+          status={errorStatus(fieldErrors.nextBudgetReais)}
         />
         <NumberInput
           label="Tolerância do ritmo"

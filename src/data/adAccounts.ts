@@ -1,11 +1,20 @@
-import { and, asc, between, eq, isNull, lte, notInArray, sql } from "drizzle-orm";
+import { and, asc, between, eq, inArray, isNull, lte, notInArray, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
-import { getDb } from "@/db/client";
-import { adAccountBalance, adAccountCollectedDays, adAccountDaily, adAccounts, clients } from "@/db/schema";
+import { monthKeyOf, nextMonthKey, toAgentDayKey } from "@/agent/calendar";
+import { getDb, type DbTransaction } from "@/db/client";
+import { adAccountBalance, adAccountBudgets, adAccountCollectedDays, adAccountDaily, adAccounts, clients } from "@/db/schema";
 import { resolveAccountAlerts } from "./agentAlerts";
 import { assertActiveClient } from "./clients";
 import { DataError, pgErrorCode } from "./errors";
-import { AD_PLATFORMS, type AdAccount, type AdAccountBalance, type AdAccountDaily, type AdPlatform } from "./types";
+import {
+  AD_PLATFORMS,
+  type AdAccount,
+  type AdAccountBalance,
+  type AdAccountBudget,
+  type AdAccountDaily,
+  type AdAccountWithBudgets,
+  type AdPlatform,
+} from "./types";
 import { InputReader, parseId } from "./validation";
 
 const ACCOUNT_KEYS = [
@@ -14,6 +23,7 @@ const ACCOUNT_KEYS = [
   "externalAccountId",
   "name",
   "monthlyBudgetCents",
+  "nextMonthBudgetCents",
   "paceTolerancePct",
   "paceMinDiffCents",
   "isPrepaid",
@@ -21,10 +31,66 @@ const ACCOUNT_KEYS = [
 ] as const;
 // The identity (client, platform, platform id) never changes, so an update carrying one is rejected
 // as an unknown field.
-const UPDATE_KEYS = ["name", "monthlyBudgetCents", "paceTolerancePct", "paceMinDiffCents", "isPrepaid", "active"] as const;
+const UPDATE_KEYS = [
+  "name",
+  "monthlyBudgetCents",
+  "nextMonthBudgetCents",
+  "paceTolerancePct",
+  "paceMinDiffCents",
+  "isPrepaid",
+  "active",
+] as const;
 const NAME_MAX = 120;
 const EXTERNAL_ID_PATTERN = /^\d{1,32}$/;
+const MONTH_KEY_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 const CENTS_MAX = 2147483647;
+
+/** The "YYYY-MM" the monthlyBudgetCents field refers to: this month in the agency zone. */
+function currentMonthKey(): string {
+  return monthKeyOf(toAgentDayKey(new Date()));
+}
+
+/** Upserts (or clears, when null) the planned budget of one account and month. */
+async function syncBudget(
+  tx: DbTransaction,
+  accountId: string,
+  month: string,
+  budgetCents: number | null,
+): Promise<void> {
+  if (budgetCents === null) {
+    await tx
+      .delete(adAccountBudgets)
+      .where(and(eq(adAccountBudgets.adAccountId, accountId), eq(adAccountBudgets.month, month)));
+    return;
+  }
+  await tx
+    .insert(adAccountBudgets)
+    .values({ adAccountId: accountId, month, budgetCents })
+    .onConflictDoUpdate({ target: [adAccountBudgets.adAccountId, adAccountBudgets.month], set: { budgetCents } });
+}
+
+/** Attaches each account's budgets by month (oldest first) in one extra query. */
+async function withBudgets<T extends AdAccount>(accounts: T[]): Promise<(T & { budgets: AdAccountBudget[] })[]> {
+  if (accounts.length === 0) return [];
+  const { db } = getDb();
+  const rows = await db
+    .select()
+    .from(adAccountBudgets)
+    .where(
+      inArray(
+        adAccountBudgets.adAccountId,
+        accounts.map((account) => account.id),
+      ),
+    )
+    .orderBy(asc(adAccountBudgets.month));
+  const byAccount = new Map<string, AdAccountBudget[]>();
+  for (const row of rows) {
+    const list = byAccount.get(row.adAccountId) ?? [];
+    list.push(row);
+    byAccount.set(row.adAccountId, list);
+  }
+  return accounts.map((account) => ({ ...account, budgets: byAccount.get(account.id) ?? [] }));
+}
 
 const DUPLICATE_ACCOUNT = "Já existe uma conta com esse ID nessa plataforma.";
 
@@ -45,6 +111,9 @@ function readAccountFields(reader: InputReader, mode: "create" | "update") {
   const monthlyBudgetCents = reader.has("monthlyBudgetCents")
     ? reader.nullableInt("monthlyBudgetCents", { min: 1, max: CENTS_MAX, label: "Verba do mês" })
     : undefined;
+  const nextMonthBudgetCents = reader.has("nextMonthBudgetCents")
+    ? reader.nullableInt("nextMonthBudgetCents", { min: 1, max: CENTS_MAX, label: "Verba do próximo mês" })
+    : undefined;
   const paceTolerancePct = reader.has("paceTolerancePct")
     ? reader.int("paceTolerancePct", { min: 0, max: 100, label: "Tolerância do ritmo" })
     : undefined;
@@ -53,7 +122,18 @@ function readAccountFields(reader: InputReader, mode: "create" | "update") {
     : undefined;
   const isPrepaid = reader.has("isPrepaid") ? reader.boolean("isPrepaid", "Pré-paga") : undefined;
   const active = reader.has("active") ? reader.boolean("active", "Ativa") : undefined;
-  return { clientId, platform, externalAccountId, name, monthlyBudgetCents, paceTolerancePct, paceMinDiffCents, isPrepaid, active };
+  return {
+    clientId,
+    platform,
+    externalAccountId,
+    name,
+    monthlyBudgetCents,
+    nextMonthBudgetCents,
+    paceTolerancePct,
+    paceMinDiffCents,
+    isPrepaid,
+    active,
+  };
 }
 
 function rethrowConflict(error: unknown): never {
@@ -64,18 +144,22 @@ function rethrowConflict(error: unknown): never {
   throw error;
 }
 
-/** Accounts of a client (or every account when no client is given), ordered by name. */
-export async function listAdAccounts(clientId?: unknown): Promise<AdAccount[]> {
+/** Accounts of a client (or every account when no client is given), ordered by name, with budgets. */
+export async function listAdAccounts(clientId?: unknown): Promise<AdAccountWithBudgets[]> {
   const { db } = getDb();
-  if (clientId === undefined) return db.select().from(adAccounts).orderBy(asc(adAccounts.name), asc(adAccounts.id));
+  if (clientId === undefined) {
+    return withBudgets(await db.select().from(adAccounts).orderBy(asc(adAccounts.name), asc(adAccounts.id)));
+  }
   const id = parseId(clientId, "Cliente");
-  return db.select().from(adAccounts).where(eq(adAccounts.clientId, id)).orderBy(asc(adAccounts.name), asc(adAccounts.id));
+  return withBudgets(
+    await db.select().from(adAccounts).where(eq(adAccounts.clientId, id)).orderBy(asc(adAccounts.name), asc(adAccounts.id)),
+  );
 }
 
-/** Active accounts of a platform with live clients, for the collection round, in stable order. */
-export async function listActiveAdAccounts(platform: AdPlatform): Promise<AdAccount[]> {
+/** Active accounts of a platform with live clients, for the collection round, in stable order, with budgets. */
+export async function listActiveAdAccounts(platform: AdPlatform): Promise<AdAccountWithBudgets[]> {
   const { db } = getDb();
-  return db
+  const accounts = await db
     .select({
       id: adAccounts.id,
       clientId: adAccounts.clientId,
@@ -94,6 +178,7 @@ export async function listActiveAdAccounts(platform: AdPlatform): Promise<AdAcco
     .innerJoin(clients, eq(adAccounts.clientId, clients.id))
     .where(and(eq(adAccounts.platform, platform), eq(adAccounts.active, true), isNull(clients.archivedAt)))
     .orderBy(asc(adAccounts.name), asc(adAccounts.id));
+  return withBudgets(accounts);
 }
 
 /**
@@ -110,24 +195,78 @@ export async function isAccountCollectible(accountId: string): Promise<boolean> 
   return row !== undefined;
 }
 
-export async function getAdAccount(id: unknown): Promise<AdAccount> {
+export async function getAdAccount(id: unknown): Promise<AdAccountWithBudgets> {
   const accountId = parseId(id, "Conta de anúncio");
   const { db } = getDb();
   const [account] = await db.select().from(adAccounts).where(eq(adAccounts.id, accountId));
   if (!account) throw new DataError("not_found", "Conta de anúncio não encontrada.");
-  return account;
+  const [withBudget] = await withBudgets([account]);
+  return withBudget;
 }
 
-export async function createAdAccount(input: unknown): Promise<AdAccount> {
+/** Budgets of an account by month, oldest first. */
+export async function listAccountBudgets(accountId: string): Promise<AdAccountBudget[]> {
+  const { db } = getDb();
+  return db
+    .select()
+    .from(adAccountBudgets)
+    .where(eq(adAccountBudgets.adAccountId, accountId))
+    .orderBy(asc(adAccountBudgets.month));
+}
+
+/** Planned budget of an account in a month ("YYYY-MM"), or null when that month has none. */
+export async function getAccountBudgetForMonth(accountId: string, month: string): Promise<number | null> {
+  const { db } = getDb();
+  const [row] = await db
+    .select({ budgetCents: adAccountBudgets.budgetCents })
+    .from(adAccountBudgets)
+    .where(and(eq(adAccountBudgets.adAccountId, accountId), eq(adAccountBudgets.month, month)));
+  return row?.budgetCents ?? null;
+}
+
+/**
+ * Sets (or clears, with null) the planned budget of one month without touching any other: the
+ * closing of a month always judges it against its own budget. Setting the current month also
+ * mirrors ad_accounts.monthly_budget_cents for display.
+ */
+export async function setAccountBudgetForMonth(
+  id: unknown,
+  month: unknown,
+  budgetCents: unknown,
+): Promise<AdAccountBudget | null> {
+  const accountId = parseId(id, "Conta de anúncio");
+  const reader = new InputReader({ month, budgetCents }, ["month", "budgetCents"]);
+  const monthKey = reader.string("month", {
+    max: 7,
+    label: "Mês",
+    pattern: MONTH_KEY_PATTERN,
+    patternMessage: "Mês: use o formato AAAA-MM.",
+  });
+  const cents = reader.nullableInt("budgetCents", { min: 1, max: CENTS_MAX, label: "Verba do mês" });
+  reader.done();
+
+  const { db } = getDb();
+  return db.transaction(async (tx) => {
+    const [account] = await tx.select({ id: adAccounts.id }).from(adAccounts).where(eq(adAccounts.id, accountId));
+    if (!account) throw new DataError("not_found", "Conta de anúncio não encontrada.");
+    await syncBudget(tx, accountId, monthKey!, cents ?? null);
+    if (monthKey === currentMonthKey()) {
+      await tx.update(adAccounts).set({ monthlyBudgetCents: cents ?? null }).where(eq(adAccounts.id, accountId));
+    }
+    return cents === null || cents === undefined ? null : { adAccountId: accountId, month: monthKey!, budgetCents: cents };
+  });
+}
+
+export async function createAdAccount(input: unknown): Promise<AdAccountWithBudgets> {
   const reader = new InputReader(input, ACCOUNT_KEYS);
   const fields = readAccountFields(reader, "create");
   reader.done();
 
   const { db } = getDb();
   try {
-    const [account] = await db.transaction(async (tx) => {
+    const account = await db.transaction(async (tx) => {
       await assertActiveClient(fields.clientId!, tx);
-      return tx
+      const [created] = await tx
         .insert(adAccounts)
         .values({
           clientId: fields.clientId!,
@@ -141,6 +280,18 @@ export async function createAdAccount(input: unknown): Promise<AdAccount> {
           active: fields.active ?? true,
         })
         .returning();
+      const budgets: AdAccountBudget[] = [];
+      const current = currentMonthKey();
+      if (fields.monthlyBudgetCents !== undefined && fields.monthlyBudgetCents !== null) {
+        await syncBudget(tx, created.id, current, fields.monthlyBudgetCents);
+        budgets.push({ adAccountId: created.id, month: current, budgetCents: fields.monthlyBudgetCents });
+      }
+      if (fields.nextMonthBudgetCents !== undefined && fields.nextMonthBudgetCents !== null) {
+        const next = nextMonthKey(current);
+        await syncBudget(tx, created.id, next, fields.nextMonthBudgetCents);
+        budgets.push({ adAccountId: created.id, month: next, budgetCents: fields.nextMonthBudgetCents });
+      }
+      return { ...created, budgets };
     });
     return account;
   } catch (error) {
@@ -148,8 +299,12 @@ export async function createAdAccount(input: unknown): Promise<AdAccount> {
   }
 }
 
-/** Partial update; the identity (client, platform, platform id) never changes. Deactivate instead of deleting. */
-export async function updateAdAccount(id: unknown, input: unknown): Promise<AdAccount> {
+/**
+ * Partial update; the identity (client, platform, platform id) never changes. Deactivate instead
+ * of deleting. monthlyBudgetCents edits the current month's budget, nextMonthBudgetCents the
+ * next one's — each month keeps its own, so an early next-month edit never rewrites this month.
+ */
+export async function updateAdAccount(id: unknown, input: unknown): Promise<AdAccountWithBudgets> {
   const accountId = parseId(id, "Conta de anúncio");
   const reader = new InputReader(input, UPDATE_KEYS);
   const fields = readAccountFields(reader, "update");
@@ -162,13 +317,27 @@ export async function updateAdAccount(id: unknown, input: unknown): Promise<AdAc
   if (fields.paceMinDiffCents !== undefined) changes.paceMinDiffCents = fields.paceMinDiffCents;
   if (fields.isPrepaid !== undefined) changes.isPrepaid = fields.isPrepaid;
   if (fields.active !== undefined) changes.active = fields.active;
-  if (Object.keys(changes).length === 0) return getAdAccount(accountId);
+  const touchesBudgets = fields.monthlyBudgetCents !== undefined || fields.nextMonthBudgetCents !== undefined;
+  if (Object.keys(changes).length === 0 && !touchesBudgets) return getAdAccount(accountId);
 
   const { db } = getDb();
-  const [account] = await db.update(adAccounts).set(changes).where(eq(adAccounts.id, accountId)).returning();
-  if (!account) throw new DataError("not_found", "Conta de anúncio não encontrada.");
+  const account = await db.transaction(async (tx) => {
+    let row: AdAccount | undefined;
+    if (Object.keys(changes).length > 0) {
+      [row] = await tx.update(adAccounts).set(changes).where(eq(adAccounts.id, accountId)).returning();
+    } else {
+      [row] = await tx.select().from(adAccounts).where(eq(adAccounts.id, accountId));
+    }
+    if (!row) throw new DataError("not_found", "Conta de anúncio não encontrada.");
+    const current = currentMonthKey();
+    if (fields.monthlyBudgetCents !== undefined) await syncBudget(tx, accountId, current, fields.monthlyBudgetCents);
+    if (fields.nextMonthBudgetCents !== undefined) {
+      await syncBudget(tx, accountId, nextMonthKey(current), fields.nextMonthBudgetCents);
+    }
+    return row;
+  });
   if (fields.active === false) await resolveAccountAlerts(account.id);
-  return account;
+  return getAdAccount(accountId);
 }
 
 export interface DailyRowInput {

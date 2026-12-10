@@ -1,6 +1,6 @@
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { inArray, like } from "drizzle-orm";
-import { findLiveAlert } from "@/agent";
+import { findLiveAlert, monthKeyOf, nextMonthKey, toAgentDayKey } from "@/agent";
 import { applyDraft } from "@/agent/notify";
 import { closeSharedDb, getDb } from "@/db/client";
 import { adAccountBalance, adAccountCollectedDays, adAccountDaily, adAccounts, agentAlerts, clients } from "@/db/schema";
@@ -8,6 +8,7 @@ import {
   createAdAccount,
   createClient,
   DataError,
+  getAccountBudgetForMonth,
   getAdAccount,
   getBalance,
   getLastCollectedDay,
@@ -16,6 +17,7 @@ import {
   listDailyInsights,
   markDaysCollected,
   monthSpendTotal,
+  setAccountBudgetForMonth,
   storeBalance,
   storeDailyInsights,
   updateAdAccount,
@@ -152,6 +154,62 @@ describe("updateAdAccount", () => {
     await expect(updateAdAccount(account.id, { platform: "google" })).rejects.toThrowError(DataError);
     await expect(updateAdAccount(account.id, { externalAccountId: "999" })).rejects.toThrowError(DataError);
     await expect(updateAdAccount("00000000-0000-4000-8000-000000000000", { name: "x" })).rejects.toThrow(
+      "Conta de anúncio não encontrada.",
+    );
+  });
+});
+
+describe("monthly budgets", () => {
+  it("stores the planned budget per month, current and next editable apart", async () => {
+    const client = await newClient();
+    const current = monthKeyOf(toAgentDayKey(new Date()));
+    const next = nextMonthKey(current);
+    const account = await createAdAccount({
+      clientId: client.id,
+      platform: "meta",
+      externalAccountId: "100000000000007",
+      name: "Conta",
+      monthlyBudgetCents: 100000,
+      nextMonthBudgetCents: 50000,
+    });
+    expect(account.budgets).toEqual([
+      { adAccountId: account.id, month: current, budgetCents: 100000 },
+      { adAccountId: account.id, month: next, budgetCents: 50000 },
+    ]);
+    expect(await getAccountBudgetForMonth(account.id, current)).toBe(100000);
+    expect(await getAccountBudgetForMonth(account.id, next)).toBe(50000);
+    expect(await getAccountBudgetForMonth(account.id, "2020-01")).toBeNull();
+
+    // A month of its own, set, changed and cleared without touching the others.
+    await setAccountBudgetForMonth(account.id, "2027-03", 70000);
+    expect(await getAccountBudgetForMonth(account.id, "2027-03")).toBe(70000);
+    await setAccountBudgetForMonth(account.id, "2027-03", 80000);
+    expect(await getAccountBudgetForMonth(account.id, "2027-03")).toBe(80000);
+    await setAccountBudgetForMonth(account.id, "2027-03", null);
+    expect(await getAccountBudgetForMonth(account.id, "2027-03")).toBeNull();
+    expect(await getAccountBudgetForMonth(account.id, current)).toBe(100000);
+
+    // The plain update still edits the current month (and the next one when asked).
+    const updated = await updateAdAccount(account.id, { monthlyBudgetCents: 120000, nextMonthBudgetCents: null });
+    expect(updated.monthlyBudgetCents).toBe(120000);
+    expect(await getAccountBudgetForMonth(account.id, current)).toBe(120000);
+    expect(await getAccountBudgetForMonth(account.id, next)).toBeNull();
+    const listed = await listAdAccounts(client.id);
+    expect(listed[0].budgets).toEqual([{ adAccountId: account.id, month: current, budgetCents: 120000 }]);
+  });
+
+  it("rejects an invalid month or budget", async () => {
+    const client = await newClient();
+    const account = await createAdAccount({
+      clientId: client.id,
+      platform: "meta",
+      externalAccountId: "100000000000008",
+      name: "Conta",
+    });
+    await expect(setAccountBudgetForMonth(account.id, "2026-13", 100)).rejects.toThrowError(DataError);
+    await expect(setAccountBudgetForMonth(account.id, "jan/27", 100)).rejects.toThrowError(DataError);
+    await expect(setAccountBudgetForMonth(account.id, "2027-01", 0)).rejects.toThrowError(DataError);
+    await expect(setAccountBudgetForMonth("00000000-0000-4000-8000-000000000000", "2027-01", 100)).rejects.toThrow(
       "Conta de anúncio não encontrada.",
     );
   });

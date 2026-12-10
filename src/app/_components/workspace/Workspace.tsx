@@ -15,7 +15,7 @@ import { useToast } from "@astryxdesign/core/Toast";
 import { normalizeSearch, workspaceFilterQuery, type WorkspaceFilter } from "@/app/workspace-filter";
 import type { AuthUser } from "@/auth/users";
 import type {
-  AdAccount,
+  AdAccountWithBudgets,
   AgentAlertListItem,
   AgentAlertSeverity,
   AgentRun,
@@ -78,7 +78,7 @@ export function Workspace({
   /** Latest Meta Ads round; defaulted so tests focused elsewhere omit the agent. */
   agentRun?: AgentRun | null;
   /** Every ad account; defaulted so tests focused elsewhere omit the agent. */
-  adAccounts?: AdAccount[];
+  adAccounts?: AdAccountWithBudgets[];
   /** Worst open alert severity per client; defaulted so tests focused elsewhere omit the agent. */
   clientAlertSeverity?: Partial<Record<string, AgentAlertSeverity>>;
   filter: WorkspaceFilter;

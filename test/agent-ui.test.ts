@@ -447,6 +447,41 @@ describe("AdAccountsDialog signup", () => {
     expect(vi.mocked(updateAdAccountAction)).toHaveBeenCalledWith("conta-1", {});
   });
 
+  it("shows verba a definir when the current month has no budget, ignoring the legacy column", async () => {
+    const account: AdAccountWithBudgets = {
+      id: "conta-1",
+      clientId: "cliente-1",
+      platform: "meta",
+      externalAccountId: "123456789012345",
+      name: "Conta principal",
+      monthlyBudgetCents: 100000,
+      paceTolerancePct: 10,
+      paceMinDiffCents: 20000,
+      isPrepaid: false,
+      active: true,
+      createdAt: new Date("2026-12-01T12:00:00.000Z"),
+      updatedAt: new Date("2026-12-01T12:00:00.000Z"),
+      // Only a past month has a budget row; the legacy column still carries its old value.
+      budgets: [{ adAccountId: "conta-1", month: "2020-01", budgetCents: 100000 }],
+    };
+    await act(async () => {
+      root!.render(createElement(AdAccountsDialog, { client: client(), accounts: [account], onClose: () => undefined }));
+    });
+    const text = host!.textContent ?? "";
+    expect(text).toContain("verba a definir");
+    expect(text).not.toContain("1.000,00");
+    // The form opens with this month undefined too: no input carries the legacy R$ 1.000.
+    await act(async () => {
+      click("Editar");
+    });
+    const values = [...host!.querySelectorAll("input")].map((input) => input.value);
+    expect(values.join(" ")).not.toContain("1000");
+    await act(async () => {
+      click("Salvar alterações");
+    });
+    expect(vi.mocked(updateAdAccountAction)).toHaveBeenCalledWith("conta-1", {});
+  });
+
   it("keeps the budgets of the month the form opened in when saved after the turn", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {

@@ -28,10 +28,10 @@ function currentMonthKey(): string {
   return monthKeyOf(toAgentDayKey(new Date()));
 }
 
-/** The planned budget of a month, or null when undefined (the column mirrors the current month). */
-function budgetOf(account: AdAccountWithBudgets | null, month: string, current: string): number | null {
+/** The planned budget of a month, or null when that month has none (never another source). */
+function budgetOf(account: AdAccountWithBudgets | null, month: string): number | null {
   if (!account) return null;
-  return account.budgets.find((budget) => budget.month === month)?.budgetCents ?? (month === current ? account.monthlyBudgetCents : null);
+  return account.budgets.find((budget) => budget.month === month)?.budgetCents ?? null;
 }
 
 /** Ad accounts of a client: list, create, edit (budget, limits, prepaid) and deactivate. */
@@ -92,8 +92,8 @@ function AdAccountRow({ account, onEdit }: { account: AdAccountWithBudgets; onEd
   const runAction = useActionFeedback();
   const [isBusy, setIsBusy] = useState(false);
   const current = currentMonthKey();
-  const currentBudget = budgetOf(account, current, current);
-  const nextBudget = budgetOf(account, nextMonthKey(current), current);
+  const currentBudget = budgetOf(account, current);
+  const nextBudget = budgetOf(account, nextMonthKey(current));
   const parts = [
     PLATFORM_LABELS[account.platform],
     currentBudget === null ? "verba a definir" : `verba ${formatCentsBRL(currentBudget)}/mês`,
@@ -152,8 +152,8 @@ function AdAccountForm({
   // re-bases the change detection onto the new months.
   const [current] = useState(currentMonthKey);
   const next = nextMonthKey(current);
-  const initialBudgetCents = budgetOf(account, current, current);
-  const initialNextBudgetCents = budgetOf(account, next, current);
+  const initialBudgetCents = budgetOf(account, current);
+  const initialNextBudgetCents = budgetOf(account, next);
   const [budgetReais, setBudgetReais] = useState<number | null>(
     initialBudgetCents === null ? null : initialBudgetCents / 100,
   );

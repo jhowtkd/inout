@@ -82,10 +82,16 @@ Para dar ou tirar o papel de alguém:
 pnpm user:role <email> <admin|manager|member>
 ```
 
-O e-mail ignora maiúsculas e minúsculas e, se pertencer a mais de uma conta, troca o papel de todas e diz quantas encontrou. Em produção, dentro do contêiner pelo serviço `migrate`:
+O e-mail ignora maiúsculas e minúsculas. Um endereço reaproveitado pelo Google Workspace pode pertencer a mais de uma conta: nesse caso o comando não altera nenhuma e lista as contas (só `id` e `google_sub`) para o operador escolher uma com `--sub`:
 
 ```bash
-docker compose run --rm migrate node dist/auth/role-cli.js <email> <admin|manager|member>
+pnpm user:role <email> <admin|manager|member> --sub <google_sub>
+```
+
+Em produção, dentro do contêiner pelo serviço `migrate`:
+
+```bash
+docker compose run --rm migrate node dist/auth/role-cli.js <email> <admin|manager|member> [--sub <google_sub>]
 ```
 
 ## Banco e migrações
@@ -97,6 +103,10 @@ docker compose run --rm migrate node dist/auth/role-cli.js <email> <admin|manage
 - `pnpm db:seed` cria clientes e tarefas fictícios (slug `demo-*`) para desenvolver. Só para desenvolvimento: recusa rodar com `NODE_ENV=production`, e rodar de novo não duplica nada (cliente com o mesmo slug é mantido como está).
 - A web e a camada de dados usam um único pool por processo (`getDb()` em `src/db/client.ts`); `createDb()` abre um pool próprio, que quem chamou fecha (migração, worker, scripts).
 - Migração é aditiva e compatível com a versão que está no ar: primeiro adiciona, depois migra, por último remove.
+
+### Migrações que exigem parada
+
+A `drizzle/0003_nucleo_fluxo.sql` é a exceção: ela quebra a versão anterior (remove `subtasks` e troca os status), então o deploy é com parada — parar a web e o worker, migrar, subir a versão nova. A migração trava as tabelas antigas (`LOCK TABLE ... IN ACCESS EXCLUSIVE MODE`) antes de copiar o checklist, na mesma transação, para nenhuma edição confirmada se perder na cópia; voltar só a imagem da web não recupera o serviço (o banco já não tem `subtasks`).
 
 ## Dependências
 

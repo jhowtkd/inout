@@ -202,8 +202,13 @@ describe("r3 item 6: creation racing two front moves", () => {
       // Let the creation run: on the old code it locks the mother and then waits for B.
       await blocker.query("ROLLBACK");
 
-      // Someone holding the mother means the creation reached its row locks (old code parks there).
+      // Someone holding the mother means the creation reached its row locks (old code parks there,
+      // waiting for B). Fixed code instead rolls the first attempt back: its second attempt then waits
+      // for B's row (a transactionid lock wait) without holding the mother. Exit as soon as either shape
+      // is certain, so the parked creation holds the global status-group advisory lock for well under a
+      // second and never starves the suites sharing this database.
       let motherHeld = false;
+      let waitingWithoutMother = 0;
       const started = Date.now();
       while (Date.now() - started < 10_000) {
         try {
@@ -215,6 +220,12 @@ describe("r3 item 6: creation racing two front moves", () => {
           }
           throw error;
         }
+        const waiting = await probe.query(
+          "SELECT 1 FROM pg_locks WHERE not granted AND locktype = 'transactionid' AND pid = any($1::int[])",
+          [[...acquired]],
+        );
+        waitingWithoutMother = waiting.rows.length > 0 ? waitingWithoutMother + 1 : 0;
+        if (waitingWithoutMother >= 2) break;
         const settled = await Promise.race([
           settledCreation.then(() => true),
           sleep(25).then(() => false),
@@ -234,6 +245,10 @@ describe("r3 item 6: creation racing two front moves", () => {
         const timeout = sleep(15_000).then(() => ({ ok: "timeout" as const }));
         const first = await Promise.race([settledCreation, holderTookMother, timeout]);
         if (first.ok === "timeout") throw new Error("neither side settled");
+        // Release the holder before awaiting both sides: if it took the mother cleanly (fixed code,
+        // first attempt already gone), the creation waits only for its B row and would never settle.
+        // On old code the deadlock detector has already settled one side, so this changes nothing.
+        await holder.query("ROLLBACK").catch(() => undefined);
         // Whatever settled first, let the other side land too, then release the holder.
         const [creationOutcome, holderOutcome] = await Promise.all([
           Promise.race([settledCreation, timeout]),

@@ -42,6 +42,25 @@ export const AGENT_ALERT_KINDS = [
   "run_missed",
   "balance_unknown",
   "unsupported_currency",
+  "source_stale",
+  "source_failed",
 ] as const;
+/**
+ * Interface wording (pt-BR) of each alert kind, one entry per kind so a new kind cannot ship without a label.
+ * The agent also uses it as the lead of the titles it writes, so the title and the label never drift apart.
+ */
+export const AGENT_ALERT_KIND_LABELS: Record<(typeof AGENT_ALERT_KINDS)[number], string> = {
+  overspend_month: "Gasto do mês acima da verba",
+  pace_above: "Ritmo de gasto acima do planejado",
+  pace_below: "Ritmo de gasto abaixo do planejado",
+  low_balance: "Saldo pode não cobrir o mês",
+  no_spend_active: "Conta ativa sem gasto recente",
+  collection_failed: "Falha na coleta",
+  run_missed: "Rotina do agente não rodou",
+  balance_unknown: "Saldo não conferido",
+  unsupported_currency: "Conta em outra moeda",
+  source_stale: "Dados atrasados",
+  source_failed: "Fonte com falha",
+};
 export const AGENT_ALERT_SEVERITIES = ["critical", "warning", "info"] as const;
 export const AGENT_ALERT_STATES = ["open", "acknowledged", "resolved"] as const;

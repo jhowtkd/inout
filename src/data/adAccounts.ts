@@ -22,6 +22,7 @@ const ACCOUNT_KEYS = [
   "platform",
   "externalAccountId",
   "name",
+  "nektSourceSlug",
   "monthlyBudgetCents",
   "nextMonthBudgetCents",
   "budgetMonth",
@@ -34,6 +35,7 @@ const ACCOUNT_KEYS = [
 // as an unknown field.
 const UPDATE_KEYS = [
   "name",
+  "nektSourceSlug",
   "monthlyBudgetCents",
   "nextMonthBudgetCents",
   "budgetMonth",
@@ -44,6 +46,9 @@ const UPDATE_KEYS = [
 ] as const;
 const NAME_MAX = 120;
 const EXTERNAL_ID_PATTERN = /^\d{1,32}$/;
+/** The slug of a Nekt source goes into a request path, so only these characters are ever accepted. */
+export const NEKT_SOURCE_SLUG_PATTERN = /^[-a-zA-Z0-9_]+$/;
+export const NEKT_SOURCE_SLUG_MAX = 100;
 const MONTH_KEY_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 const CENTS_MAX = 2147483647;
 
@@ -133,6 +138,15 @@ function readAccountFields(reader: InputReader, mode: "create" | "update") {
         })
       : undefined;
   const name = required("name") ? reader.string("name", { max: NAME_MAX, label: "Nome" }) : undefined;
+  // Empty or null clears the source: the account then waits, uncollected, for someone to register it.
+  const nektSourceSlug = reader.has("nektSourceSlug")
+    ? reader.nullableText("nektSourceSlug", {
+        max: NEKT_SOURCE_SLUG_MAX,
+        label: "Fonte na Nekt",
+        pattern: NEKT_SOURCE_SLUG_PATTERN,
+        patternMessage: "Fonte na Nekt: use só letras, números, hífen e sublinhado.",
+      })
+    : undefined;
   const monthlyBudgetCents = reader.has("monthlyBudgetCents")
     ? reader.nullableInt("monthlyBudgetCents", { min: 1, max: CENTS_MAX, label: "Verba do mês" })
     : undefined;
@@ -160,6 +174,7 @@ function readAccountFields(reader: InputReader, mode: "create" | "update") {
     platform,
     externalAccountId,
     name,
+    nektSourceSlug,
     monthlyBudgetCents,
     nextMonthBudgetCents,
     budgetMonth,
@@ -200,6 +215,7 @@ export async function listActiveAdAccounts(platform: AdPlatform): Promise<AdAcco
       platform: adAccounts.platform,
       externalAccountId: adAccounts.externalAccountId,
       name: adAccounts.name,
+      nektSourceSlug: adAccounts.nektSourceSlug,
       monthlyBudgetCents: adAccounts.monthlyBudgetCents,
       paceTolerancePct: adAccounts.paceTolerancePct,
       paceMinDiffCents: adAccounts.paceMinDiffCents,
@@ -307,6 +323,7 @@ export async function createAdAccount(input: unknown): Promise<AdAccountWithBudg
           platform: fields.platform!,
           externalAccountId: fields.externalAccountId!,
           name: fields.name!,
+          nektSourceSlug: fields.nektSourceSlug ?? null,
           monthlyBudgetCents: fields.monthlyBudgetCents ?? null,
           paceTolerancePct: fields.paceTolerancePct ?? 10,
           paceMinDiffCents: fields.paceMinDiffCents ?? 20000,
@@ -347,6 +364,7 @@ export async function updateAdAccount(id: unknown, input: unknown): Promise<AdAc
 
   const changes: PgUpdateSetSource<typeof adAccounts> = {};
   if (fields.name !== undefined) changes.name = fields.name;
+  if (fields.nektSourceSlug !== undefined) changes.nektSourceSlug = fields.nektSourceSlug;
   if (fields.monthlyBudgetCents !== undefined) changes.monthlyBudgetCents = fields.monthlyBudgetCents;
   if (fields.paceTolerancePct !== undefined) changes.paceTolerancePct = fields.paceTolerancePct;
   if (fields.paceMinDiffCents !== undefined) changes.paceMinDiffCents = fields.paceMinDiffCents;

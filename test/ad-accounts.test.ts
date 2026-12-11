@@ -13,6 +13,7 @@ import {
   getAdAccount,
   getBalance,
   getLastCollectedDay,
+  listActiveAdAccounts,
   listAdAccounts,
   listAgentAlerts,
   listDailyInsights,
@@ -124,6 +125,105 @@ describe("createAdAccount", () => {
     ).rejects.toThrow("Cliente arquivado não recebe tarefas novas.");
   });
 });
+
+describe("nektSourceSlug", () => {
+  const base = { platform: "meta", externalAccountId: "100000000000041", name: "Conta com fonte" } as const;
+
+  it("starts without a source and stores the slug, trimmed, when given", async () => {
+    const client = await newClient();
+    const bare = await createAdAccount({ ...base, clientId: client.id });
+    expect(bare.nektSourceSlug).toBeNull();
+
+    const withSource = await createAdAccount({
+      ...base,
+      clientId: client.id,
+      externalAccountId: "100000000000042",
+      nektSourceSlug: "  facebook-ads-AbC1  ",
+    });
+    expect(withSource.nektSourceSlug).toBe("facebook-ads-AbC1");
+    expect((await getAdAccount(withSource.id)).nektSourceSlug).toBe("facebook-ads-AbC1");
+    expect((await listActiveAdAccounts("meta")).find((account) => account.id === withSource.id)?.nektSourceSlug).toBe(
+      "facebook-ads-AbC1",
+    );
+  });
+
+  it("accepts letters, digits, hyphen and underscore only", async () => {
+    const client = await newClient();
+    for (const slug of ["facebook-ads-AbC1", "facebook_ads_abc1", "A", "0-9_a-Z"]) {
+      const account = await createAdAccount({
+        ...base,
+        clientId: client.id,
+        externalAccountId: `1000000000${String(Math.abs(hashOf(slug)) % 100000).padStart(5, "0")}`,
+        nektSourceSlug: slug,
+      });
+      expect(account.nektSourceSlug).toBe(slug);
+    }
+  });
+
+  it("refuses a slug that could change the request path or carry text", async () => {
+    const client = await newClient();
+    const hostile = [
+      "../sources",
+      "a/b",
+      "a b",
+      "fonte?expand[]=x",
+      "fonte#frag",
+      "fonte%2F..%2Fx",
+      "fonte;drop",
+      "fonte\nx",
+      "fonte\u0000",
+      "fônte",
+      "fonte.com",
+      "a".repeat(101),
+    ];
+    for (const slug of hostile) {
+      await expect(
+        createAdAccount({ ...base, clientId: client.id, nektSourceSlug: slug }),
+        JSON.stringify(slug),
+      ).rejects.toThrowError(DataError);
+    }
+    await expect(createAdAccount({ ...base, clientId: client.id, nektSourceSlug: 42 })).rejects.toThrow(
+      "Fonte na Nekt: informe um texto.",
+    );
+    await expect(createAdAccount({ ...base, clientId: client.id, nektSourceSlug: "a/b" })).rejects.toMatchObject({
+      fieldErrors: { nektSourceSlug: "Fonte na Nekt: use só letras, números, hífen e sublinhado." },
+    });
+  });
+
+  it("registers, changes and clears the source on update, and refuses a hostile one", async () => {
+    const client = await newClient();
+    const account = await createAdAccount({ ...base, clientId: client.id, externalAccountId: "100000000000043" });
+    expect((await updateAdAccount(account.id, { nektSourceSlug: "facebook-ads-AbC1" })).nektSourceSlug).toBe(
+      "facebook-ads-AbC1",
+    );
+    expect((await updateAdAccount(account.id, { nektSourceSlug: "facebook-ads-XyZ9" })).nektSourceSlug).toBe(
+      "facebook-ads-XyZ9",
+    );
+    // An update without the field leaves the source alone.
+    expect((await updateAdAccount(account.id, { name: "Outro nome" })).nektSourceSlug).toBe("facebook-ads-XyZ9");
+    await expect(updateAdAccount(account.id, { nektSourceSlug: "x/../y" })).rejects.toThrowError(DataError);
+    expect((await getAdAccount(account.id)).nektSourceSlug).toBe("facebook-ads-XyZ9");
+    // Null and blank text both clear it.
+    expect((await updateAdAccount(account.id, { nektSourceSlug: null })).nektSourceSlug).toBeNull();
+    await updateAdAccount(account.id, { nektSourceSlug: "facebook-ads-AbC1" });
+    expect((await updateAdAccount(account.id, { nektSourceSlug: "   " })).nektSourceSlug).toBeNull();
+  });
+
+  it("lets two accounts share one source (a login reads accounts of several clients)", async () => {
+    const first = await newClient();
+    const second = await newClient();
+    const a = await createAdAccount({ ...base, clientId: first.id, externalAccountId: "100000000000044", nektSourceSlug: "facebook-ads-AbC1" });
+    const b = await createAdAccount({ ...base, clientId: second.id, externalAccountId: "100000000000045", nektSourceSlug: "facebook-ads-AbC1" });
+    expect([a.nektSourceSlug, b.nektSourceSlug]).toEqual(["facebook-ads-AbC1", "facebook-ads-AbC1"]);
+  });
+});
+
+/** A small stable number per text, to give each looped account its own id. */
+function hashOf(text: string): number {
+  let value = 7;
+  for (const char of text) value = (value * 31 + char.charCodeAt(0)) | 0;
+  return value;
+}
 
 describe("updateAdAccount", () => {
   it("updates the budget, limits and flags, and deactivates instead of deleting", async () => {

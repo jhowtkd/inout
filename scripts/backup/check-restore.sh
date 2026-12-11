@@ -5,7 +5,8 @@
 #      database with restore.sh;
 #   3. compares every table of the two databases: the row counts, and an md5 of the content of every row;
 #   4. checks that the comparison can fail (a deleted row and an altered value must both show up);
-#   5. exercises the refusals of restore.sh and the --overwrite-live swap, including the rollback.
+#   5. exercises the refusals of restore.sh and the --overwrite-live swap: a restore that fails, a process killed in the
+#      middle of the restore and a swap that fails must all leave the database in use as it was.
 # Needs Docker, Node and the project's dependencies (pnpm install). Run it from anywhere: scripts/backup/check-restore.sh
 set -euo pipefail
 
@@ -143,23 +144,100 @@ sql_db postgres "select pg_terminate_backend(pid) from pg_stat_activity where da
 no_sessions() { [[ $(sql_db postgres "select count(*) from pg_stat_activity where datname = '$source_db'") -eq 0 ]]; }
 wait_for "a sessão de teste encerrar" 20 no_sessions
 
-# A restore that fails after the swap must give the original database its name back
-mkdir "$WORK/stub"
-cat >"$WORK/stub/pg_restore" <<'EOF'
-#!/bin/sh
-# Reads archives like the real one but fails the actual restore
-case " $* " in *" --list "*) PATH=${PATH#/stub:} exec pg_restore "$@" ;; esac
+# --overwrite-live restores into a temporary database first (<name>_novo_<stamp>), checks it, and only then renames, in
+# ONE transaction, the database in use to <name>_antes_<stamp> and the temporary one to the name in use. Whatever goes
+# wrong before the swap must leave the database in use exactly as it was. The stubs below stand in for pg_restore.
+count_dbs() { sql_db postgres "select count(*) from pg_database where datname like '$1'"; } # <LIKE pattern>
+stub_path=/stub:/opt/hub-backup:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+new_stub() { # <name>; the body of the stub (what it does instead of the actual restore) comes on stdin
+  mkdir "$WORK/stub-$1"
+  {
+    # Reading an archive (--list) always goes to the real pg_restore; so does everything after the first PATH cut
+    # shellcheck disable=SC2016  # single quotes on purpose: $* and $@ belong to the stub being written
+    printf '#!/bin/sh\ncase " $* " in *" --list "*) PATH=${PATH#/stub:} exec pg_restore "$@" ;; esac\nPATH=${PATH#/stub:}\n'
+    cat
+  } >"$WORK/stub-$1/pg_restore"
+  chmod +x "$WORK/stub-$1/pg_restore"
+}
+with_stub() { # <name> <docker flags...> -- <restore.sh args...>: confirms with the name of the database in use
+  local name=$1
+  shift
+  local flags=()
+  while (($#)) && [[ $1 != -- ]]; do
+    flags+=("$1")
+    shift
+  done
+  shift
+  in_image -e PGDATABASE="$source_db" -v "$backups:/backups:ro" -v "$WORK/stub-$name:/stub:ro" -e PATH="$stub_path" "${flags[@]}" \
+    -i -- restore.sh "$@" <<<"$source_db"
+}
+
+new_stub fail <<'EOF'
 echo "falha simulada do pg_restore" >&2
 exit 1
 EOF
-chmod +x "$WORK/stub/pg_restore"
 status=0
-in_image -e PGDATABASE="$source_db" -v "$backups:/backups:ro" -v "$WORK/stub:/stub:ro" -e PATH=/stub:/opt/hub-backup:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
-  -i -- restore.sh --overwrite-live "/backups/$dump_name" "$source_db" <<<"$source_db" >"$WORK/last.log" 2>&1 || status=$?
-expect_status 1 "$status" "se a restauração falha depois da troca, o comando falha"
-expect_log 'voltou a se chamar' "e diz que o banco original recuperou o nome"
-expect_equal "$(counts_of "$source_db")" "$live_after_damage" "o banco em uso está exatamente como estava (rollback)"
-expect_equal "$(sql_db postgres "select count(*) from pg_database where datname like '${source_db}_antes_%'")" 0 "sem banco 'antes' sobrando"
+with_stub fail -- --overwrite-live "/backups/$dump_name" "$source_db" >"$WORK/last.log" 2>&1 || status=$?
+expect_status 1 "$status" "se a restauração falha, o comando falha"
+expect_log 'não foi tocado' "e diz que o banco em uso não foi tocado"
+expect_equal "$(counts_of "$source_db")" "$live_after_damage" "o banco em uso está exatamente como estava"
+expect_equal "$(count_dbs "${source_db}_antes_%")" 0 "sem banco 'antes': o atual nunca foi renomeado"
+expect_equal "$(count_dbs "${source_db}_novo_%")" 0 "e o banco temporário foi apagado"
+
+# The process dies in the middle of the restore (a killed container: out of memory, a lost SSH session, a reboot). The
+# stub reports that it started and never ends, like a pg_restore of a big database
+mkdir -m 700 "$WORK/marker"
+new_stub hang <<'EOF'
+echo started >/marker/started
+exec sleep 600
+EOF
+killed="hubcheck-restore-killed-$$"
+CHECK_CONTAINERS+=("$killed")
+with_stub hang --name "$killed" -v "$WORK/marker:/marker" -- --overwrite-live "/backups/$dump_name" "$source_db" >"$WORK/last.log" 2>&1 &
+restore_pid=$!
+restore_started() { [[ -e $WORK/marker/started ]]; }
+wait_for "o restore.sh chegar ao pg_restore" 60 restore_started
+docker kill "$killed" >/dev/null
+status=0
+wait "$restore_pid" || status=$?
+expect_status 137 "$status" "o processo é morto no meio do pg_restore (SIGKILL)"
+expect_equal "$(counts_of "$source_db")" "$live_after_damage" "o banco em uso continua com os dados antigos (contagens e md5)"
+expect_equal "$(count_dbs "${source_db}_antes_%")" 0 "o banco atual nunca foi renomeado: não há banco 'antes'"
+expect_equal "$(count_dbs "${source_db}_novo_%")" 1 "só sobra o banco temporário da restauração morta (o script não teve como apagá-lo)"
+
+# The swap itself is atomic: a session open on the temporary database makes the second rename fail, and the first one
+# (the database in use to <name>_antes_) must not stay done. The stub restores for real, then leaves that session open
+new_stub hold <<'EOF'
+pg_restore "$@" || exit $?
+db=
+while [ $# -gt 0 ]; do [ "$1" = --dbname ] && db=$2; shift; done
+psql -X -qAt -d "$db" -c 'select pg_sleep(300)' >/dev/null 2>&1 &
+sleep 1
+EOF
+status=0
+with_stub hold -- --overwrite-live "/backups/$dump_name" "$source_db" >"$WORK/last.log" 2>&1 || status=$?
+expect_status 1 "$status" "se a troca dos nomes falha, o comando falha"
+expect_log 'troca dos nomes falhou' "e diz que a troca falhou"
+expect_log 'restauração interrompida' "e a execução avisa do banco temporário que a restauração morta deixou"
+expect_equal "$(counts_of "$source_db")" "$live_after_damage" "o banco em uso continua com os dados antigos: o primeiro nome não ficou trocado (uma transação só)"
+expect_equal "$(count_dbs "${source_db}_antes_%")" 0 "sem banco 'antes'"
+expect_equal "$(count_dbs "${source_db}_novo_%")" 1 "o temporário desta tentativa foi apagado; segue só o da restauração morta"
+leftover=$(sql_db postgres "select datname from pg_database where datname like '${source_db}_novo_%'")
+sql_db postgres "drop database \"$leftover\"" >/dev/null
+expect_equal "$(count_dbs "${source_db}_novo_%")" 0 "o operador apaga o que sobrou, como o aviso manda"
+
+# A valid archive of a database with no table (the empty first backup of a fresh deploy, say) is looked at and refused
+sql_db postgres "create database hub_check_vazio" >/dev/null
+in_image -e PGDATABASE=hub_check_vazio -v "$backups:/backups" -- pg_dump --format=custom --file=/backups/vazio.dump >/dev/null 2>&1 \
+  || check_fail "não consegui gerar o dump do banco vazio"
+sql_db postgres "drop database hub_check_vazio" >/dev/null
+status=0
+restore --overwrite-live /backups/vazio.dump "$source_db" <<<"$source_db" || status=$?
+expect_status 1 "$status" "um backup sem nenhuma tabela é recusado, mesmo sendo um dump válido"
+expect_log 'nenhuma tabela' "e o log diz isso"
+expect_equal "$(counts_of "$source_db")" "$live_after_damage" "o banco em uso continua com os dados antigos"
+expect_equal "$(count_dbs "${source_db}_antes_%")" 0 "sem banco 'antes'"
+expect_equal "$(count_dbs "${source_db}_novo_%")" 0 "e o temporário foi apagado"
 
 status=0
 restore --overwrite-live "/backups/$dump_name" "$source_db" <<<"$source_db" || status=$?
@@ -168,4 +246,5 @@ expect_equal "$(counts_of "$source_db")" "$source_fingerprint" "o banco em uso v
 previous=$(sql_db postgres "select datname from pg_database where datname like '${source_db}_antes_%'")
 [[ -n $previous ]] || check_fail "o banco antigo não foi preservado"
 expect_equal "$(counts_of "$previous")" "$live_after_damage" "o banco antigo foi preservado, com os dados que tinha antes da troca"
+expect_equal "$(count_dbs "${source_db}_novo_%")" 0 "o banco temporário virou o banco em uso: nenhum sobra"
 expect_log "DROP DATABASE \"$previous\"" "e o log diz como apagá-lo"

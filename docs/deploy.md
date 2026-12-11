@@ -524,9 +524,13 @@ docker compose run --rm --no-deps backup restore.sh --overwrite-live /backups/hu
 docker compose up -d --wait        # o migrate leva um backup mais antigo ao esquema atual
 ```
 
-Ele **não apaga nada**: o banco atual vira `hub_antes_AAAAMMDDHHMMSS` e fica para você conferir e apagar depois
-(`DROP DATABASE "hub_antes_..."`); se a restauração falhar, o nome original volta sozinho. Recusa-se a rodar com
-conexões abertas no banco.
+Ele **não apaga nada**. A restauração roda antes num banco temporário (`hub_novo_AAAAMMDDHHMMSS`) e é conferida (um
+backup sem nenhuma tabela é recusado); só então os dois nomes são trocados **numa transação só**: o banco atual vira
+`hub_antes_AAAAMMDDHHMMSS` (fica para você conferir e apagar depois: `DROP DATABASE "hub_antes_..."`) e o temporário
+passa a ser o `hub`. Enquanto essa troca não acontece, o `hub` continua exatamente como estava, aconteça o que acontecer
+com o comando: restauração que falha, `Ctrl-C`, sessão SSH que cai, contêiner morto (conferido matando o processo no meio
+de um `pg_restore` real). Se o comando morrer sem poder limpar, sobra um banco `hub_novo_...` incompleto: a próxima
+execução avisa e diz como apagá-lo. Recusa-se a rodar com conexões abertas no banco.
 
 ## 10. Cópia externa do backup (Google Drive, cifrada)
 

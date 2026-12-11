@@ -24,7 +24,7 @@ x-logging: &logging
     max-size: "10m"
     max-file: "5"
 
-# O mesmo bloco do arquivo base, com a senha obrigatória
+# O mesmo bloco do arquivo base, com usuário, senha e nome do banco obrigatórios
 x-prod-database: &prod-database
   PGHOST: db
   PGUSER: ${PGUSER:?defina PGUSER no .env (veja .env.production.example)}
@@ -33,7 +33,7 @@ x-prod-database: &prod-database
 
 services:
   db:
-    # Versão fixada: sobe o Postgres só quando você troca a tag (sempre da série 17, a do pg_dump do backup)
+    # Versão fixada: o Postgres só muda quando você troca a tag. Fica na série 17, a mesma do pg_dump do backup
     image: postgres:17.12-alpine
     # O arquivo base publica 127.0.0.1:5432 para pnpm verify e pnpm dev; em produção o banco não tem porta no host
     ports: !reset []

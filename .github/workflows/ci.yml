@@ -52,6 +52,8 @@ jobs:
   # usa segredo; as imagens (postgres, alpine, caddy, shellcheck) são baixadas do Docker Hub com versão fixada.
   backup:
     runs-on: ubuntu-latest
+    # As provas esperam contêineres; um deles pendurado não pode prender o pipeline
+    timeout-minutes: 25
     permissions:
       contents: read
     env:

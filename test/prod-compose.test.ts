@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 // The production Compose overlay is what keeps the database off the network and the web behind a proxy, so its
 // promises are checked on the rendered configuration (`docker compose config`, which needs no daemon). Skipped
@@ -65,7 +65,17 @@ function atLeast(version: string, minimum: [number, number]): boolean {
 }
 
 const version = composeVersion();
-const describeIfCompose = version !== null && atLeast(version, [2, 24]) ? describe : describe.skip;
+const composeSupported = version !== null && atLeast(version, [2, 24]);
+const describeIfCompose = composeSupported ? describe : describe.skip;
+
+// Vitest still runs the body of a skipped describe to collect its tests, so nothing below may call docker outside a
+// hook or a test: beforeAll does not run in a skipped suite. And a skipped suite must not pass for green where
+// Compose is part of the runner (GitHub Actions sets CI)
+if (!composeSupported && process.env.CI) {
+  it("finds Docker Compose 2.24 or newer", () => {
+    throw new Error(`docker compose ${version ?? "not found"}: the production overlay checks cannot run`);
+  });
+}
 
 // Compose reads the shell before the env file, so the shell is cut down to what the docker CLI needs: a PGPASSWORD
 // exported for the database tests must not mask a missing variable here
@@ -127,7 +137,10 @@ function exposedPorts(config: RenderedConfig): { service: string; port: Publishe
 
 describeIfCompose("production Compose overlay", { timeout: 30_000 }, () => {
   describe("mode (a): behind a proxy that already exists", () => {
-    const config = render(writeEnv({ WEB_PORT: "3100", APP_DOMAIN: "hub.example.com" }));
+    let config: RenderedConfig;
+    beforeAll(() => {
+      config = render(writeEnv({ WEB_PORT: "3100", APP_DOMAIN: "hub.example.com" }));
+    });
 
     it("starts no proxy", () => {
       expect(Object.keys(config.services)).not.toContain("proxy");
@@ -165,7 +178,10 @@ describeIfCompose("production Compose overlay", { timeout: 30_000 }, () => {
   });
 
   describe("mode (b): own proxy (--profile proxy)", () => {
-    const config = render(writeEnv({ APP_DOMAIN: "hub.example.com", ACME_EMAIL: "ops@example.com" }), "proxy");
+    let config: RenderedConfig;
+    beforeAll(() => {
+      config = render(writeEnv({ APP_DOMAIN: "hub.example.com", ACME_EMAIL: "ops@example.com" }), "proxy");
+    });
 
     it("is the only service publishing on the network: 80, 443 and 443/udp for HTTP/3", () => {
       const exposed = exposedPorts(config);
@@ -209,8 +225,10 @@ describeIfCompose("production Compose overlay", { timeout: 30_000 }, () => {
   });
 
   describe("backup service", () => {
-    const config = render(writeEnv({ BACKUP_DIR: "/srv/hub-backups", BACKUP_UID: "1001", BACKUP_GID: "1002" }));
-    const backup = config.services.backup;
+    let backup: RenderedService | undefined;
+    beforeAll(() => {
+      backup = render(writeEnv({ BACKUP_DIR: "/srv/hub-backups", BACKUP_UID: "1001", BACKUP_GID: "1002" })).services.backup;
+    });
 
     it("runs in both modes and publishes nothing", () => {
       expect(backup).toBeDefined();
@@ -253,7 +271,10 @@ describeIfCompose("production Compose overlay", { timeout: 30_000 }, () => {
   });
 
   describe("operation", () => {
-    const withProxy = render(writeEnv(), "proxy");
+    let withProxy: RenderedConfig;
+    beforeAll(() => {
+      withProxy = render(writeEnv(), "proxy");
+    });
 
     it("pins the version of every pulled image", () => {
       for (const name of ["db", "proxy"]) {

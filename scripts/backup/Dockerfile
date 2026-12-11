@@ -4,7 +4,7 @@ FROM alpine:3.25.0
 
 RUN apk add --no-cache bash tzdata postgresql17-client
 
-COPY --chmod=0755 lib.sh backup.sh healthcheck.sh /opt/hub-backup/
+COPY --chmod=0755 lib.sh backup.sh healthcheck.sh restore.sh table-counts.sh /opt/hub-backup/
 
 # HOME gravável para as ferramentas; o usuário real vem do Compose (BACKUP_UID/BACKUP_GID), igual ao dono do diretório
 ENV PATH="/opt/hub-backup:${PATH}" \

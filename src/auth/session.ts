@@ -39,12 +39,13 @@ export interface CurrentSession {
 
 /**
  * Resolves a raw cookie token to the session behind it, or null when it is unknown, expired or orphaned.
- * When the expected domain is given, a session created for another domain is also rejected.
+ * When the allowed domains are given, a session whose recorded domain is not exactly one of them is also
+ * rejected (an empty list rejects everything).
  */
 export async function findSessionByToken(
   token: string,
   now: Date = new Date(),
-  allowedDomain?: string,
+  allowedDomains?: readonly string[],
 ): Promise<CurrentSession | null> {
   if (!token) return null;
   const { db } = getDb();
@@ -59,7 +60,7 @@ export async function findSessionByToken(
     .where(eq(sessions.tokenHash, hashSessionToken(token)));
   const row = rows[0];
   if (!row || row.expiresAt.getTime() <= now.getTime()) return null;
-  if (allowedDomain !== undefined && row.domain !== allowedDomain) return null;
+  if (allowedDomains !== undefined && !allowedDomains.includes(row.domain)) return null;
   return { user: row.user };
 }
 
@@ -79,9 +80,9 @@ export async function getCurrentSession(now: Date = new Date()): Promise<Current
   if (!config) return null;
   const token = (await cookies()).get(config.sessionCookieName)?.value;
   if (!token) return null;
-  // The session is only valid for the currently allowed domain: cookies issued before a domain change stop
-  // working as soon as the configuration moves, without waiting for their expiry
-  return findSessionByToken(token, now, config.allowedDomain);
+  // The session is only valid for the currently allowed domains: cookies issued for a domain that leaves the
+  // list stop working as soon as the configuration moves, without waiting for their expiry
+  return findSessionByToken(token, now, config.allowedDomains);
 }
 
 /** Same, throwing UnauthenticatedError instead of returning null. Every server action starts with this. */

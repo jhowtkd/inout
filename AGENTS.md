@@ -44,11 +44,19 @@ Para configurar, crie um cliente OAuth do tipo "Web application" no Google Cloud
 
 - `APP_URL`: URL pública da web, sem barra no final (ex.: `https://inout.exemplo.com`)
 - `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET`: os do cliente OAuth
-- `GOOGLE_ALLOWED_DOMAIN`: o domínio do Workspace da agência (só contas dele entram)
+- `GOOGLE_ALLOWED_DOMAIN`: o domínio do Workspace da agência (só contas dele entram) ou, se o Workspace tem mais de um domínio, a lista deles separada por vírgula (veja "Mais de um domínio do mesmo Workspace")
 
-Sem alguma dessas variáveis, ninguém entra e a tela de login diz que o login não está configurado (falha fechado; não existe modo sem login nem usuário padrão).
+Sem alguma dessas variáveis, ou com um `GOOGLE_ALLOWED_DOMAIN` inválido, ninguém entra e a tela de login diz que o login não está configurado (falha fechado; não existe modo sem login nem usuário padrão).
 
-O que o login cobre: a página `/` redireciona para `/login` sem sessão válida; cada Server Action de `src/app/actions.ts` verifica a sessão no próprio corpo antes de gravar; a sessão (token aleatório no cookie HttpOnly, só o hash no Postgres, validade fixa de 7 dias) é conferida no banco a cada uso; o claim `hd` do ID token é comparado exatamente com `GOOGLE_ALLOWED_DOMAIN`. O que ele não cobre: `GET /api/health` é público de propósito; worker, seed, migrações e scripts falam com o banco direto, sem sessão; não há papéis nem permissões — qualquer conta do Workspace entra com acesso total — e "Minhas Tarefas" continua mostrando tudo, sem filtro por responsável.
+O que o login cobre: a página `/` redireciona para `/login` sem sessão válida; cada Server Action de `src/app/actions.ts` verifica a sessão no próprio corpo antes de gravar; a sessão (token aleatório no cookie HttpOnly, só o hash no Postgres, validade fixa de 7 dias) é conferida no banco a cada uso; o claim `hd` do ID token é comparado exatamente com um dos domínios de `GOOGLE_ALLOWED_DOMAIN`. O que ele não cobre: `GET /api/health` é público de propósito; worker, seed, migrações e scripts falam com o banco direto, sem sessão; não há papéis nem permissões — qualquer conta do Workspace entra com acesso total — e "Minhas Tarefas" continua mostrando tudo, sem filtro por responsável.
+
+### Mais de um domínio do mesmo Workspace
+
+`GOOGLE_ALLOWED_DOMAIN` aceita um domínio (`example.com`, o valor de sempre) ou uma lista explícita separada por vírgulas (`example.com,example.org`). Espaços e maiúsculas são normalizados e repetições somem. Valor vazio, item vazio (vírgula sobrando), curinga (`*`, `*.example.com`) ou item que não é um nome de domínio simples (`@example.com`, `https://example.com`, acento: use a forma punycode) deixam o login desligado, como uma variável faltando.
+
+- A dica `hd` da URL do Google só vai com um domínio. Com vários ela é omitida (o Google oferece todas as contas) e a verificação é a mesma.
+- O `hd` que o Google confirma no ID token tem de ser **igual** a um dos domínios (subdomínio, sufixo e prefixo não valem). O domínio do e-mail não substitui o `hd`; as demais verificações (emissor, público, validade, nonce, e-mail verificado) seguem como estavam.
+- A sessão guarda o `hd` com que nasceu e só vale enquanto esse domínio está na lista: tirar um domínio da lista invalida na hora as sessões dele, e as dos outros domínios seguem. As linhas não são apagadas, então devolver o domínio à lista devolve as sessões que ainda não venceram.
 
 No desligamento de uma pessoa, siga estes passos — sem a revogação, a sessão continua valendo até vencer (7 dias):
 

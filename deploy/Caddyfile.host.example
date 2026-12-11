@@ -25,7 +25,9 @@ hub.example.com {
 
 	# Numa resposta de erro do próprio Caddy (o 502 de quando a web está parada) os cabeçalhos do bloco acima não
 	# valem: sem este bloco o 502 sairia com "Server: Caddy" e sem nenhum cabeçalho de segurança.
-	# As linhas são as mesmas do bloco acima (confere: scripts/deploy/check-caddy.sh)
+	# As linhas são as mesmas do bloco acima (confere: scripts/deploy/check-caddy.sh).
+	# Um erro tratado aqui o Caddy só registra em nível debug: para ver o motivo de um 502 no log,
+	# veja a seção 4 de docs/deploy.md
 	handle_errors {
 		header {
 			Strict-Transport-Security "max-age=31536000; includeSubDomains"

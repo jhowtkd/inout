@@ -6,6 +6,15 @@
 # O Caddy emite e renova o certificado deste domínio. Os cabeçalhos de segurança têm de ser os mesmos de
 # deploy/Caddyfile.host.example (confere: scripts/deploy/check-caddy.sh).
 
+{
+	# Um erro tratado pelo handle_errors (mais abaixo) só é registrado pelo Caddy em nível debug. Este logger leva só
+	# essa categoria ao log do contêiner, para o motivo de um 502 ("connection refused", web parada) continuar aparecendo
+	log {
+		include http.log.error
+		level DEBUG
+	}
+}
+
 # Redirecionamento de HTTP para HTTPS (308, mantendo caminho e query). Explícito, e não o automático do Caddy,
 # só para a resposta também sair sem o cabeçalho Server: o automático não passa pelos blocos do site
 http://{$APP_DOMAIN} {

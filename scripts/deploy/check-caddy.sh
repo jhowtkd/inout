@@ -7,7 +7,9 @@
 #   5. docs/deploy.md carries the host example verbatim;
 #   6. on the wire, with a real Caddy (certificates of its own internal CA, never ACME) in front of a web that answers and
 #      is then stopped: the 200, the HTTP redirect and the 502 carry the security headers where they belong and never
-#      announce the software (no Server, no Via, no X-Powered-By).
+#      announce the software (no Server, no Via, no X-Powered-By), and the log still says why the 502 happened
+#      ("connection refused"): Caddy logs an error handled by handle_errors only at debug level, so the logger of the
+#      errors is raised (a global option in deploy/Caddyfile; the guide gives the same lines for the Caddy of the host).
 # `caddy validate` only loads and provisions the configuration: it never starts a server or contacts an ACME CA.
 set -euo pipefail
 
@@ -16,6 +18,9 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 CADDY_IMAGE="${CADDY_IMAGE:-caddy:2.11.9-alpine}"
 OWN=deploy/Caddyfile
 HOST=deploy/Caddyfile.host.example
+# The lines for the global options block of a Caddy of the host (optional; docs/deploy.md carries them verbatim): without
+# them Caddy logs the cause of a 502 only at debug level
+HOST_LOG_OPTION=$'log {\n\t\tinclude http.log.error\n\t\tlevel DEBUG\n\t}'
 
 fail() { echo "FALHA: $*" >&2; exit 1; }
 
@@ -69,6 +74,8 @@ if [[ $(<docs/deploy.md) != *"$(<"$HOST")"* ]]; then
   fail "docs/deploy.md não traz o conteúdo exato de $HOST (copie o arquivo para o bloco da seção do modo (a))"
 fi
 echo "ok: docs/deploy.md traz $HOST sem alterações"
+[[ $(<docs/deploy.md) == *"$HOST_LOG_OPTION"* ]] || fail "docs/deploy.md não traz o trecho de log do Caddy do host (HOST_LOG_OPTION, no começo de scripts/deploy/check-caddy.sh)"
+echo "ok: docs/deploy.md traz o trecho opcional de log do Caddy do host, o mesmo que a prova abaixo usa"
 
 # ---- on the wire --------------------------------------------------------------------------------------------------------
 command -v curl >/dev/null || fail "curl não encontrado: a prova dos cabeçalhos fala com um Caddy de verdade"
@@ -134,7 +141,7 @@ wire_check() { # <own|host>
     # modo (a): o Caddy do host fala com 127.0.0.1:3100. O Caddyfile é o arquivo do roteiro; só o domínio é trocado, como o
     # roteiro manda, por um nome *.localhost (o Caddy usa a CA interna dele, e não o ACME). O contêiner "net" é dono da
     # rede e das portas; a web e o proxy entram nela, e 127.0.0.1:3100 é a web para o proxy
-    sed 's/hub\.example\.com/hub.localhost/g' "$HOST" >"$caddyfile"
+    { printf '{\n\t%s\n}\n\n' "$HOST_LOG_OPTION"; sed 's/hub\.example\.com/hub.localhost/g' "$HOST"; } >"$caddyfile"
     docker run -d --name "$WIRE_ID-net" --network "$WIRE_ID" -p 127.0.0.1::80 -p 127.0.0.1::443 "$CADDY_IMAGE" sleep 3600 >/dev/null
     docker run -d --name "$WIRE_ID-web" --network "container:$WIRE_ID-net" "$CADDY_IMAGE" "${web[@]}" --listen 127.0.0.1:3100 >/dev/null
     docker run -d --name "$WIRE_ID-proxy" --network "container:$WIRE_ID-net" -v "$caddyfile:/etc/caddy/Caddyfile:ro" \
@@ -166,6 +173,15 @@ wire_check() { # <own|host>
   has_contract "$mode, web parada (502)"
   announces_nothing "$mode, web parada (502)"
   echo "ok: $mode, web parada: 502 com os ${#CONTRACT[@]} cabeçalhos de segurança (HSTS e nosniff entre eles), sem Server nem Via"
+  # The cause of the 502 must still be in the log of the proxy: the line of the error logger, with the status and the
+  # reason (connection refused on the loopback of the host; the name of a stopped container no longer resolves)
+  tries=0
+  until docker logs "$WIRE_ID-proxy" 2>&1 | grep -q '"logger":"http.log.error".*"status":502'; do
+    tries=$((tries + 1))
+    ((tries < 20)) || { docker logs "$WIRE_ID-proxy" 2>&1 | tail -5 >&2; fail "$mode, web parada: o log do Caddy não registra o 502 nem o motivo (handle_errors sozinho o deixaria só em nível debug)"; }
+    sleep 0.5
+  done
+  echo "ok: $mode, web parada: o log do Caddy registra o 502 e o motivo: $(docker logs "$WIRE_ID-proxy" 2>&1 | grep '"logger":"http.log.error"' | grep '"status":502' | head -n 1 | sed 's/.*"msg":"\([^"]*\)".*/\1/')"
   wire_stop
 }
 

@@ -301,7 +301,9 @@ hub.example.com {
 
 	# Numa resposta de erro do próprio Caddy (o 502 de quando a web está parada) os cabeçalhos do bloco acima não
 	# valem: sem este bloco o 502 sairia com "Server: Caddy" e sem nenhum cabeçalho de segurança.
-	# As linhas são as mesmas do bloco acima (confere: scripts/deploy/check-caddy.sh)
+	# As linhas são as mesmas do bloco acima (confere: scripts/deploy/check-caddy.sh).
+	# Um erro tratado aqui o Caddy só registra em nível debug: para ver o motivo de um 502 no log,
+	# veja a seção 4 de docs/deploy.md
 	handle_errors {
 		header {
 			Strict-Transport-Security "max-age=31536000; includeSubDomains"
@@ -324,6 +326,22 @@ Caddy, como o 502 de quando a web está parada: conferido com o Caddy 2.11.9, se
 nenhum cabeçalho de segurança, porque o bloco `header` do site não vale para uma resposta de erro. O `reverse_proxy` do
 Caddy já repassa `Host` e `X-Forwarded-Host`/`-Proto`/`-For`, e **é isso que as Server Actions do Next precisam** para a
 checagem de `Origin` (se você usar nginx em vez do Caddy, repasse `Host` e `X-Forwarded-Host` do domínio público).
+
+**O log de um 502.** O `handle_errors` tem um efeito medido: o Caddy registra o motivo de um erro tratado por ele (o
+`dial tcp 127.0.0.1:3100: connect: connection refused` de uma web parada) só em nível *debug*, e sem ajuste o log do Caddy
+fica mudo num 502. O Caddy do modo (b) já traz o ajuste. No do host ele é opcional: para ver o motivo, acrescente ao bloco
+de opções globais do Caddyfile do host (o primeiro bloco, `{ ... }`, sem nome; se ele ainda não existe, crie-o no começo do
+arquivo) as linhas abaixo; elas valem para todos os sites daquele Caddy. Sem elas, olhe a web: `docker compose ps web` e
+`curl -fsS http://127.0.0.1:3100/api/health` no servidor.
+
+```caddy
+{
+	log {
+		include http.log.error
+		level DEBUG
+	}
+}
+```
 
 ### Validar e recarregar sem derrubar os outros sites
 

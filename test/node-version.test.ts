@@ -273,7 +273,8 @@ describe("the Node version checks on a workflow", () => {
     expect(check(text)).toEqual([expect.stringContaining(reason)]);
   });
 
-  it.each(["", '"', "'"])("flags the second job, which installs another Node, with its uses quoted with [%s]", (quote) => {
+  const quotings = [["not quoted", ""], ["in double quotes", '"'], ["in single quotes", "'"]];
+  it.each(quotings)("flags the second job, which installs another Node, when its uses is %s", (_how, quote) => {
     const text = workflow(job("verify", "node-version: 24.24.0"), quoted(job("backup", "node-version: 24.23.0"), quote));
     const second = text.split("\n").flatMap((line, index) => (line.includes("setup-node") ? [index + 1] : []))[1];
     expect(check(text)).toEqual([`ci.yml:${second}: installs Node 24.23.0, and the Dockerfile pins ${wanted}`]);

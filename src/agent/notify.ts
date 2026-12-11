@@ -167,6 +167,26 @@ export async function resolveAccountBalanceUnknown(adAccountId: string): Promise
   );
 }
 
+/**
+ * Resolves the open and acknowledged source alerts (late data, failed source) of one account. Called with no
+ * exception once the source is on time again; called with the dedupe key of the alert just raised, it retires
+ * the ones of earlier days and of the other kind, so an account keeps one live source alert at a time instead
+ * of one per day of an outage.
+ */
+export async function resolveAccountSourceAlerts(
+  adAccountId: string,
+  options: { exceptDedupeKey?: string } = {},
+): Promise<ResolveOutcome> {
+  return resolveMatching(
+    and(
+      eq(agentAlerts.adAccountId, adAccountId),
+      inArray(agentAlerts.kind, ["source_stale", "source_failed"]),
+      inArray(agentAlerts.state, ["open", "acknowledged"]),
+      options.exceptDedupeKey === undefined ? undefined : ne(agentAlerts.dedupeKey, options.exceptDedupeKey),
+    ),
+  );
+}
+
 /** Resolves the unsupported-currency warnings of one account once it reads as BRL. */
 export async function resolveAccountUnsupportedCurrency(adAccountId: string): Promise<ResolveOutcome> {
   return resolveMatching(

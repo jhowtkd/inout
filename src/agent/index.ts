@@ -6,8 +6,10 @@ export type {
   EvaluateAccountInput,
   EvaluateBalanceInput,
   EvaluateDayInput,
+  EvaluateSourceInput,
 } from "./evaluate";
-export { recordMisconfiguredRun, runMetaAdsRound } from "./run";
+export { recordMisconfiguredRun, runMetaAdsRound, SOURCE_RETRY_DELAY_MS } from "./run";
+export { sourceAlertDraft } from "./source-alerts";
 export type { RoundOptions, RoundResult } from "./run";
 export {
   AGENT_RUN_HOUR,

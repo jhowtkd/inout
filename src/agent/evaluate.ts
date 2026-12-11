@@ -1,7 +1,7 @@
 import type { AgentAlertKind, AgentAlertSeverity } from "@/data/types";
 import type { AgentAlertMetrics } from "@/db/schema";
 import { daysInMonth, lastDayKeyOfMonth, monthKeyOf, parseDayKey, previousDayKey, toAgentDayKey } from "./calendar";
-import { formatCentsBRL, formatDayKey, formatMonthKey } from "./format";
+import { formatCentsBRL, formatDayKey, formatMonthKey, formatSyncStamp } from "./format";
 
 export interface EvaluateAccountInput {
   id: string;
@@ -23,6 +23,17 @@ export interface EvaluateBalanceInput {
   collectedDay: string;
 }
 
+/**
+ * What the Nekt source says about the sync the numbers come from. The alerts name it in their source line
+ * ("Nekt, sincronizado em 11/12 às 06:05"); absent for a client without a data pipeline (fake, tests).
+ */
+export interface EvaluateSourceInput {
+  /** When the source finished the sync the rows come from. */
+  syncedAt: Date;
+  /** The sync ended as a partial success: some tables may be incomplete, and the alert says so. */
+  partial: boolean;
+}
+
 export interface AlertDraft {
   kind: AgentAlertKind;
   severity: AgentAlertSeverity;
@@ -42,6 +53,20 @@ const KIND_SEVERITY: Record<string, AgentAlertSeverity> = {
   no_spend_active: "info",
 };
 
+const PARTIAL_SYNC_NOTE =
+  "Observação: a última sincronização da Nekt foi parcial, então os números podem estar incompletos.";
+
+/**
+ * The source line every alert carries (the rule of PR #14): where the numbers come from and up to which day.
+ * Through Nekt it also says when the source finished its sync; a partial sync is noted, never hidden.
+ */
+function sourceLine(dataLabel: string, source: EvaluateSourceInput | null, closedMonth = false): string {
+  const covered = closedMonth ? "mês fechado com dados até" : "dados até";
+  if (!source) return `Fonte: Meta Ads, ${covered} ${dataLabel} (1 dia de atraso).`;
+  const note = source.partial ? ` ${PARTIAL_SYNC_NOTE}` : "";
+  return `Fonte: Nekt, sincronizado em ${formatSyncStamp(source.syncedAt)}; ${closedMonth ? "mês fechado do" : "dados do"} Meta Ads até ${dataLabel} (1 dia de atraso).${note}`;
+}
+
 /**
  * The month rules of the Meta Ads agent, as a pure function: given one active account, its
  * month-to-date days, its last known balance and now, it drafts every alert the month deserves.
@@ -56,6 +81,7 @@ export function evaluateAccount(
   days: readonly EvaluateDayInput[],
   balance: EvaluateBalanceInput | null,
   today: Date,
+  source: EvaluateSourceInput | null = null,
 ): AlertDraft[] {
   const todayKey = toAgentDayKey(today);
   const { year, month, day } = parseDayKey(todayKey);
@@ -83,14 +109,14 @@ export function evaluateAccount(
     severity: KIND_SEVERITY[kind]!,
     title,
     detail,
-    metrics,
+    metrics: source ? { ...metrics, syncedAt: source.syncedAt.toISOString() } : metrics,
     dataAsOf,
     dedupeKey: `${account.id}:${kind}:${monthKey}`,
   });
 
   const monthLabel = formatMonthKey(monthKey);
   const dataLabel = formatDayKey(dataAsOf);
-  const source = `Fonte: Meta Ads, dados até ${dataLabel} (1 dia de atraso).`;
+  const sourceText = sourceLine(dataLabel, source);
 
   // Overspend of the month total is the most serious warning, ahead of any tolerance.
   const overspent = budget !== null && monthTotal > budget;
@@ -102,7 +128,7 @@ export function evaluateAccount(
         `Gasto de ${monthLabel} acima da verba`,
         `A conta ${account.name} gastou ${formatCentsBRL(monthTotal)} até ${dataLabel}, ` +
           `${formatCentsBRL(over)} acima da verba planejada de ${formatCentsBRL(budget)} para ${monthLabel}. ` +
-          `${source} Confira as campanhas com maior gasto e fale com o responsável antes de mudar a verba.`,
+          `${sourceText} Confira as campanhas com maior gasto e fale com o responsável antes de mudar a verba.`,
         { monthTotalCents: monthTotal, monthlyBudgetCents: budget, overCents: over, daysElapsed: elapsed },
       ),
     );
@@ -128,7 +154,7 @@ export function evaluateAccount(
             `A conta ${account.name} gastou ${formatCentsBRL(monthTotal)} até ${dataLabel}, ` +
               `${formatCentsBRL(diff)} acima do esperado (${formatCentsBRL(expected)}) para ${elapsed} dias corridos ` +
               `de ${monthLabel} (verba ${formatCentsBRL(budget)}). ` +
-              `${source} Confira o ritmo das campanhas e veja com o responsável se o mês comporta esse gasto.`,
+              `${sourceText} Confira o ritmo das campanhas e veja com o responsável se o mês comporta esse gasto.`,
             {
               monthTotalCents: monthTotal,
               monthlyBudgetCents: budget,
@@ -146,7 +172,7 @@ export function evaluateAccount(
             `A conta ${account.name} gastou ${formatCentsBRL(monthTotal)} até ${dataLabel}, ` +
               `${formatCentsBRL(-diff)} abaixo do esperado (${formatCentsBRL(expected)}) para ${elapsed} dias corridos ` +
               `de ${monthLabel} (verba ${formatCentsBRL(budget)}). ` +
-              `${source} Confira se as campanhas estão entregando e se o orçamento não está limitado.`,
+              `${sourceText} Confira se as campanhas estão entregando e se o orçamento não está limitado.`,
             {
               monthTotalCents: monthTotal,
               monthlyBudgetCents: budget,
@@ -201,7 +227,7 @@ export function evaluateAccount(
           "no_spend_active",
           "Conta ativa sem gasto recente",
           `A conta ${account.name} não registrou gasto nos últimos ${daysWithoutSpend} dias (até ${dataLabel}). ` +
-            `${source} Confira se as campanhas estão ativas e se a conta não está pausada ou sem saldo.`,
+            `${sourceText} Confira se as campanhas estão ativas e se a conta não está pausada ou sem saldo.`,
           { daysWithoutSpend, monthTotalCents: monthTotal },
         ),
       );
@@ -226,6 +252,7 @@ export function evaluateClosedMonth(
   account: ClosedMonthAccountInput,
   days: readonly EvaluateDayInput[],
   monthKey: string,
+  source: EvaluateSourceInput | null = null,
 ): AlertDraft[] {
   const budget = account.monthlyBudgetCents;
   if (budget === null) return [];
@@ -244,13 +271,14 @@ export function evaluateClosedMonth(
       detail:
         `A conta ${account.name} gastou ${formatCentsBRL(monthTotal)} em ${monthLabel}, ` +
         `${formatCentsBRL(over)} acima da verba planejada de ${formatCentsBRL(budget)}. ` +
-        `Fonte: Meta Ads, mês fechado com dados até ${formatDayKey(dataAsOf)} (1 dia de atraso). ` +
+        `${sourceLine(formatDayKey(dataAsOf), source, true)} ` +
         `Confira as campanhas com maior gasto e fale com o responsável antes de mudar a verba.`,
       metrics: {
         monthTotalCents: monthTotal,
         monthlyBudgetCents: budget,
         overCents: over,
         daysElapsed: daysInMonth(Number(monthKey.slice(0, 4)), Number(monthKey.slice(5, 7))),
+        ...(source ? { syncedAt: source.syncedAt.toISOString() } : {}),
       },
       dataAsOf,
       dedupeKey: `${account.id}:overspend_month:${monthKey}`,

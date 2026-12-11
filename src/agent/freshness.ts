@@ -71,6 +71,8 @@ export function decideFreshness(source: SourceSnapshot, now: Date): FreshnessDec
 }
 
 /** The decision for a sync that was still running after the retry: the data is not today's, so it is stale. */
-export function staleFromPending(decision: Extract<FreshnessDecision, { state: "pending" }>): FreshnessDecision {
+export function staleFromPending(
+  decision: Extract<FreshnessDecision, { state: "pending" }>,
+): Extract<FreshnessDecision, { state: "stale" }> {
   return { state: "stale", reason: "still_running", at: decision.startedAt };
 }

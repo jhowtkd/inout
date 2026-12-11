@@ -51,6 +51,7 @@ async function newAccount(externalId: string, input: Record<string, unknown> = {
     platform: "meta",
     externalAccountId: externalId,
     name: `Conta ${externalId}`,
+    nektSourceSlug: "facebook-ads-AbC1",
     monthlyBudgetCents: 310000,
     ...input,
   });

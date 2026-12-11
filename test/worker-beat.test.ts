@@ -45,6 +45,7 @@ async function newAccount(externalId: string) {
     platform: "meta",
     externalAccountId: externalId,
     name: `Conta ${externalId}`,
+    nektSourceSlug: "facebook-ads-AbC1",
     monthlyBudgetCents: 310000,
   });
   return { client, account };

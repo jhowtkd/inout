@@ -15,17 +15,27 @@ import {
 } from "@/data/adAccounts";
 import type { AdAccount, AdAccountWithBudgets, AgentRun, AgentRunTrigger } from "@/data/types";
 import { addDaysKey, lastDayKeyOfMonth, monthKeyOf, previousDayKey, toAgentDayKey } from "./calendar";
-import { evaluateAccount, evaluateClosedMonth, type AlertDraft, type EvaluateBalanceInput } from "./evaluate";
+import {
+  evaluateAccount,
+  evaluateClosedMonth,
+  type AlertDraft,
+  type EvaluateBalanceInput,
+  type EvaluateSourceInput,
+} from "./evaluate";
 import { formatDayKey } from "./format";
+import { decideFreshness, staleFromPending, type FreshnessDecision } from "./freshness";
 import {
   applyDraft,
+  type ApplyOutcome,
   resolveAccountBalanceUnknown,
   resolveAccountCollectionFailures,
+  resolveAccountSourceAlerts,
   resolveAccountUnsupportedCurrency,
   resolveGlobalAlerts,
   resolveStaleAccountAlerts,
 } from "./notify";
 import { lastSlotBefore, MISSED_RUN_GRACE_MINUTES, shouldRunNow } from "./schedule";
+import { sourceAlertDraft } from "./source-alerts";
 
 export type RoundResult = { status: "ran"; run: AgentRun } | { status: "locked" } | { status: "skipped" };
 
@@ -34,9 +44,20 @@ export interface RoundOptions {
   trigger?: AgentRunTrigger;
   /** Re-check the schedule inside the lock and skip when another round already covered the slot. */
   skipUnlessDue?: boolean;
+  /** The wait before the one second look at sources still syncing; tests pass an instant one. */
+  sleep?: (ms: number) => Promise<void>;
 }
 
-// The collection always rereads the last 3 days so late Meta adjustments land on the stored rows,
+/**
+ * How long the round waits, once, before looking again at the sources whose sync was still running or
+ * queued. One wait for the whole round (every pending source is looked at again after it), so the total
+ * stays far below the 30 minutes after which the watchdog calls a round stuck.
+ */
+export const SOURCE_RETRY_DELAY_MS = 5 * 60_000;
+
+const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+// The collection always rereads the last 3 days so late adjustments land on the stored rows,
 // on top of the backfill (first collection) and any gap left by an outage.
 const COLLECTION_DAYS = 3;
 const ROUND_LOCK_KEY = "inout:agent:meta_ads:run";
@@ -69,9 +90,12 @@ async function scheduledRoundDue(now: Date): Promise<boolean> {
 }
 
 /**
- * One Meta Ads round: collects the last days of every active account, stores the balances,
- * evaluates the month rules and applies the drafts through the anti-noise rule. Failures are
- * recorded on the run row and raised as alerts — never silence.
+ * One Meta Ads round, read through Nekt: checks that the source of each active account synced today,
+ * collects the last days of the accounts it can trust, stores the balances, evaluates the month rules and
+ * applies the drafts through the anti-noise rule. An account whose source is late or broken is not
+ * evaluated with old data: it gets a source alert and its month alerts stay as they were. A source still
+ * syncing is looked at again once, after a wait. Failures are recorded on the run row and raised as alerts
+ * — never silence.
  */
 export async function runMetaAdsRound(
   client: AdsPlatformClient,
@@ -81,12 +105,12 @@ export async function runMetaAdsRound(
   const trigger = options.trigger ?? "scheduled";
   return withRoundLock(async (): Promise<RoundResult> => {
     if (options.skipUnlessDue && !(await scheduledRoundDue(now))) return { status: "skipped" };
-    return { status: "ran", run: await collectAndEvaluate(client, now, trigger) };
+    return { status: "ran", run: await collectAndEvaluate(client, now, trigger, options.sleep ?? defaultSleep) };
   });
 }
 
 /**
- * The configuration-failure round: without META_ACCESS_TOKEN the worker calls no API, records the
+ * The configuration-failure round: without NEKT_API_KEY the worker calls no API, records the
  * round as failed and raises the single global collection alert. The worker stays alive. The run
  * row and its alert commit together, under the same lock as a collection.
  */
@@ -105,11 +129,11 @@ export async function recordMisconfiguredRun(now: Date = new Date(), options: Ro
         {
           kind: "collection_failed",
           severity: "warning",
-          title: "Coleta do Meta Ads sem token",
+          title: "Coleta do Meta Ads sem chave da Nekt",
           detail:
-            `O worker está sem o token do Meta Ads, então nenhuma conta foi lida na rodada de ${formatDayKey(todayKey)}. ` +
+            `O worker está sem a chave da Nekt, então nenhuma conta foi lida na rodada de ${formatDayKey(todayKey)}. ` +
             `Os avisos de mídia paga podem estar desatualizados — nada foi concluído sobre o mês. ` +
-            `Confira o token do worker com o responsável.`,
+            `Confira a chave da Nekt do worker com o responsável.`,
           metrics: {},
           dataAsOf: null,
           dedupeKey: "config:collection_failed",
@@ -125,7 +149,7 @@ export async function recordMisconfiguredRun(now: Date = new Date(), options: Ro
           finishedAt: now,
           accountsRead: 0,
           alertsOpened: outcome === "opened" ? 1 : 0,
-          error: "Token do Meta Ads não configurado.",
+          error: "Chave da Nekt não configurada.",
         })
         .where(eq(agentRuns.id, run.id))
         .returning();
@@ -135,7 +159,12 @@ export async function recordMisconfiguredRun(now: Date = new Date(), options: Ro
   });
 }
 
-async function collectAndEvaluate(client: AdsPlatformClient, now: Date, trigger: AgentRunTrigger): Promise<AgentRun> {
+async function collectAndEvaluate(
+  client: AdsPlatformClient,
+  now: Date,
+  trigger: AgentRunTrigger,
+  sleep: (ms: number) => Promise<void>,
+): Promise<AgentRun> {
   const { db } = getDb();
   const [run] = await db
     .insert(agentRuns)
@@ -146,59 +175,89 @@ async function collectAndEvaluate(client: AdsPlatformClient, now: Date, trigger:
   const dataAsOf = previousDayKey(todayKey);
   const monthKey = monthKeyOf(todayKey);
   // accountsConsulted is what the run row records as accountsRead: the platform answered for the
-  // account (its spend was collected, or its currency turned out unsupported). The watchdog
-  // accepts an on-time failed round that consulted accounts as the round of the slot, while a
-  // round where no account answered still opens run_missed. spendRead is narrower: only the
-  // accounts whose spend was actually read and evaluated.
+  // account (its spend was collected, its currency turned out unsupported, or its source was read and
+  // found late or broken). The watchdog accepts an on-time failed round that consulted accounts as the
+  // round of the slot, while a round where no account answered still opens run_missed. spendRead is
+  // narrower: only the accounts whose spend was actually read and evaluated.
   let accountsConsulted = 0;
   let spendRead = 0;
   let alertsOpened = 0;
   let spendFailures = 0;
 
+  // One account, start to finish. Returns "deferred" for an account whose source was still syncing: it
+  // waits for the single second look after the others.
+  const secondLook = new Set<string>();
+  const processAccount = async (account: AdAccountWithBudgets, retry: boolean): Promise<"deferred" | "done"> => {
+    const collected = await collectAccount(client, account, dataAsOf, monthKey, todayKey, now, retry ? secondLook : null);
+    if (collected.sourcePending) return "deferred";
+    if (!collected.collected) {
+      // The failure (and any balance warning collected on the way) was just published: an account
+      // deactivated — or a client archived — during the wait must not keep it.
+      if (!(await isAccountCollectible(account.id))) {
+        await resolveAccountAlerts(account.id);
+        return "done";
+      }
+      // A source found late or broken was consulted (Nekt answered) but its spend was not read: like an
+      // unsupported currency, the round fails below while the watchdog still sees the routine ran.
+      if (collected.sourceBlocked) {
+        accountsConsulted += 1;
+        alertsOpened += collected.alertsOpened;
+      }
+      spendFailures += 1;
+      return "done";
+    }
+    // The account may have been deactivated (or its client archived) while the collection ran:
+    // publish nothing for it, and leave no live alert behind.
+    if (!(await isAccountCollectible(account.id))) {
+      await resolveAccountAlerts(account.id);
+      return "done";
+    }
+    accountsConsulted += 1;
+    // A non-BRL account was warned about, but its spend was never read or compared: incomplete
+    // coverage, so the round fails below instead of reading as fully checked. It still counts
+    // as consulted above: the routine ran and the platform answered, so this is not a missed
+    // round for the watchdog.
+    if (collected.unsupportedCurrency) {
+      spendFailures += 1;
+      return "done";
+    }
+    spendRead += 1;
+    alertsOpened += await evaluateStoredAccount(
+      account,
+      dataAsOf,
+      todayKey,
+      collected.balance,
+      collected.collectedMonths,
+      now,
+      collected.source,
+    );
+    // A deactivation between the check above and these writes leaves nothing behind either.
+    if (!(await isAccountCollectible(account.id))) {
+      await resolveAccountAlerts(account.id);
+      return "done";
+    }
+    await resolveAccountCollectionFailures(account.id);
+    return "done";
+  };
+
   try {
     const accounts = await listActiveAdAccounts("meta");
+    const deferred: AdAccountWithBudgets[] = [];
     for (const account of accounts) {
-      const collected = await collectAccount(client, account, dataAsOf, monthKey, todayKey, now);
-      if (!collected.collected) {
-        // The failure (and any balance warning collected on the way) was just published: an account
-        // deactivated — or a client archived — during the wait must not keep it.
-        if (!(await isAccountCollectible(account.id))) {
-          await resolveAccountAlerts(account.id);
-          continue;
-        }
-        spendFailures += 1;
-        continue;
+      if ((await processAccount(account, false)) === "deferred") deferred.push(account);
+    }
+    if (deferred.length > 0) {
+      // Their sources were syncing: wait once for all of them, then look again. An account edited,
+      // deactivated or archived during the wait is read again from the database, never from the list
+      // taken before it.
+      await sleep(SOURCE_RETRY_DELAY_MS);
+      const active = new Map((await listActiveAdAccounts("meta")).map((account) => [account.id, account]));
+      for (const account of deferred) {
+        const current = active.get(account.id);
+        // Gone from the active list during the wait: nothing to read, and no live alert left behind.
+        if (!current) await resolveAccountAlerts(account.id);
+        else await processAccount(current, true);
       }
-      // The account may have been deactivated (or its client archived) while the collection ran:
-      // publish nothing for it, and leave no live alert behind.
-      if (!(await isAccountCollectible(account.id))) {
-        await resolveAccountAlerts(account.id);
-        continue;
-      }
-      accountsConsulted += 1;
-      // A non-BRL account was warned about, but its spend was never read or compared: incomplete
-      // coverage, so the round fails below instead of reading as fully checked. It still counts
-      // as consulted above: the routine ran and the platform answered, so this is not a missed
-      // round for the watchdog.
-      if (collected.unsupportedCurrency) {
-        spendFailures += 1;
-        continue;
-      }
-      spendRead += 1;
-      alertsOpened += await evaluateStoredAccount(
-        account,
-        dataAsOf,
-        todayKey,
-        collected.balance,
-        collected.collectedMonths,
-        now,
-      );
-      // A deactivation between the check above and these writes leaves nothing behind either.
-      if (!(await isAccountCollectible(account.id))) {
-        await resolveAccountAlerts(account.id);
-        continue;
-      }
-      await resolveAccountCollectionFailures(account.id);
     }
     if (accountsConsulted > 0 && trigger === "scheduled") {
       await resolveGlobalAlerts("collection_failed");
@@ -274,6 +333,18 @@ interface CollectedAccount {
   balance: EvaluateBalanceInput | null;
   /** The account bills in a currency other than BRL: warned, never compared, spend not stored. */
   unsupportedCurrency: boolean;
+  /**
+   * The source answered but its data is not today's (late) or its sync failed: a source alert was raised,
+   * nothing was collected and the month alerts stay as they were. Distinct from a failed collection: the
+   * platform did answer.
+   */
+  sourceBlocked: boolean;
+  /** The source was still syncing: the account waits for the one second look of the round. */
+  sourcePending: boolean;
+  /** The sync the collected numbers come from, for the source line of the alerts; null without a pipeline. */
+  source: EvaluateSourceInput | null;
+  /** Alerts this account opened outside the month evaluation (the source alert of a blocked account). */
+  alertsOpened: number;
 }
 
 const NOT_COLLECTED: CollectedAccount = {
@@ -281,11 +352,55 @@ const NOT_COLLECTED: CollectedAccount = {
   collectedMonths: [],
   balance: null,
   unsupportedCurrency: false,
+  sourceBlocked: false,
+  sourcePending: false,
+  source: null,
+  alertsOpened: 0,
 };
+
+type SourceGate =
+  /** The data is today's (or the client has no pipeline to ask): collect and evaluate. */
+  | { kind: "ready"; source: EvaluateSourceInput | null }
+  /** The sync is running or queued, and this is the first look: wait and look again. */
+  | { kind: "pending" }
+  /** The source is late or broken: raise its alert and leave the account out. */
+  | { kind: "blocked"; decision: Extract<FreshnessDecision, { state: "stale" | "failed" }> };
+
+/**
+ * Looks at the source of an account before anything is collected: a source that did not sync today is no
+ * ground for the month verdict. A client without a data pipeline has nothing to ask, so its data counts as
+ * current. `secondLook` is set for the second look at a source that was still syncing: it asks for a fresh
+ * answer (once per source, however many accounts share it) and a sync still running no longer waits — the
+ * data is late.
+ */
+async function checkSource(
+  client: AdsPlatformClient,
+  sourceSlug: string,
+  now: Date,
+  secondLook: Set<string> | null,
+): Promise<SourceGate> {
+  if (!client.fetchSource) return { kind: "ready", source: null };
+  // The second look must see what the source says now, not what the first look kept; the accounts that
+  // share the source after the first one reuse that answer instead of asking again.
+  const refresh = secondLook !== null && !secondLook.has(sourceSlug);
+  const snapshot = await client.fetchSource(sourceSlug, { refresh });
+  secondLook?.add(sourceSlug);
+  const decision = decideFreshness(snapshot, now);
+  switch (decision.state) {
+    case "fresh":
+      return { kind: "ready", source: { syncedAt: decision.syncedAt, partial: decision.partial } };
+    case "pending":
+      return secondLook ? { kind: "blocked", decision: staleFromPending(decision) } : { kind: "pending" };
+    default:
+      return { kind: "blocked", decision };
+  }
+}
 
 /**
  * Collects one account and freezes its month alerts on spend failure: nothing is resolved or
- * updated, and the collection failure itself is raised through the anti-noise rule. The balance is
+ * updated, and the collection failure itself is raised through the anti-noise rule. An active account
+ * without a Nekt source is not collected either and says what is missing. The source is checked before
+ * anything is read: late or broken, it is raised on its own and the account is left out. The balance is
  * independent: it is only consulted on prepaid accounts, and a balance failure never hides the
  * spend verdict — it raises its own warning instead.
  */
@@ -296,32 +411,53 @@ async function collectAccount(
   monthKey: string,
   todayKey: string,
   now: Date,
+  secondLook: Set<string> | null,
 ): Promise<CollectedAccount> {
+  const sourceSlug = account.nektSourceSlug;
+  if (!sourceSlug) {
+    await raiseMissingSource(account, todayKey, now);
+    return NOT_COLLECTED;
+  }
   try {
+    const gate = await checkSource(client, sourceSlug, now, secondLook);
+    if (gate.kind === "pending") return { ...NOT_COLLECTED, sourcePending: true };
+    if (gate.kind === "blocked") {
+      const outcome = await raiseSourceAlert(account, gate.decision, now);
+      return { ...NOT_COLLECTED, sourceBlocked: true, alertsOpened: outcome === "opened" ? 1 : 0 };
+    }
+    // The source is on time again: whatever it raised before is over.
+    await resolveAccountSourceAlerts(account.id);
+
     // Spend arrives in the account currency: only BRL is ever compared against the planned
     // budget (in reais) or stored as cents. Any other currency warns and stops here.
-    const currency = (await client.fetchCurrency(account.externalAccountId)).toUpperCase();
+    const currency = (await client.fetchCurrency(account.externalAccountId, sourceSlug)).toUpperCase();
     if (currency !== "BRL") {
       await raiseUnsupportedCurrency(account, currency, todayKey, now);
-      return { collected: true, collectedMonths: [], balance: null, unsupportedCurrency: true };
+      return { ...NOT_COLLECTED, collected: true, unsupportedCurrency: true };
     }
     await resolveAccountUnsupportedCurrency(account.id);
     const { from, to } = await planCollectionRange(account.id, dataAsOf);
-    const insights = await client.fetchDailyInsights(account.externalAccountId, from, to);
+    const insights = await client.fetchDailyInsights(account.externalAccountId, from, to, sourceSlug);
     await storeDailyInsights(account.id, insights, now, { from, to });
     await markDaysCollected(account.id, from, to, now);
-    const balance = await collectBalance(client, account, todayKey, now);
-    return { collected: true, collectedMonths: monthsInRange(from, to), balance, unsupportedCurrency: false };
+    const balance = await collectBalance(client, account, sourceSlug, todayKey, now);
+    return {
+      ...NOT_COLLECTED,
+      collected: true,
+      collectedMonths: monthsInRange(from, to),
+      balance,
+      source: gate.source,
+    };
   } catch (error) {
     const draft: AlertDraft = {
       kind: "collection_failed",
       severity: "warning",
       title: `Falha na coleta — ${account.name}`,
       detail:
-        `Não foi possível ler a conta ${account.name} no Meta Ads na rodada de ${formatDayKey(todayKey)} ` +
+        `Não foi possível ler a conta ${account.name} pela Nekt na rodada de ${formatDayKey(todayKey)} ` +
         `(${shortError(error)}). Os avisos dela podem estar desatualizados — nada foi concluído sobre o mês. ` +
         `Fonte: tentativa de coleta de ${formatDayKey(todayKey)}. ` +
-        `Confira se a conta segue acessível e avise o responsável se a falha repetir.`,
+        `Confira se a fonte da conta segue acessível na Nekt e avise o responsável se a falha repetir.`,
       metrics: {},
       dataAsOf: null,
       dedupeKey: `${account.id}:collection_failed:${monthKey}`,
@@ -329,6 +465,47 @@ async function collectAccount(
     await applyDraft(draft, { agent: "meta_ads", clientId: account.clientId, adAccountId: account.id }, now);
     return NOT_COLLECTED;
   }
+}
+
+/**
+ * An active account with no Nekt source registered is not collected, and the warning says what is missing
+ * (the same `collection_failed` kind as any account that could not be read, so reading it successfully
+ * later resolves it). It has its own dedupe key: the text of an older failure of another cause must not
+ * be kept in place of this one.
+ */
+async function raiseMissingSource(account: AdAccount, todayKey: string, now: Date): Promise<void> {
+  await applyDraft(
+    {
+      kind: "collection_failed",
+      severity: "warning",
+      title: `Conta sem fonte na Nekt — ${account.name}`,
+      detail:
+        `A conta ${account.name} está ativa, mas não tem a fonte da Nekt cadastrada, então não foi lida na rodada de ` +
+        `${formatDayKey(todayKey)}. Os avisos dela podem estar desatualizados — nada foi concluído sobre o mês. ` +
+        `Cadastre a "Fonte na Nekt" em Contas de anúncio do cliente (Editar), ou desative a conta se ela não deve ser acompanhada.`,
+      metrics: {},
+      dataAsOf: null,
+      dedupeKey: `${account.id}:collection_failed:source_missing`,
+    },
+    { agent: "meta_ads", clientId: account.clientId, adAccountId: account.id },
+    now,
+  );
+}
+
+/**
+ * Raises the alert of a source that is late or broken, through the anti-noise rule (one dedupe key per
+ * account, kind and day), then retires the ones of earlier days and of the other kind: an account keeps
+ * one live source alert at a time, not one per day of an outage.
+ */
+async function raiseSourceAlert(
+  account: AdAccount,
+  decision: Extract<FreshnessDecision, { state: "stale" | "failed" }>,
+  now: Date,
+): Promise<ApplyOutcome> {
+  const draft = sourceAlertDraft(account, decision, now);
+  const outcome = await applyDraft(draft, { agent: "meta_ads", clientId: account.clientId, adAccountId: account.id }, now);
+  await resolveAccountSourceAlerts(account.id, { exceptDedupeKey: draft.dedupeKey });
+  return outcome;
 }
 
 /**
@@ -367,6 +544,7 @@ function monthsInRange(from: string, to: string): string[] {
 async function collectBalance(
   client: AdsPlatformClient,
   account: AdAccount,
+  sourceSlug: string,
   todayKey: string,
   now: Date,
 ): Promise<EvaluateBalanceInput | null> {
@@ -375,7 +553,7 @@ async function collectBalance(
     return null;
   }
   try {
-    const funds = await client.fetchBalance(account.externalAccountId);
+    const funds = await client.fetchBalance(account.externalAccountId, sourceSlug);
     if (!funds) {
       await raiseBalanceUnknown(account, todayKey, now, null);
       return null;
@@ -420,7 +598,7 @@ async function raiseBalanceUnknown(
   now: Date,
   error: unknown,
 ): Promise<void> {
-  const cause = error === null ? "a Meta não informou fundos pré-pagos" : shortError(error);
+  const cause = error === null ? "o saldo pré-pago não está disponível pela Nekt" : shortError(error);
   await applyDraft(
     {
       kind: "balance_unknown",
@@ -447,6 +625,7 @@ async function evaluateStoredAccount(
   balance: EvaluateBalanceInput | null,
   collectedMonths: string[],
   now: Date,
+  source: EvaluateSourceInput | null,
 ): Promise<number> {
   const fresh = new Set<string>();
   let opened = 0;
@@ -479,6 +658,7 @@ async function evaluateStoredAccount(
     rows,
     balance,
     now,
+    source,
   );
   for (const draft of drafts) await apply(draft);
 
@@ -494,6 +674,7 @@ async function evaluateStoredAccount(
       { id: account.id, name: account.name, monthlyBudgetCents: budgetFor(closed) },
       closedRows,
       closed,
+      source,
     );
     for (const draft of closing) await apply(draft);
   }

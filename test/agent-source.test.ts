@@ -1,0 +1,646 @@
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { eq } from "drizzle-orm";
+import { AdsApiError, NektAdsClient } from "@/ads";
+import { runMetaAdsRound, SOURCE_RETRY_DELAY_MS } from "@/agent";
+import { getDb } from "@/db/client";
+import { adAccountBalance, adAccountCollectedDays, adAccountDaily, adAccounts, agentAlerts, agentRuns } from "@/db/schema";
+import {
+  createAdAccount,
+  createClient,
+  listAgentAlerts,
+  setAccountBudgetForMonth,
+  updateAdAccount,
+  type AgentAlert,
+} from "@/data";
+import { row, source, stubClient, type SlugSeen } from "./agent-helpers";
+import { setupAgentTestDb, teardownAgentTestDb } from "./agent-test-db";
+import { createFixtures } from "./fixtures";
+import { ACCOUNT, fakeNekt, insightsCsv, json, KEY, OTHER_ACCOUNT, SLUG, sourceBody } from "./nekt-fake";
+
+const fx = createFixtures();
+
+// Own disposable database ("source" tag): the round reads and writes every active account.
+beforeAll(() => setupAgentTestDb("source"), 60_000);
+
+async function cleanup() {
+  const { db } = getDb();
+  await db.delete(agentAlerts);
+  await db.delete(adAccountDaily);
+  await db.delete(adAccountCollectedDays);
+  await db.delete(adAccountBalance);
+  await db.delete(adAccounts);
+  await db.delete(agentRuns);
+  await fx.cleanup();
+}
+
+afterEach(cleanup);
+afterAll(teardownAgentTestDb);
+
+// Friday 11 Dec 2026, 08:30 in São Paulo: "today" is the 11th and the data covers up to the 10th.
+const NOW = new Date("2026-12-11T08:30:00-03:00");
+const SYNCED_TODAY = "2026-12-11T06:05:28-03:00";
+const SYNCED_YESTERDAY = "2026-12-10T06:04:51-03:00";
+const THREE_DAYS = [row("2026-12-08", 20000), row("2026-12-09", 20000), row("2026-12-10", 20000)];
+
+/** The wait of the round, instant: the waits are recorded, never slept. */
+function instantSleep(waits: number[] = []) {
+  return async (ms: number) => {
+    waits.push(ms);
+  };
+}
+
+async function newAccount(externalId: string, input: Record<string, unknown> = {}) {
+  const client = await createClient({ name: fx.name(), slug: fx.slug() });
+  const account = await createAdAccount({
+    clientId: client.id,
+    platform: "meta",
+    externalAccountId: externalId,
+    name: `Conta ${externalId}`,
+    nektSourceSlug: SLUG,
+    monthlyBudgetCents: 50000,
+    ...input,
+  });
+  const budget = input.monthlyBudgetCents === undefined ? 50000 : input.monthlyBudgetCents;
+  if (typeof budget === "number") await setAccountBudgetForMonth(account.id, "2026-12", budget);
+  return { client, account };
+}
+
+async function alertsOf(accountId: string): Promise<AgentAlert[]> {
+  return getDb().db.select().from(agentAlerts).where(eq(agentAlerts.adAccountId, accountId));
+}
+
+async function liveSourceAlerts(accountId: string): Promise<AgentAlert[]> {
+  return (await alertsOf(accountId)).filter(
+    (alert) => ["source_stale", "source_failed"].includes(alert.kind) && alert.state !== "resolved",
+  );
+}
+
+async function storedDays(accountId: string): Promise<number> {
+  const { db } = getDb();
+  const daily = await db.select().from(adAccountDaily).where(eq(adAccountDaily.adAccountId, accountId));
+  const collected = await db.select().from(adAccountCollectedDays).where(eq(adAccountCollectedDays.adAccountId, accountId));
+  return daily.length + collected.length;
+}
+
+describe("a source that synced today", () => {
+  it("collects, evaluates and names the sync in the source line of the alert", async () => {
+    const { client, account } = await newAccount("400000000000001");
+    const slugs: SlugSeen[] = [];
+    const platform = stubClient({
+      rows: { "400000000000001": THREE_DAYS },
+      sources: { [SLUG]: source(SYNCED_TODAY) },
+      slugsSeen: slugs,
+    });
+
+    const result = await runMetaAdsRound(platform, NOW, { sleep: instantSleep() });
+    expect(result.status).toBe("ran");
+    if (result.status !== "ran") return;
+    expect(result.run).toMatchObject({ status: "ok", error: null, accountsRead: 1, alertsOpened: 1 });
+
+    const [alert] = (await listAgentAlerts({ state: "open" })).filter((item) => item.clientId === client.id);
+    expect(alert).toMatchObject({ kind: "overspend_month", severity: "critical" });
+    // "Nekt, sincronizado em 11/12 às 06:05" is the source and date line the alert has always carried.
+    expect(alert!.detail).toContain("Fonte: Nekt, sincronizado em 11/12 às 06:05; dados do Meta Ads até 10 de dez. (1 dia de atraso).");
+    expect(alert!.detail).not.toContain("Observação");
+    expect(alert!.metrics.syncedAt).toBe(new Date(SYNCED_TODAY).toISOString());
+    expect(alert!.dataAsOf).toBe("2026-12-10");
+    expect(await liveSourceAlerts(account.id)).toEqual([]);
+    // The client was handed the source slug of the account with every call.
+    expect(slugs.length).toBeGreaterThan(0);
+    expect(slugs.every((call) => call.slug === SLUG && call.accountId === "400000000000001")).toBe(true);
+  });
+
+  it("treats a partial success as a success and says so in the alert", async () => {
+    const { client } = await newAccount("400000000000002");
+    const platform = stubClient({
+      rows: { "400000000000002": THREE_DAYS },
+      sources: { [SLUG]: source(SYNCED_TODAY, { runStatus: "partial_success" }) },
+    });
+    const result = await runMetaAdsRound(platform, NOW, { sleep: instantSleep() });
+    if (result.status !== "ran") throw new Error("round did not run");
+    expect(result.run.status).toBe("ok");
+    const [alert] = (await listAgentAlerts({ state: "open" })).filter((item) => item.clientId === client.id);
+    expect(alert!.kind).toBe("overspend_month");
+    expect(alert!.detail).toContain("sincronizado em 11/12 às 06:05");
+    expect(alert!.detail).toContain("Observação: a última sincronização da Nekt foi parcial, então os números podem estar incompletos.");
+  });
+
+  it("keeps the old source line for a client without a data pipeline", async () => {
+    const { client } = await newAccount("400000000000003");
+    const platform = stubClient({ rows: { "400000000000003": THREE_DAYS } });
+    expect(platform.fetchSource).toBeUndefined();
+    const result = await runMetaAdsRound(platform, NOW, { sleep: instantSleep() });
+    if (result.status !== "ran") throw new Error("round did not run");
+    expect(result.run.status).toBe("ok");
+    const [alert] = (await listAgentAlerts({ state: "open" })).filter((item) => item.clientId === client.id);
+    expect(alert!.detail).toContain("Fonte: Meta Ads, dados até 10 de dez. (1 dia de atraso).");
+    expect(alert!.metrics.syncedAt).toBeUndefined();
+  });
+});
+
+describe("a source whose data is late (source_stale)", () => {
+  it("opens an attention alert with the hour of the last sync and does not evaluate the account", async () => {
+    const { client, account } = await newAccount("400000000000011");
+    const calls: SlugSeen[] = [];
+    const platform = stubClient({
+      rows: { "400000000000011": THREE_DAYS },
+      sources: { [SLUG]: source(SYNCED_YESTERDAY) },
+      slugsSeen: calls,
+    });
+
+    const result = await runMetaAdsRound(platform, NOW, { sleep: instantSleep() });
+    if (result.status !== "ran") throw new Error("round did not run");
+
+    const alerts = await alertsOf(account.id);
+    expect(alerts.map((alert) => alert.kind)).toEqual(["source_stale"]);
+    const [alert] = alerts;
+    expect(alert).toMatchObject({
+      kind: "source_stale",
+      severity: "warning",
+      state: "open",
+      clientId: client.id,
+      title: "Dados atrasados — Conta 400000000000011",
+      dataAsOf: null,
+      dedupeKey: `${account.id}:source_stale:2026-12-11`,
+    });
+    // The text says when the last sync was, that the account was left out and that the rest stays as it was.
+    expect(alert!.detail).toContain("a última sincronização foi em 10/12 às 06:04, antes de hoje");
+    expect(alert!.detail).toContain("não foi avaliada na rodada de 11 de dez.");
+    expect(alert!.detail).toContain("os avisos de verba e ritmo ficam como estavam");
+    expect(alert!.detail).toContain("Fonte: Nekt, sincronizado em 10/12 às 06:04.");
+    expect(alert!.metrics.syncedAt).toBe(new Date(SYNCED_YESTERDAY).toISOString());
+
+    // Nothing was collected or evaluated with old data: no call for spend, no stored day, no month alert.
+    expect(calls).toEqual([]);
+    expect(await storedDays(account.id)).toBe(0);
+
+    // The round did not read the account, but the platform answered about it.
+    expect(result.run).toMatchObject({ status: "failed", error: "Nenhuma conta pôde ser lida.", accountsRead: 1, alertsOpened: 1 });
+  });
+
+  it("leaves the spend and pace alerts exactly as they were", async () => {
+    const { client, account } = await newAccount("400000000000012");
+    // Thursday: a good sync, the overspend alert opens.
+    const thursday = new Date("2026-12-10T08:30:00-03:00");
+    await runMetaAdsRound(
+      stubClient({
+        rows: { "400000000000012": [row("2026-12-08", 30000), row("2026-12-09", 30000)] },
+        sources: { [SLUG]: source("2026-12-10T06:05:00-03:00") },
+      }),
+      thursday,
+      { sleep: instantSleep() },
+    );
+    const before = (await alertsOf(account.id)).find((alert) => alert.kind === "overspend_month")!;
+    expect(before.state).toBe("open");
+
+    // Friday: the sync did not run. The month alert is neither resolved nor touched; the source alert is added.
+    await runMetaAdsRound(stubClient({ rows: {}, sources: { [SLUG]: source("2026-12-10T06:05:00-03:00") } }), NOW, {
+      sleep: instantSleep(),
+    });
+    const after = (await alertsOf(account.id)).find((alert) => alert.kind === "overspend_month")!;
+    expect(after).toMatchObject({ id: before.id, state: "open", detail: before.detail, title: before.title });
+    expect(after.metrics).toEqual(before.metrics);
+    expect(after.lastNotifiedAt).toEqual(before.lastNotifiedAt);
+    expect((await liveSourceAlerts(account.id)).map((alert) => alert.kind)).toEqual(["source_stale"]);
+    expect((await listAgentAlerts({ state: "open" })).filter((alert) => alert.clientId === client.id)).toHaveLength(2);
+  });
+
+  it("says so when the source never synced, was canceled, or is still running after the second look", async () => {
+    const cases: [string, ReturnType<typeof source>, string][] = [
+      ["400000000000013", { status: "idle", active: true, lastRun: null }, "ainda não tem nenhuma sincronização registrada"],
+      ["400000000000014", source("2026-12-11T06:03:00-03:00", { runStatus: "canceled" }), "não foi concluída (11/12 às 06:03)"],
+      [
+        "400000000000015",
+        source(null, { runStatus: "running", startedAt: "2026-12-11T06:00:02-03:00" }),
+        "ainda não tinha terminado (começou em 11/12 às 06:00), mesmo depois de uma segunda olhada",
+      ],
+    ];
+    for (const [id, snapshot, text] of cases) {
+      const { account } = await newAccount(id, { nektSourceSlug: `fonte-${id}` });
+      await runMetaAdsRound(stubClient({ rows: {}, sources: { [`fonte-${id}`]: snapshot } }), NOW, { sleep: instantSleep() });
+      const [alert] = await liveSourceAlerts(account.id);
+      expect(alert, id).toMatchObject({ kind: "source_stale", severity: "warning" });
+      expect(alert!.detail, id).toContain(text);
+    }
+  });
+
+  it("stays silent on a second round of the same day, whoever starts it", async () => {
+    const { account } = await newAccount("400000000000016");
+    const platform = () => stubClient({ rows: {}, sources: { [SLUG]: source(SYNCED_YESTERDAY) } });
+    const first = await runMetaAdsRound(platform(), NOW, { sleep: instantSleep() });
+    const second = await runMetaAdsRound(platform(), new Date("2026-12-11T12:00:00-03:00"), { trigger: "manual", sleep: instantSleep() });
+    if (first.status !== "ran" || second.status !== "ran") throw new Error("round did not run");
+    expect(first.run.alertsOpened).toBe(1);
+    expect(second.run.alertsOpened).toBe(0);
+    const alerts = await alertsOf(account.id);
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]!.state).toBe("open");
+  });
+
+  it("keeps one live source alert per account across the days of an outage", async () => {
+    const { account } = await newAccount("400000000000017");
+    const stale = () => stubClient({ rows: {}, sources: { [SLUG]: source("2026-12-09T06:00:00-03:00") } });
+    await runMetaAdsRound(stale(), new Date("2026-12-10T08:30:00-03:00"), { sleep: instantSleep() });
+    await runMetaAdsRound(stale(), NOW, { sleep: instantSleep() });
+    const alerts = await alertsOf(account.id);
+    expect(alerts.map((alert) => [alert.dedupeKey.slice(-10), alert.state]).sort()).toEqual([
+      ["2026-12-10", "resolved"],
+      ["2026-12-11", "open"],
+    ]);
+    expect(await liveSourceAlerts(account.id)).toHaveLength(1);
+  });
+
+  it("is resolved by itself, and the account is evaluated again, once the source is back on time", async () => {
+    const { client, account } = await newAccount("400000000000018");
+    await runMetaAdsRound(stubClient({ rows: { "400000000000018": THREE_DAYS }, sources: { [SLUG]: source(SYNCED_YESTERDAY) } }), NOW, {
+      sleep: instantSleep(),
+    });
+    expect((await liveSourceAlerts(account.id)).map((alert) => alert.kind)).toEqual(["source_stale"]);
+
+    const later = new Date("2026-12-11T11:00:00-03:00");
+    const result = await runMetaAdsRound(
+      stubClient({ rows: { "400000000000018": THREE_DAYS }, sources: { [SLUG]: source("2026-12-11T09:30:00-03:00") } }),
+      later,
+      { trigger: "manual", sleep: instantSleep() },
+    );
+    if (result.status !== "ran") throw new Error("round did not run");
+    expect(result.run).toMatchObject({ status: "ok", accountsRead: 1, alertsOpened: 1 });
+    expect(await liveSourceAlerts(account.id)).toEqual([]);
+    const history = (await alertsOf(account.id)).find((alert) => alert.kind === "source_stale");
+    expect(history?.state).toBe("resolved");
+    expect((await listAgentAlerts({ state: "open" })).filter((alert) => alert.clientId === client.id).map((alert) => alert.kind)).toEqual([
+      "overspend_month",
+    ]);
+  });
+});
+
+describe("a source that failed or is off (source_failed)", () => {
+  it("opens a critical alert when the last run failed, and does not evaluate the account", async () => {
+    const { client, account } = await newAccount("400000000000021");
+    const calls: SlugSeen[] = [];
+    const result = await runMetaAdsRound(
+      stubClient({
+        rows: { "400000000000021": THREE_DAYS },
+        sources: { [SLUG]: source("2026-12-11T06:03:10-03:00", { runStatus: "failed" }) },
+        slugsSeen: calls,
+      }),
+      NOW,
+      { sleep: instantSleep() },
+    );
+    if (result.status !== "ran") throw new Error("round did not run");
+    const [alert] = await alertsOf(account.id);
+    expect(alert).toMatchObject({
+      kind: "source_failed",
+      severity: "critical",
+      state: "open",
+      clientId: client.id,
+      title: "Fonte com falha — Conta 400000000000021",
+      dataAsOf: null,
+      dedupeKey: `${account.id}:source_failed:2026-12-11`,
+    });
+    expect(alert!.detail).toContain("A última execução da fonte da conta Conta 400000000000021 na Nekt falhou (11/12 às 06:03)");
+    expect(alert!.detail).toContain("não foi avaliada na rodada de 11 de dez.");
+    expect(alert!.detail).toContain("Fonte: Nekt, última execução em 11/12 às 06:03.");
+    expect(calls).toEqual([]);
+    expect(await storedDays(account.id)).toBe(0);
+    expect(result.run.status).toBe("failed");
+  });
+
+  it("opens it when the source is inactive or switched off, however recent its last good run", async () => {
+    for (const [id, snapshot] of [
+      ["400000000000022", source(SYNCED_TODAY, { status: "inactive" })],
+      ["400000000000023", source(SYNCED_TODAY, { active: false })],
+    ] as const) {
+      const { account } = await newAccount(id, { nektSourceSlug: `fonte-${id}` });
+      await runMetaAdsRound(stubClient({ rows: {}, sources: { [`fonte-${id}`]: snapshot } }), NOW, { sleep: instantSleep() });
+      const [alert] = await liveSourceAlerts(account.id);
+      expect(alert, id).toMatchObject({ kind: "source_failed", severity: "critical" });
+      expect(alert!.detail).toContain("na Nekt está desativada");
+    }
+  });
+
+  it("replaces a late-data alert when the source turns into a failed one, and back", async () => {
+    const { account } = await newAccount("400000000000024");
+    const run = (snapshot: ReturnType<typeof source>, at: string) =>
+      runMetaAdsRound(stubClient({ rows: {}, sources: { [SLUG]: snapshot } }), new Date(at), { sleep: instantSleep() });
+    await run(source("2026-12-09T06:00:00-03:00"), "2026-12-10T08:30:00-03:00");
+    expect((await liveSourceAlerts(account.id)).map((alert) => alert.kind)).toEqual(["source_stale"]);
+    await run(source("2026-12-11T06:03:00-03:00", { runStatus: "failed" }), "2026-12-11T08:30:00-03:00");
+    expect((await liveSourceAlerts(account.id)).map((alert) => alert.kind)).toEqual(["source_failed"]);
+    await run(source("2026-12-14T06:03:00-03:00"), "2026-12-14T08:30:00-03:00");
+    expect(await liveSourceAlerts(account.id)).toEqual([]);
+  });
+
+  it("acknowledging it does not stop tomorrow's alert, and the acknowledged one is retired", async () => {
+    const { account } = await newAccount("400000000000025");
+    const failing = () => stubClient({ rows: {}, sources: { [SLUG]: source("2026-12-09T06:00:00-03:00", { runStatus: "failed" }) } });
+    await runMetaAdsRound(failing(), new Date("2026-12-10T08:30:00-03:00"), { sleep: instantSleep() });
+    const [first] = await alertsOf(account.id);
+    await getDb().db.update(agentAlerts).set({ state: "acknowledged" }).where(eq(agentAlerts.id, first!.id));
+    await runMetaAdsRound(failing(), NOW, { sleep: instantSleep() });
+    const live = await liveSourceAlerts(account.id);
+    expect(live).toHaveLength(1);
+    expect(live[0]).toMatchObject({ state: "open", dedupeKey: `${account.id}:source_failed:2026-12-11` });
+  });
+});
+
+describe("a source still syncing", () => {
+  it("waits once, looks again for a fresh answer and goes on when the sync finished", async () => {
+    const { account } = await newAccount("400000000000031");
+    const looks: { slug: string; refresh: boolean }[] = [];
+    const waits: number[] = [];
+    const platform = stubClient({
+      rows: { "400000000000031": THREE_DAYS },
+      sources: {
+        [SLUG]: (asked) =>
+          asked === 1 ? source(null, { runStatus: "running", startedAt: "2026-12-11T06:00:02-03:00" }) : source("2026-12-11T08:33:00-03:00"),
+      },
+      sourceRequested: looks,
+    });
+    const result = await runMetaAdsRound(platform, NOW, { sleep: instantSleep(waits) });
+    if (result.status !== "ran") throw new Error("round did not run");
+    expect(waits).toEqual([SOURCE_RETRY_DELAY_MS]);
+    expect(SOURCE_RETRY_DELAY_MS).toBe(5 * 60_000);
+    // The second look bypasses what the first one resolved.
+    expect(looks).toEqual([
+      { slug: SLUG, refresh: false },
+      { slug: SLUG, refresh: true },
+    ]);
+    expect(result.run).toMatchObject({ status: "ok", accountsRead: 1, alertsOpened: 1 });
+    expect(await liveSourceAlerts(account.id)).toEqual([]);
+    expect((await alertsOf(account.id)).map((alert) => alert.kind)).toEqual(["overspend_month"]);
+  });
+
+  it("opens source_stale when it is still running after the second look", async () => {
+    const { account } = await newAccount("400000000000032");
+    const waits: number[] = [];
+    const platform = stubClient({
+      rows: { "400000000000032": THREE_DAYS },
+      sources: { [SLUG]: source(null, { runStatus: "queued", startedAt: null }) },
+    });
+    const result = await runMetaAdsRound(platform, NOW, { sleep: instantSleep(waits) });
+    if (result.status !== "ran") throw new Error("round did not run");
+    expect(waits).toEqual([SOURCE_RETRY_DELAY_MS]);
+    const [alert] = await liveSourceAlerts(account.id);
+    expect(alert).toMatchObject({ kind: "source_stale", severity: "warning" });
+    expect(alert!.detail).toContain("ainda não tinha terminado");
+    expect(result.run.status).toBe("failed");
+  });
+
+  it("waits one time for the whole round, not once per account, and does not hold back the others", async () => {
+    const waiting = await newAccount("400000000000033", { nektSourceSlug: "fonte-a" });
+    const second = await newAccount("400000000000034", { nektSourceSlug: "fonte-b" });
+    const ready = await newAccount("400000000000035", { nektSourceSlug: "fonte-c", monthlyBudgetCents: 100 });
+    const order: string[] = [];
+    const platform = stubClient({
+      rows: { "400000000000033": THREE_DAYS, "400000000000034": THREE_DAYS, "400000000000035": THREE_DAYS },
+      sources: {
+        "fonte-a": source(null, { runStatus: "running" }),
+        "fonte-b": (asked) => (asked === 1 ? source(null, { runStatus: "running" }) : source("2026-12-11T08:34:00-03:00")),
+        "fonte-c": source(SYNCED_TODAY),
+      },
+      slugsSeen: [],
+    });
+    const result = await runMetaAdsRound(platform, NOW, {
+      sleep: async (ms) => {
+        // By the time the round waits, the ready account has already been read.
+        const stored = await getDb().db.select().from(adAccountDaily).where(eq(adAccountDaily.adAccountId, ready.account.id));
+        order.push(`wait ${ms} after ${stored.length} stored days of the ready account`);
+      },
+    });
+    if (result.status !== "ran") throw new Error("round did not run");
+    expect(order).toEqual([`wait ${SOURCE_RETRY_DELAY_MS} after 3 stored days of the ready account`]);
+    expect((await liveSourceAlerts(waiting.account.id)).map((alert) => alert.kind)).toEqual(["source_stale"]);
+    expect(await liveSourceAlerts(second.account.id)).toEqual([]);
+    expect(await liveSourceAlerts(ready.account.id)).toEqual([]);
+    expect(await storedDays(second.account.id)).toBeGreaterThan(0);
+    // Two accounts were read, one was left out: a partial collection.
+    expect(result.run).toMatchObject({ status: "failed", error: "Parte das contas não pôde ser lida.", accountsRead: 3 });
+  });
+
+  it("asks for a fresh answer once per source on the second look, however many accounts share it", async () => {
+    await newAccount("400000000000039", { nektSourceSlug: "fonte-a" });
+    await newAccount("400000000000040", { nektSourceSlug: "fonte-a" });
+    await newAccount("400000000000049", { nektSourceSlug: "fonte-a" });
+    const looks: { slug: string; refresh: boolean }[] = [];
+    const platform = stubClient({
+      rows: {},
+      sources: { "fonte-a": (asked) => (asked === 1 ? source(null, { runStatus: "running" }) : source("2026-12-11T08:34:00-03:00")) },
+      sourceRequested: looks,
+    });
+    await runMetaAdsRound(platform, NOW, { sleep: instantSleep() });
+    // First pass: the three accounts share one answer. Second look: the first one refreshes it, the others reuse it.
+    expect(looks.map((look) => look.refresh)).toEqual([false, false, false, true, false, false]);
+    expect(new Set(looks.map((look) => look.slug))).toEqual(new Set(["fonte-a"]));
+  });
+
+  it("does not wait at all when no source is syncing", async () => {
+    await newAccount("400000000000036");
+    const waits: number[] = [];
+    await runMetaAdsRound(stubClient({ rows: {}, sources: { [SLUG]: source(SYNCED_TODAY) } }), NOW, { sleep: instantSleep(waits) });
+    expect(waits).toEqual([]);
+  });
+
+  it("reads the account again after the wait: an edit or a deactivation in between counts", async () => {
+    const edited = await newAccount("400000000000037", { nektSourceSlug: "fonte-a", monthlyBudgetCents: 100000 });
+    const switchedOff = await newAccount("400000000000038", { nektSourceSlug: "fonte-a" });
+    const platform = stubClient({
+      rows: { "400000000000037": THREE_DAYS, "400000000000038": THREE_DAYS },
+      sources: { "fonte-a": (asked) => (asked === 1 ? source(null, { runStatus: "running" }) : source("2026-12-11T08:34:00-03:00")) },
+    });
+    const result = await runMetaAdsRound(platform, NOW, {
+      sleep: async () => {
+        // During the wait: the budget of one account drops below its spend, the other is deactivated.
+        await setAccountBudgetForMonth(edited.account.id, "2026-12", 100);
+        await updateAdAccount(switchedOff.account.id, { active: false });
+      },
+    });
+    if (result.status !== "ran") throw new Error("round did not run");
+    const editedAlerts = await alertsOf(edited.account.id);
+    expect(editedAlerts.map((alert) => alert.kind)).toEqual(["overspend_month"]);
+    expect(editedAlerts[0]!.metrics.monthlyBudgetCents).toBe(100);
+    expect(await alertsOf(switchedOff.account.id)).toEqual([]);
+    expect(await storedDays(switchedOff.account.id)).toBe(0);
+    expect(result.run).toMatchObject({ status: "ok", accountsRead: 1 });
+  });
+});
+
+describe("an active account without a Nekt source", () => {
+  it("is not collected, and the warning says what is missing", async () => {
+    const { client, account } = await newAccount("400000000000041", { nektSourceSlug: null });
+    const calls: SlugSeen[] = [];
+    const looks: { slug: string; refresh: boolean }[] = [];
+    const result = await runMetaAdsRound(
+      stubClient({ rows: { "400000000000041": THREE_DAYS }, sources: { [SLUG]: source(SYNCED_TODAY) }, slugsSeen: calls, sourceRequested: looks }),
+      NOW,
+      { sleep: instantSleep() },
+    );
+    if (result.status !== "ran") throw new Error("round did not run");
+    expect(calls).toEqual([]);
+    expect(looks).toEqual([]);
+    expect(await storedDays(account.id)).toBe(0);
+
+    const [alert] = await alertsOf(account.id);
+    expect(alert).toMatchObject({
+      kind: "collection_failed",
+      severity: "warning",
+      state: "open",
+      clientId: client.id,
+      title: "Conta sem fonte na Nekt — Conta 400000000000041",
+    });
+    expect(alert!.detail).toContain("está ativa, mas não tem a fonte da Nekt cadastrada");
+    expect(alert!.detail).toContain('Cadastre a "Fonte na Nekt" em Contas de anúncio do cliente');
+    // The round did not read the account, and says so like it does for any other account it could not read.
+    expect(result.run).toMatchObject({ status: "failed", error: "Nenhuma conta pôde ser lida.", accountsRead: 0 });
+  });
+
+  it("is collected, and the warning resolved, once the source is registered", async () => {
+    const { account } = await newAccount("400000000000042", { nektSourceSlug: null });
+    const platform = () => stubClient({ rows: { "400000000000042": THREE_DAYS }, sources: { [SLUG]: source(SYNCED_TODAY) } });
+    await runMetaAdsRound(platform(), NOW, { sleep: instantSleep() });
+    expect((await alertsOf(account.id)).map((alert) => [alert.kind, alert.state])).toEqual([["collection_failed", "open"]]);
+
+    await updateAdAccount(account.id, { nektSourceSlug: SLUG });
+    const result = await runMetaAdsRound(platform(), new Date("2026-12-11T10:00:00-03:00"), { trigger: "manual", sleep: instantSleep() });
+    if (result.status !== "ran") throw new Error("round did not run");
+    expect(result.run.status).toBe("ok");
+    const byKind = Object.fromEntries((await alertsOf(account.id)).map((alert) => [alert.kind, alert.state]));
+    expect(byKind).toEqual({ collection_failed: "resolved", overspend_month: "open" });
+  });
+
+  it("is not warned about when it is deactivated: it is not watched", async () => {
+    const { account } = await newAccount("400000000000043", { nektSourceSlug: null });
+    await updateAdAccount(account.id, { active: false });
+    const result = await runMetaAdsRound(stubClient({ rows: {} }), NOW, { sleep: instantSleep() });
+    if (result.status !== "ran") throw new Error("round did not run");
+    expect(await alertsOf(account.id)).toEqual([]);
+  });
+});
+
+describe("a source that cannot be read", () => {
+  it("raises a collection failure with a short text and keeps what was known", async () => {
+    const { account } = await newAccount("400000000000051");
+    const platform = stubClient({ rows: {}, sources: { [SLUG]: () => new AdsApiError("Fonte da Nekt não encontrada.") } });
+    const result = await runMetaAdsRound(platform, NOW, { sleep: instantSleep() });
+    if (result.status !== "ran") throw new Error("round did not run");
+    const [alert] = await alertsOf(account.id);
+    expect(alert).toMatchObject({ kind: "collection_failed", title: "Falha na coleta — Conta 400000000000051" });
+    expect(alert!.detail).toContain("pela Nekt");
+    expect(alert!.detail).toContain("(Fonte da Nekt não encontrada.)");
+    expect(result.run.status).toBe("failed");
+  });
+});
+
+describe("the round through the real NektAdsClient (fetch simulated)", () => {
+  it("reads two accounts that share a source and one table, without mixing their rows", async () => {
+    const first = await newAccount(ACCOUNT, { monthlyBudgetCents: 50000 });
+    const second = await newAccount(OTHER_ACCOUNT, { monthlyBudgetCents: 1_000_000 });
+    // The table is shared: the answer for either account also carries the other one's rows.
+    const table = [
+      `${ACCOUNT},2026-12-08,200.00,100,10,3`,
+      `${ACCOUNT},2026-12-09,200.00,100,10,`,
+      `${ACCOUNT},2026-12-10,200.00,100,10,0`,
+      `${OTHER_ACCOUNT},2026-12-09,5.00,10,1,`,
+    ];
+    const fake = fakeNekt({
+      source: sourceBody(),
+      currencyFor: () => `account_id,currency\n${ACCOUNT},BRL\n${OTHER_ACCOUNT},BRL\n1000000000009,USD\n`,
+      insightsFor: () => insightsCsv(...table),
+    });
+    const nekt = new NektAdsClient({ apiKey: KEY, fetchImpl: fake.fetchImpl, log: () => undefined });
+    const result = await runMetaAdsRound(nekt, NOW, { sleep: instantSleep() });
+    if (result.status !== "ran") throw new Error("round did not run");
+    expect(result.run).toMatchObject({ status: "ok", accountsRead: 2 });
+
+    const stored = async (accountId: string) =>
+      (await getDb().db.select().from(adAccountDaily).where(eq(adAccountDaily.adAccountId, accountId))).map((day) => [day.day, day.spendCents, day.leads]);
+    // The first account got its three days; the second only its own single day, never the first's.
+    expect(await stored(first.account.id)).toEqual(expect.arrayContaining([["2026-12-08", 20000, 3], ["2026-12-09", 20000, null], ["2026-12-10", 20000, 0]]));
+    expect(await stored(first.account.id)).toHaveLength(3);
+    expect(await stored(second.account.id)).toEqual([["2026-12-09", 500, null]]);
+
+    // The source was read once for the two accounts, and every query carried the filter of its account.
+    expect(fake.calls.filter((call) => call.url.includes("/sources/"))).toHaveLength(1);
+    for (const sql of fake.sqls) expect(sql).toMatch(/WHERE a\.account_id = '(1000000000001|1000000000002)'/);
+    const [alert] = (await alertsOf(first.account.id)).filter((item) => item.kind === "overspend_month");
+    expect(alert!.detail).toContain("Fonte: Nekt, sincronizado em 11/12 às 06:05");
+    // Only the 3 days of the first account count: R$ 600, not R$ 605.
+    expect(alert!.metrics.monthTotalCents).toBe(60000);
+  });
+
+  it("opens source_stale from the Platform API answer and never runs a query for the account", async () => {
+    const { account } = await newAccount(ACCOUNT);
+    const fake = fakeNekt({
+      source: sourceBody({
+        last_run: { status: "success", started_at: "2026-12-10T06:00:00.000000-03:00", ended_at: "2026-12-10T06:04:51.384000-03:00" },
+      }),
+    });
+    const nekt = new NektAdsClient({ apiKey: KEY, fetchImpl: fake.fetchImpl, log: () => undefined });
+    await runMetaAdsRound(nekt, NOW, { sleep: instantSleep() });
+    expect(fake.sqls).toEqual([]);
+    expect(fake.calls.map((call) => call.method)).toEqual(["GET"]);
+    const [alert] = await liveSourceAlerts(account.id);
+    expect(alert!.detail).toContain("a última sincronização foi em 10/12 às 06:04");
+  });
+
+  it("never writes the connector record or the key into an alert, a run or the log", async () => {
+    const { account } = await newAccount(ACCOUNT);
+    const fake = fakeNekt({ source: sourceBody({ last_run: { status: "failed", ended_at: "2026-12-11T06:03:00-03:00" } }) });
+    const lines: string[] = [];
+    const nekt = new NektAdsClient({ apiKey: KEY, fetchImpl: fake.fetchImpl, log: (line) => lines.push(line) });
+    await runMetaAdsRound(nekt, NOW, { sleep: instantSleep() });
+    const everything = JSON.stringify({
+      alerts: await getDb().db.select().from(agentAlerts),
+      runs: await getDb().db.select().from(agentRuns),
+      account: await getDb().db.select().from(adAccounts).where(eq(adAccounts.id, account.id)),
+      lines,
+    });
+    expect(everything).not.toContain("segredo-do-conector");
+    expect(everything).not.toContain(KEY);
+    expect(everything).toContain("source_failed");
+  });
+
+  it("turns a refused key into a short collection failure, once per account", async () => {
+    const { account } = await newAccount(ACCOUNT);
+    const fake = fakeNekt({ source: () => json({ detail: `sem acesso ${KEY}` }, { status: 401 }) });
+    const nekt = new NektAdsClient({ apiKey: KEY, fetchImpl: fake.fetchImpl, log: () => undefined });
+    const result = await runMetaAdsRound(nekt, NOW, { sleep: instantSleep() });
+    if (result.status !== "ran") throw new Error("round did not run");
+    const [alert] = await alertsOf(account.id);
+    expect(alert!.kind).toBe("collection_failed");
+    expect(alert!.detail).toContain("(Chave da Nekt inválida ou sem acesso.)");
+    expect(alert!.detail).not.toContain(KEY);
+    expect(result.run.error).toBe("Nenhuma conta pôde ser lida.");
+  });
+
+  it("stops the later accounts when one query went past the scan ceiling", async () => {
+    const first = await newAccount(ACCOUNT);
+    const second = await newAccount(OTHER_ACCOUNT);
+    const fake = fakeNekt({
+      source: sourceBody(),
+      scanned: 60 * 1024 * 1024,
+      currencyFor: () => `account_id,currency\n${ACCOUNT},BRL\n${OTHER_ACCOUNT},BRL\n`,
+    });
+    const nekt = new NektAdsClient({ apiKey: KEY, fetchImpl: fake.fetchImpl, log: () => undefined });
+    const result = await runMetaAdsRound(nekt, NOW, { sleep: instantSleep() });
+    if (result.status !== "ran") throw new Error("round did not run");
+    // One query ran (the first currency read) and went past the ceiling; nothing else ran.
+    expect(fake.sqls).toHaveLength(1);
+    for (const { account } of [first, second]) {
+      const [alert] = await alertsOf(account.id);
+      expect(alert).toMatchObject({ kind: "collection_failed" });
+      expect(alert!.detail).toContain("limite de 50 MB");
+    }
+    expect(result.run).toMatchObject({ status: "failed", error: "Nenhuma conta pôde ser lida." });
+  });
+});
+
+describe("source alerts in the alert list", () => {
+  it("come with their client and account names like any other alert", async () => {
+    const { client } = await newAccount("400000000000061");
+    await runMetaAdsRound(stubClient({ rows: {}, sources: { [SLUG]: source(SYNCED_YESTERDAY) } }), NOW, { sleep: instantSleep() });
+    const [alert] = (await listAgentAlerts({ state: ["open"] })).filter((item) => item.clientId === client.id);
+    expect(alert).toMatchObject({ kind: "source_stale", accountName: "Conta 400000000000061" });
+    expect(alert!.clientName).toContain(fx.run);
+  });
+});

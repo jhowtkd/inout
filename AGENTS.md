@@ -2,7 +2,7 @@
 
 Gerenciador de tarefas para times de agência em que cada pessoa tem um agente que cruza as tarefas com o que está no ar e avisa antes da falha. Vai substituir o ClickUp do time e roda em uma VPS com Docker Compose. O repositório é público: nada de dado de cliente nem de segredo aqui.
 
-Hoje o repositório tem a fundação (web em Next.js com App Router, worker em Node para a fila dos agentes, Postgres e o módulo de banco compartilhado em `src/db`, com Drizzle), o gerenciador de clientes e tarefas na rota `/` e o login com Google (OpenID Connect do Workspace da agência, sem senha local). Ainda não há integração com Meta Ads (PR 4): o painel do agente é só a moldura.
+Hoje o repositório tem a fundação (web em Next.js com App Router, worker em Node para a fila dos agentes, Postgres e o módulo de banco compartilhado em `src/db`, com Drizzle), o gerenciador de clientes e tarefas na rota `/`, o login com Google (OpenID Connect do Workspace da agência, sem senha local) e o agente de Meta Ads, que roda no worker e lê as contas pela Nekt (veja "Agente de Meta Ads").
 
 ## Pré-requisitos
 
@@ -72,6 +72,64 @@ Na imagem de produção (sem tsx nem fonte), o CLI vai empacotado junto com a mi
 docker compose run --rm migrate node dist/auth/revoke-cli.js <google_sub_ou_email>
 ```
 
+## Agente de Meta Ads
+
+O agente roda no worker em dias úteis às 8h30 (São Paulo), confere as contas de anúncio contra a verba planejada e abre avisos no painel do agente (Companion e "Alertas do Agente"). **Toda leitura passa pela Nekt**, a plataforma de dados da agência, que sincroniza as contas do Meta todo dia de madrugada num lakehouse. Não existe chamada direta ao Meta: não há token do Meta em lugar nenhum.
+
+### Configurar a chave da Nekt
+
+Preencha no `.env` (o Compose entrega só ao serviço `worker`; a web nunca lê):
+
+- `NEKT_API_KEY`: a chave de API da Nekt. **Use a chave de uma conta de serviço só com leitura**, nunca a de uma pessoa, para o pior caso de um vazamento ser só leitura. Sem ela, a rodada não chama a API, registra a falha de configuração e abre **um** aviso `collection_failed` global ("Coleta do Meta Ads sem chave da Nekt"). A chave vai só no cabeçalho `x-api-key` das chamadas à Nekt; nunca aparece em log, erro, banco nem resposta.
+- `NEKT_MAX_SCAN_BYTES` (opcional): teto de leitura de uma consulta, em bytes; vazio vale 50 MB. A Nekt só informa o volume depois de rodar a consulta, então o teto serve para falhar a conta da rodada com uma mensagem clara e suspender as consultas seguintes daquela rodada. O teto vale assim que o volume é lido, antes de olhar o estado: uma consulta que terminou `FAILED` (ou cancelada) depois de ler acima dele também suspende as seguintes. Cada consulta registra no log `data_scanned_in_bytes`, só como número.
+
+`pnpm agent:run meta_ads` roda uma rodada manual pelo mesmo caminho (mesma configuração, mesma regra sem a chave). Rodada manual não segura o horário agendado nem resolve os avisos dele.
+
+### Cadastrar a fonte de cada conta
+
+Cada conta de anúncio guarda a **Fonte na Nekt** (`ad_accounts.nekt_source_slug`, só letras, números, hífen e sublinhado): a fonte do Meta Ads de onde a conta é lida. O ID da conta segue sendo só os dígitos. Várias contas, de clientes diferentes, podem dividir a mesma fonte (a fonte traz tudo que o login do Meta enxerga; o agente sempre filtra pelo ID da conta). Conta ativa sem fonte não é coletada e abre um `collection_failed` que diz o que falta ("Conta sem fonte na Nekt"). Esse aviso fecha assim que a conta tem uma fonte cadastrada: a rodada o encerra antes de consultar a Nekt, qualquer que seja a resposta dela. Se a fonte nova falhar, o que fica aberto é a falha verdadeira (`collection_failed` da coleta, `source_failed` ou `source_stale`); só o aviso de "sem fonte" fecha, e os outros avisos da conta ficam como estavam.
+
+Trocar a fonte de uma conta (cadastrar a primeira, trocar por outra ou limpar) faz o Hub esquecer as marcas de dias coletados da janela que a próxima coleta vai julgar: o mês avaliado e, nos primeiros dias do mês, também o anterior. O gasto já salvo não é apagado; a próxima coleta relê toda essa janela na fonte nova e substitui o intervalo antes de avaliar, então o total do mês nunca mistura as duas fontes. Uma conta que fica sem nenhum dia marcado (a troca esquece a janela inteira quando a conta só foi coletada dentro dela, por exemplo a partir do mês anterior) é lida a partir do começo dessa mesma janela (`collectionWindowStart`, em `src/agent/calendar.ts`) e não só dos últimos 3 dias; vale também para a primeira coleta de uma conta nova. Nos primeiros dias do mês isso inclui o mês anterior inteiro, e o fechamento dele nunca soma gasto que a fonte antiga deixou salvo. Se a fonte nova não puder ser lida, a conta não é avaliada e os avisos ficam como estavam. Reenviar a mesma fonte não conta como troca.
+
+A rodada também confere o cadastro antes de gravar: o que a Nekt devolveu só entra se a conta ainda tem o mesmo ID e a mesma fonte com que foi consultada. A conferência e a gravação dos dias e das marcas são uma única transação que começa travando a linha da conta (`SELECT … FOR UPDATE`, `storeCollectedRange` em `src/data/adAccounts.ts`), então uma edição concorrente ou vem antes da conferência (e a resposta, que veio do cadastro antigo, é descartada sem gravar nada) ou espera a gravação terminar. A conta descartada falha nessa rodada com um `collection_failed` que diz o motivo e é lida de novo, pelo cadastro novo, na próxima.
+
+### O que o agente lê
+
+Só duas coisas, e nada além disso (a lista fechada está em `src/ads/nekt.ts` e é testada):
+
+- **Platform API:** `GET /api/v1/sources/{slug}/` (prefixo das tabelas, dataset, status e última execução). O campo `connector_config`, que pode ter credenciais, nunca é lido nem guardado.
+- **Data API:** `POST /api/v1/sql-query/` com SQL só de leitura (um `SELECT`, sem `;`, valores validados antes de entrar no texto), sobre `{prefixo}adsinsights` (gasto, impressões, cliques e leads por dia) e `{prefixo}adaccounts` (moeda), sempre filtrado pelo `account_id` da conta, e o `GET` dos links de resultado em `storage.googleapis.com`.
+
+O dia de hoje chega parcial e nunca entra na avaliação: os dados valem "até ontem".
+
+Um resultado só é aceito se **cada parte** dele (cada link de `presigned_urls`) tem cabeçalho e o cabeçalho traz todas as colunas que a consulta pede (`account_id`, `day`, `spend`, `impressions`, `clicks` e `leads` no gasto; `account_id` e `currency` na moeda). Faltando uma, a coleta da conta falha com `Resposta da Nekt inválida (coluna … ausente)`, nada é gravado e os dias já salvos ficam como estavam: uma coluna renomeada nunca vale como "conta sem gasto". Parte sem nenhum cabeçalho (zero bytes, só linhas em branco, gzip vazio) também é falha (`arquivo sem cabeçalho`), **mesmo ao lado de partes que têm cabeçalho**: a consulta sempre nomeia as colunas, e uma parte vazia junto de uma parte só com o cabeçalho faria o resultado valer como "sem linhas" e apagaria o gasto salvo do intervalo. Os cabeçalhos das partes têm de ser iguais, nome por nome e na mesma posição (senão, `Resposta da Nekt inválida (CSV)`), e todo nome de coluna, até o das colunas extras, é um identificador simples (`^[a-z_][a-z0-9_]*$`: sem quebra de linha, espaço, maiúscula nem hífen; senão, `Resposta da Nekt inválida (nome de coluna)`). O nome vale exatamente como veio, sem aparar. "Sem linhas" é um resultado sem arquivos (`presigned_urls: []`) ou só com o cabeçalho, que é o que a Nekt devolve para um intervalo sem gasto.
+
+### Frescor dos dados
+
+Antes de avaliar uma conta, o agente lê o estado da fonte (`decideFreshness`, em `src/agent/freshness.ts`):
+
+| Última execução da fonte | O que o agente faz |
+| --- | --- |
+| Sucesso (ou sucesso parcial, com observação no aviso) que terminou hoje em America/Sao_Paulo | Coleta e avalia. Os avisos trazem "Fonte: Nekt, sincronizado em 11/12 às 06:05" |
+| Sucesso de antes de hoje, nunca rodou, cancelada | Aviso `source_stale` ("Dados atrasados", atenção) com a data e a hora da última sincronização; a conta não é avaliada |
+| Falhou, ou fonte inativa | Aviso `source_failed` ("Fonte com falha", crítico); a conta não é avaliada |
+| Rodando ou na fila | Espera 5 minutos, uma única vez para a rodada inteira, e olha de novo; se ainda não terminou, `source_stale` |
+| Sucesso que terminou num dia depois do dia de referência da rodada (a espera passou da meia-noite) | A conta não é lida nesta rodada e abre um `collection_failed` que explica; a próxima rodada, com a data nova, lê. Não é `source_stale`: os dados não estão atrasados |
+
+"Hoje" é sempre o mesmo dia de America/Sao_Paulo da data de referência da rodada, fixada quando ela começa: não vale "esse dia ou um maior".
+
+O que a Nekt responde sobre uma fonte fica guardado até o fim da rodada, **a falha também**: várias contas que dividem uma fonte que deu erro (um 429, por exemplo) fazem uma única chamada, e todas dizem o motivo no próprio aviso. A única releitura é a segunda olhada explícita, e só de uma fonte que estava rodando ou na fila; o que ela encontra, inclusive uma falha, também fica guardado. A próxima rodada começa com um cliente novo e pergunta de novo.
+
+Uma conta deixada de fora não é avaliada com dados velhos e os avisos de verba e ritmo dela ficam como estavam. Os dois avisos seguem o antirruído: uma `dedupe_key` por conta, tipo e dia; um dia novo substitui o aviso do dia anterior; e a fonte em dia resolve o aviso sozinha.
+
+### Saldo pré-pago
+
+O saldo pré-pago não está disponível pela Nekt: na tabela de contas, `balance` é a fatura a pagar, não o saldo. `fetchBalance` devolve sempre `null`, então conta pré-paga abre "Saldo não conferido" (`balance_unknown`). É uma dívida da issue #15; `balance`, `amount_spent` e `spend_cap` nunca são lidos como saldo.
+
+### Testes
+
+Nenhum teste chama a rede: `test/setup-no-network.ts` troca o `fetch` global por um que recusa tudo, e cada teste injeta o `fetch` simulado (`test/nekt-fake.ts`). Não há chave da Nekt nos testes nem no repositório.
+
 ## Papéis de usuário
 
 Toda conta tem um papel (`users.role`): `admin`, `manager` ou `member` (padrão). Por enquanto só o `admin` abre portas: configurar tipos de atividade e gerenciar frentes. A verificação é no servidor, em cada Server Action (`requireAdmin` em `src/app/actions.ts`); a interface só esconde os atalhos.
@@ -126,6 +184,8 @@ A `drizzle/0003_nucleo_fluxo.sql` é a exceção: ela quebra a versão anterior 
 src/app       web (Next.js, App Router): page.tsx lê os dados, actions.ts tem as Server Actions
 src/app/_components/workspace   interface da rota / (só apresentação; chama as actions)
 src/data      camada de dados: clientes, tarefas e subtarefas, com validação estrita e DataError
+src/ads       leitura das plataformas de anúncio: NektAdsClient (Nekt), leitor de CSV e o cliente fictício
+src/agent     regras do agente de Meta Ads: avaliação, frescor da fonte, antirruído e a rodada
 src/worker    worker em Node
 src/db        cliente, esquema, migração e seed do banco, compartilhado pela web e pelo worker
 drizzle/      migrações geradas pelo drizzle-kit

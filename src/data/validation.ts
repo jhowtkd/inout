@@ -44,13 +44,22 @@ export class InputReader {
     return trimmed;
   }
 
-  /** Optional free text: empty or whitespace-only becomes null. */
-  nullableText(key: string, options: { max: number; label: string }): string | null | undefined {
+  /**
+   * Optional free text: empty or whitespace-only becomes null. A pattern, when given, applies to the trimmed
+   * text that is not empty (an empty value clears the field instead of failing).
+   */
+  nullableText(
+    key: string,
+    options: { max: number; label: string; pattern?: RegExp; patternMessage?: string },
+  ): string | null | undefined {
     const value = this.input[key];
     if (value === null) return null;
     if (typeof value !== "string") return this.fail(key, `${options.label}: informe um texto.`);
     const trimmed = value.trim();
     if (trimmed.length > options.max) return this.fail(key, `${options.label}: máximo de ${options.max} caracteres.`);
+    if (trimmed !== "" && options.pattern && !options.pattern.test(trimmed)) {
+      return this.fail(key, options.patternMessage ?? `${options.label}: formato inválido.`);
+    }
     return trimmed === "" ? null : trimmed;
   }
 

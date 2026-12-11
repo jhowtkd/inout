@@ -1,9 +1,10 @@
 import type { AccountBalance, AdsPlatformClient, DailyInsight } from "./client";
 
 /**
- * Deterministic stand-in for the platform clients: the same account and day always yield the same
- * numbers, with no network and no clock. Tests and the development seed use it; production uses
- * MetaAdsClient. Every day carries spend, so collection never drops a fake row as empty.
+ * Deterministic stand-in for the platform client: the same account and day always yield the same
+ * numbers, with no network and no clock. Tests and the development seed use it; production reads through
+ * NektAdsClient. It has no data pipeline, so it never reports a source (its data counts as current). Every
+ * day carries spend, so collection never drops a fake row as empty.
  */
 export class FakeAdsClient implements AdsPlatformClient {
   readonly platform = "meta" as const;

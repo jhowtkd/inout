@@ -256,6 +256,10 @@ export const adAccounts = pgTable(
     // The account id on the platform (Meta act_<id> without the prefix), unique per platform
     externalAccountId: text("external_account_id").notNull(),
     name: text("name").notNull(),
+    // Slug of the Nekt source this account is read from (Nekt syncs the Meta account into a lakehouse;
+    // the agent never calls Meta directly). Null until someone registers it: an active account without
+    // one is not collected and raises a configuration warning. Several accounts may share a source.
+    nektSourceSlug: text("nekt_source_slug"),
     // Monthly planned spend in cents; null means "to be defined" and disables the pace alerts
     monthlyBudgetCents: integer("monthly_budget_cents"),
     // Pace alert fires past both: |actual - expected| above this share of the expected...
@@ -363,6 +367,8 @@ export interface AgentAlertMetrics {
   daysElapsed?: number;
   remainingDays?: number;
   collectedAt?: string;
+  /** ISO instant the Nekt source finished the sync the alert was drafted from (display only). */
+  syncedAt?: string;
   currency?: string;
   [key: string]: unknown;
 }

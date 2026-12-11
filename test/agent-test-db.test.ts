@@ -1,7 +1,13 @@
 import { randomBytes } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Pool } from "pg";
-import { setupAgentTestDb, teardownAgentTestDb } from "./agent-test-db";
+import { createScratchDatabase, setupAgentTestDb, teardownAgentTestDb } from "./agent-test-db";
+
+// Passes through, except where a test makes the next random draw land on a name that is already taken.
+vi.mock("node:crypto", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:crypto")>();
+  return { ...actual, randomBytes: vi.fn(actual.randomBytes) };
+});
 
 function pgBase() {
   return {
@@ -59,4 +65,68 @@ describe("disposable test database", () => {
       await queryOne("postgres", `DROP DATABASE IF EXISTS "${dev63}" WITH (FORCE)`);
     }
   }, 120_000);
+});
+
+describe("scratch database of a migration test", () => {
+  it("is empty, has a random name that never repeats and is not built from the process id", async () => {
+    const first = await createScratchDatabase("migration_nekt");
+    const second = await createScratchDatabase("migration_nekt");
+    try {
+      expect(first.name).toMatch(/^agent_test_migration_nekt_[0-9a-f]{16}$/);
+      expect(second.name).toMatch(/^agent_test_migration_nekt_[0-9a-f]{16}$/);
+      expect(second.name).not.toBe(first.name);
+      expect((await first.pool.query("SELECT current_database() AS db")).rows).toEqual([{ db: first.name }]);
+      // Nothing is applied: the test builds its own schema.
+      const tables = await first.pool.query("SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'public'");
+      expect(tables.rows).toEqual([{ n: 0 }]);
+    } finally {
+      await first.drop();
+      await second.drop();
+    }
+  });
+
+  it("drops the database it created and only that one: a database that already has the name the old test built survives", async () => {
+    // The migration test used to name its database after the process id and to DROP it before creating it.
+    const bystander = `inout_migration_nekt_${process.pid}`;
+    // No DROP to make room: if a database with this name is already there, the create fails and nothing is touched.
+    await queryOne("postgres", `CREATE DATABASE "${bystander}"`);
+    try {
+      await queryOne(bystander, "CREATE TABLE sentinel (id integer PRIMARY KEY, note text)");
+      await queryOne(bystander, "INSERT INTO sentinel VALUES (1, 'sobreviva')");
+      const scratch = await createScratchDatabase("migration_nekt");
+      expect(scratch.name).not.toBe(bystander);
+      // Both exist while the test runs: creating the scratch database dropped nothing.
+      expect(await queryOne(bystander, "SELECT note FROM sentinel WHERE id = 1")).toEqual([{ note: "sobreviva" }]);
+      await scratch.drop();
+
+      expect(await queryOne("postgres", "SELECT datname FROM pg_database WHERE datname = $1", [scratch.name])).toEqual([]);
+      expect(await queryOne(bystander, "SELECT note FROM sentinel WHERE id = 1")).toEqual([{ note: "sobreviva" }]);
+      // Dropping again is a no-op, not a second DROP of whatever may have taken the name since.
+      await expect(scratch.drop()).resolves.toBeUndefined();
+    } finally {
+      await queryOne("postgres", `DROP DATABASE IF EXISTS "${bystander}" WITH (FORCE)`);
+    }
+  }, 60_000);
+
+  it("never drops a database that already has the name it drew: it draws another one", async () => {
+    // Two draws that land on the same name: the second CREATE collides and must not DROP what is there.
+    const fixed = Buffer.from("00112233445566ff", "hex");
+    vi.mocked(randomBytes).mockReturnValueOnce(fixed as never);
+    const owner = await createScratchDatabase("collide");
+    try {
+      expect(owner.name).toBe("agent_test_collide_00112233445566ff");
+      await owner.pool.query("CREATE TABLE sentinel (id integer PRIMARY KEY, note text)");
+      await owner.pool.query("INSERT INTO sentinel VALUES (1, 'sobreviva')");
+
+      vi.mocked(randomBytes).mockReturnValueOnce(fixed as never);
+      const other = await createScratchDatabase("collide");
+      expect(other.name).not.toBe(owner.name);
+      await other.drop();
+
+      expect((await owner.pool.query("SELECT note FROM sentinel WHERE id = 1")).rows).toEqual([{ note: "sobreviva" }]);
+    } finally {
+      await owner.drop();
+    }
+    expect(await queryOne("postgres", "SELECT datname FROM pg_database WHERE datname = 'agent_test_collide_00112233445566ff'")).toEqual([]);
+  }, 60_000);
 });

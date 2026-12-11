@@ -99,6 +99,7 @@ function AdAccountRow({ account, onEdit }: { account: AdAccountWithBudgets; onEd
     currentBudget === null ? "verba a definir" : `verba ${formatCentsBRL(currentBudget)}/mês`,
     nextBudget === null ? null : `${formatCentsBRL(nextBudget)} no próximo mês`,
     account.isPrepaid ? "pré-paga" : null,
+    account.active && !account.nektSourceSlug ? "sem fonte na Nekt" : null,
     account.active ? null : "desativada",
   ].filter(Boolean);
 
@@ -148,6 +149,7 @@ function AdAccountForm({
   const runAction = useActionFeedback();
   const [name, setName] = useState(account?.name ?? "");
   const [externalAccountId, setExternalAccountId] = useState("");
+  const [nektSourceSlug, setNektSourceSlug] = useState(account?.nektSourceSlug ?? "");
   // Frozen when the form opens: a month turn while it stays open never relabels the fields or
   // re-bases the change detection onto the new months.
   const [current] = useState(currentMonthKey);
@@ -173,6 +175,8 @@ function AdAccountForm({
     const monthlyBudgetCents = budgetReais === null ? null : Math.round(budgetReais * 100);
     const nextMonthBudgetCents = nextBudgetReais === null ? null : Math.round(nextBudgetReais * 100);
     const paceMinDiffCents = minDiffReais === null ? null : Math.round(minDiffReais * 100);
+    // Blank clears the source; the server validates the characters and the length.
+    const sourceSlug = nektSourceSlug.trim() === "" ? null : nektSourceSlug.trim();
     let action;
     if (isNew) {
       action = createAdAccountAction({
@@ -180,6 +184,7 @@ function AdAccountForm({
         platform: "meta",
         externalAccountId: externalAccountId.trim(),
         name,
+        nektSourceSlug: sourceSlug,
         monthlyBudgetCents,
         nextMonthBudgetCents,
         budgetMonth: current,
@@ -190,6 +195,7 @@ function AdAccountForm({
     } else {
       const changes: UpdateAdAccountInput = {};
       if (name !== account.name) changes.name = name;
+      if (sourceSlug !== account.nektSourceSlug) changes.nektSourceSlug = sourceSlug;
       if (monthlyBudgetCents !== initialBudgetCents) changes.monthlyBudgetCents = monthlyBudgetCents;
       if (nextMonthBudgetCents !== initialNextBudgetCents) changes.nextMonthBudgetCents = nextMonthBudgetCents;
       if ((paceTolerancePct ?? 10) !== account.paceTolerancePct) changes.paceTolerancePct = paceTolerancePct ?? 10;
@@ -271,6 +277,18 @@ function AdAccountForm({
             />
           </>
         ) : null}
+        <TextInput
+          label="Fonte na Nekt"
+          value={nektSourceSlug}
+          onChange={(value) => {
+            setNektSourceSlug(value);
+            setFieldErrors((errors) => withoutError(errors, "nektSourceSlug"));
+          }}
+          onEnter={save}
+          placeholder="Ex.: facebook-ads-AbC1"
+          description="Código da fonte do Meta Ads na Nekt, de onde o agente lê o gasto. Sem ele, a conta ativa não é lida."
+          status={errorStatus(fieldErrors.nektSourceSlug)}
+        />
         <NumberInput
           label="Verba deste mês"
           description={`Planejado para ${formatMonthKey(current)}, em reais. Em branco, fica a definir (sem avisos de ritmo).`}

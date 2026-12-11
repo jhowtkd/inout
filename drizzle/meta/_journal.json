@@ -36,6 +36,13 @@
       "when": 1796948863453,
       "tag": "0004_agente_meta_ads",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796993842342,
+      "tag": "0005_leitor_nekt",
+      "breakpoints": true
     }
   ]
 }

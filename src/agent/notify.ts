@@ -5,6 +5,7 @@ import { pgErrorCode } from "@/data/errors";
 import type { AgentAlert, AgentAlertKind, AgentName } from "@/data/types";
 import { businessDaysAfter, toAgentDayKey } from "./calendar";
 import type { AlertDraft } from "./evaluate";
+import { missingSourceDedupeKey } from "./source-alerts";
 
 /** The shared database or a transaction of it: drafts apply inside the caller's unit of work. */
 export type DbExecutor = Database | DbTransaction;
@@ -156,6 +157,23 @@ export async function resolveAccountCollectionFailures(adAccountId: string): Pro
   );
 }
 
+/**
+ * Resolves the configuration warning "account without a Nekt source" of one account, and only that one: it is
+ * called once a source is registered, before the Nekt is asked about it, so the warning never outlives the
+ * registration however the new source turns out. The other collection failures of the account (and every other
+ * kind) stay open until their own conditions clear.
+ */
+export async function resolveAccountMissingSource(adAccountId: string): Promise<ResolveOutcome> {
+  return resolveMatching(
+    and(
+      eq(agentAlerts.adAccountId, adAccountId),
+      eq(agentAlerts.kind, "collection_failed"),
+      eq(agentAlerts.dedupeKey, missingSourceDedupeKey(adAccountId)),
+      inArray(agentAlerts.state, ["open", "acknowledged"]),
+    ),
+  );
+}
+
 /** Resolves the open and acknowledged unknown-balance warnings of one account after a good balance read. */
 export async function resolveAccountBalanceUnknown(adAccountId: string): Promise<ResolveOutcome> {
   return resolveMatching(
@@ -163,6 +181,26 @@ export async function resolveAccountBalanceUnknown(adAccountId: string): Promise
       eq(agentAlerts.adAccountId, adAccountId),
       eq(agentAlerts.kind, "balance_unknown"),
       inArray(agentAlerts.state, ["open", "acknowledged"]),
+    ),
+  );
+}
+
+/**
+ * Resolves the open and acknowledged source alerts (late data, failed source) of one account. Called with no
+ * exception once the source is on time again; called with the dedupe key of the alert just raised, it retires
+ * the ones of earlier days and of the other kind, so an account keeps one live source alert at a time instead
+ * of one per day of an outage.
+ */
+export async function resolveAccountSourceAlerts(
+  adAccountId: string,
+  options: { exceptDedupeKey?: string } = {},
+): Promise<ResolveOutcome> {
+  return resolveMatching(
+    and(
+      eq(agentAlerts.adAccountId, adAccountId),
+      inArray(agentAlerts.kind, ["source_stale", "source_failed"]),
+      inArray(agentAlerts.state, ["open", "acknowledged"]),
+      options.exceptDedupeKey === undefined ? undefined : ne(agentAlerts.dedupeKey, options.exceptDedupeKey),
     ),
   );
 }

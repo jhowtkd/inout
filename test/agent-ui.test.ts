@@ -91,6 +91,26 @@ function alert(overrides: Partial<AgentAlertListItem> = {}): AgentAlertListItem 
   };
 }
 
+function adAccount(overrides: Partial<AdAccountWithBudgets> = {}): AdAccountWithBudgets {
+  return {
+    id: "conta-1",
+    clientId: "cliente-1",
+    platform: "meta",
+    externalAccountId: "123456789012345",
+    name: "Conta principal",
+    nektSourceSlug: "facebook-ads-AbC1",
+    monthlyBudgetCents: null,
+    paceTolerancePct: 10,
+    paceMinDiffCents: 20000,
+    isPrepaid: false,
+    active: true,
+    createdAt: new Date("2026-12-01T12:00:00.000Z"),
+    updatedAt: new Date("2026-12-01T12:00:00.000Z"),
+    budgets: [],
+    ...overrides,
+  };
+}
+
 function run(overrides: Partial<AgentRun> = {}): AgentRun {
   const startedAt = new Date(Date.now() - 10 * 60 * 1000);
   return {
@@ -156,6 +176,19 @@ afterEach(async () => {
   host = null;
 });
 
+/** Types into the field with this label (React listens to the native value setter and the input event). */
+async function typeInto(label: string, value: string) {
+  const field = [...host!.querySelectorAll("input")].find(
+    (input) => input.labels?.[0]?.textContent?.startsWith(label) || input.getAttribute("aria-label") === label,
+  );
+  expect(field, `campo "${label}"`).toBeDefined();
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set;
+  await act(async () => {
+    setter?.call(field, value);
+    field!.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+}
+
 function click(label: string) {
   const button = [...host!.querySelectorAll("button")].find((element) => element.textContent === label);
   expect(button, `botão "${label}"`).toBeDefined();
@@ -216,7 +249,7 @@ describe("CompanionPanel", () => {
         createElement(CompanionPanel, {
           summary: SUMMARY,
           alerts: [alert({ kind: "collection_failed", severity: "warning", title: "Falha na coleta — Aurora" })],
-          lastRun: run({ status: "failed", error: "Token do Meta Ads não configurado." }),
+          lastRun: run({ status: "failed", error: "Chave da Nekt não configurada." }),
           today: "2026-12-10",
           onOpenClient: () => undefined,
         }),
@@ -253,6 +286,62 @@ describe("AgentAlertsView", () => {
     expect(text).toContain("Criar tarefa corretiva");
     expect(text).toContain("Marcar como visto");
     expect(text).toContain("Abrir conta");
+  });
+
+  it("shows the hour of the Nekt sync in the source and data of an alert, and the new alert kinds by their titles", async () => {
+    const synced = alert({
+      id: "alerta-nekt",
+      detail: "A conta Aurora gastou R$ 600,00. Fonte: Nekt, sincronizado em 11/12 às 06:05; dados do Meta Ads até 9 de dez. (1 dia de atraso).",
+      metrics: { syncedAt: "2026-12-11T09:05:28.000Z" },
+    });
+    const stale = alert({
+      id: "alerta-atrasado",
+      kind: "source_stale",
+      severity: "warning",
+      title: "Dados atrasados — Aurora · Meta Principal",
+      detail: "Os dados da conta Aurora na Nekt estão atrasados: a última sincronização foi em 10/12 às 06:04, antes de hoje.",
+      dataAsOf: null,
+      metrics: { syncedAt: "2026-12-10T09:04:51.000Z" },
+    });
+    const failed = alert({
+      id: "alerta-falha",
+      kind: "source_failed",
+      severity: "critical",
+      title: "Fonte com falha — Aurora · Meta Principal",
+      detail: "A última execução da fonte da conta Aurora na Nekt falhou.",
+      dataAsOf: null,
+    });
+    await act(async () => {
+      root!.render(createElement(AgentAlertsView, { ...props, alerts: [synced, stale, failed] }));
+    });
+    const text = host!.textContent ?? "";
+    expect(text).toContain("Nekt, sincronizado em 11/12 às 06:05 · dados até 9 de dez.");
+    expect(text).toContain("Nekt, sincronizado em 10/12 às 06:04");
+    expect(text).toContain("Nekt · sem dados");
+    expect(text).toContain("Dados atrasados — Aurora · Meta Principal");
+    expect(text).toContain("Fonte com falha — Aurora · Meta Principal");
+    // The severity labels of the two kinds: attention for late data, critical for a failed source.
+    const dots = [...host!.querySelectorAll("[aria-label]")].map((element) => element.getAttribute("aria-label"));
+    expect(dots).toEqual(expect.arrayContaining(["Crítico", "Atenção"]));
+  });
+
+  it("shows the Nekt alerts in the Companion panel with the sync hour inside the text", async () => {
+    const stale = alert({
+      id: "alerta-atrasado",
+      kind: "source_stale",
+      severity: "warning",
+      title: "Dados atrasados — Aurora · Meta Principal",
+      detail: "Os dados da conta Aurora na Nekt estão atrasados: a última sincronização foi em 10/12 às 06:04, antes de hoje.",
+      dataAsOf: null,
+    });
+    await act(async () => {
+      root!.render(
+        createElement(CompanionPanel, { summary: SUMMARY, alerts: [stale], lastRun: run(), today: "2026-12-11", onOpenClient: () => undefined }),
+      );
+    });
+    const text = host!.textContent ?? "";
+    expect(text).toContain("Dados atrasados — Aurora · Meta Principal");
+    expect(text).toContain("a última sincronização foi em 10/12 às 06:04");
   });
 
   it("loads other states on demand instead of carrying the whole history", async () => {
@@ -455,6 +544,101 @@ describe("AdAccountsDialog signup", () => {
     expect(vi.mocked(createAdAccountAction)).toHaveBeenCalledWith(expect.objectContaining({ platform: "meta" }));
   });
 
+  it("asks for the Nekt source with a short help text and sends it, trimmed, on create", async () => {
+    await act(async () => {
+      root!.render(createElement(AdAccountsDialog, { client: client(), accounts: [], onClose: () => undefined }));
+    });
+    await act(async () => {
+      click("Nova conta");
+    });
+    const text = host!.textContent ?? "";
+    expect(text).toContain("Fonte na Nekt");
+    expect(text).toContain("Sem ele, a conta ativa não é lida.");
+    await typeInto("Fonte na Nekt", "  facebook-ads-AbC1  ");
+    await act(async () => {
+      click("Cadastrar conta");
+    });
+    expect(vi.mocked(createAdAccountAction)).toHaveBeenCalledWith(
+      expect.objectContaining({ platform: "meta", nektSourceSlug: "facebook-ads-AbC1" }),
+    );
+  });
+
+  it("sends no source (null) when the field stays blank", async () => {
+    await act(async () => {
+      root!.render(createElement(AdAccountsDialog, { client: client(), accounts: [], onClose: () => undefined }));
+    });
+    await act(async () => {
+      click("Nova conta");
+    });
+    await act(async () => {
+      click("Cadastrar conta");
+    });
+    expect(vi.mocked(createAdAccountAction)).toHaveBeenCalledWith(expect.objectContaining({ nektSourceSlug: null }));
+  });
+
+  it("shows the server's complaint about the source next to the field", async () => {
+    vi.mocked(createAdAccountAction).mockResolvedValueOnce({
+      ok: false,
+      error: "Fonte na Nekt: use só letras, números, hífen e sublinhado.",
+      fieldErrors: { nektSourceSlug: "Fonte na Nekt: use só letras, números, hífen e sublinhado." },
+    } as never);
+    await act(async () => {
+      root!.render(createElement(AdAccountsDialog, { client: client(), accounts: [], onClose: () => undefined }));
+    });
+    await act(async () => {
+      click("Nova conta");
+    });
+    await typeInto("Fonte na Nekt", "a/b");
+    await act(async () => {
+      click("Cadastrar conta");
+    });
+    expect(host!.textContent).toContain("Fonte na Nekt: use só letras, números, hífen e sublinhado.");
+  });
+
+  it("sends only the source when only the source changed, and null when it is cleared", async () => {
+    const account = adAccount();
+    await act(async () => {
+      root!.render(createElement(AdAccountsDialog, { client: client(), accounts: [account], onClose: () => undefined }));
+    });
+    await act(async () => {
+      click("Editar");
+    });
+    const field = () => [...host!.querySelectorAll("input")].find((input) => input.value === "facebook-ads-AbC1");
+    expect(field(), "campo com a fonte atual").toBeDefined();
+    await typeInto("Fonte na Nekt", "facebook-ads-XyZ9");
+    await act(async () => {
+      click("Salvar alterações");
+    });
+    expect(vi.mocked(updateAdAccountAction)).toHaveBeenLastCalledWith("conta-1", { nektSourceSlug: "facebook-ads-XyZ9" });
+
+    // Back on the list, edit again and clear the field.
+    await act(async () => {
+      click("Editar");
+    });
+    await typeInto("Fonte na Nekt", "");
+    await act(async () => {
+      click("Salvar alterações");
+    });
+    expect(vi.mocked(updateAdAccountAction)).toHaveBeenLastCalledWith("conta-1", { nektSourceSlug: null });
+  });
+
+  it("flags an active account without a source in the list, and only that one", async () => {
+    const accounts = [
+      adAccount({ id: "a", name: "Sem fonte", nektSourceSlug: null }),
+      adAccount({ id: "b", name: "Com fonte", nektSourceSlug: "facebook-ads-AbC1" }),
+      adAccount({ id: "c", name: "Parada", nektSourceSlug: null, active: false }),
+    ];
+    await act(async () => {
+      root!.render(createElement(AdAccountsDialog, { client: client(), accounts, onClose: () => undefined }));
+    });
+    const rows = [...host!.querySelectorAll("li")].map((row) => row.textContent ?? "");
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toContain("sem fonte na Nekt");
+    expect(rows[1]).not.toContain("sem fonte na Nekt");
+    expect(rows[2]).not.toContain("sem fonte na Nekt");
+    expect(rows[2]).toContain("desativada");
+  });
+
   it("edits the current and next month budgets in separate fields", async () => {
     const current = monthKeyOf(toAgentDayKey(new Date()));
     const next = nextMonthKey(current);
@@ -464,6 +648,7 @@ describe("AdAccountsDialog signup", () => {
       platform: "meta",
       externalAccountId: "123456789012345",
       name: "Conta principal",
+      nektSourceSlug: "facebook-ads-AbC1",
       monthlyBudgetCents: 100000,
       paceTolerancePct: 10,
       paceMinDiffCents: 20000,
@@ -502,6 +687,7 @@ describe("AdAccountsDialog signup", () => {
       platform: "meta",
       externalAccountId: "123456789012345",
       name: "Conta principal",
+      nektSourceSlug: "facebook-ads-AbC1",
       monthlyBudgetCents: 100000,
       paceTolerancePct: 10,
       paceMinDiffCents: 20000,
@@ -540,6 +726,7 @@ describe("AdAccountsDialog signup", () => {
         platform: "meta",
         externalAccountId: "123456789012345",
         name: "Conta principal",
+        nektSourceSlug: "facebook-ads-AbC1",
         monthlyBudgetCents: 100000,
         paceTolerancePct: 10,
         paceMinDiffCents: 20000,

@@ -1,7 +1,7 @@
-import { and, asc, between, eq, inArray, isNull, lte, notInArray, sql } from "drizzle-orm";
+import { and, asc, between, eq, gte, inArray, isNull, lte, notInArray, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
-import { monthKeyOf, nextMonthKey, toAgentDayKey } from "@/agent/calendar";
-import { getDb, type DbTransaction } from "@/db/client";
+import { collectionWindowStart, monthKeyOf, nextMonthKey, previousDayKey, toAgentDayKey } from "@/agent/calendar";
+import { getDb, type Database, type DbTransaction } from "@/db/client";
 import { adAccountBalance, adAccountBudgets, adAccountCollectedDays, adAccountDaily, adAccounts, clients } from "@/db/schema";
 import { resolveAccountAlerts } from "./agentAlerts";
 import { assertActiveClient } from "./clients";
@@ -22,6 +22,7 @@ const ACCOUNT_KEYS = [
   "platform",
   "externalAccountId",
   "name",
+  "nektSourceSlug",
   "monthlyBudgetCents",
   "nextMonthBudgetCents",
   "budgetMonth",
@@ -34,6 +35,7 @@ const ACCOUNT_KEYS = [
 // as an unknown field.
 const UPDATE_KEYS = [
   "name",
+  "nektSourceSlug",
   "monthlyBudgetCents",
   "nextMonthBudgetCents",
   "budgetMonth",
@@ -44,6 +46,9 @@ const UPDATE_KEYS = [
 ] as const;
 const NAME_MAX = 120;
 const EXTERNAL_ID_PATTERN = /^\d{1,32}$/;
+/** The slug of a Nekt source goes into a request path, so only these characters are ever accepted. */
+export const NEKT_SOURCE_SLUG_PATTERN = /^[-a-zA-Z0-9_]+$/;
+export const NEKT_SOURCE_SLUG_MAX = 100;
 const MONTH_KEY_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 const CENTS_MAX = 2147483647;
 
@@ -133,6 +138,15 @@ function readAccountFields(reader: InputReader, mode: "create" | "update") {
         })
       : undefined;
   const name = required("name") ? reader.string("name", { max: NAME_MAX, label: "Nome" }) : undefined;
+  // Empty or null clears the source: the account then waits, uncollected, for someone to register it.
+  const nektSourceSlug = reader.has("nektSourceSlug")
+    ? reader.nullableText("nektSourceSlug", {
+        max: NEKT_SOURCE_SLUG_MAX,
+        label: "Fonte na Nekt",
+        pattern: NEKT_SOURCE_SLUG_PATTERN,
+        patternMessage: "Fonte na Nekt: use só letras, números, hífen e sublinhado.",
+      })
+    : undefined;
   const monthlyBudgetCents = reader.has("monthlyBudgetCents")
     ? reader.nullableInt("monthlyBudgetCents", { min: 1, max: CENTS_MAX, label: "Verba do mês" })
     : undefined;
@@ -160,6 +174,7 @@ function readAccountFields(reader: InputReader, mode: "create" | "update") {
     platform,
     externalAccountId,
     name,
+    nektSourceSlug,
     monthlyBudgetCents,
     nextMonthBudgetCents,
     budgetMonth,
@@ -200,6 +215,7 @@ export async function listActiveAdAccounts(platform: AdPlatform): Promise<AdAcco
       platform: adAccounts.platform,
       externalAccountId: adAccounts.externalAccountId,
       name: adAccounts.name,
+      nektSourceSlug: adAccounts.nektSourceSlug,
       monthlyBudgetCents: adAccounts.monthlyBudgetCents,
       paceTolerancePct: adAccounts.paceTolerancePct,
       paceMinDiffCents: adAccounts.paceMinDiffCents,
@@ -307,6 +323,7 @@ export async function createAdAccount(input: unknown): Promise<AdAccountWithBudg
           platform: fields.platform!,
           externalAccountId: fields.externalAccountId!,
           name: fields.name!,
+          nektSourceSlug: fields.nektSourceSlug ?? null,
           monthlyBudgetCents: fields.monthlyBudgetCents ?? null,
           paceTolerancePct: fields.paceTolerancePct ?? 10,
           paceMinDiffCents: fields.paceMinDiffCents ?? 20000,
@@ -335,9 +352,24 @@ export async function createAdAccount(input: unknown): Promise<AdAccountWithBudg
 }
 
 /**
+ * Forgets that the days from `fromDay` on were collected, so the next collection reads them again whole. Only the
+ * marks go: the rows of spend stay until a collection replaces them, so an edit never erases the history.
+ */
+async function forgetCollectedDays(tx: DbTransaction, accountId: string, fromDay: string): Promise<void> {
+  await tx
+    .delete(adAccountCollectedDays)
+    .where(and(eq(adAccountCollectedDays.adAccountId, accountId), gte(adAccountCollectedDays.day, fromDay)));
+}
+
+/**
  * Partial update; the identity (client, platform, platform id) never changes. Deactivate instead
  * of deleting. monthlyBudgetCents edits the current month's budget, nextMonthBudgetCents the
  * next one's — each month keeps its own, so an early next-month edit never rewrites this month.
+ *
+ * A change of the Nekt source (a first one, another one, or none) means the spend already stored for the month
+ * under evaluation came from somewhere else: the collected-day marks of that window are forgotten, in the same
+ * transaction as the change, so the next collection rereads the whole window from the new source and replaces it
+ * before anything is evaluated. Re-sending the same source is not a change.
  */
 export async function updateAdAccount(id: unknown, input: unknown): Promise<AdAccountWithBudgets> {
   const accountId = parseId(id, "Conta de anúncio");
@@ -347,6 +379,7 @@ export async function updateAdAccount(id: unknown, input: unknown): Promise<AdAc
 
   const changes: PgUpdateSetSource<typeof adAccounts> = {};
   if (fields.name !== undefined) changes.name = fields.name;
+  if (fields.nektSourceSlug !== undefined) changes.nektSourceSlug = fields.nektSourceSlug;
   if (fields.monthlyBudgetCents !== undefined) changes.monthlyBudgetCents = fields.monthlyBudgetCents;
   if (fields.paceTolerancePct !== undefined) changes.paceTolerancePct = fields.paceTolerancePct;
   if (fields.paceMinDiffCents !== undefined) changes.paceMinDiffCents = fields.paceMinDiffCents;
@@ -357,6 +390,16 @@ export async function updateAdAccount(id: unknown, input: unknown): Promise<AdAc
 
   const { db } = getDb();
   const account = await db.transaction(async (tx) => {
+    // The row is locked before the change, so the source it had is the one the change is compared with.
+    let previousSource: string | null | undefined;
+    if (fields.nektSourceSlug !== undefined) {
+      const [before] = await tx
+        .select({ nektSourceSlug: adAccounts.nektSourceSlug })
+        .from(adAccounts)
+        .where(eq(adAccounts.id, accountId))
+        .for("update");
+      previousSource = before ? before.nektSourceSlug : undefined;
+    }
     let row: AdAccount | undefined;
     if (Object.keys(changes).length > 0) {
       [row] = await tx.update(adAccounts).set(changes).where(eq(adAccounts.id, accountId)).returning();
@@ -366,6 +409,10 @@ export async function updateAdAccount(id: unknown, input: unknown): Promise<AdAc
     const current = currentMonthKey();
     assertBudgetMonthIsCurrent(fields, current);
     if (!row) throw new DataError("not_found", "Conta de anúncio não encontrada.");
+    if (previousSource !== undefined && previousSource !== row.nektSourceSlug) {
+      const dataAsOf = previousDayKey(toAgentDayKey(new Date()));
+      await forgetCollectedDays(tx, accountId, collectionWindowStart(dataAsOf));
+    }
     if (fields.monthlyBudgetCents !== undefined) await syncBudget(tx, accountId, current, fields.monthlyBudgetCents);
     if (fields.nextMonthBudgetCents !== undefined) {
       await syncBudget(tx, accountId, nextMonthKey(current), fields.nextMonthBudgetCents);
@@ -391,13 +438,9 @@ export interface DayRange {
   to: string;
 }
 
-/**
- * Stores a successful collection by replacing the requested range in one transaction: rows with
- * activity overwrite the same day, while a day the platform omits or reports all-zero leaves no
- * row — a correction to zero reads as "no data" instead of stale spend. Call only after every page
- * arrived; a failed collection stores nothing and deletes nothing.
- */
-export async function storeDailyInsights(
+/** The body of `storeDailyInsights`, on the transaction the caller gives it. */
+async function replaceDailyRange(
+  tx: Pick<Database, "insert" | "delete">,
   accountId: string,
   rows: DailyRowInput[],
   collectedAt: Date,
@@ -405,49 +448,44 @@ export async function storeDailyInsights(
 ): Promise<void> {
   const inRange = rows.filter((row) => row.day >= range.from && row.day <= range.to);
   const active = inRange.filter((row) => row.spendCents > 0 || row.impressions > 0 || row.clicks > 0);
-  const { db } = getDb();
-  await db.transaction(async (tx) => {
-    for (const row of active) {
-      await tx
-        .insert(adAccountDaily)
-        .values({
-          adAccountId: accountId,
-          day: row.day,
+  for (const row of active) {
+    await tx
+      .insert(adAccountDaily)
+      .values({
+        adAccountId: accountId,
+        day: row.day,
+        spendCents: row.spendCents,
+        impressions: row.impressions,
+        clicks: row.clicks,
+        leads: row.leads,
+        collectedAt,
+      })
+      .onConflictDoUpdate({
+        target: [adAccountDaily.adAccountId, adAccountDaily.day],
+        set: {
           spendCents: row.spendCents,
           impressions: row.impressions,
           clicks: row.clicks,
           leads: row.leads,
           collectedAt,
-        })
-        .onConflictDoUpdate({
-          target: [adAccountDaily.adAccountId, adAccountDaily.day],
-          set: {
-            spendCents: row.spendCents,
-            impressions: row.impressions,
-            clicks: row.clicks,
-            leads: row.leads,
-            collectedAt,
-          },
-        });
-    }
-    const activeDays = [...new Set(active.map((row) => row.day))];
-    await tx
-      .delete(adAccountDaily)
-      .where(
-        and(
-          eq(adAccountDaily.adAccountId, accountId),
-          between(adAccountDaily.day, range.from, range.to),
-          ...(activeDays.length > 0 ? [notInArray(adAccountDaily.day, activeDays)] : []),
-        ),
-      );
-  });
+        },
+      });
+  }
+  const activeDays = [...new Set(active.map((row) => row.day))];
+  await tx
+    .delete(adAccountDaily)
+    .where(
+      and(
+        eq(adAccountDaily.adAccountId, accountId),
+        between(adAccountDaily.day, range.from, range.to),
+        ...(activeDays.length > 0 ? [notInArray(adAccountDaily.day, activeDays)] : []),
+      ),
+    );
 }
 
-/**
- * Records a successfully collected range, even when the platform reported no rows for it, so the
- * next round treats those days as covered instead of a gap. Idempotent: re-marking changes nothing.
- */
-export async function markDaysCollected(
+/** The body of `markDaysCollected`, on the executor the caller gives it. */
+async function insertCollectedDays(
+  executor: Pick<Database, "insert">,
   accountId: string,
   from: string,
   to: string,
@@ -460,8 +498,82 @@ export async function markDaysCollected(
     values.push({ adAccountId: accountId, day: cursor.toISOString().slice(0, 10), collectedAt });
   }
   if (values.length === 0) return;
+  await executor.insert(adAccountCollectedDays).values(values).onConflictDoNothing();
+}
+
+/**
+ * Stores a successful collection by replacing the requested range in one transaction: rows with
+ * activity overwrite the same day, while a day the platform omits or reports all-zero leaves no
+ * row — a correction to zero reads as "no data" instead of stale spend. Call only after every page
+ * arrived; a failed collection stores nothing and deletes nothing.
+ */
+export async function storeDailyInsights(
+  accountId: string,
+  rows: DailyRowInput[],
+  collectedAt: Date,
+  range: DayRange,
+): Promise<void> {
   const { db } = getDb();
-  await db.insert(adAccountCollectedDays).values(values).onConflictDoNothing();
+  await db.transaction((tx) => replaceDailyRange(tx, accountId, rows, collectedAt, range));
+}
+
+/**
+ * Records a successfully collected range, even when the platform reported no rows for it, so the
+ * next round treats those days as covered instead of a gap. Idempotent: re-marking changes nothing.
+ */
+export async function markDaysCollected(
+  accountId: string,
+  from: string,
+  to: string,
+  collectedAt: Date,
+): Promise<void> {
+  const { db } = getDb();
+  await insertCollectedDays(db, accountId, from, to, collectedAt);
+}
+
+/** What a collection was read for: the account, and the Nekt source its rows came from. */
+export interface CollectionTarget {
+  accountId: string;
+  /** The platform id the platform was asked about. */
+  externalAccountId: string;
+  /** The source the platform was asked through. */
+  nektSourceSlug: string;
+}
+
+const REGISTRATION_CHANGED =
+  "O cadastro da conta mudou durante a leitura; a resposta foi descartada e a conta será lida de novo na próxima rodada.";
+
+/**
+ * Stores a collection only if the account is still registered the way it was when the platform was asked:
+ * the same platform id and the same Nekt source. The check and the write are one transaction that starts by
+ * locking the account row (`SELECT … FOR UPDATE`), so an edit of the registration either committed before the
+ * check — and the response, which came from the old registration, is discarded with a `conflict` and nothing is
+ * written — or waits until the write is done, and then forgets the marks it just made (see `updateAdAccount`).
+ * The rows and the collected-day marks land together or not at all.
+ */
+export async function storeCollectedRange(
+  target: CollectionTarget,
+  rows: DailyRowInput[],
+  collectedAt: Date,
+  range: DayRange,
+): Promise<void> {
+  const { db } = getDb();
+  await db.transaction(async (tx) => {
+    const [current] = await tx
+      .select({ externalAccountId: adAccounts.externalAccountId, nektSourceSlug: adAccounts.nektSourceSlug })
+      .from(adAccounts)
+      .where(eq(adAccounts.id, target.accountId))
+      .for("update");
+    if (
+      !current ||
+      current.externalAccountId !== target.externalAccountId ||
+      current.nektSourceSlug !== target.nektSourceSlug
+    ) {
+      throw new DataError("conflict", REGISTRATION_CHANGED);
+    }
+    await replaceDailyRange(tx, target.accountId, rows, collectedAt, range);
+    await insertCollectedDays(tx, target.accountId, range.from, range.to, collectedAt);
+  });
 }
 
 /** Latest collected day of an account at or before `through` (YYYY-MM-DD), or null when none. */

@@ -192,6 +192,8 @@ export interface CreateAdAccountInput {
   /** The account id on the platform (digits only). */
   externalAccountId: string;
   name: string;
+  /** Slug of the Nekt source the account is read from; null or omitted leaves the account without one. */
+  nektSourceSlug?: string | null;
   /** Planned spend of the current month in cents; null means "to be defined" (no pace alerts). */
   monthlyBudgetCents?: number | null;
   /** Planned spend of next month in cents, registered ahead of the turn; null clears it. */
@@ -209,6 +211,8 @@ export interface CreateAdAccountInput {
 
 export interface UpdateAdAccountInput {
   name?: string;
+  /** Slug of the Nekt source; null clears it (an active account without a source is not collected). */
+  nektSourceSlug?: string | null;
   monthlyBudgetCents?: number | null;
   nextMonthBudgetCents?: number | null;
   /** Same month reference as on create: a stale form's budget save is refused, writing nothing. */

@@ -1,5 +1,5 @@
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
-import { inArray, like } from "drizzle-orm";
+import { eq, inArray, like } from "drizzle-orm";
 import type { PoolClient } from "pg";
 import { findLiveAlert, monthKeyOf, nextMonthKey, toAgentDayKey } from "@/agent";
 import { applyDraft } from "@/agent/notify";
@@ -13,6 +13,7 @@ import {
   getAdAccount,
   getBalance,
   getLastCollectedDay,
+  listActiveAdAccounts,
   listAdAccounts,
   listAgentAlerts,
   listDailyInsights,
@@ -20,6 +21,7 @@ import {
   monthSpendTotal,
   setAccountBudgetForMonth,
   storeBalance,
+  storeCollectedRange,
   storeDailyInsights,
   updateAdAccount,
   updateClient,
@@ -124,6 +126,105 @@ describe("createAdAccount", () => {
     ).rejects.toThrow("Cliente arquivado não recebe tarefas novas.");
   });
 });
+
+describe("nektSourceSlug", () => {
+  const base = { platform: "meta", externalAccountId: "100000000000041", name: "Conta com fonte" } as const;
+
+  it("starts without a source and stores the slug, trimmed, when given", async () => {
+    const client = await newClient();
+    const bare = await createAdAccount({ ...base, clientId: client.id });
+    expect(bare.nektSourceSlug).toBeNull();
+
+    const withSource = await createAdAccount({
+      ...base,
+      clientId: client.id,
+      externalAccountId: "100000000000042",
+      nektSourceSlug: "  facebook-ads-AbC1  ",
+    });
+    expect(withSource.nektSourceSlug).toBe("facebook-ads-AbC1");
+    expect((await getAdAccount(withSource.id)).nektSourceSlug).toBe("facebook-ads-AbC1");
+    expect((await listActiveAdAccounts("meta")).find((account) => account.id === withSource.id)?.nektSourceSlug).toBe(
+      "facebook-ads-AbC1",
+    );
+  });
+
+  it("accepts letters, digits, hyphen and underscore only", async () => {
+    const client = await newClient();
+    for (const slug of ["facebook-ads-AbC1", "facebook_ads_abc1", "A", "0-9_a-Z"]) {
+      const account = await createAdAccount({
+        ...base,
+        clientId: client.id,
+        externalAccountId: `1000000000${String(Math.abs(hashOf(slug)) % 100000).padStart(5, "0")}`,
+        nektSourceSlug: slug,
+      });
+      expect(account.nektSourceSlug).toBe(slug);
+    }
+  });
+
+  it("refuses a slug that could change the request path or carry text", async () => {
+    const client = await newClient();
+    const hostile = [
+      "../sources",
+      "a/b",
+      "a b",
+      "fonte?expand[]=x",
+      "fonte#frag",
+      "fonte%2F..%2Fx",
+      "fonte;drop",
+      "fonte\nx",
+      "fonte\u0000",
+      "fônte",
+      "fonte.com",
+      "a".repeat(101),
+    ];
+    for (const slug of hostile) {
+      await expect(
+        createAdAccount({ ...base, clientId: client.id, nektSourceSlug: slug }),
+        JSON.stringify(slug),
+      ).rejects.toThrowError(DataError);
+    }
+    await expect(createAdAccount({ ...base, clientId: client.id, nektSourceSlug: 42 })).rejects.toThrow(
+      "Fonte na Nekt: informe um texto.",
+    );
+    await expect(createAdAccount({ ...base, clientId: client.id, nektSourceSlug: "a/b" })).rejects.toMatchObject({
+      fieldErrors: { nektSourceSlug: "Fonte na Nekt: use só letras, números, hífen e sublinhado." },
+    });
+  });
+
+  it("registers, changes and clears the source on update, and refuses a hostile one", async () => {
+    const client = await newClient();
+    const account = await createAdAccount({ ...base, clientId: client.id, externalAccountId: "100000000000043" });
+    expect((await updateAdAccount(account.id, { nektSourceSlug: "facebook-ads-AbC1" })).nektSourceSlug).toBe(
+      "facebook-ads-AbC1",
+    );
+    expect((await updateAdAccount(account.id, { nektSourceSlug: "facebook-ads-XyZ9" })).nektSourceSlug).toBe(
+      "facebook-ads-XyZ9",
+    );
+    // An update without the field leaves the source alone.
+    expect((await updateAdAccount(account.id, { name: "Outro nome" })).nektSourceSlug).toBe("facebook-ads-XyZ9");
+    await expect(updateAdAccount(account.id, { nektSourceSlug: "x/../y" })).rejects.toThrowError(DataError);
+    expect((await getAdAccount(account.id)).nektSourceSlug).toBe("facebook-ads-XyZ9");
+    // Null and blank text both clear it.
+    expect((await updateAdAccount(account.id, { nektSourceSlug: null })).nektSourceSlug).toBeNull();
+    await updateAdAccount(account.id, { nektSourceSlug: "facebook-ads-AbC1" });
+    expect((await updateAdAccount(account.id, { nektSourceSlug: "   " })).nektSourceSlug).toBeNull();
+  });
+
+  it("lets two accounts share one source (a login reads accounts of several clients)", async () => {
+    const first = await newClient();
+    const second = await newClient();
+    const a = await createAdAccount({ ...base, clientId: first.id, externalAccountId: "100000000000044", nektSourceSlug: "facebook-ads-AbC1" });
+    const b = await createAdAccount({ ...base, clientId: second.id, externalAccountId: "100000000000045", nektSourceSlug: "facebook-ads-AbC1" });
+    expect([a.nektSourceSlug, b.nektSourceSlug]).toEqual(["facebook-ads-AbC1", "facebook-ads-AbC1"]);
+  });
+});
+
+/** A small stable number per text, to give each looped account its own id. */
+function hashOf(text: string): number {
+  let value = 7;
+  for (const char of text) value = (value * 31 + char.charCodeAt(0)) | 0;
+  return value;
+}
 
 describe("updateAdAccount", () => {
   it("updates the budget, limits and flags, and deactivates instead of deleting", async () => {
@@ -456,6 +557,185 @@ describe("listAdAccounts", () => {
     await createAdAccount({ clientId: second.id, platform: "meta", externalAccountId: "100000000000009", name: "Beta" });
     expect((await listAdAccounts(first.id)).map((account) => account.name)).toEqual(["Alfa", "Zeta"]);
     expect((await listAdAccounts(second.id)).map((account) => account.name)).toEqual(["Beta"]);
+  });
+});
+
+describe("changing the source of an account", () => {
+  const base = { platform: "meta" as const, name: "Conta" };
+  const collected = new Date("2026-12-10T12:00:00-03:00");
+
+  /** An account on `facebook-ads-AbC1` with December 1-10 stored and marked collected, and the end of November marked. */
+  async function collectedAccount(externalAccountId: string, nektSourceSlug: string | null = "facebook-ads-AbC1") {
+    const client = await newClient();
+    const account = await createAdAccount({ ...base, clientId: client.id, externalAccountId, nektSourceSlug });
+    const rows = Array.from({ length: 10 }, (_, index) => ({
+      day: `2026-12-${String(index + 1).padStart(2, "0")}`,
+      spendCents: 10000,
+      impressions: 100,
+      clicks: 10,
+      leads: null,
+    }));
+    await storeDailyInsights(account.id, rows, collected, { from: "2026-12-01", to: "2026-12-10" });
+    await markDaysCollected(account.id, "2026-11-25", "2026-12-10", collected);
+    return account;
+  }
+
+  async function markedDays(accountId: string): Promise<string[]> {
+    const rows = await getDb().db.select().from(adAccountCollectedDays).where(eq(adAccountCollectedDays.adAccountId, accountId));
+    return rows.map((row) => row.day).sort();
+  }
+
+  /** Runs `work` with the clock at `at` (only Date is faked, so the database keeps working). */
+  async function atClock<T>(at: string, work: () => Promise<T>): Promise<T> {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date(at));
+      return await work();
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+
+  it("forgets the collected days of the month the next round will evaluate, and keeps the spend and the earlier months", async () => {
+    const account = await collectedAccount("100000000000061");
+    expect(await getLastCollectedDay(account.id, "2026-12-10")).toBe("2026-12-10");
+
+    await atClock("2026-12-11T09:00:00-03:00", () => updateAdAccount(account.id, { nektSourceSlug: "facebook-ads-XyZ9" }));
+
+    // December's days are no longer "collected": the next collection starts over from the first of the month...
+    expect(await markedDays(account.id)).toEqual(["2026-11-25", "2026-11-26", "2026-11-27", "2026-11-28", "2026-11-29", "2026-11-30"]);
+    expect(await getLastCollectedDay(account.id, "2026-12-10")).toBe("2026-11-30");
+    // ...and the history of spend is untouched: it is replaced by that collection, not erased by the edit.
+    expect(await monthSpendTotal(account.id, "2026-12-01", "2026-12-10")).toBe(100000);
+    expect((await listDailyInsights(account.id, "2026-12-01", "2026-12-10")).map((row) => row.day)).toHaveLength(10);
+    expect((await getAdAccount(account.id)).nektSourceSlug).toBe("facebook-ads-XyZ9");
+  });
+
+  it("forgets the closing of the month before as well in the first days of a month, which the collection rereads", async () => {
+    // On the 2nd the last 3 days reach back into the month before, so that month is judged again with the new source.
+    const early = await collectedAccount("100000000000062");
+    await atClock("2026-12-02T09:00:00-03:00", () => updateAdAccount(early.id, { nektSourceSlug: "facebook-ads-XyZ9" }));
+    expect(await markedDays(early.id)).toEqual([]);
+    // On the 5th it does not: November stays as it was collected.
+    const later = await collectedAccount("100000000000063");
+    await atClock("2026-12-05T09:00:00-03:00", () => updateAdAccount(later.id, { nektSourceSlug: "facebook-ads-XyZ9" }));
+    expect(await markedDays(later.id)).toHaveLength(6);
+  });
+
+  it("forgets them when the first source is registered, or when the source is cleared", async () => {
+    // An account read before Nekt (spend stored from the platform itself) changes source the day one is registered.
+    const first = await collectedAccount("100000000000064", null);
+    await atClock("2026-12-11T09:00:00-03:00", () => updateAdAccount(first.id, { nektSourceSlug: "facebook-ads-AbC1" }));
+    expect(await getLastCollectedDay(first.id, "2026-12-10")).toBe("2026-11-30");
+
+    const cleared = await collectedAccount("100000000000065");
+    await atClock("2026-12-11T09:00:00-03:00", () => updateAdAccount(cleared.id, { nektSourceSlug: null }));
+    expect(await getLastCollectedDay(cleared.id, "2026-12-10")).toBe("2026-11-30");
+  });
+
+  it("forgets nothing when the source stays the same, or when another field changes", async () => {
+    const account = await collectedAccount("100000000000066");
+    await atClock("2026-12-11T09:00:00-03:00", async () => {
+      // The edit form sends the whole registration: the same slug is not a change.
+      await updateAdAccount(account.id, { nektSourceSlug: "facebook-ads-AbC1", name: "Outro nome", monthlyBudgetCents: 50000 });
+      await updateAdAccount(account.id, { isPrepaid: true, active: true });
+      await updateAdAccount(account.id, { nektSourceSlug: "  facebook-ads-AbC1  " });
+    });
+    expect(await getLastCollectedDay(account.id, "2026-12-10")).toBe("2026-12-10");
+    expect(await markedDays(account.id)).toHaveLength(16);
+  });
+
+  it("forgets nothing when the edit fails as a whole, because the marks go with the same transaction", async () => {
+    const account = await collectedAccount("100000000000067");
+    await atClock("2026-12-11T09:00:00-03:00", async () => {
+      // A form opened in another month is refused, and nothing it carried may land — the source included.
+      await expect(
+        updateAdAccount(account.id, { nektSourceSlug: "facebook-ads-XyZ9", monthlyBudgetCents: 50000, budgetMonth: "2026-11" }),
+      ).rejects.toThrowError(DataError);
+    });
+    expect((await getAdAccount(account.id)).nektSourceSlug).toBe("facebook-ads-AbC1");
+    expect(await getLastCollectedDay(account.id, "2026-12-10")).toBe("2026-12-10");
+  });
+});
+
+describe("storing a collection for the registration that was read", () => {
+  const collected = new Date("2026-12-11T08:30:00-03:00");
+  const range = { from: "2026-12-08", to: "2026-12-10" };
+  const rows = ["2026-12-08", "2026-12-09", "2026-12-10"].map((day) => ({ day, spendCents: 10000, impressions: 100, clicks: 10, leads: null }));
+
+  async function newAccount(externalAccountId: string, nektSourceSlug = "facebook-ads-AbC1") {
+    const client = await newClient();
+    return createAdAccount({ clientId: client.id, platform: "meta", externalAccountId, name: "Conta", nektSourceSlug });
+  }
+  const readOf = (account: { id: string; externalAccountId: string; nektSourceSlug: string | null }) => ({
+    accountId: account.id,
+    externalAccountId: account.externalAccountId,
+    nektSourceSlug: account.nektSourceSlug!,
+  });
+  async function marks(accountId: string): Promise<number> {
+    return (await getDb().db.select().from(adAccountCollectedDays).where(eq(adAccountCollectedDays.adAccountId, accountId))).length;
+  }
+
+  it("stores the rows and marks the range in one go when the account is registered as it was read", async () => {
+    const account = await newAccount("100000000000071");
+    await storeCollectedRange(readOf(account), rows, collected, range);
+    expect(await monthSpendTotal(account.id, "2026-12-01", "2026-12-10")).toBe(30000);
+    expect(await getLastCollectedDay(account.id, "2026-12-10")).toBe("2026-12-10");
+    expect(await marks(account.id)).toBe(3);
+    // The same range replaces the rows, as storeDailyInsights always did.
+    await storeCollectedRange(readOf(account), [rows[2]!], collected, range);
+    expect(await monthSpendTotal(account.id, "2026-12-01", "2026-12-10")).toBe(10000);
+  });
+
+  it("discards the response, writing nothing and keeping what was there, when the account moved to another source after the read", async () => {
+    const account = await newAccount("100000000000072");
+    await storeCollectedRange(readOf(account), rows, collected, range);
+    const read = readOf(account);
+    await updateAdAccount(account.id, { nektSourceSlug: "facebook-ads-XyZ9" });
+    const marksBefore = await marks(account.id);
+    const stale = [{ day: "2026-12-10", spendCents: 99999, impressions: 1, clicks: 1, leads: null }];
+    await expect(storeCollectedRange(read, stale, collected, range)).rejects.toMatchObject({
+      name: "DataError",
+      code: "conflict",
+      message: "O cadastro da conta mudou durante a leitura; a resposta foi descartada e a conta será lida de novo na próxima rodada.",
+    });
+    // Neither the rows of the old source nor a mark: the three days stored before are as they were.
+    expect((await listDailyInsights(account.id, "2026-12-01", "2026-12-10")).map((row) => row.spendCents)).toEqual([10000, 10000, 10000]);
+    expect(await marks(account.id)).toBe(marksBefore);
+  });
+
+  it("discards the response of an account that is gone, or whose registration differs in the id", async () => {
+    const account = await newAccount("100000000000073");
+    await expect(storeCollectedRange({ ...readOf(account), externalAccountId: "100000000000099" }, rows, collected, range)).rejects.toMatchObject({ code: "conflict" });
+    await getDb().db.delete(adAccounts).where(eq(adAccounts.id, account.id));
+    await expect(storeCollectedRange(readOf(account), rows, collected, range)).rejects.toMatchObject({ code: "conflict" });
+    expect(await getDb().db.select().from(adAccountDaily).where(eq(adAccountDaily.adAccountId, account.id))).toEqual([]);
+  });
+
+  it("waits for an edit in flight on the account row and then discards, because the check and the write share one locked transaction", async () => {
+    const account = await newAccount("100000000000074");
+    const read = readOf(account);
+    const { pool } = getDb();
+    const holder = await pool.connect();
+    let released = false;
+    try {
+      // Another connection is in the middle of moving the account to another source, not yet committed.
+      await holder.query("begin");
+      await holder.query("update ad_accounts set nekt_source_slug = $1 where id = $2", ["facebook-ads-XyZ9", account.id]);
+      const write = storeCollectedRange(read, rows, collected, range);
+      const refused = expect(write).rejects.toMatchObject({ code: "conflict" });
+      // The write reached the database and is held on the account row: it checks only after the edit commits.
+      await waitForLockWait("%ad_accounts%");
+      await holder.query("commit");
+      released = true;
+      await refused;
+    } finally {
+      if (!released) await holder.query("rollback").catch(() => undefined);
+      holder.release();
+    }
+    expect(await listDailyInsights(account.id, "2026-12-01", "2026-12-10")).toEqual([]);
+    expect(await marks(account.id)).toBe(0);
+    expect((await getAdAccount(account.id)).nektSourceSlug).toBe("facebook-ads-XyZ9");
   });
 });
 

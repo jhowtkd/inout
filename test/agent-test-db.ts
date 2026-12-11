@@ -44,6 +44,68 @@ function isDisposableName(name: string): boolean {
 }
 
 /**
+ * Creates a database with a short random name and returns that name. Nothing is ever dropped first: on the
+ * unlikely event of a name collision (42P04, duplicate_database), another random name is tried, so a database
+ * that already exists — whoever owns it — is never touched.
+ */
+async function createRandomDatabase(admin: Pool, tag: string): Promise<string> {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const candidate = randomTestDbName(tag);
+    try {
+      await admin.query(`CREATE DATABASE ${quoted(candidate)}`);
+      return candidate;
+    } catch (error) {
+      if (pgErrorCode(error).code !== "42P04") throw error;
+    }
+  }
+  throw new Error("Could not create a disposable test database.");
+}
+
+/** A database made for one test file that needs a schema of its own (a migration test). */
+export interface ScratchDatabase {
+  /** The random name of the database this call created. */
+  readonly name: string;
+  /** A pool on that database; `drop` closes it. */
+  readonly pool: Pool;
+  /** Closes the pool and drops the database this call created — only that one, and only once. */
+  drop(): Promise<void>;
+}
+
+/**
+ * An empty database (no migration applied) with a random name, for a test that builds its own schema, such as
+ * one that applies the migrations one by one. The name never comes from the process id or from PGDATABASE, no
+ * `DROP` runs before the `CREATE`, and `drop()` removes only the database this very call created: a database
+ * another run (or the development one) happens to have is never at risk.
+ */
+export async function createScratchDatabase(tag = "scratch"): Promise<ScratchDatabase> {
+  const admin = new Pool({ ...pgBase(), database: "postgres" });
+  let name: string;
+  try {
+    name = await createRandomDatabase(admin, tag);
+  } finally {
+    await admin.end();
+  }
+  const pool = new Pool({ ...pgBase(), database: name });
+  let dropped = false;
+  return {
+    name,
+    pool,
+    async drop() {
+      if (dropped) return;
+      dropped = true;
+      await pool.end();
+      if (!isDisposableName(name)) return;
+      const dropper = new Pool({ ...pgBase(), database: "postgres" });
+      try {
+        await dropper.query(`DROP DATABASE IF EXISTS ${quoted(name)} WITH (FORCE)`);
+      } finally {
+        await dropper.end();
+      }
+    },
+  };
+}
+
+/**
  * Moves this test file to a disposable database: freshly created with a short random name, then
  * migrated. The agent round reads and writes every active account, so it must never run against
  * the development database (seed and interface data stay untouched). Each test file runs in its
@@ -57,18 +119,7 @@ export async function setupAgentTestDb(tag = ""): Promise<void> {
   devDatabase = current;
   const admin = new Pool({ ...pgBase(), database: "postgres" });
   try {
-    let created: string | null = null;
-    for (let attempt = 0; attempt < 5 && !created; attempt += 1) {
-      const candidate = randomTestDbName(tag);
-      try {
-        await admin.query(`CREATE DATABASE ${quoted(candidate)}`);
-        created = candidate;
-      } catch (error) {
-        // 42P04 (duplicate_database): another run took this random name; try another.
-        if (pgErrorCode(error).code !== "42P04") throw error;
-      }
-    }
-    if (!created) throw new Error("Could not create a disposable test database.");
+    const created = await createRandomDatabase(admin, tag);
     testDatabase = created;
     createdDatabase = created;
   } finally {

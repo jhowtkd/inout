@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import type { DailyInsight } from "@/ads";
+import { NektAdsClient, type DailyInsight } from "@/ads";
 import { checkMissedRun, findLiveAlert, runMetaAdsRound, shouldRunNow } from "@/agent";
-import { getLastAgentRun } from "@/data";
+import { getLastAgentRun, listAgentAlerts } from "@/data";
 import { createAdAccount, createClient } from "@/data";
 import { getDb } from "@/db/client";
 import {
@@ -14,9 +14,12 @@ import {
   agentRuns,
 } from "@/db/schema";
 import { agentBeat, beat } from "@/worker/beat";
+import type { NektConfig } from "@/worker/nektConfig";
+import { runConfiguredRound } from "@/worker/round";
 import { stubClient } from "./agent-helpers";
 import { setupAgentTestDb, teardownAgentTestDb } from "./agent-test-db";
 import { createFixtures } from "./fixtures";
+import { fakeNekt, insightsCsv, KEY, sourceBody } from "./nekt-fake";
 
 const fx = createFixtures();
 
@@ -45,6 +48,7 @@ async function newAccount(externalId: string) {
     platform: "meta",
     externalAccountId: externalId,
     name: `Conta ${externalId}`,
+    nektSourceSlug: "facebook-ads-AbC1",
     monthlyBudgetCents: 310000,
   });
   return { client, account };
@@ -64,7 +68,7 @@ describe("agentBeat", () => {
         accountsRead: 1,
       });
     await newAccount("310000000000001");
-    vi.stubEnv("META_ACCESS_TOKEN", "token-ficticio-para-testes");
+    vi.stubEnv("NEKT_API_KEY", KEY);
 
     await agentBeat(new Date("2026-12-10T14:00:00-03:00"), { buildClient: () => stubClient({}) });
 
@@ -118,10 +122,117 @@ describe("agentBeat", () => {
   });
 });
 
+describe("the Nekt configuration of the worker", () => {
+  it("builds the client from NEKT_API_KEY and NEKT_MAX_SCAN_BYTES, and runs the scheduled round through it", async () => {
+    const { account } = await newAccount("310000000000010");
+    vi.stubEnv("NEKT_API_KEY", `  ${KEY}  `);
+    vi.stubEnv("NEKT_MAX_SCAN_BYTES", "123456");
+    const fake = fakeNekt({
+      source: sourceBody({ last_run: { status: "success", ended_at: "2026-12-10T06:05:28.384000-03:00" } }),
+      currency: "account_id,currency\n310000000000010,BRL\n",
+      insights: insightsCsv("310000000000010,2026-12-09,10.00,100,5,"),
+    });
+    let built: NektConfig | null = null;
+    await agentBeat(new Date("2026-12-10T14:00:00-03:00"), {
+      buildClient: (config) => {
+        built = config;
+        return new NektAdsClient({ ...config, fetchImpl: fake.fetchImpl, log: () => undefined });
+      },
+    });
+    // The key is trimmed and the ceiling is the one configured.
+    expect(built).toEqual({ apiKey: KEY, maxScanBytes: 123456 });
+    const [run] = await getDb().db.select().from(agentRuns);
+    expect(run).toMatchObject({ status: "ok", trigger: "scheduled", accountsRead: 1 });
+    // Every request that left went to the platform's own routes, carrying the key only there.
+    expect(fake.calls.length).toBeGreaterThan(0);
+    for (const call of fake.calls) {
+      expect(call.headers.get("x-api-key") !== null).toBe(new URL(call.url).hostname === "api.nekt.ai");
+    }
+    expect(account.id).toBeDefined();
+  });
+
+  it("calls nothing and opens one global collection_failed when there is no key", async () => {
+    await newAccount("310000000000011");
+    vi.stubEnv("NEKT_API_KEY", "");
+    let built = 0;
+    const deps = {
+      buildClient: () => {
+        built += 1;
+        return stubClient({});
+      },
+    };
+    const at = new Date("2026-12-10T14:00:00-03:00");
+    await agentBeat(at, deps);
+    // The same slot again, and a manual round on top: still one alert, and no client was ever built.
+    await agentBeat(new Date("2026-12-10T14:00:30-03:00"), deps);
+    const manual = await runConfiguredRound({ trigger: "manual" }, { now: new Date("2026-12-10T15:00:00-03:00"), env: { NEKT_API_KEY: "   " }, ...deps });
+    expect(manual.configured).toBe(false);
+    expect(built).toBe(0);
+
+    // (The watchdog may also open run_missed for the slot that had no round: that is another alert.)
+    const alerts = (await listAgentAlerts({ state: ["open", "acknowledged"] })).filter((alert) => alert.kind === "collection_failed");
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toMatchObject({
+      kind: "collection_failed",
+      severity: "warning",
+      clientId: null,
+      title: "Coleta do Meta Ads sem chave da Nekt",
+      dedupeKey: "config:collection_failed",
+    });
+    expect(alerts[0]!.detail).toContain("sem a chave da Nekt");
+    const runs = await getDb().db.select().from(agentRuns);
+    expect(runs.map((run) => [run.trigger, run.status, run.error])).toEqual(
+      expect.arrayContaining([["scheduled", "failed", "Chave da Nekt não configurada."]]),
+    );
+    // No account was touched: nothing was read.
+    expect(runs.every((run) => run.accountsRead === 0)).toBe(true);
+  });
+
+  it("starts the manual round on the same path as the schedule", async () => {
+    await newAccount("310000000000012");
+    const fake = fakeNekt({
+      source: sourceBody({ last_run: { status: "success", ended_at: "2026-12-10T06:05:28-03:00" } }),
+      currency: "account_id,currency\n310000000000012,BRL\n",
+      insights: insightsCsv(),
+    });
+    let built: NektConfig | null = null;
+    const outcome = await runConfiguredRound(
+      { trigger: "manual" },
+      {
+        now: new Date("2026-12-10T10:00:00-03:00"),
+        env: { NEKT_API_KEY: KEY },
+        buildClient: (config) => {
+          built = config;
+          return new NektAdsClient({ ...config, fetchImpl: fake.fetchImpl, log: () => undefined });
+        },
+      },
+    );
+    expect(outcome.configured).toBe(true);
+    expect(outcome.result.status).toBe("ran");
+    expect(built).toEqual({ apiKey: KEY, maxScanBytes: 50 * 1024 * 1024 });
+    const [run] = await getDb().db.select().from(agentRuns);
+    expect(run).toMatchObject({ trigger: "manual", status: "ok" });
+  });
+
+  it("never reaches the real network: a Nekt client built with the default fetch fails short and closed", async () => {
+    await newAccount("310000000000013");
+    vi.stubEnv("NEKT_API_KEY", KEY);
+    // No buildClient: the real Nekt client is built on the guarded global fetch of the test run.
+    await agentBeat(new Date("2026-12-10T14:00:00-03:00"));
+    const [run] = await getDb().db.select().from(agentRuns);
+    expect(run).toMatchObject({ status: "failed", error: "Nenhuma conta pôde ser lida." });
+    const [alert] = (await getDb().db.select().from(agentAlerts)).filter((item) => item.kind === "collection_failed");
+    expect(alert).toBeDefined();
+    expect(alert!.detail).toContain("(Não foi possível falar com a Nekt.)");
+    expect(alert!.detail).not.toContain(KEY);
+    expect(alert!.detail).not.toContain("bloqueada");
+  });
+});
+
 describe("beat", () => {
   it("records the heartbeat without waiting for the collection", async () => {
     await newAccount("310000000000003");
-    vi.stubEnv("META_ACCESS_TOKEN", "token-ficticio-para-testes");
+    vi.stubEnv("NEKT_API_KEY", KEY);
     let release!: (rows: DailyInsight[]) => void;
     const gate = new Promise<DailyInsight[]>((resolve) => {
       release = resolve;

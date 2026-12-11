@@ -82,3 +82,21 @@ export function businessDaysAfter(fromExclusive: string, toInclusive: string): n
 export function previousDayKey(dayKey: string): string {
   return addDaysKey(dayKey, -1);
 }
+
+/**
+ * How many of the last days every collection rereads, on top of any gap, so late adjustments land on the stored
+ * rows (the platform keeps correcting a day for a while after it first reports it).
+ */
+export const COLLECTION_DAYS = 3;
+
+/**
+ * The first day of the data one collection judges when the account's collected days are forgotten: the first of
+ * the month the always-reread window begins in. From `dataAsOf` (the last day of data) back to there lie the
+ * month being evaluated and, in the first days of a month, the month before it, which the window reaches into
+ * and the closing verdict reads again. Both sides of a change of source use it, so they cannot drift apart: the
+ * change forgets the collected days from here (`updateAdAccount`), and a collection with no collected day left
+ * starts from here (`planCollectionRange`), never just 3 days back.
+ */
+export function collectionWindowStart(dataAsOf: string): string {
+  return `${monthKeyOf(addDaysKey(dataAsOf, -(COLLECTION_DAYS - 1)))}-01`;
+}

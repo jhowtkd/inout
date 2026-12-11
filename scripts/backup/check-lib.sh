@@ -47,7 +47,8 @@ expect_log() { # <regex> <message>: the last captured log must match
 
 check_cleanup() {
   local status=$?
-  docker rm -f "${DB_CONTAINER:-}" "${CHECK_CONTAINERS[@]}" >/dev/null 2>&1 || true
+  # -v: the Postgres image declares a VOLUME, and without -v every run would leave its data directory behind
+  docker rm -fv "${DB_CONTAINER:-}" "${CHECK_CONTAINERS[@]}" >/dev/null 2>&1 || true
   docker network rm "${NET:-}" >/dev/null 2>&1 || true
   if [[ -n ${WORK:-} ]]; then
     chmod -R u+rwX "$WORK" 2>/dev/null || true

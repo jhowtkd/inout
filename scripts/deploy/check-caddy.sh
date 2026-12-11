@@ -102,8 +102,8 @@ ANNOUNCES=(server via)
 
 WIRE_ID="hubcaddy-$$"
 WIRE_DIR=$(mktemp -d)
-wire_stop() {
-  docker rm -f "$WIRE_ID-web" "$WIRE_ID-proxy" "$WIRE_ID-net" >/dev/null 2>&1 || true
+wire_stop() { # -v: the Caddy image declares VOLUMEs, which a plain rm would leave behind
+  docker rm -fv "$WIRE_ID-web" "$WIRE_ID-proxy" "$WIRE_ID-net" >/dev/null 2>&1 || true
   docker network rm "$WIRE_ID" >/dev/null 2>&1 || true
 }
 wire_cleanup() {

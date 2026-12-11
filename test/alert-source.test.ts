@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { alertSyncedAt, describeAlertSource } from "@/app/_components/workspace/alertSource";
-import { ALERT_KIND_LABELS } from "@/app/_components/workspace/labels";
-import { AGENT_ALERT_KINDS } from "@/data/enums";
+import * as workspaceLabels from "@/app/_components/workspace/labels";
 
 type Input = Parameters<typeof describeAlertSource>[0];
 const base: Input = { agent: "meta_ads", kind: "overspend_month", metrics: {}, dataAsOf: "2026-12-09" };
@@ -43,9 +42,11 @@ describe("describeAlertSource", () => {
 });
 
 describe("the interface labels of the alert kinds", () => {
-  it("has a Portuguese label for every kind, and the two new ones read as the product names them", () => {
-    for (const kind of AGENT_ALERT_KINDS) expect(ALERT_KIND_LABELS[kind], kind).toMatch(/\p{L}{3,}/u);
-    expect(ALERT_KIND_LABELS.source_stale).toBe("Dados atrasados");
-    expect(ALERT_KIND_LABELS.source_failed).toBe("Fonte com falha");
+  it("keeps no copy of the kind labels: the wording lives in the data enums, where the agent writes its titles from", () => {
+    // The interface shows the title the agent wrote ("Dados atrasados — <conta>"); the checks of that wording are in
+    // source-alerts.test.ts (the draft) and agent-ui.test.ts (what the screens show). A second table here would
+    // be a copy nothing reads.
+    expect(Object.keys(workspaceLabels)).not.toContain("ALERT_KIND_LABELS");
+    expect(Object.keys(workspaceLabels)).not.toContain("AGENT_ALERT_KIND_LABELS");
   });
 });

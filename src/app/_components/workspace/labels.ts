@@ -3,7 +3,6 @@ import { allowedTransitions, STATUS_ORDER, TASK_STATUS_LABELS } from "@/data/tra
 import {
   ACTIVITY_AREAS,
   AD_PLATFORMS,
-  AGENT_ALERT_KIND_LABELS,
   AGENT_ALERT_SEVERITIES,
   AGENT_ALERT_STATES,
   CLIENT_CHANNELS,
@@ -142,9 +141,6 @@ export const SEVERITY_DOT_VARIANT: Record<AgentAlertSeverity, "error" | "warning
   warning: "warning",
   info: "accent",
 };
-
-/** Portuguese name of each alert kind (one entry per kind, shared with the titles the agent writes). */
-export const ALERT_KIND_LABELS = AGENT_ALERT_KIND_LABELS;
 
 export const ALERT_STATE_LABELS: Record<AgentAlertState, string> = {
   open: "Aberto",

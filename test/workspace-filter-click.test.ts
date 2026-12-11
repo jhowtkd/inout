@@ -17,7 +17,7 @@ vi.mock("next/navigation", () => ({
 import { Workspace } from "@/app/_components/workspace/Workspace";
 import { parseWorkspaceFilter } from "@/app/workspace-filter";
 import type { AuthUser } from "@/auth/users";
-import type { ClientSummary, CompanionSummary } from "@/data/types";
+import type { AgentAlertListItem, ClientSummary, CompanionSummary, Workstream } from "@/data/types";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 if (!window.matchMedia) {
@@ -61,6 +61,57 @@ function client(id: string, name: string, slug: string): ClientSummary {
 
 const LOJA = client("loja-id", "Loja Vento Sul", "loja-vento-sul");
 const CLINICA = client("clinica-id", "Clínica Horizonte", "clinica-horizonte");
+
+// A front of the shop only: keeping it while the address names the clinic asks the database for two
+// filters at once, so the list comes back empty even when the clinic has tasks.
+const FRONT_LOJA_ID = "123e4567-e89b-12d3-a456-426614174000";
+const FRONT_LOJA: Workstream = {
+  id: FRONT_LOJA_ID,
+  clientId: LOJA.id,
+  name: "Graduação",
+  position: 0,
+  archivedAt: null,
+  createdAt: new Date("2027-01-10T12:00:00.000Z"),
+  updatedAt: new Date("2027-01-10T12:00:00.000Z"),
+};
+
+function clinicAlert(): AgentAlertListItem {
+  return {
+    id: "alerta-clinica",
+    agent: "meta_ads",
+    clientId: CLINICA.id,
+    adAccountId: "conta-clinica",
+    kind: "overspend_month",
+    severity: "critical",
+    state: "open",
+    title: "Gasto acima da verba",
+    detail: "A conta gastou acima do planejado. Fonte: Meta Ads.",
+    metrics: {},
+    dataAsOf: "2027-01-09",
+    dedupeKey: "conta-clinica:overspend_month:2027-01",
+    lastNotifiedAt: new Date("2027-01-10T12:00:00.000Z"),
+    createdTaskId: null,
+    acknowledgedBy: null,
+    createdAt: new Date("2027-01-10T12:00:00.000Z"),
+    updatedAt: new Date("2027-01-10T12:00:00.000Z"),
+    clientName: CLINICA.name,
+    clientSlug: CLINICA.slug,
+    accountName: "Clínica · Meta Principal",
+  };
+}
+
+function buttonByLabel(scope: HTMLElement, label: string): HTMLButtonElement {
+  const button = [...scope.querySelectorAll("button")].find((element) => element.textContent === label);
+  if (!button) throw new Error(`button "${label}" not found`);
+  return button as HTMLButtonElement;
+}
+
+function lastLandedFilter() {
+  expect(hoisted.replaced.length).toBeGreaterThan(0);
+  const url = hoisted.replaced[hoisted.replaced.length - 1];
+  const query = url.includes("?") ? url.slice(url.indexOf("?") + 1) : "";
+  return { url, filter: parseWorkspaceFilter(Object.fromEntries(new URLSearchParams(query))) };
+}
 
 async function typeSearch(container: HTMLElement, value: string): Promise<void> {
   const input = container.querySelector<HTMLInputElement>('input[type="search"]');
@@ -211,6 +262,103 @@ describe("Workspace filter click (real path)", () => {
         );
       });
       expect(searchValue(container)).toBe("saldo");
+    } finally {
+      if (root) {
+        const workspaceRoot = root;
+        await act(async () => workspaceRoot.unmount());
+      }
+      container.remove();
+    }
+  });
+
+  it("drops the previous client's front when opening a client from the Companion alert", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    let root: Root | undefined;
+    try {
+      root = createRoot(container);
+      const workspaceRoot = root;
+      // The analyst filters the shop by its own front, then follows the clinic alert in the Companion.
+      await act(async () => {
+        workspaceRoot.render(
+          createElement(Workspace, {
+            user,
+            clients: [LOJA, CLINICA],
+            tasks: [],
+            summary,
+            activityTypes: [],
+            workstreams: [FRONT_LOJA],
+            alerts: [clinicAlert()],
+            filter: { clientSlug: LOJA.slug, status: null, workstreamId: FRONT_LOJA_ID, search: "" },
+            pageClientSlug: LOJA.slug,
+          }),
+        );
+      });
+
+      await act(async () => {
+        buttonByLabel(container, "Abrir conta").dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+      });
+      await act(async () => {});
+
+      const { url, filter } = lastLandedFilter();
+      expect(filter.clientSlug).toBe(CLINICA.slug);
+      // The shop front must not travel to the clinic: together they return an empty list.
+      expect(filter.workstreamId).toBeNull();
+      expect(url).not.toContain("frente=");
+    } finally {
+      if (root) {
+        const workspaceRoot = root;
+        await act(async () => workspaceRoot.unmount());
+      }
+      container.remove();
+    }
+  });
+
+  it("drops the previous client's front when opening a client from the alerts view", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    let root: Root | undefined;
+    try {
+      root = createRoot(container);
+      const workspaceRoot = root;
+      await act(async () => {
+        workspaceRoot.render(
+          createElement(Workspace, {
+            user,
+            clients: [LOJA, CLINICA],
+            tasks: [],
+            summary,
+            activityTypes: [],
+            workstreams: [FRONT_LOJA],
+            alerts: [clinicAlert()],
+            filter: { clientSlug: LOJA.slug, status: null, workstreamId: FRONT_LOJA_ID, search: "" },
+            pageClientSlug: LOJA.slug,
+          }),
+        );
+      });
+
+      const alertsItem = [...container.querySelectorAll("button")].find((button) =>
+        button.textContent.includes("Alertas do Agente"),
+      );
+      if (!alertsItem) throw new Error("alerts side nav item not found");
+      await act(async () => {
+        alertsItem.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+      });
+      await act(async () => {});
+      hoisted.replaced.length = 0;
+
+      // The Companion stays beside the view, so click the table row action, not the banner one.
+      const table = container.querySelector("table") as HTMLElement | null;
+      if (!table) throw new Error("alerts table not found");
+      await act(async () => {
+        buttonByLabel(table, "Abrir conta").dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+      });
+      await act(async () => {});
+
+      const { url, filter } = lastLandedFilter();
+      expect(filter.clientSlug).toBe(CLINICA.slug);
+      expect(filter.workstreamId).toBeNull();
+      expect(url).not.toContain("frente=");
     } finally {
       if (root) {
         const workspaceRoot = root;

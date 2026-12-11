@@ -158,9 +158,10 @@ export function Workspace({
     navigate({ clientSlug: null, status: null, workstreamId: null, search: "" });
   };
 
+  // A front belongs to one client: switching clients drops a front of the previous one
   const openClient = (slug: string) => {
     setNavView("tasks");
-    navigateFilter({ clientSlug: slug });
+    navigateFilter({ clientSlug: slug, workstreamId: null });
   };
 
   // The front filter lists the selected client's fronts, or every client's grouped, when none is selected
@@ -248,11 +249,7 @@ export function Workspace({
             if (view === "tasks") showAllTasks();
             else setNavView(view);
           }}
-          onSelectClient={(slug) => {
-            setNavView("tasks");
-            // A front belongs to one client: switching clients drops a front of the previous one
-            navigateFilter({ clientSlug: slug, workstreamId: null });
-          }}
+          onSelectClient={openClient}
           onCreateClient={() => setClientDialog({ mode: "create" })}
         />
       }

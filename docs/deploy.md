@@ -77,15 +77,18 @@ sudo sshd -T | grep -E '^(permitrootlogin|passwordauthentication) '   # deve mos
 ### 2.3 Firewall só com 22, 80 e 443
 
 ```bash
-sudo ufw default deny incoming
-sudo ufw default allow outgoing
-sudo ufw allow 22/tcp          # antes do enable, ou você se tranca para fora
-sudo ufw allow 80/tcp
-sudo ufw allow 443/tcp
-sudo ufw allow 443/udp         # só no modo (b), para HTTP/3 (opcional)
-sudo ufw enable
+sudo ufw default deny incoming &&
+sudo ufw default allow outgoing &&
+sudo ufw allow 22/tcp &&          # antes do enable, ou você se tranca para fora
+sudo ufw allow 80/tcp &&
+sudo ufw allow 443/tcp &&
+sudo ufw allow 443/udp &&         # só no modo (b), para HTTP/3 (opcional)
+sudo ufw enable &&
 sudo ufw status verbose
 ```
+
+Os comandos estão encadeados com `&&` de propósito: se a regra do SSH falhar, o `ufw enable` não roda e você não se
+tranca para fora.
 
 **O UFW não protege portas publicadas pelo Docker**: o Docker escreve as próprias regras de iptables e elas passam na
 frente. Por isso o Compose do Hub só publica o necessário (a web no loopback e, no modo (b), o proxy). Confira sempre
@@ -115,13 +118,13 @@ dos 34 testes do Compose de produção falham nela); a 2.24.4 é a mais antiga c
 
 ```bash
 # Instalação oficial para Ubuntu (docs.docker.com/engine/install/ubuntu); resumo:
-sudo apt update && sudo apt install -y ca-certificates curl
-sudo install -m 0755 -d /etc/apt/keyrings
-sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
-sudo chmod a+r /etc/apt/keyrings/docker.asc
-echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}") stable" | sudo tee /etc/apt/sources.list.d/docker.list >/dev/null
-sudo apt update && sudo apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
-sudo usermod -aG docker deploy        # vale no próximo login
+sudo apt update && sudo apt install -y ca-certificates curl &&
+sudo install -m 0755 -d /etc/apt/keyrings &&
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc &&
+sudo chmod a+r /etc/apt/keyrings/docker.asc &&
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}") stable" | sudo tee /etc/apt/sources.list.d/docker.list >/dev/null &&
+sudo apt update && sudo apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin &&
+sudo usermod -aG docker deploy &&     # vale no próximo login
 docker compose version                # confira: 2.24.4 ou mais novo
 ```
 
@@ -135,15 +138,15 @@ Rode tudo **dentro da pasta do repositório**, como o usuário `deploy`: é de l
 ### 3.1 Clonar
 
 ```bash
-git clone <URL-do-repositório> hub && cd hub
+git clone <URL-do-repositório> hub && cd hub &&
 git switch main        # ou a tag/commit que você vai publicar
 ```
 
 ### 3.2 Criar o `.env`
 
 ```bash
-cp .env.production.example .env
-chmod 600 .env
+cp .env.production.example .env &&
+chmod 600 .env &&
 ${EDITOR:-nano} .env
 ```
 
@@ -365,8 +368,8 @@ arquivo) as linhas abaixo; elas valem para todos os sites daquele Caddy. Sem ela
 ### Validar e recarregar sem derrubar os outros sites
 
 ```bash
-sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile     # "Valid configuration"; erro = não recarregue
-sudo systemctl reload caddy                                               # recarga graciosa, sem derrubar nada
+sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile &&   # "Valid configuration"; com erro, o reload nem roda
+sudo systemctl reload caddy &&                                            # recarga graciosa, sem derrubar nada
 sudo systemctl status caddy --no-pager | head -5                          # active (running)
 sudo journalctl -u caddy -n 30 --no-pager | grep -iE 'certificate obtained|error'
 ```
@@ -413,7 +416,7 @@ curl --cacert ./root.crt --resolve hub.localhost:443:127.0.0.1 -sSI https://hub.
 Para mudar o `deploy/Caddyfile`: edite, valide e recarregue sem derrubar:
 
 ```bash
-docker compose exec proxy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+docker compose exec proxy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile &&
 docker compose exec proxy caddy reload   --config /etc/caddy/Caddyfile --adapter caddyfile
 ```
 
@@ -459,7 +462,7 @@ para o `worker` (a web não a recebe) e nunca aparece em log.
 **Pôr ou trocar a chave sem derrubar a web:**
 
 ```bash
-${EDITOR:-nano} .env           # NEKT_API_KEY=<a chave nova>
+${EDITOR:-nano} .env &&        # NEKT_API_KEY=<a chave nova>
 docker compose up -d           # recria só o worker
 ```
 
@@ -483,14 +486,20 @@ fora do ar (502) até você corrigir e rodar o `up` de novo. Por isso a atualiza
 recriar qualquer coisa: se ela falhar, a versão no ar nem foi tocada.
 
 ```bash
-cd ~/hub
-git pull --ff-only                              # a main
-docker compose build                            # constrói as imagens novas; nada é recriado ainda
-docker compose exec backup backup.sh once       # backup de antes da migração
-docker compose run --rm --no-deps migrate       # a migração, à parte. "migrations applied" = ok
-docker compose up -d --wait                     # recria web e worker (o migrate roda de novo, sem efeito)
+cd ~/hub &&
+git pull --ff-only &&                           # a main
+docker compose build &&                         # constrói as imagens novas; nada é recriado ainda
+docker compose exec backup backup.sh once &&    # backup de antes da migração
+docker compose run --rm --no-deps migrate &&    # a migração, à parte. "migrations applied" = ok
+docker compose up -d --wait &&                  # recria web e worker (o migrate roda de novo, sem efeito)
 docker compose ps && curl -fsS http://127.0.0.1:3100/api/health
 ```
+
+Os comandos estão **encadeados com `&&`**: o primeiro que falhar interrompe o resto. Com a migração falhando, o `up`
+nem roda, e a web e o worker que estão no ar ficam como estavam (sem o encadeamento, o shell seguiria para o `up`,
+recriaria a web e daria 502). Dois status do `backup.sh once` também param a sequência, de propósito: `2` (o backup local
+foi feito, só a cópia externa falhou: leia o log e, estando o backup local bom, continue a partir do `migrate`) e `3`
+(outro backup está em andamento: espere terminar e repita).
 
 Medido: a troca de web e worker deixa o site fora do ar por cerca de **3 segundos** (502 do proxy), e quem estava com a
 página aberta precisa recarregá-la (uma ação de uma versão antiga responde `409`). O `backup` também é recriado, porque o
@@ -511,12 +520,15 @@ depois migra, por último remove), e então o roteiro acima basta. A exceção �
 (`DROP`, `RENAME`, `ALTER TYPE`) e as notas do PR. Nesse caso o deploy é **com parada**:
 
 ```bash
-docker compose stop web worker                  # a versão antiga não pode escrever durante a migração
-docker compose exec backup backup.sh once       # backup consistente, com tudo parado
-docker compose build
-docker compose run --rm --no-deps migrate
+docker compose stop web worker &&               # a versão antiga não pode escrever durante a migração
+docker compose exec backup backup.sh once &&    # backup consistente, com tudo parado
+docker compose build &&
+docker compose run --rm --no-deps migrate &&
 docker compose up -d --wait
 ```
+
+Também encadeado: se o backup ou a migração falhar, a web e o worker continuam parados (e o banco como estava), em vez
+de a versão nova subir sobre um esquema pela metade. Corrija e repita a partir do passo que falhou.
 
 Voltar só a imagem da web **não** recupera o serviço nesse caso (o banco já mudou): o caminho de volta é restaurar o
 backup de antes (seção 9) e subir a versão anterior (`git checkout <commit anterior>` e `docker compose up -d --build`).
@@ -562,10 +574,13 @@ Compare o banco restaurado com o em uso. Cada linha é `tabela`, contagem exata 
 tabelas que mudaram depois do backup:
 
 ```bash
-docker compose run --rm --no-deps -T backup table-counts.sh hub --checksums           > /tmp/vivo.txt
-docker compose run --rm --no-deps -T backup table-counts.sh hub_restaurado --checksums > /tmp/restaurado.txt
+docker compose run --rm --no-deps -T backup table-counts.sh hub --checksums           > /tmp/vivo.txt &&
+docker compose run --rm --no-deps -T backup table-counts.sh hub_restaurado --checksums > /tmp/restaurado.txt &&
 diff /tmp/vivo.txt /tmp/restaurado.txt && echo "idênticos"
 ```
+
+As etapas são encadeadas: se uma das listagens falhar, o `diff` não roda (duas listagens que falharam são dois arquivos
+vazios, e o `diff` deles diria "idênticos" sem provar nada).
 
 No CI, a prova roda sozinha a cada mudança, num Postgres 17 descartável com os dados fictícios do seed:
 `scripts/backup/check-restore.sh` faz o backup, restaura em outro banco e compara contagens e `md5` de **todas** as
@@ -577,11 +592,13 @@ nunca lê o `PG*` do seu shell e nunca toca num banco real.
 Só com a **web e o worker parados**. Exige a flag `--overwrite-live` e que você digite o nome do banco:
 
 ```bash
-docker compose stop web worker
-docker compose run --rm --no-deps backup restore.sh --overwrite-live /backups/hub-AAAAMMDD-HHMMSS.dump hub
-#   (digite "hub" quando ele pedir a confirmação)
+docker compose stop web worker &&
+docker compose run --rm --no-deps backup restore.sh --overwrite-live /backups/hub-AAAAMMDD-HHMMSS.dump hub &&   # digite "hub" quando ele pedir a confirmação
 docker compose up -d --wait        # o migrate leva um backup mais antigo ao esquema atual
 ```
+
+Encadeado: se a restauração falhar ou for cancelada (confirmação errada, conexão aberta), o `up` não roda, a web e o
+worker continuam parados e o banco fica como estava.
 
 Ele **não apaga nada**. A restauração roda antes num banco temporário (`hub_novo_AAAAMMDDHHMMSS`) e é conferida (um
 backup sem nenhuma tabela é recusado); só então os dois nomes são trocados **numa transação só**: o banco atual vira
@@ -642,18 +659,18 @@ Crie a pasta **pelo rclone** e teste. Com `drive.file`, o rclone só enxerga o q
 antigas do rclone (elas continuam no Drive).
 
 ```bash
-rclone mkdir gdrive:hub-backups --config ./hub-rclone.conf
-echo teste > t.txt
-rclone copyto t.txt gdrive:hub-backups/t.txt --config ./hub-rclone.conf
-rclone ls gdrive:hub-backups --config ./hub-rclone.conf
+rclone mkdir gdrive:hub-backups --config ./hub-rclone.conf &&
+echo teste > t.txt &&
+rclone copyto t.txt gdrive:hub-backups/t.txt --config ./hub-rclone.conf &&
+rclone ls gdrive:hub-backups --config ./hub-rclone.conf &&
 rclone deletefile gdrive:hub-backups/t.txt --config ./hub-rclone.conf
 ```
 
 ### 10.3 Ligar no servidor
 
 ```bash
-ssh deploy@servidor 'install -d -m 700 ~/hub-secrets'
-scp hub-rclone.conf deploy@servidor:hub-secrets/rclone.conf
+ssh deploy@servidor 'install -d -m 700 ~/hub-secrets' &&
+scp hub-rclone.conf deploy@servidor:hub-secrets/rclone.conf &&
 ssh deploy@servidor 'chmod 600 ~/hub-secrets/rclone.conf'
 ```
 
@@ -694,11 +711,14 @@ No notebook, com a chave privada:
 
 ```bash
 rclone ls gdrive:hub-backups --config ./hub-rclone.conf
-rclone copyto gdrive:hub-backups/hub-AAAAMMDD-HHMMSS.dump.age ./hub-AAAAMMDD-HHMMSS.dump.age --config ./hub-rclone.conf
-age --decrypt --identity hub-backup-age.key --output recuperado.dump hub-AAAAMMDD-HHMMSS.dump.age
-scp recuperado.dump deploy@servidor:/srv/hub-backups/        # a pasta BACKUP_DIR do servidor
+rclone copyto gdrive:hub-backups/hub-AAAAMMDD-HHMMSS.dump.age ./hub-AAAAMMDD-HHMMSS.dump.age --config ./hub-rclone.conf &&
+age --decrypt --identity hub-backup-age.key --output recuperado.dump hub-AAAAMMDD-HHMMSS.dump.age &&
+scp recuperado.dump deploy@servidor:/srv/hub-backups/ &&     # a pasta BACKUP_DIR do servidor
 ssh deploy@servidor 'chmod 600 /srv/hub-backups/recuperado.dump'
 ```
+
+Encadeado de propósito: se o download ou a decifragem falhar, o `scp` não envia um `recuperado.dump` antigo, de uma
+recuperação anterior, que você restauraria achando que é o mais novo.
 
 No servidor, restaure como na seção 9 (primeiro num banco novo, para conferir):
 

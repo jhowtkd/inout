@@ -21,6 +21,7 @@ import {
   monthSpendTotal,
   setAccountBudgetForMonth,
   storeBalance,
+  storeCollectedRange,
   storeDailyInsights,
   updateAdAccount,
   updateClient,
@@ -654,6 +655,87 @@ describe("changing the source of an account", () => {
     });
     expect((await getAdAccount(account.id)).nektSourceSlug).toBe("facebook-ads-AbC1");
     expect(await getLastCollectedDay(account.id, "2026-12-10")).toBe("2026-12-10");
+  });
+});
+
+describe("storing a collection for the registration that was read", () => {
+  const collected = new Date("2026-12-11T08:30:00-03:00");
+  const range = { from: "2026-12-08", to: "2026-12-10" };
+  const rows = ["2026-12-08", "2026-12-09", "2026-12-10"].map((day) => ({ day, spendCents: 10000, impressions: 100, clicks: 10, leads: null }));
+
+  async function newAccount(externalAccountId: string, nektSourceSlug = "facebook-ads-AbC1") {
+    const client = await newClient();
+    return createAdAccount({ clientId: client.id, platform: "meta", externalAccountId, name: "Conta", nektSourceSlug });
+  }
+  const readOf = (account: { id: string; externalAccountId: string; nektSourceSlug: string | null }) => ({
+    accountId: account.id,
+    externalAccountId: account.externalAccountId,
+    nektSourceSlug: account.nektSourceSlug!,
+  });
+  async function marks(accountId: string): Promise<number> {
+    return (await getDb().db.select().from(adAccountCollectedDays).where(eq(adAccountCollectedDays.adAccountId, accountId))).length;
+  }
+
+  it("stores the rows and marks the range in one go when the account is registered as it was read", async () => {
+    const account = await newAccount("100000000000071");
+    await storeCollectedRange(readOf(account), rows, collected, range);
+    expect(await monthSpendTotal(account.id, "2026-12-01", "2026-12-10")).toBe(30000);
+    expect(await getLastCollectedDay(account.id, "2026-12-10")).toBe("2026-12-10");
+    expect(await marks(account.id)).toBe(3);
+    // The same range replaces the rows, as storeDailyInsights always did.
+    await storeCollectedRange(readOf(account), [rows[2]!], collected, range);
+    expect(await monthSpendTotal(account.id, "2026-12-01", "2026-12-10")).toBe(10000);
+  });
+
+  it("discards the response, writing nothing and keeping what was there, when the account moved to another source after the read", async () => {
+    const account = await newAccount("100000000000072");
+    await storeCollectedRange(readOf(account), rows, collected, range);
+    const read = readOf(account);
+    await updateAdAccount(account.id, { nektSourceSlug: "facebook-ads-XyZ9" });
+    const marksBefore = await marks(account.id);
+    const stale = [{ day: "2026-12-10", spendCents: 99999, impressions: 1, clicks: 1, leads: null }];
+    await expect(storeCollectedRange(read, stale, collected, range)).rejects.toMatchObject({
+      name: "DataError",
+      code: "conflict",
+      message: "O cadastro da conta mudou durante a leitura; a resposta foi descartada e a conta será lida de novo na próxima rodada.",
+    });
+    // Neither the rows of the old source nor a mark: the three days stored before are as they were.
+    expect((await listDailyInsights(account.id, "2026-12-01", "2026-12-10")).map((row) => row.spendCents)).toEqual([10000, 10000, 10000]);
+    expect(await marks(account.id)).toBe(marksBefore);
+  });
+
+  it("discards the response of an account that is gone, or whose registration differs in the id", async () => {
+    const account = await newAccount("100000000000073");
+    await expect(storeCollectedRange({ ...readOf(account), externalAccountId: "100000000000099" }, rows, collected, range)).rejects.toMatchObject({ code: "conflict" });
+    await getDb().db.delete(adAccounts).where(eq(adAccounts.id, account.id));
+    await expect(storeCollectedRange(readOf(account), rows, collected, range)).rejects.toMatchObject({ code: "conflict" });
+    expect(await getDb().db.select().from(adAccountDaily).where(eq(adAccountDaily.adAccountId, account.id))).toEqual([]);
+  });
+
+  it("waits for an edit in flight on the account row and then discards, because the check and the write share one locked transaction", async () => {
+    const account = await newAccount("100000000000074");
+    const read = readOf(account);
+    const { pool } = getDb();
+    const holder = await pool.connect();
+    let released = false;
+    try {
+      // Another connection is in the middle of moving the account to another source, not yet committed.
+      await holder.query("begin");
+      await holder.query("update ad_accounts set nekt_source_slug = $1 where id = $2", ["facebook-ads-XyZ9", account.id]);
+      const write = storeCollectedRange(read, rows, collected, range);
+      const refused = expect(write).rejects.toMatchObject({ code: "conflict" });
+      // The write reached the database and is held on the account row: it checks only after the edit commits.
+      await waitForLockWait("%ad_accounts%");
+      await holder.query("commit");
+      released = true;
+      await refused;
+    } finally {
+      if (!released) await holder.query("rollback").catch(() => undefined);
+      holder.release();
+    }
+    expect(await listDailyInsights(account.id, "2026-12-01", "2026-12-10")).toEqual([]);
+    expect(await marks(account.id)).toBe(0);
+    expect((await getAdAccount(account.id)).nektSourceSlug).toBe("facebook-ads-XyZ9");
   });
 });
 

@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
-import { AdsApiError, NektAdsClient } from "@/ads";
+import { AdsApiError, NektAdsClient, type AdsPlatformClient } from "@/ads";
 import { runMetaAdsRound, SOURCE_RETRY_DELAY_MS } from "@/agent";
 import { getDb } from "@/db/client";
 import { adAccountBalance, adAccountCollectedDays, adAccountDaily, adAccounts, agentAlerts, agentRuns } from "@/db/schema";
@@ -799,6 +799,73 @@ describe("changing the source of an account", () => {
     expect((await monthDays(account.id)).reduce((sum, [, cents]) => sum + cents, 0)).toBe(100000);
     const byKind = Object.fromEntries((await alertsOf(account.id)).map((alert) => [alert.kind, alert.state]));
     expect(byKind).toEqual({ overspend_month: "open", collection_failed: "open" });
+  });
+});
+
+describe("a registration that changes while the platform is being read", () => {
+  it("discards the answer of the old source, writes nothing and reads the account again next round with the new one", async () => {
+    const { account } = await newAccount("400000000000071", { nektSourceSlug: "fonte-a", monthlyBudgetCents: 50000 });
+    const slugs: SlugSeen[] = [];
+    const inner = stubClient({
+      rows: { "400000000000071": THREE_DAYS },
+      sources: { "fonte-a": source(SYNCED_TODAY), "fonte-b": source(SYNCED_TODAY) },
+      slugsSeen: slugs,
+    });
+    // The operator moves the account to another source while the old one is still answering.
+    const platform: AdsPlatformClient = {
+      ...inner,
+      fetchDailyInsights: async (...args) => {
+        const insights = await inner.fetchDailyInsights(...args);
+        await updateAdAccount(account.id, { nektSourceSlug: "fonte-b" });
+        return insights;
+      },
+    };
+
+    const result = await runMetaAdsRound(platform, NOW, { sleep: instantSleep() });
+    if (result.status !== "ran") throw new Error("round did not run");
+    // Nothing of the old source's answer was kept: no day, no mark, and so no evaluation of the month.
+    expect(await storedDays(account.id)).toBe(0);
+    expect(result.run).toMatchObject({ status: "failed", error: "Nenhuma conta pôde ser lida." });
+    const alerts = await alertsOf(account.id);
+    expect(alerts.map((alert) => [alert.kind, alert.state])).toEqual([["collection_failed", "open"]]);
+    expect(alerts[0]!.detail).toContain("(O cadastro da conta mudou durante a leitura; a resposta foi descartada e a conta será lida de novo na próxima rodada.)");
+
+    // The next round reads the account through the source it is registered with now, and the failure closes.
+    slugs.length = 0;
+    const next = await runMetaAdsRound(stubClient({
+      rows: { "400000000000071": THREE_DAYS },
+      sources: { "fonte-a": source(SYNCED_TODAY), "fonte-b": source(SYNCED_TODAY) },
+      slugsSeen: slugs,
+    }), new Date("2026-12-11T10:00:00-03:00"), { trigger: "manual", sleep: instantSleep() });
+    if (next.status !== "ran") throw new Error("round did not run");
+    expect(next.run.status).toBe("ok");
+    expect(slugs.length).toBeGreaterThan(0);
+    expect(slugs.every((call) => call.slug === "fonte-b")).toBe(true);
+    expect(await storedDays(account.id)).toBeGreaterThan(0);
+    const byKind = Object.fromEntries((await alertsOf(account.id)).map((alert) => [alert.kind, alert.state]));
+    expect(byKind).toEqual({ collection_failed: "resolved", overspend_month: "open" });
+  });
+
+  it("keeps the other accounts of the round: only the one whose registration changed is discarded", async () => {
+    const moved = await newAccount("400000000000072", { nektSourceSlug: "fonte-a" });
+    const steady = await newAccount("400000000000073", { nektSourceSlug: "fonte-a" });
+    const inner = stubClient({
+      rows: { "400000000000072": THREE_DAYS, "400000000000073": THREE_DAYS },
+      sources: { "fonte-a": source(SYNCED_TODAY), "fonte-b": source(SYNCED_TODAY) },
+    });
+    const platform: AdsPlatformClient = {
+      ...inner,
+      fetchDailyInsights: async (accountId, ...rest) => {
+        const insights = await inner.fetchDailyInsights(accountId, ...rest);
+        if (accountId === "400000000000072") await updateAdAccount(moved.account.id, { nektSourceSlug: "fonte-b" });
+        return insights;
+      },
+    };
+    const result = await runMetaAdsRound(platform, NOW, { sleep: instantSleep() });
+    if (result.status !== "ran") throw new Error("round did not run");
+    expect(await storedDays(moved.account.id)).toBe(0);
+    expect(await storedDays(steady.account.id)).toBeGreaterThan(0);
+    expect(result.run).toMatchObject({ status: "failed", error: "Parte das contas não pôde ser lida.", accountsRead: 1 });
   });
 });
 

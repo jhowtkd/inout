@@ -91,6 +91,8 @@ Cada conta de anúncio guarda a **Fonte na Nekt** (`ad_accounts.nekt_source_slug
 
 Trocar a fonte de uma conta (cadastrar a primeira, trocar por outra ou limpar) faz o Hub esquecer as marcas de dias coletados da janela que a próxima coleta vai julgar: o mês avaliado e, nos primeiros dias do mês, também o anterior. O gasto já salvo não é apagado; a próxima coleta relê toda essa janela na fonte nova e substitui o intervalo antes de avaliar, então o total do mês nunca mistura as duas fontes. Se a fonte nova não puder ser lida, a conta não é avaliada e os avisos ficam como estavam. Reenviar a mesma fonte não conta como troca.
 
+A rodada também confere o cadastro antes de gravar: o que a Nekt devolveu só entra se a conta ainda tem o mesmo ID e a mesma fonte com que foi consultada. A conferência e a gravação dos dias e das marcas são uma única transação que começa travando a linha da conta (`SELECT … FOR UPDATE`, `storeCollectedRange` em `src/data/adAccounts.ts`), então uma edição concorrente ou vem antes da conferência (e a resposta, que veio do cadastro antigo, é descartada sem gravar nada) ou espera a gravação terminar. A conta descartada falha nessa rodada com um `collection_failed` que diz o motivo e é lida de novo, pelo cadastro novo, na próxima.
+
 ### O que o agente lê
 
 Só duas coisas, e nada além disso (a lista fechada está em `src/ads/nekt.ts` e é testada):

@@ -9,9 +9,8 @@ import {
   isAccountCollectible,
   listActiveAdAccounts,
   listDailyInsights,
-  markDaysCollected,
   storeBalance,
-  storeDailyInsights,
+  storeCollectedRange,
 } from "@/data/adAccounts";
 import type { AdAccount, AdAccountWithBudgets, AgentRun, AgentRunTrigger } from "@/data/types";
 import { addDaysKey, COLLECTION_DAYS, lastDayKeyOfMonth, monthKeyOf, previousDayKey, toAgentDayKey } from "./calendar";
@@ -437,8 +436,16 @@ async function collectAccount(
     await resolveAccountUnsupportedCurrency(account.id);
     const { from, to } = await planCollectionRange(account.id, dataAsOf);
     const insights = await client.fetchDailyInsights(account.externalAccountId, from, to, sourceSlug);
-    await storeDailyInsights(account.id, insights, now, { from, to });
-    await markDaysCollected(account.id, from, to, now);
+    // The registration may have changed while the platform was being read (the list this round works from is
+    // older than the answer): the rows are stored only if the account is still registered as it was asked about,
+    // checked and written in one locked transaction. Otherwise the answer is discarded and the account fails
+    // this round — the next one reads it through what it is registered with now.
+    await storeCollectedRange(
+      { accountId: account.id, externalAccountId: account.externalAccountId, nektSourceSlug: sourceSlug },
+      insights,
+      now,
+      { from, to },
+    );
     const balance = await collectBalance(client, account, sourceSlug, todayKey, now);
     return {
       ...NOT_COLLECTED,

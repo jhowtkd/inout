@@ -1,0 +1,192 @@
+import { eq, sql } from "drizzle-orm";
+import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
+import { updateTask } from "@/data/tasks";
+import { getDb } from "@/db/client";
+import { clients, taskEvents, tasks, users, workstreams } from "@/db/schema";
+import { importClickUp } from "@/import/clickup";
+import { parseClickUpCsv, readClickUpFile } from "@/import/clickup/csv";
+import { readPeopleFile } from "@/import/clickup/people";
+import { formatReport } from "@/import/clickup/report";
+import { setupAgentTestDb, teardownAgentTestDb } from "./agent-test-db";
+import { configFor, signIn } from "./auth-helpers";
+import { child, csvText, day, task, type ClickUpRow } from "./clickup-csv";
+
+const sample = await readClickUpFile("test/fixtures/clickup-sample.csv");
+const people = await readPeopleFile("test/fixtures/clickup-people.csv");
+const db = () => getDb().db;
+const parse = (...rows: ClickUpRow[]) => parseClickUpCsv(csvText(rows));
+beforeAll(() => setupAgentTestDb("clickup"));
+afterAll(teardownAgentTestDb);
+beforeEach(async () => {
+  await db().execute(sql`truncate users, clients cascade`);
+});
+
+async function imported() {
+  const all = await db().select().from(tasks);
+  return new Map(all.map(row => [row.externalRef!, row]));
+}
+
+async function expectEmpty() {
+  for (const table of [tasks, taskEvents, clients, workstreams, users]) {
+    expect(await db().select().from(table)).toEqual([]);
+  }
+}
+
+it("imports unordered families at depth <= 2, using the parent's placement, dates and one creation event", async () => {
+  const result = await importClickUp(db(), { ...sample, tasks: [...sample.tasks].reverse() }, { people });
+  expect(result.tasks).toEqual({ created: 18, updated: 0, kept: [] });
+  expect(result.flattened).toEqual(["86aa00004", "86aa00005", "86aa00006"]);
+  expect(result.inheritedDifferences).toEqual(["86aa0000a"]);
+  expect(result.unknownStatuses).toEqual({ "aprovado pelo jurídico": 1 });
+  expect(result.missingUsers).toEqual({ "Pessoa Quatro": 1 });
+  const rows = await imported();
+  const root = rows.get("86aa00001")!;
+  expect(root).toMatchObject({
+    parentId: null, status: "todo", priority: "high",
+    createdAt: new Date(1790942400000), dueAt: new Date(1797768000000),
+  });
+  expect(root.description).toContain("## Do ClickUp");
+  expect(root.description).toContain("Pessoa Um, Pessoa Dois");
+  expect(root.description).toContain("Podemos usar a arte antiga");
+  expect(rows.get("86aa00009")?.description).toContain("aprovado pelo jurídico");
+  const second = rows.get("86aa00002")!;
+  expect(second.parentId).toBe(root.id);
+  for (const ref of ["86aa00003", ...result.flattened]) {
+    expect(rows.get(ref)).toMatchObject({ parentId: second.id, clientId: root.clientId, workstreamId: root.workstreamId });
+  }
+  expect(rows.get("86aa0000a")).toMatchObject({
+    parentId: rows.get("86aa00008")!.id, clientId: root.clientId, workstreamId: root.workstreamId,
+  });
+  const events = await db().select().from(taskEvents);
+  expect(events).toHaveLength(18);
+  for (const row of rows.values()) {
+    expect(events.find(e => e.taskId === row.id)).toMatchObject({
+      kind: "created", actorType: "system", actorLabel: "Importação ClickUp", createdAt: row.createdAt,
+    });
+  }
+  const accounts = await db().select().from(users);
+  expect(accounts).toHaveLength(4);
+  expect(accounts.find(user => user.id === root.assigneeId)).toMatchObject({
+    name: "Pessoa Um", email: "pessoa.um@example.com", role: "member", googleSub: null,
+  });
+  expect(rows.get("86aa00008")!.assigneeId).toBeNull();
+  const resultLogin = await signIn(configFor("example.com,example.org"), {
+    sub: "exemplo-um", email: "pessoa.um@example.com",
+  });
+  expect(resultLogin.ok).toBe(true);
+  expect(await db().select().from(users).where(eq(users.googleSub, "exemplo-um"))).toMatchObject([{ id: root.assigneeId }]);
+});
+
+it("matches names within the client, avoids slug collisions and reuses an existing account", async () => {
+  const [client] = await db().insert(clients).values({ name: "CLIENTE  ÁLFA", slug: "cliente-beta" }).returning();
+  const [front] = await db().insert(workstreams).values({ clientId: client.id, name: "REDES SOCIAIS" }).returning();
+  const [account] = await db().insert(users).values({
+    email: "PESSOA.UM@example.com", role: "admin", googleSub: "exemplo-dois",
+  }).returning();
+  const first = await importClickUp(db(), sample, { people });
+  expect(first.clients).toEqual({ created: ["Cliente Beta", "Cliente Gama"], found: [client.name] });
+  expect(first.workstreams.found).toEqual([client.name + " / REDES SOCIAIS"]);
+  expect(first.workstreams.created).toContain("Cliente Beta / Campanhas / Verão 2027");
+  expect(first.usersCreated).toBe(3);
+  const original = (await imported()).get("86aa00001")!;
+  expect(original).toMatchObject({ clientId: client.id, workstreamId: front.id, assigneeId: account.id });
+  const second = await importClickUp(db(), sample, { people });
+  expect(second.tasks).toEqual({ created: 0, updated: 18, kept: [] });
+  expect(second.usersCreated).toBe(0);
+  expect(second.clients.found).toHaveLength(3);
+  expect(second.workstreams.found).toHaveLength(4);
+  expect((await imported()).get("86aa00001")!.id).toBe(original.id);
+  expect(await db().select().from(taskEvents)).toHaveLength(18);
+  expect(await db().select().from(users).where(eq(users.id, account.id))).toEqual([account]);
+});
+
+it("updates changed fields and parent without deleting omitted tasks", async () => {
+  await importClickUp(db(), sample, { people });
+  const original = (await imported()).get("86aa00002")!;
+  const parent = task({ "List Name": "Redes Sociais" });
+  const newer = child(parent, {
+    "Task ID": original.externalRef!, "Task Name": "Título novo", "Date Created": day(1),
+    "Task Content": "Descrição nova", "Due Date": "", Priority: "1", Status: "complete", Assignees: "[Pessoa Um]",
+  });
+  const result = await importClickUp(db(), parse(newer, parent));
+  expect(result.tasks).toEqual({ created: 1, updated: 1, kept: [] });
+  const all = await imported();
+  expect(all.size).toBe(19);
+  expect(all.get(original.externalRef!)).toMatchObject({
+    id: original.id, parentId: all.get(parent["Task ID"]!)!.id, title: "Título novo",
+    status: "done", priority: "urgent", createdAt: new Date(Number(day(1))), dueAt: null, assigneeId: null,
+    description: expect.stringContaining("Descrição nova"),
+  });
+  expect(await db().select().from(taskEvents).where(eq(taskEvents.taskId, original.id)))
+    .toMatchObject([{ createdAt: new Date(Number(day(1))) }]);
+});
+
+it("protects edits by event even at equal timestamps, and by timestamp even without an event", async () => {
+  await importClickUp(db(), sample);
+  const existing = await imported();
+  const one = existing.get("86aa00001")!;
+  const two = existing.get("86aa00002")!;
+  await updateTask(one.id, { title: "Editada no Hub" });
+  await db().execute(sql`update tasks set updated_at=external_synced_at where id=${one.id}`);
+  await db().execute(sql`update tasks set title='Outra edição', updated_at=external_synced_at+interval '1 microsecond' where id=${two.id}`);
+  const result = await importClickUp(db(), sample, { people });
+  expect(result.tasks.kept).toEqual([one.externalRef, two.externalRef]);
+  const after = await imported();
+  expect(after.get(one.externalRef!)?.title).toBe("Editada no Hub");
+  expect(after.get(two.externalRef!)?.title).toBe("Outra edição");
+});
+
+it("does real writes in rehearsal but leaves neither rows nor consumed task numbers", async () => {
+  const sequence = () => db().execute(sql`select last_value, is_called from tasks_number_seq`);
+  const before = await sequence();
+  const result = await importClickUp(db(), sample, { people, dryRun: true });
+  expect(result.tasks.created).toBe(18);
+  expect((await sequence()).rows).toEqual(before.rows);
+  await expectEmpty();
+});
+
+it("rolls back earlier batches and all related tables on a late database error", async () => {
+  const input = parse(...Array.from({ length: 510 }, () => task()), task({ "Task ID": "falha" }));
+  await db().execute(sql`alter table tasks add constraint simulated_failure check (external_ref <> 'falha')`);
+  try {
+    await expect(importClickUp(db(), input, { people })).rejects.toThrow();
+    await expectEmpty();
+  } finally {
+    await db().execute(sql`alter table tasks drop constraint simulated_failure`);
+  }
+});
+
+it("reports refusals and missing people without exposing task or comment content in text or JSON", async () => {
+  const input = parse(task({ "Task ID": "ciclo", "Parent ID": "ciclo" }), task({ "Task Name": "" }),
+    task({ "Task ID": "extra", Assignees: "[Pessoa Quatro,Pessoa Dois]" }));
+  const result = await importClickUp(db(), input, { people });
+  expect(result.refused).toHaveLength(2);
+  expect(result.missingUsers).toEqual({ "Pessoa Quatro": 1 });
+  expect((await imported()).get("extra")!.assigneeId).toBeNull();
+  const report = await importClickUp(db(), sample);
+  expect(report.missingUsers["Pessoa Um"]).toBe(5);
+  for (const output of [formatReport(report), JSON.stringify(report)]) {
+    for (const row of sample.tasks) {
+      expect(output).not.toContain(row.title);
+      expect(output).not.toContain(row.link);
+      if (row.content) expect(output).not.toContain(row.content.slice(0, 15));
+      for (const comment of row.comments) {
+        expect(output).not.toContain(comment.author);
+        expect(output).not.toContain(comment.text.slice(0, 15));
+      }
+    }
+  }
+});
+
+it("aborts a move that would break inheritance for an edited child", async () => {
+  const parent = task();
+  const leaf = child(parent);
+  await importClickUp(db(), parse(parent, leaf));
+  const before = await imported();
+  await updateTask(before.get(leaf["Task ID"]!)!.id, { title: "Editada" });
+  await expect(importClickUp(db(), parse({ ...parent, "List Name": "Lista Dois" }, leaf)))
+    .rejects.toThrow("Hierarquia incompatível");
+  const after = await imported();
+  expect(after.get(parent["Task ID"]!)).toEqual(before.get(parent["Task ID"]!));
+  expect(after.get(leaf["Task ID"]!)!.title).toBe("Editada");
+});

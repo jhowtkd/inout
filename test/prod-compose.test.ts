@@ -116,7 +116,17 @@ function render(envFile: string, profile?: string): RenderedConfig {
   const args = ["compose", "--env-file", envFile, ...BASE_FILES, ...(profile ? ["--profile", profile] : []), "config", "--format", "json"];
   // stderr stays piped: it carries the "required variable" message that renderError reads (and Compose warnings)
   const output = execFileSync("docker", args, { cwd: ROOT, env: cleanEnv, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-  return JSON.parse(output) as RenderedConfig;
+  const config = JSON.parse(output) as RenderedConfig;
+  // Compose 2.x (checked on 2.40.3) omits false from long binds; 5.3.1 prints false but omits true.
+  // Normalize omission only on 2.x, so neither explicit true nor its 5.x form can pass the assertions.
+  for (const service of Object.values(config.services)) {
+    for (const volume of service.volumes ?? []) {
+      if (version?.startsWith("2.") && volume.type === "bind" && volume.bind && !("create_host_path" in volume.bind)) {
+        volume.bind.create_host_path = false;
+      }
+    }
+  }
+  return config;
 }
 
 function renderError(envFile: string, profile?: string): string {

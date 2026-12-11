@@ -4,9 +4,9 @@ Roteiro para quem vai colocar o Hub no ar. O repositório é público: **nada de
 entra nele**. Todos os valores abaixo são fictícios (`hub.example.com`, `ops@example.com`, `troque-esta-senha`); troque
 pelos seus no `.env` do servidor, que nunca é commitado.
 
-Tudo o que aparece aqui como "conferido" foi rodado numa pilha de teste (Docker Compose 5, certificado interno do
+Tudo o que aparece aqui como "conferido" foi rodado numa pilha de teste (Docker Compose 5.3.1, certificado interno do
 Caddy, Google e Nekt nunca chamados). Os comandos de preparo da VPS (seção 2) são **exemplos para Ubuntu LTS**:
-ajuste ao seu provedor.
+ajuste ao seu provedor. O `pnpm verify` também foi conferido com o Compose 2.40.3.
 
 - [1. Escolha o modo de publicar](#1-escolha-o-modo-de-publicar)
 - [2. Preparar a VPS](#2-preparar-a-vps-exemplo-ubuntu-lts)
@@ -109,6 +109,7 @@ subir no boot: `sudo systemctl enable docker`.
 ### 2.5 Docker e o plugin Compose
 
 O Compose precisa ser **2.24 ou mais novo** (as tags `!reset` e `!override` do `docker-compose.prod.yml`).
+**Versões testadas: 2.40.3 e 5.3.1**, ambas com `pnpm verify`; versões anteriores não foram validadas aqui.
 
 ```bash
 # Instalação oficial para Ubuntu (docs.docker.com/engine/install/ubuntu); resumo:

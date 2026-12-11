@@ -10,8 +10,15 @@
 #   6. on the wire, with a real Caddy (certificates of its own internal CA, never ACME) in front of a web that answers and
 #      is then stopped: the 200, the HTTP redirect and the 502 carry the security headers where they belong and never
 #      announce the software (no Server, no Via, no X-Powered-By), and the log still says why the 502 happened
-#      ("connection refused"): Caddy logs an error handled by handle_errors only at debug level, so the logger of the
-#      errors is raised (a global option in deploy/Caddyfile; the guide gives the same lines for the Caddy of the host).
+#      ("connection refused"): Caddy logs an error handled by handle_errors only at debug level, so the errors get a logger
+#      of their own at that level. It has a NAME (log hub_errors, a global option in deploy/Caddyfile; the guide gives the
+#      same lines for the Caddy of the host): a global `log { ... }` without a name does not add a logger, it REPLACES the
+#      default one, and everything that is not an HTTP error leaves the log, "certificate obtained successfully" (which the
+#      guide tells people to look for) and the access log of the other sites of that Caddy included. So the log must still
+#      carry the certificate message in both modes, and in the host mode also the certificate and the access log of
+#      another site that the same Caddy serves;
+#   7. both files are formatted (`caddy fmt` changes nothing): otherwise Caddy prints "Caddyfile input is not formatted" at
+#      every start, which the default log shows.
 # `caddy validate` only loads and provisions the configuration: it never starts a server or contacts an ACME CA.
 set -euo pipefail
 
@@ -20,9 +27,10 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 CADDY_IMAGE="${CADDY_IMAGE:-caddy:2.11.9-alpine}"
 OWN=deploy/Caddyfile
 HOST=deploy/Caddyfile.host.example
-# The lines for the global options block of a Caddy of the host (optional; docs/deploy.md carries them verbatim): without
-# them Caddy logs the cause of a 502 only at debug level
-HOST_LOG_OPTION=$'log {\n\t\tinclude http.log.error\n\t\tlevel DEBUG\n\t}'
+# The lines for the global options block of a Caddy of the host (optional; docs/deploy.md and deploy/Caddyfile carry them
+# verbatim): without them Caddy logs the cause of a 502 only at debug level. The logger is NAMED: a `log { ... }` without
+# a name replaces the default logger of Caddy instead of adding one
+HOST_LOG_OPTION=$'log hub_errors {\n\t\tinclude http.log.error\n\t\tlevel DEBUG\n\t}'
 
 fail() { echo "FALHA: $*" >&2; exit 1; }
 
@@ -44,6 +52,16 @@ validate() { # <caddyfile> <label> [docker -e flags...]
 validate "$OWN" "$OWN com e-mail ACME" -e APP_DOMAIN=hub.example.com -e CADDY_TLS=ops@example.com
 validate "$OWN" "$OWN com certificado interno (ensaio)" -e APP_DOMAIN=hub.localhost -e CADDY_TLS=internal
 validate "$HOST" "$HOST como Caddyfile próprio"
+
+# `caddy fmt --diff` exits 1 when it would change the file. An unformatted Caddyfile makes Caddy warn at every start
+for file in "$OWN" "$HOST"; do
+  if out=$(docker run --rm -v "$PWD/$file:/etc/caddy/Caddyfile:ro" "$CADDY_IMAGE" caddy fmt --diff /etc/caddy/Caddyfile 2>&1); then
+    echo "ok: $file está formatado (o caddy fmt não muda nada)"
+  else
+    grep -E '^[-+] ' <<<"$out" >&2 || true
+    fail "$file não está formatado: o Caddy avisaria \"Caddyfile input is not formatted\" a cada partida (rode caddy fmt --overwrite)"
+  fi
+done
 
 # The security headers are the contract of both modes: the lines of each `header { ... }` block must match line by line.
 # The first block is the site's; the second sits in handle_errors and gives the error responses (the 502 of a stopped
@@ -84,7 +102,8 @@ done
 grep -q 'Não abra a porta da web' docs/deploy.md || fail "docs/deploy.md precisa avisar para não abrir a porta da web para contornar o 502 do Caddy em contêiner"
 echo "ok: o bloco do host e o roteiro dizem onde o Caddy precisa rodar (no servidor ou com network_mode: host) e não mandam abrir a porta"
 [[ $(<docs/deploy.md) == *"$HOST_LOG_OPTION"* ]] || fail "docs/deploy.md não traz o trecho de log do Caddy do host (HOST_LOG_OPTION, no começo de scripts/deploy/check-caddy.sh)"
-echo "ok: docs/deploy.md traz o trecho opcional de log do Caddy do host, o mesmo que a prova abaixo usa"
+[[ $(<"$OWN") == *"$HOST_LOG_OPTION"* ]] || fail "$OWN não traz as mesmas linhas de log de HOST_LOG_OPTION (no começo de scripts/deploy/check-caddy.sh): o trecho do roteiro, o do Caddyfile e o da prova precisam ser iguais"
+echo "ok: o trecho de log (registro nomeado hub_errors) é o mesmo em docs/deploy.md, em $OWN e na prova abaixo"
 
 # ---- on the wire --------------------------------------------------------------------------------------------------------
 command -v curl >/dev/null || fail "curl não encontrado: a prova dos cabeçalhos fala com um Caddy de verdade"
@@ -136,6 +155,15 @@ has_contract() { # <label>
   done
 }
 
+await_log() { # <label> <grep -E pattern that must show up in the log of the proxy> <what its absence means>
+  local tries=0
+  until docker logs "$WIRE_ID-proxy" 2>&1 | grep -Eq -- "$2"; do
+    tries=$((tries + 1))
+    ((tries < 20)) || { docker logs "$WIRE_ID-proxy" 2>&1 | tail -5 >&2; fail "$1: o log do Caddy não traz /$2/ ($3)"; }
+    sleep 0.5
+  done
+}
+
 wire_check() { # <own|host>
   local mode=$1 caddyfile=$WIRE_DIR/Caddyfile web=(caddy respond --header "X-Powered-By: Next.js" --body '{"status":"ok","database":"up"}') proxy
   docker network create "$WIRE_ID" >/dev/null
@@ -150,7 +178,13 @@ wire_check() { # <own|host>
     # modo (a): o Caddy do host fala com 127.0.0.1:3100. O Caddyfile é o arquivo do roteiro; só o domínio é trocado, como o
     # roteiro manda, por um nome *.localhost (o Caddy usa a CA interna dele, e não o ACME). O contêiner "net" é dono da
     # rede e das portas; a web e o proxy entram nela, e 127.0.0.1:3100 é a web para o proxy
-    { printf '{\n\t%s\n}\n\n' "$HOST_LOG_OPTION"; sed 's/hub\.example\.com/hub.localhost/g' "$HOST"; } >"$caddyfile"
+    # Another site that this Caddy already served before the Hub (with an access log, as many have) goes in the same file: the
+    # lines of the guide must not take anything from it
+    {
+      printf '{\n\t%s\n}\n\n' "$HOST_LOG_OPTION"
+      sed 's/hub\.example\.com/hub.localhost/g' "$HOST"
+      printf '\noutro.localhost {\n\trespond "outro" 200\n\tlog\n}\n'
+    } >"$caddyfile"
     docker run -d --name "$WIRE_ID-net" --network "$WIRE_ID" -p 127.0.0.1::80 -p 127.0.0.1::443 "$CADDY_IMAGE" sleep 3600 >/dev/null
     docker run -d --name "$WIRE_ID-web" --network "container:$WIRE_ID-net" "$CADDY_IMAGE" "${web[@]}" --listen 127.0.0.1:3100 >/dev/null
     docker run -d --name "$WIRE_ID-proxy" --network "container:$WIRE_ID-net" -v "$caddyfile:/etc/caddy/Caddyfile:ro" \
@@ -169,6 +203,23 @@ wire_check() { # <own|host>
   has_contract "$mode, web no ar (200)"
   announces_nothing "$mode, web no ar (200)" x-powered-by
   echo "ok: $mode, web no ar: 200 com os ${#CONTRACT[@]} cabeçalhos de segurança, sem Server, Via nem X-Powered-By"
+
+  # The log must still say that the certificate was obtained (the guide tells people to look for it after a deploy; the
+  # certificate here is of the internal CA of Caddy: `tls internal` in the own mode, a *.localhost name in the host mode)
+  local why_default="um log global SEM nome troca o registro padrão do Caddy e some tudo o que não é erro HTTP; use log hub_errors"
+  await_log "$mode" '"logger":"tls.obtain","msg":"certificate obtained successfully","identifier":"hub.localhost"' "$why_default"
+  echo "ok: $mode: o log do Caddy traz \"certificate obtained successfully\" de hub.localhost (emissor local)"
+  if [[ $mode == own ]]; then
+    ! docker logs "$WIRE_ID-proxy" 2>&1 | grep -q 'Caddyfile input is not formatted' || fail "own: o Caddy avisa que o Caddyfile não está formatado"
+  else
+    # The other site of the same Caddy: it answers, its certificate is in the log and so is its access log
+    local other
+    other=$(curl -sk --max-time 10 --resolve "outro.localhost:$PORT_HTTPS:127.0.0.1" "https://outro.localhost:$PORT_HTTPS/") || other=""
+    [[ $other == outro ]] || fail "host: o outro site do mesmo Caddy deveria responder 'outro' (veio '$other')"
+    await_log "host" '"logger":"tls.obtain","msg":"certificate obtained successfully","identifier":"outro.localhost"' "$why_default"
+    await_log "host" '"logger":"http.log.access[^"]*","msg":"handled request".*"host":"outro.localhost[":]' "o log de acesso do outro site sumiu: $why_default"
+    echo "ok: host: o outro site do mesmo Caddy segue com o certificado e o log de acesso no log (o trecho do roteiro não tira nada dele)"
+  fi
 
   fetch http "/api/health?a=1&b=2"
   [[ $STATUS == 308 ]] || fail "$mode, redirecionamento: esperava 308, veio $STATUS"

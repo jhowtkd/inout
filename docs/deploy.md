@@ -358,12 +358,20 @@ arquivo) as linhas abaixo; elas valem para todos os sites daquele Caddy. Sem ela
 
 ```caddy
 {
-	log {
+	log hub_errors {
 		include http.log.error
 		level DEBUG
 	}
 }
 ```
+
+O registro tem **nome** (`hub_errors`) de propósito. Um `log { ... }` sem nome não acrescenta um registro: **troca o
+registro padrão** do Caddy, e com ele some do log tudo o que não é erro HTTP. Conferido com o Caddy 2.11.9: a mensagem
+`certificate obtained successfully`, que esta página manda procurar depois do deploy, e o log de acesso dos outros sites
+do mesmo Caddy deixaram de aparecer. Com o nome, o registro padrão segue como estava, com o certificado e o acesso dos
+outros sites, e só os erros HTTP (`http.log.error`) de todos os sites daquele Caddy passam a sair por `hub_errors`, em
+nível debug, na saída de erro (`journalctl -u caddy`, no pacote do Ubuntu). Se o seu registro padrão grava num arquivo, os
+erros HTTP deixam de ir para ele e vão para a saída de erro.
 
 ### Validar e recarregar sem derrubar os outros sites
 

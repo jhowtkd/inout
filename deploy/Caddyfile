@@ -5,11 +5,12 @@
 #
 # O Caddy emite e renova o certificado deste domínio. Os cabeçalhos de segurança têm de ser os mesmos de
 # deploy/Caddyfile.host.example (confere: scripts/deploy/check-caddy.sh).
-
 {
-	# Um erro tratado pelo handle_errors (mais abaixo) só é registrado pelo Caddy em nível debug. Este logger leva só
-	# essa categoria ao log do contêiner, para o motivo de um 502 ("connection refused", web parada) continuar aparecendo
-	log {
+	# Um erro tratado pelo handle_errors (mais abaixo) só é registrado pelo Caddy em nível debug. Este registro leva só
+	# essa categoria ao log do contêiner, para o motivo de um 502 ("connection refused", web parada) continuar aparecendo.
+	# O registro TEM de ter nome (hub_errors): um "log" sem nome não acrescenta um registro, troca o registro padrão do
+	# Caddy, e com ele some do log tudo o que não é erro HTTP, a mensagem "certificate obtained successfully" inclusive
+	log hub_errors {
 		include http.log.error
 		level DEBUG
 	}

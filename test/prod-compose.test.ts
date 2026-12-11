@@ -20,6 +20,7 @@ const REQUIRED = [
   "GOOGLE_CLIENT_ID",
   "GOOGLE_CLIENT_SECRET",
   "GOOGLE_ALLOWED_DOMAIN",
+  "BACKUP_DIR",
 ] as const;
 
 interface PublishedPort {
@@ -31,9 +32,14 @@ interface PublishedPort {
 interface RenderedService {
   image?: string;
   restart?: string;
+  user?: string;
+  read_only?: boolean;
+  cap_drop?: string[];
   ports?: PublishedPort[];
   environment?: Record<string, string>;
   networks?: Record<string, unknown>;
+  volumes?: { type: string; source: string; target: string; read_only?: boolean; bind?: { create_host_path?: boolean } }[];
+  healthcheck?: { test?: string[] };
   logging?: { driver?: string; options?: Record<string, string> };
 }
 interface RenderedConfig {
@@ -199,6 +205,50 @@ describeIfCompose("production Compose overlay", { timeout: 30_000 }, () => {
 
     it("does not ask for ACME_EMAIL in mode (a), where nothing uses it", () => {
       expect(() => render(writeEnv({ ACME_EMAIL: null }))).not.toThrow();
+    });
+  });
+
+  describe("backup service", () => {
+    const config = render(writeEnv({ BACKUP_DIR: "/srv/hub-backups", BACKUP_UID: "1001", BACKUP_GID: "1002" }));
+    const backup = config.services.backup;
+
+    it("runs in both modes and publishes nothing", () => {
+      expect(backup).toBeDefined();
+      expect(render(writeEnv(), "proxy").services.backup).toBeDefined();
+      expect(backup?.ports ?? []).toEqual([]);
+    });
+
+    it("runs as the owner of the backup directory, never as root, so the dumps are the deploy user's (mode 600)", () => {
+      expect(backup?.user).toBe("1001:1002");
+      expect(render(writeEnv({ BACKUP_UID: null, BACKUP_GID: null })).services.backup?.user).toBe("1000:1000");
+    });
+
+    it("writes only to the backup directory, which Compose must not create as root when it is missing", () => {
+      expect(backup?.volumes).toEqual([
+        { type: "bind", source: "/srv/hub-backups", target: "/backups", bind: { create_host_path: false } },
+      ]);
+      expect(backup?.read_only).toBe(true);
+      expect(backup?.cap_drop).toEqual(["ALL"]);
+    });
+
+    it("works in São Paulo time and reports its health from the last good backup", () => {
+      expect(backup?.environment?.TZ).toBe("America/Sao_Paulo");
+      expect(backup?.environment?.BACKUP_TIME).toBe("03:00");
+      expect(backup?.environment?.BACKUP_RETENTION_DAYS).toBe("14");
+      expect(backup?.healthcheck?.test).toEqual(["CMD", "healthcheck.sh"]);
+    });
+
+    it("gets the database connection and no other secret", () => {
+      const names = Object.keys(backup?.environment ?? {});
+      expect(names).toEqual(expect.arrayContaining(["PGHOST", "PGUSER", "PGPASSWORD", "PGDATABASE"]));
+      expect(names.filter((name) => name.startsWith("NEKT_") || name.startsWith("GOOGLE_"))).toEqual([]);
+    });
+
+    it("builds from a Dockerfile whose base image has an exact version", () => {
+      const dockerfile = readFileSync(join(ROOT, "scripts/backup/Dockerfile"), "utf8");
+      expect(dockerfile).toMatch(/^FROM alpine:\d+\.\d+\.\d+$/m);
+      // The pg_dump has to be of the series of the server (Postgres 17)
+      expect(dockerfile).toContain("postgresql17-client");
     });
   });
 

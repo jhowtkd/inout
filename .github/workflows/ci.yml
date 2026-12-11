@@ -73,7 +73,7 @@ jobs:
       - name: Lint dos scripts de shell
         working-directory: scripts
         run: docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:v0.11.0 -x -P SCRIPTDIR -s bash backup/*.sh deploy/*.sh
-      - name: Configuração do Caddy (valida, não emite certificado)
+      - name: Configuração do Caddy e cabeçalhos na rede (valida, não emite certificado)
         run: scripts/deploy/check-caddy.sh
       - name: Prova de restauração do backup
         run: scripts/backup/check-restore.sh

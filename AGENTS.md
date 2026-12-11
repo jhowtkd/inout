@@ -192,7 +192,7 @@ src/db        cliente, esquema, migração e seed do banco, compartilhado pela w
 drizzle/      migrações geradas pelo drizzle-kit
 scripts/      build do worker, da migração e do auth:revoke (esbuild)
 scripts/backup   serviço de backup diário, restore.sh e as provas check-*.sh (rodam no CI com Docker)
-scripts/deploy   validação da configuração do Caddy
+scripts/deploy   validação da configuração do Caddy e dos cabeçalhos que ele manda (Caddy de verdade, sem emitir certificado)
 deploy/       Caddyfile do proxy do Compose de produção e o bloco de exemplo para o Caddy do host
 docs/         roteiro de deploy na VPS (deploy.md)
 test/         testes (Vitest); os de integração usam o Postgres e apagam o que criam

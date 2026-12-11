@@ -224,8 +224,9 @@ curl -sSI https://hub.example.com/api/health
 ```
 
 A resposta HTTPS tem de trazer: `strict-transport-security`, `x-content-type-options: nosniff`, `referrer-policy`,
-`x-frame-options: DENY` e `content-security-policy: frame-ancestors 'none'`, e **não** trazer `server` nem
-`x-powered-by`. O redirecionamento:
+`x-frame-options: DENY` e `content-security-policy: frame-ancestors 'none'`, e **não** trazer `server`, `via` nem
+`x-powered-by` (os dois primeiros anunciam o Caddy; o último, o Next). O mesmo vale para o 502 de quando a web está
+parada: sai com os cinco cabeçalhos de segurança e sem `server` nem `via`. O redirecionamento:
 
 ```bash
 curl -sI "http://hub.example.com/api/health?a=1"   # HTTP/1.1 308 + Location: https://hub.example.com/api/health?a=1
@@ -291,19 +292,38 @@ hub.example.com {
 		X-Frame-Options "DENY"
 		Content-Security-Policy "frame-ancestors 'none'"
 		-Server
+		-Via
 	}
 
 	reverse_proxy 127.0.0.1:3100 {
 		header_down -X-Powered-By
+	}
+
+	# Numa resposta de erro do próprio Caddy (o 502 de quando a web está parada) os cabeçalhos do bloco acima não
+	# valem: sem este bloco o 502 sairia com "Server: Caddy" e sem nenhum cabeçalho de segurança.
+	# As linhas são as mesmas do bloco acima (confere: scripts/deploy/check-caddy.sh)
+	handle_errors {
+		header {
+			Strict-Transport-Security "max-age=31536000; includeSubDomains"
+			X-Content-Type-Options "nosniff"
+			Referrer-Policy "strict-origin-when-cross-origin"
+			X-Frame-Options "DENY"
+			Content-Security-Policy "frame-ancestors 'none'"
+			-Server
+			-Via
+		}
 	}
 }
 ```
 
 O que cada parte faz: o HSTS manda o navegador usar só HTTPS por um ano; `nosniff`, `Referrer-Policy` e o par
 `X-Frame-Options`/`frame-ancestors` fecham as brechas comuns de navegador (inclusive o Hub dentro de um `iframe` de
-outro site); `-Server` e `-X-Powered-By` tiram os cabeçalhos que anunciam o software. O `reverse_proxy` do Caddy já
-repassa `Host` e `X-Forwarded-Host`/`-Proto`/`-For`, e **é isso que as Server Actions do Next precisam** para a checagem
-de `Origin` (se você usar nginx em vez do Caddy, repasse `Host` e `X-Forwarded-Host` do domínio público).
+outro site); `-Server`, `-Via` e `-X-Powered-By` tiram os cabeçalhos que anunciam o software (o `Via: 1.1 Caddy` é o que o
+`reverse_proxy` acrescenta à resposta). O `handle_errors` repete os mesmos cabeçalhos nas respostas de erro do próprio
+Caddy, como o 502 de quando a web está parada: conferido com o Caddy 2.11.9, sem ele o 502 sai com `Server: Caddy` e sem
+nenhum cabeçalho de segurança, porque o bloco `header` do site não vale para uma resposta de erro. O `reverse_proxy` do
+Caddy já repassa `Host` e `X-Forwarded-Host`/`-Proto`/`-For`, e **é isso que as Server Actions do Next precisam** para a
+checagem de `Origin` (se você usar nginx em vez do Caddy, repasse `Host` e `X-Forwarded-Host` do domínio público).
 
 ### Validar e recarregar sem derrubar os outros sites
 

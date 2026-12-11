@@ -23,9 +23,25 @@ http://{$APP_DOMAIN} {
 		X-Frame-Options "DENY"
 		Content-Security-Policy "frame-ancestors 'none'"
 		-Server
+		-Via
 	}
 
 	reverse_proxy web:3000 {
 		header_down -X-Powered-By
+	}
+
+	# Numa resposta de erro do próprio Caddy (o 502 de quando a web está parada) os cabeçalhos do bloco acima não
+	# valem: sem este bloco o 502 sairia com "Server: Caddy" e sem nenhum cabeçalho de segurança.
+	# As linhas são as mesmas do bloco acima (confere: scripts/deploy/check-caddy.sh)
+	handle_errors {
+		header {
+			Strict-Transport-Security "max-age=31536000; includeSubDomains"
+			X-Content-Type-Options "nosniff"
+			Referrer-Policy "strict-origin-when-cross-origin"
+			X-Frame-Options "DENY"
+			Content-Security-Policy "frame-ancestors 'none'"
+			-Server
+			-Via
+		}
 	}
 }

@@ -2,9 +2,12 @@
 # Validates the Caddy configuration that ships with the Hub, without issuing any certificate:
 #   1. deploy/Caddyfile (own-proxy mode) loads with a public ACME e-mail and with "internal";
 #   2. deploy/Caddyfile.host.example (existing-proxy mode) loads as a standalone Caddyfile;
-#   3. both files set exactly the same security headers;
+#   3. both files set exactly the same security headers, in the site and in handle_errors (the error responses);
 #   4. the Caddy image used here is the one pinned in docker-compose.prod.yml;
-#   5. docs/deploy.md carries the host example verbatim.
+#   5. docs/deploy.md carries the host example verbatim;
+#   6. on the wire, with a real Caddy (certificates of its own internal CA, never ACME) in front of a web that answers and
+#      is then stopped: the 200, the HTTP redirect and the 502 carry the security headers where they belong and never
+#      announce the software (no Server, no Via, no X-Powered-By).
 # `caddy validate` only loads and provisions the configuration: it never starts a server or contacts an ACME CA.
 set -euo pipefail
 
@@ -35,16 +38,23 @@ validate "$OWN" "$OWN com e-mail ACME" -e APP_DOMAIN=hub.example.com -e CADDY_TL
 validate "$OWN" "$OWN com certificado interno (ensaio)" -e APP_DOMAIN=hub.localhost -e CADDY_TLS=internal
 validate "$HOST" "$HOST como Caddyfile próprio"
 
-# The security headers are the contract of both modes: the block inside `header { ... }` must match line by line
-headers_of() { awk '$1 == "header" && $2 == "{" { inside = 1; next } inside && $1 == "}" { inside = 0 } inside { $1 = $1; print }' "$1" | sort; }
-own_headers=$(headers_of "$OWN")
-host_headers=$(headers_of "$HOST")
-[ -n "$own_headers" ] || fail "não achei o bloco header em $OWN"
-[ "$own_headers" = "$host_headers" ] || {
-  diff <(echo "$own_headers") <(echo "$host_headers") >&2 || true
+# The security headers are the contract of both modes: the lines of each `header { ... }` block must match line by line.
+# The first block is the site's; the second sits in handle_errors and gives the error responses (the 502 of a stopped
+# web) the same headers, because Caddy does not apply the first block to a response it generates itself
+header_block() { awk -v want="$2" '$1 == "header" && $2 == "{" { seen++; inside = (seen == want); next } inside && $1 == "}" { inside = 0 } inside { $1 = $1; print }' "$1" | sort; } # <file> <n>
+for file in "$OWN" "$HOST"; do
+  grep -Eq '^\s+handle_errors \{$' "$file" || fail "$file precisa do bloco handle_errors (o 502 de uma web parada sairia sem cabeçalhos de segurança e com Server)"
+  [ -n "$(header_block "$file" 1)" ] || fail "não achei o bloco header em $file"
+  [ "$(header_block "$file" 1)" = "$(header_block "$file" 2)" ] || {
+    diff <(header_block "$file" 1) <(header_block "$file" 2) >&2 || true
+    fail "$file: o header de handle_errors difere do header do site"
+  }
+done
+[ "$(header_block "$OWN" 1)" = "$(header_block "$HOST" 1)" ] || {
+  diff <(header_block "$OWN" 1) <(header_block "$HOST" 1) >&2 || true
   fail "os cabeçalhos de segurança de $OWN e $HOST diferem"
 }
-echo "ok: mesmos cabeçalhos de segurança nos dois arquivos ($(echo "$own_headers" | wc -l) linhas)"
+echo "ok: mesmos cabeçalhos de segurança nos dois arquivos, no site e em handle_errors ($(header_block "$OWN" 1 | wc -l) linhas cada)"
 
 # The HTTP -> HTTPS redirect is an explicit block in both, so that it also leaves without the Server header
 for file in "$OWN" "$HOST"; do
@@ -59,3 +69,105 @@ if [[ $(<docs/deploy.md) != *"$(<"$HOST")"* ]]; then
   fail "docs/deploy.md não traz o conteúdo exato de $HOST (copie o arquivo para o bloco da seção do modo (a))"
 fi
 echo "ok: docs/deploy.md traz $HOST sem alterações"
+
+# ---- on the wire --------------------------------------------------------------------------------------------------------
+command -v curl >/dev/null || fail "curl não encontrado: a prova dos cabeçalhos fala com um Caddy de verdade"
+
+# What the site promises, as "name: value" with the name in lower case, exactly as it must be on the wire
+CONTRACT=(
+  "strict-transport-security: max-age=31536000; includeSubDomains"
+  "x-content-type-options: nosniff"
+  "referrer-policy: strict-origin-when-cross-origin"
+  "x-frame-options: DENY"
+  "content-security-policy: frame-ancestors 'none'"
+)
+# What must never leave: each of these names the software
+ANNOUNCES=(server via)
+
+WIRE_ID="hubcaddy-$$"
+WIRE_DIR=$(mktemp -d)
+wire_stop() {
+  docker rm -f "$WIRE_ID-web" "$WIRE_ID-proxy" "$WIRE_ID-net" >/dev/null 2>&1 || true
+  docker network rm "$WIRE_ID" >/dev/null 2>&1 || true
+}
+wire_cleanup() {
+  wire_stop
+  rm -rf "$WIRE_DIR"
+}
+trap wire_cleanup EXIT
+
+STATUS="" HEADERS="" PORT_HTTPS="" PORT_HTTP=""
+# Sets STATUS and HEADERS (one "name: value" per line, names in lower case) for a request through the proxy
+fetch() { # <http|https> <path>
+  local port=$PORT_HTTPS
+  [[ $1 == http ]] && port=$PORT_HTTP
+  : >"$WIRE_DIR/headers"
+  STATUS=$(curl -sk --max-time 10 --resolve "hub.localhost:$port:127.0.0.1" -D "$WIRE_DIR/headers" -o /dev/null -w '%{http_code}' "$1://hub.localhost:$port$2") || STATUS=000
+  HEADERS=$(tr -d '\r' <"$WIRE_DIR/headers" | awk '/^[A-Za-z0-9-]+:/ { i = index($0, ":"); v = substr($0, i + 1); sub(/^[ \t]+/, "", v); print tolower(substr($0, 1, i - 1)) ": " v }')
+}
+shows() { grep -Fxq -- "$1" <<<"$HEADERS"; } # <"name: value">
+announces_nothing() { # <label> [more names that must be absent]
+  local label=$1 name
+  shift
+  for name in "${ANNOUNCES[@]}" "$@"; do
+    ! grep -q "^$name:" <<<"$HEADERS" || fail "$label: o cabeçalho '$name' anuncia o software (veio: $(grep "^$name:" <<<"$HEADERS"))"
+  done
+}
+has_contract() { # <label>
+  local line
+  for line in "${CONTRACT[@]}"; do
+    shows "$line" || fail "$1: faltou o cabeçalho '$line' (vieram: $(tr '\n' '|' <<<"$HEADERS"))"
+  done
+}
+
+wire_check() { # <own|host>
+  local mode=$1 caddyfile=$WIRE_DIR/Caddyfile web=(caddy respond --header "X-Powered-By: Next.js" --body '{"status":"ok","database":"up"}') proxy
+  docker network create "$WIRE_ID" >/dev/null
+  if [[ $mode == own ]]; then
+    # modo (b): o Caddy do Compose, que fala com web:3000 pela rede; a web de mentira anuncia o Next (X-Powered-By)
+    cp "$OWN" "$caddyfile"
+    docker run -d --name "$WIRE_ID-web" --network "$WIRE_ID" --network-alias web "$CADDY_IMAGE" "${web[@]}" --listen :3000 >/dev/null
+    docker run -d --name "$WIRE_ID-proxy" --network "$WIRE_ID" -p 127.0.0.1::80 -p 127.0.0.1::443 -v "$caddyfile:/etc/caddy/Caddyfile:ro" \
+      -e APP_DOMAIN=hub.localhost -e CADDY_TLS=internal "$CADDY_IMAGE" caddy run --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null
+    proxy=$WIRE_ID-proxy
+  else
+    # modo (a): o Caddy do host fala com 127.0.0.1:3100. O Caddyfile é o arquivo do roteiro; só o domínio é trocado, como o
+    # roteiro manda, por um nome *.localhost (o Caddy usa a CA interna dele, e não o ACME). O contêiner "net" é dono da
+    # rede e das portas; a web e o proxy entram nela, e 127.0.0.1:3100 é a web para o proxy
+    sed 's/hub\.example\.com/hub.localhost/g' "$HOST" >"$caddyfile"
+    docker run -d --name "$WIRE_ID-net" --network "$WIRE_ID" -p 127.0.0.1::80 -p 127.0.0.1::443 "$CADDY_IMAGE" sleep 3600 >/dev/null
+    docker run -d --name "$WIRE_ID-web" --network "container:$WIRE_ID-net" "$CADDY_IMAGE" "${web[@]}" --listen 127.0.0.1:3100 >/dev/null
+    docker run -d --name "$WIRE_ID-proxy" --network "container:$WIRE_ID-net" -v "$caddyfile:/etc/caddy/Caddyfile:ro" \
+      "$CADDY_IMAGE" caddy run --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null
+    proxy=$WIRE_ID-net
+  fi
+  PORT_HTTPS=$(docker port "$proxy" 443/tcp | head -n 1 | sed 's/.*://')
+  PORT_HTTP=$(docker port "$proxy" 80/tcp | head -n 1 | sed 's/.*://')
+
+  local tries=0
+  until fetch https /api/health && [[ $STATUS == 200 ]]; do
+    tries=$((tries + 1))
+    ((tries < 60)) || { docker logs "$WIRE_ID-proxy" 2>&1 | tail -15 >&2; fail "$mode: o Caddy de teste não respondeu 200 em 30 s (último status: $STATUS)"; }
+    sleep 0.5
+  done
+  has_contract "$mode, web no ar (200)"
+  announces_nothing "$mode, web no ar (200)" x-powered-by
+  echo "ok: $mode, web no ar: 200 com os ${#CONTRACT[@]} cabeçalhos de segurança, sem Server, Via nem X-Powered-By"
+
+  fetch http "/api/health?a=1&b=2"
+  [[ $STATUS == 308 ]] || fail "$mode, redirecionamento: esperava 308, veio $STATUS"
+  shows "location: https://hub.localhost/api/health?a=1&b=2" || fail "$mode, redirecionamento: o Location não mantém caminho e query (vieram: $(tr '\n' '|' <<<"$HEADERS"))"
+  announces_nothing "$mode, redirecionamento (308)"
+  echo "ok: $mode, redirecionamento de HTTP: 308 para o https com caminho e query, sem Server nem Via"
+
+  docker stop "$WIRE_ID-web" >/dev/null
+  fetch https /api/health
+  [[ $STATUS == 502 ]] || fail "$mode, web parada: esperava 502, veio $STATUS"
+  has_contract "$mode, web parada (502)"
+  announces_nothing "$mode, web parada (502)"
+  echo "ok: $mode, web parada: 502 com os ${#CONTRACT[@]} cabeçalhos de segurança (HSTS e nosniff entre eles), sem Server nem Via"
+  wire_stop
+}
+
+wire_check own
+wire_check host

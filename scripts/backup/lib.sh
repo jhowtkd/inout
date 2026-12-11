@@ -25,6 +25,17 @@ DUMP_TIMEOUT_SECONDS="${DUMP_TIMEOUT_SECONDS:-3600}"
 # How often the daemon looks at the clock; only tests change it
 BACKUP_TICK_SECONDS="${BACKUP_TICK_SECONDS:-30}"
 
+# Off-site copy: off unless BACKUP_OFFSITE_REMOTE (an rclone "remote:folder") is set. Every dump is encrypted with age
+# for the PUBLIC key(s) in BACKUP_AGE_RECIPIENT before it leaves the server; the private key never lives here.
+BACKUP_OFFSITE_REMOTE="${BACKUP_OFFSITE_REMOTE:-}"
+BACKUP_AGE_RECIPIENT="${BACKUP_AGE_RECIPIENT:-}"
+BACKUP_OFFSITE_RETENTION_DAYS="${BACKUP_OFFSITE_RETENTION_DAYS:-30}"
+# Mounted read-only from a file outside the repository (BACKUP_RCLONE_CONFIG in the Compose .env), mode 600
+BACKUP_RCLONE_CONFIG_FILE="${BACKUP_RCLONE_CONFIG_FILE:-/run/secrets/rclone.conf}"
+OFFSITE_TIMEOUT_SECONDS="${OFFSITE_TIMEOUT_SECONDS:-7200}"
+# The encrypted copy is staged on the same disk as the dumps (a RAM-backed /tmp would hold the whole dump in memory)
+WORK_DIR="$BACKUP_DIR/.work"
+
 log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
 warn() { log "AVISO: $*" >&2; }
 err() { log "ERRO: $*" >&2; }
@@ -77,3 +88,8 @@ clear_state() { rm -f "$STATE_DIR/$1"; }
 backup_due() { # <now epoch>
   (($(read_epoch backup-ok) < $(latest_slot "$1")))
 }
+
+offsite_enabled() { [[ -n $BACKUP_OFFSITE_REMOTE ]]; }
+
+# The newest backup file (the names sort by date), or nothing
+latest_dump() { find "$BACKUP_DIR" -maxdepth 1 -type f -name "$BACKUP_FILE_PREFIX-*.dump" | sort | tail -n 1; }

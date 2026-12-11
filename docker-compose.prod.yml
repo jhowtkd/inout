@@ -85,12 +85,24 @@ services:
       TZ: America/Sao_Paulo
       BACKUP_TIME: ${BACKUP_TIME:-03:00}
       BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+      # Cópia externa cifrada, desligada enquanto BACKUP_OFFSITE_REMOTE estiver vazia. Só a chave PÚBLICA do age fica aqui
+      BACKUP_OFFSITE_REMOTE: ${BACKUP_OFFSITE_REMOTE:-}
+      BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:-}
+      BACKUP_OFFSITE_RETENTION_DAYS: ${BACKUP_OFFSITE_RETENTION_DAYS:-30}
     volumes:
       - type: bind
         source: ${BACKUP_DIR:?defina BACKUP_DIR no .env, o diretório do servidor onde ficam os backups (veja .env.production.example)}
         target: /backups
         bind:
           # Sem o diretório, falha em vez de o Docker criar um vazio e de dono root, onde o backup não consegue gravar
+          create_host_path: false
+      # Configuração do rclone (credenciais do destino): um arquivo do servidor, fora do repositório, modo 600, montado
+      # só para leitura. Sem BACKUP_RCLONE_CONFIG monta /dev/null, e a cópia externa fica desligada de qualquer jeito
+      - type: bind
+        source: ${BACKUP_RCLONE_CONFIG:-/dev/null}
+        target: /run/secrets/rclone.conf
+        read_only: true
+        bind:
           create_host_path: false
     depends_on:
       db:

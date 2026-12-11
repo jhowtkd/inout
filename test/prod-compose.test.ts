@@ -242,11 +242,51 @@ describeIfCompose("production Compose overlay", { timeout: 30_000 }, () => {
     });
 
     it("writes only to the backup directory, which Compose must not create as root when it is missing", () => {
-      expect(backup?.volumes).toEqual([
+      const writable = backup?.volumes?.filter((volume) => !volume.read_only);
+      expect(writable).toEqual([
         { type: "bind", source: "/srv/hub-backups", target: "/backups", bind: { create_host_path: false } },
       ]);
       expect(backup?.read_only).toBe(true);
       expect(backup?.cap_drop).toEqual(["ALL"]);
+    });
+
+    it("keeps the off-site copy off by default, mounting nothing real for it", () => {
+      expect(backup?.environment?.BACKUP_OFFSITE_REMOTE).toBe("");
+      expect(backup?.environment?.BACKUP_AGE_RECIPIENT).toBe("");
+      expect(backup?.environment?.BACKUP_OFFSITE_RETENTION_DAYS).toBe("30");
+      const rclone = backup?.volumes?.find((volume) => volume.target === "/run/secrets/rclone.conf");
+      expect(rclone).toEqual({
+        type: "bind",
+        source: "/dev/null",
+        target: "/run/secrets/rclone.conf",
+        read_only: true,
+        bind: { create_host_path: false },
+      });
+    });
+
+    it("mounts the rclone config of the server read-only and passes only the public age key", () => {
+      const configured = render(
+        writeEnv({
+          BACKUP_OFFSITE_REMOTE: "gdrive:hub-backups",
+          BACKUP_AGE_RECIPIENT: "age1exemplodechavepublicaexemplodechavepublicaexemplo00",
+          BACKUP_RCLONE_CONFIG: "/srv/hub-secrets/rclone.conf",
+          BACKUP_OFFSITE_RETENTION_DAYS: "45",
+        }),
+      ).services.backup;
+      expect(configured?.environment?.BACKUP_OFFSITE_REMOTE).toBe("gdrive:hub-backups");
+      expect(configured?.environment?.BACKUP_AGE_RECIPIENT).toMatch(/^age1/);
+      expect(configured?.environment?.BACKUP_OFFSITE_RETENTION_DAYS).toBe("45");
+      expect(configured?.volumes?.find((volume) => volume.target === "/run/secrets/rclone.conf")).toEqual({
+        type: "bind",
+        source: "/srv/hub-secrets/rclone.conf",
+        target: "/run/secrets/rclone.conf",
+        read_only: true,
+        bind: { create_host_path: false },
+      });
+    });
+
+    it("never ships a private age key in the example env", () => {
+      expect(readFileSync(EXAMPLE_ENV, "utf8")).not.toContain("AGE-SECRET-KEY");
     });
 
     it("works in São Paulo time and reports its health from the last good backup", () => {

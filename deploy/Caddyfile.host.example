@@ -1,5 +1,13 @@
 # Bloco de site para o Caddyfile do HOST (modo "atrás de proxy existente"): cole no Caddyfile que já serve
-# os outros sites. Troque o domínio; 3100 é o WEB_PORT do .env do Hub. O TLS fica com o Caddy do host.
+# os outros sites. Troque o domínio (nos dois blocos); 3100 é o WEB_PORT do .env do Hub. O TLS fica com o Caddy do host.
+
+# Redirecionamento de HTTP para HTTPS (308, mantendo caminho e query). Explícito, e não o automático do Caddy,
+# só para a resposta também sair sem o cabeçalho Server: o automático não passa pelos blocos do site
+http://hub.example.com {
+	header -Server
+	redir https://hub.example.com{uri} 308
+}
+
 hub.example.com {
 	header {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"

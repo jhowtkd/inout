@@ -3,8 +3,16 @@
 #   APP_DOMAIN  domínio público, sem https:// (ex.: hub.example.com)
 #   CADDY_TLS   e-mail da conta ACME (vem de ACME_EMAIL) ou "internal", só em ensaio local
 #
-# O Caddy redireciona HTTP para HTTPS sozinho (308) e emite e renova o certificado deste domínio.
-# Os cabeçalhos de segurança têm de ser os mesmos de deploy/Caddyfile.host.example (confere: scripts/deploy/check-caddy.sh).
+# O Caddy emite e renova o certificado deste domínio. Os cabeçalhos de segurança têm de ser os mesmos de
+# deploy/Caddyfile.host.example (confere: scripts/deploy/check-caddy.sh).
+
+# Redirecionamento de HTTP para HTTPS (308, mantendo caminho e query). Explícito, e não o automático do Caddy,
+# só para a resposta também sair sem o cabeçalho Server: o automático não passa pelos blocos do site
+http://{$APP_DOMAIN} {
+	header -Server
+	redir https://{$APP_DOMAIN}{uri} 308
+}
+
 {$APP_DOMAIN} {
 	tls {$CADDY_TLS}
 

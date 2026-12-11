@@ -44,3 +44,11 @@ host_headers=$(headers_of "$HOST")
   fail "os cabeçalhos de segurança de $OWN e $HOST diferem"
 }
 echo "ok: mesmos cabeçalhos de segurança nos dois arquivos ($(echo "$own_headers" | wc -l) linhas)"
+
+# The HTTP -> HTTPS redirect is an explicit block in both, so that it also leaves without the Server header
+for file in "$OWN" "$HOST"; do
+  if ! { grep -Eq '^http://' "$file" && grep -Eq '^\s+redir https://.*\{uri\} 308$' "$file" && grep -Eq '^\s+header -Server$' "$file"; }; then
+    fail "$file precisa do bloco http:// com header -Server e redir ... 308"
+  fi
+done
+echo "ok: redirecionamento de HTTP explícito (308, sem Server) nos dois arquivos"

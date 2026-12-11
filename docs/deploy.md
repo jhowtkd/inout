@@ -604,6 +604,12 @@ BACKUP_RCLONE_CONFIG=/home/deploy/hub-secrets/rclone.conf
 BACKUP_OFFSITE_RETENTION_DAYS=30                   # envios mais velhos que isto são apagados do Drive
 ```
 
+`BACKUP_OFFSITE_REMOTE` é `remote:pasta`, e a pasta é **só do Hub**: a retenção apaga dela os `hub-*.dump.age` velhos,
+e na raiz do destino haveria arquivos que não são seus. Por isso o serviço **recusa a raiz** (`gdrive:`, `gdrive:/`,
+`gdrive:.`) e qualquer caminho que volte a ela (`gdrive:hub-backups/..`, `gdrive:a/../..`), antes de chamar o rclone: o
+backup local sai normalmente, o log diz `aponta para a raiz do destino` e o serviço fica `unhealthy`. Um caminho que só
+precisa de arrumação é arrumado e o caminho arrumado é o usado (`gdrive:/a/../hub-backups//` vira `gdrive:/hub-backups`).
+
 ```bash
 docker compose up -d              # recria só o backup, que envia na hora o último backup ainda sem cópia
 docker compose logs --tail 12 backup    # "cópia externa: concluída (hub-....dump.age em gdrive:hub-backups)"
@@ -699,8 +705,9 @@ das 8h30 de um dia útil não aconteceu (worker parado nessa hora, ou deploy dep
 Leia o motivo (seção 9). Causas: `sem permissão de escrita em /backups` (o `BACKUP_UID`/`BACKUP_GID` não são os do dono da
 pasta: `ls -ldn /srv/hub-backups` mostra o uid/gid certos), banco fora do ar, disco cheio (`df -h`) e, com a cópia externa
 ligada, o destino: `a configuração do rclone tem modo 644` (use `chmod 600`), remote ou pasta errados em
-`BACKUP_OFFSITE_REMOTE`, ou `invalid_grant` (o Google revogou o token: refaça o `rclone config reconnect`). Reproduzidas nos testes: o uid errado, o arquivo
-do rclone com modo 644 e o remote que não existe. Não reproduzidas aqui: `invalid_grant` (vem da documentação do rclone e do
+`BACKUP_OFFSITE_REMOTE` (a raiz do destino é recusada: use uma pasta só do Hub), ou `invalid_grant` (o Google revogou o
+token: refaça o `rclone config reconnect`). Reproduzidas nos testes: o uid errado, o arquivo do rclone com modo 644, o
+remote que não existe e a raiz do destino como pasta. Não reproduzidas aqui: `invalid_grant` (vem da documentação do rclone e do
 Google), banco fora do ar e disco cheio.
 
 ### Site em 502 depois de atualizar

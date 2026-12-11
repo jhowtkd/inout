@@ -453,6 +453,91 @@ for entry in "${invalid_cases[@]}"; do
   if grep -q 'AGE-SECRET-KEY-1TEST' "$WORK/last.log"; then check_fail "$label: o log repetiu o valor da chave privada"; fi
 done
 
+check_section "cópia externa: a pasta nunca é a raiz do destino (a retenção só pode apagar dentro de uma pasta do Hub)"
+# normalize_remote_path resolves //, . and .. before anything else looks at the path. It prints "/" for the root of the
+# remote and nothing (status 1) when a .. climbs above where the path starts. <path>|<what it prints>
+while IFS='|' read -r path expected; do
+  status=0
+  # shellcheck disable=SC2016  # single quotes on purpose: the script runs inside the container
+  got=$(in_image -- bash -c 'source /opt/hub-backup/lib.sh; normalize_remote_path "$1"' _ "$path") || status=$?
+  [[ $status -eq 0 ]] || got=ESCAPES
+  expect_equal "$got" "$expected" "'$path' vira '$expected'"
+done <<'EOF'
+hub-backups|hub-backups
+/hub-backups|/hub-backups
+hub-backups/|hub-backups
+//offsite///hub-backups//|/offsite/hub-backups
+a/./b|a/b
+a/b/..|a
+a/../b|b
+/a/../b|/b
+Pasta com espaço/Hub|Pasta com espaço/Hub
+a/.../b|a/.../b
+/|/
+//|/
+.|/
+./|/
+./.|/
+a/..|/
+pasta/..|/
+/pasta/..|/
+a/b/../..|/
+/a/b/../..|/
+pasta/../..|ESCAPES
+..|ESCAPES
+../x|ESCAPES
+/..|ESCAPES
+/a/../..|ESCAPES
+a/../../b|ESCAPES
+EOF
+# An rclone "alias" remote stands for a destination whose root is a folder that also holds other things (the root of a
+# Drive): there the root is writable, and the retention would reach whatever hub-*.dump.age sits in it
+printf '[raiz]\ntype = alias\nremote = /offsite\n' >"$WORK/rclone-alias.conf"
+chmod 600 "$WORK/rclone-alias.conf"
+root_case=0
+while IFS='|' read -r value expected; do
+  root_case=$((root_case + 1))
+  dir=$(new_dir "root-$root_case")
+  remote=$WORK/remote-root-$root_case
+  mkdir -m 700 "$remote"
+  touch -d "$(days_ago 40)" "$remote/hub-20200101-030000.dump.age" "$remote/notas.txt"
+  status=0
+  run_once "$dir" -e BACKUP_OFFSITE_REMOTE="$value" -e BACKUP_AGE_RECIPIENT="$recipient" \
+    -v "$WORK/rclone-alias.conf:/run/secrets/rclone.conf:ro" -v "$remote:/offsite" || status=$?
+  expect_status 2 "$status" "$value é recusado: o backup local sai, a cópia não (status 2)"
+  expect_log "$expected" "$value: com a mensagem certa"
+  if grep -Eq 'cifrando|enviando|removido do destino' "$WORK/last.log"; then check_fail "$value: o serviço começou a cifrar ou a enviar antes de recusar"; fi
+  expect_equal "$(dump_count "$dir")" 1 "$value: o backup local foi feito mesmo assim"
+  expect_equal "$(find "$remote" -type f | wc -l | tr -d ' ')" 2 "$value: nada foi enviado ao destino"
+  [[ -e $remote/hub-20200101-030000.dump.age && -e $remote/notas.txt ]] || check_fail "$value: a retenção apagou um arquivo da raiz do destino"
+  check_ok "$value: o envio antigo e a anotação da raiz continuam lá"
+done <<'EOF'
+raiz:/|aponta para a raiz do destino
+raiz:.|aponta para a raiz do destino
+raiz:./|aponta para a raiz do destino
+raiz://|aponta para a raiz do destino
+raiz:/.|aponta para a raiz do destino
+raiz:pasta/..|aponta para a raiz do destino
+raiz:/pasta/..|aponta para a raiz do destino
+raiz:a/./b/../..|aponta para a raiz do destino
+raiz:pasta/../..|sobe acima da pasta do remote
+raiz:..|sobe acima da pasta do remote
+raiz:/..|sobe acima da pasta do remote
+EOF
+# A path that only needs tidying is accepted, and what is used is the tidied path: the retention stays in hub-backups
+dir=$(new_dir root-tidy)
+remote=$WORK/remote-root-tidy
+mkdir -m 700 "$remote"
+touch -d "$(days_ago 40)" "$remote/hub-20200101-030000.dump.age"
+status=0
+run_once "$dir" -e BACKUP_OFFSITE_REMOTE='raiz:/pasta/../hub-backups//' -e BACKUP_AGE_RECIPIENT="$recipient" \
+  -v "$WORK/rclone-alias.conf:/run/secrets/rclone.conf:ro" -v "$remote:/offsite" || status=$?
+expect_status 0 "$status" "raiz:/pasta/../hub-backups// é aceito depois de arrumado"
+expect_log 'enviando hub-.*dump\.age .* para raiz:/hub-backups$' "e o envio usa o caminho arrumado (raiz:/hub-backups)"
+expect_equal "$(find "$remote/hub-backups" -maxdepth 1 -name 'hub-*.dump.age' | wc -l | tr -d ' ')" 1 "o envio está na pasta hub-backups"
+[[ -e $remote/hub-20200101-030000.dump.age ]] || check_fail "a retenção saiu da pasta hub-backups e apagou um arquivo da raiz"
+check_ok "e a retenção não tocou no envio antigo que está na raiz"
+
 check_section "cópia externa: duas chaves públicas (uma de reserva) e o daemon refazendo o envio pendente"
 dir=$(new_dir offsite-two-keys)
 remote=$WORK/remote-two

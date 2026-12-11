@@ -46,6 +46,33 @@ die() {
 
 is_positive_int() { [[ $1 =~ ^[1-9][0-9]*$ ]]; }
 
+# Tidies the folder part of an rclone "remote:folder" the way a file system would (//, . and ..), so that whoever judges
+# the path judges the path that is really used. Prints it (a leading / is kept: for some remotes it means an absolute
+# path) and prints "/" when nothing is left, which is the root of the remote. Status 1, printing nothing, when a ..
+# climbs above where the path starts.
+normalize_remote_path() { # <path>
+  local path=$1 segment result=""
+  local -a parts=() stack=()
+  IFS=/ read -ra parts <<<"$path"
+  for segment in "${parts[@]}"; do
+    case $segment in
+      "" | .) ;;
+      ..)
+        ((${#stack[@]} > 0)) || return 1
+        unset 'stack[-1]'
+        ;;
+      *) stack+=("$segment") ;;
+    esac
+  done
+  if ((${#stack[@]} == 0)); then
+    echo /
+    return 0
+  fi
+  for segment in "${stack[@]}"; do result+="/$segment"; done
+  [[ $path == /* ]] || result=${result#/}
+  printf '%s\n' "$result"
+}
+
 now_epoch() { date +%s; }
 
 describe_epoch() { date -d "@$1" "+%Y-%m-%d %H:%M:%S %Z"; }

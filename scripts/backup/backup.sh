@@ -14,8 +14,10 @@
 # Off-site copy (off unless BACKUP_OFFSITE_REMOTE is set): after a good backup the dump is encrypted with age for the
 # PUBLIC key in BACKUP_AGE_RECIPIENT and uploaded with rclone to that remote; the private key is not on this server,
 # so what leaves it can only be read by whoever holds it. Uploads older than BACKUP_OFFSITE_RETENTION_DAYS are deleted
-# from the remote, after a good upload. A failing copy is logged, flags the health check and is retried, but it never
-# touches the local backup, and a broken off-site setting never stops the local backups either.
+# from the remote, after a good upload; that is why the folder of BACKUP_OFFSITE_REMOTE must be a folder of the Hub and
+# never the root of the remote (or any path that leads back to it): the setting is refused before rclone runs. A failing
+# copy is logged, flags the health check and is retried, but it never touches the local backup, and a broken off-site
+# setting never stops the local backups either.
 #
 # Health (see healthcheck.sh) follows the same state files: it turns bad as soon as a backup or an upload fails and
 # when the last success of either is older than BACKUP_MAX_AGE_HOURS.
@@ -97,17 +99,34 @@ prune_local() {
 
 AGE_ARGS=()
 RCLONE_CONF_COPY=""
+# "remote:folder" as validated: the folder tidied up (see normalize_remote_path) and never the root. Every rclone call
+# uses this value, never the raw BACKUP_OFFSITE_REMOTE
+OFFSITE_REMOTE_DIR=""
 
 # Everything the copy needs, checked before any byte leaves the server. Never prints a value of BACKUP_AGE_RECIPIENT:
 # a private key pasted there by mistake must not reach the log.
 validate_offsite() {
-  local conf=$BACKUP_RCLONE_CONFIG_FILE entry perm
+  local conf=$BACKUP_RCLONE_CONFIG_FILE entry perm remote_name folder
   local -a recipients
 
-  [[ $BACKUP_OFFSITE_REMOTE =~ ^[A-Za-z0-9_][A-Za-z0-9_.+@-]*:[^[:cntrl:]]+$ ]] || {
+  [[ $BACKUP_OFFSITE_REMOTE =~ ^([A-Za-z0-9_][A-Za-z0-9_.+@-]*):([^[:cntrl:]]+)$ ]] || {
     err "BACKUP_OFFSITE_REMOTE inválido: use remote:pasta, com a pasta preenchida (ex.: gdrive:hub-backups)"
     return 1
   }
+  remote_name=${BASH_REMATCH[1]}
+  folder=${BASH_REMATCH[2]}
+  # The retention deletes hub-*.dump.age from this folder, so it must be a folder of the Hub and never the root of the
+  # remote, which holds whatever else lives there. The check looks at the tidied-up path (a/.., ./ and // all end at the
+  # root) and happens before any call to rclone
+  folder=$(normalize_remote_path "$folder") || {
+    err "BACKUP_OFFSITE_REMOTE sobe acima da pasta do remote ('$BACKUP_OFFSITE_REMOTE'): tire os .. do caminho e use uma pasta só do Hub (ex.: gdrive:hub-backups)"
+    return 1
+  }
+  if [[ $folder == / ]]; then
+    err "BACKUP_OFFSITE_REMOTE aponta para a raiz do destino ('$BACKUP_OFFSITE_REMOTE'): a retenção apagaria os hub-*.dump.age que já estão ali. Use uma pasta só do Hub (ex.: gdrive:hub-backups)"
+    return 1
+  fi
+  OFFSITE_REMOTE_DIR="$remote_name:$folder"
   is_positive_int "$BACKUP_OFFSITE_RETENTION_DAYS" || {
     err "BACKUP_OFFSITE_RETENTION_DAYS inválido ('$BACKUP_OFFSITE_RETENTION_DAYS'): use um número inteiro de dias, no mínimo 1"
     return 1
@@ -165,10 +184,10 @@ offsite_cleanup() { # <encrypted copy>
 offsite_push() { # <dump file>
   local dump=$1 name remote_dir encrypted output size listed deleted entry
   name="$(basename "$dump").age"
-  remote_dir=${BACKUP_OFFSITE_REMOTE%/}
   encrypted="$WORK_DIR/$name"
 
   validate_offsite || return 1
+  remote_dir=$OFFSITE_REMOTE_DIR
   (umask 077 && mkdir -p "$WORK_DIR") 2>/dev/null || {
     err "não consegui criar $WORK_DIR para a cópia cifrada"
     return 1

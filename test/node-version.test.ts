@@ -117,17 +117,21 @@ interface SetupNodeStep {
   inputs: Record<string, string> | null;
 }
 
+/** Whether a line has `uses` as a key, quoted or not: first on the line (`uses:`, `- uses:`) or inside braces (`{ uses: … }`). */
+const hasUsesKey = (text: string) => /(^\s*(-\s+)?|[{,]\s*)["']?uses["']?\s*:/.test(text);
+
 /**
  * The `with:` inputs of every actions/setup-node step. A reading by lines of the shape these workflows use: `uses:` and
  * `with:` are keys of the same step, in the same column, `with:` comes after `uses:`, and the value of `uses:` may be
- * quoted. A line that names setup-node without being such a `uses:` is kept with null inputs and workflowProblems reports
- * it: a step this reading cannot see must not pass for a step that is fine.
+ * quoted. A line with the key `uses` that names setup-node without being such a `uses:` is kept with null inputs and
+ * workflowProblems reports it: a step this reading cannot see must not pass for a step that is fine. A line that names
+ * setup-node without that key (the title of a step, a `run:`) calls nothing, so it is not a step.
  */
 function setupNodeSteps(workflow: string): SetupNodeStep[] {
   const lines = workflow.split(/\r?\n/).map(withoutComment);
   const steps: SetupNodeStep[] = [];
   lines.forEach((text, index) => {
-    if (!/setup-node/i.test(text)) return;
+    if (!/setup-node/i.test(text) || !hasUsesKey(text)) return;
     const uses = /^(\s*)(- )?uses:\s*(.*?)\s*$/.exec(text);
     if (!uses || !/^actions\/setup-node@/i.test(unquote(uses[3] ?? ""))) {
       steps.push({ line: index + 1, inputs: null });
@@ -259,7 +263,7 @@ describe("the Node version checks on a workflow", () => {
     lines(`  ${name}:`, "    steps:", "      - uses: actions/setup-node@v7", "        with:", ...inputs.map((input) => `          ${input}`), "      - run: pnpm install");
   const workflow = (...jobs: string[]) => lines("jobs:", ...jobs);
   const quoted = (text: string, quote: string) => text.replace("uses: actions/setup-node@v7", `uses: ${quote}actions/setup-node@v7${quote}`);
-  const named = (text: string) => text.replace("      - uses:", "      - name: Node\n        uses:"); // `uses` is not the first key of the step
+  const named = (text: string) => text.replace("      - uses:", "      - name: Instalar Node com actions/setup-node\n        uses:"); // `uses` is not the first key, and the title names the action
   const check = (text: string) => workflowProblems("ci.yml", text, wanted);
 
   it.each([
@@ -269,6 +273,7 @@ describe("the Node version checks on a workflow", () => {
     ["both inputs at once", workflow(job("verify", "node-version: 24.24.0", "node-version-file: .node-version")), "keep one"],
     ["no version at all", workflow(job("verify", "cache: pnpm")), "has no node-version"],
     ["a step in flow style, which this reading does not understand", workflow("  verify: { steps: [{ uses: actions/setup-node@v7 }] }"), "cannot read"],
+    ["a step whose key uses is quoted, which it does not understand either", workflow(job("verify", "node-version: 24.24.0")).replace("- uses:", '- "uses":'), "cannot read"],
   ])("flags %s", (_what, text, reason) => {
     expect(check(text)).toEqual([expect.stringContaining(reason)]);
   });
@@ -283,7 +288,7 @@ describe("the Node version checks on a workflow", () => {
   it.each([
     ["an exact version, quoted, with a comment", workflow(job("verify", 'node-version: "24.24.0" # igual ao Dockerfile', "cache: pnpm")), 1],
     ["the .node-version file in every job", workflow(job("verify", "node-version-file: .node-version"), job("backup", "node-version-file: .node-version")), 2],
-    ["a uses quoted with single quotes, in a step that starts with its name", quoted(named(workflow(job("verify", "node-version: 24.24.0"))), "'"), 1],
+    ["a uses quoted with single quotes, in a step whose title names the action", quoted(named(workflow(job("verify", "node-version: 24.24.0"))), "'"), 1],
     ["a workflow that installs no Node", lines("jobs:", "  lint:", "    steps:", "      - run: echo oi"), 0],
   ])("accepts %s", (_what, text, steps) => {
     expect(setupNodeSteps(text), "setup-node steps read").toHaveLength(steps);

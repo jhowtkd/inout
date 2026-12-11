@@ -27,7 +27,13 @@ export type FreshnessDecision =
   /** The data is older than today: do not evaluate the account with it. `at` is the instant the text points to. */
   | { state: "stale"; reason: StaleReason; at: Date | null }
   /** The source is off or its last run failed: do not evaluate the account. */
-  | { state: "failed"; reason: FailedReason; at: Date | null };
+  | { state: "failed"; reason: FailedReason; at: Date | null }
+  /**
+   * The last sync ended on a day after the reference day, which only happens when the round waited past midnight
+   * (the reference time is fixed when the round starts). Not today's for this round, and not late either: the
+   * account is left for a round whose reference day is that new day.
+   */
+  | { state: "ahead"; syncedAt: Date };
 
 const SUCCESS_STATUSES: ReadonlySet<string> = new Set(["success", "partial_success"]);
 
@@ -38,8 +44,9 @@ const SUCCESS_STATUSES: ReadonlySet<string> = new Set(["success", "partial_succe
  * before is yesterday's even though UTC already calls it today.
  *
  * Order matters: a source switched off or whose last run failed is a failure however recent the run; a
- * sync still running is judged later, after the retry; only then does the last run's end day decide between
- * fresh and stale. A partially successful sync counts as a success (the caller notes it in the alert).
+ * sync still running is judged later, after the retry; only then does the last run's end day decide: the
+ * same day is fresh, an earlier one is stale, a later one (the round crossed midnight) is ahead. A partially
+ * successful sync counts as a success (the caller notes it in the alert).
  */
 export function decideFreshness(source: SourceSnapshot, now: Date): FreshnessDecision {
   const lastRun = source.lastRun;
@@ -61,9 +68,14 @@ export function decideFreshness(source: SourceSnapshot, now: Date): FreshnessDec
   // A success that does not say when it ended cannot be shown to be today's.
   if (lastRun.endedAt === null) return { state: "stale", reason: "not_completed", at: lastRun.startedAt };
 
-  if (toAgentDayKey(lastRun.endedAt) >= toAgentDayKey(now)) {
+  // The same day, not "that day or a later one": a sync of the day after the reference day is not the data this
+  // round judges (it carries that new day's partial numbers), so it neither passes as today's nor reads as late.
+  const syncedDay = toAgentDayKey(lastRun.endedAt);
+  const referenceDay = toAgentDayKey(now);
+  if (syncedDay === referenceDay) {
     return { state: "fresh", syncedAt: lastRun.endedAt, partial: runStatus === "partial_success" };
   }
+  if (syncedDay > referenceDay) return { state: "ahead", syncedAt: lastRun.endedAt };
   return { state: "stale", reason: "before_today", at: lastRun.endedAt };
 }
 

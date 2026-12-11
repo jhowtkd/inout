@@ -345,6 +345,55 @@ describe("a source that failed or is off (source_failed)", () => {
   });
 });
 
+describe("a round that crosses midnight while it waits for a source", () => {
+  // Friday 11 Dec 2026, 23:58 in São Paulo: the round judges the 11th (data up to the 10th).
+  const LATE = new Date("2026-12-11T23:58:00-03:00");
+  const NEXT_MORNING = new Date("2026-12-12T08:30:00-03:00");
+
+  it("leaves the account whose sync ended after midnight for the next round, with no 'late data' alert", async () => {
+    const early = await newAccount("400000000000081", { nektSourceSlug: "fonte-a" });
+    const waiting = await newAccount("400000000000082", { nektSourceSlug: "fonte-b" });
+    const slugs: SlugSeen[] = [];
+    const platform = (syncedA = SYNCED_TODAY) =>
+      stubClient({
+        rows: { "400000000000081": THREE_DAYS, "400000000000082": THREE_DAYS },
+        sources: {
+          "fonte-a": source(syncedA),
+          // Still syncing at 23:58; by the second look the sync has ended, at 00:03 on the 12th.
+          "fonte-b": (asked) => (asked === 1 ? source(null, { runStatus: "running" }) : source("2026-12-12T00:03:00-03:00")),
+        },
+        slugsSeen: slugs,
+      });
+
+    const waits: number[] = [];
+    const result = await runMetaAdsRound(platform(), LATE, { sleep: instantSleep(waits) });
+    if (result.status !== "ran") throw new Error("round did not run");
+    expect(waits).toEqual([SOURCE_RETRY_DELAY_MS]);
+
+    // The account whose source synced that morning was read and judged as usual.
+    expect(await storedDays(early.account.id)).toBeGreaterThan(0);
+    // The other one was not read at all with that sync: no day stored, nothing judged, and no source alert,
+    // because the data is not late — it is from after the day this round is judging.
+    expect(await storedDays(waiting.account.id)).toBe(0);
+    expect(slugs.filter((call) => call.accountId === "400000000000082")).toEqual([]);
+    expect(await liveSourceAlerts(waiting.account.id)).toEqual([]);
+    const [alert] = await alertsOf(waiting.account.id);
+    expect(alert).toMatchObject({ kind: "collection_failed", state: "open" });
+    expect(alert!.detail).toContain("(A rodada atravessou a meia-noite enquanto esperava a fonte da Nekt; a conta fica para a próxima rodada, com a nova data de referência.)");
+    expect(alert!.title).not.toContain("Dados atrasados");
+    // The round says it did not cover everything.
+    expect(result.run).toMatchObject({ status: "failed", error: "Parte das contas não pôde ser lida.", accountsRead: 1 });
+
+    // The next round has the new reference day: the same sync is that day's, and the account is read.
+    // (The first account's source has had its nightly sync of the 12th by then.)
+    const next = await runMetaAdsRound(platform("2026-12-12T06:05:28-03:00"), NEXT_MORNING, { trigger: "manual", sleep: instantSleep() });
+    if (next.status !== "ran") throw new Error("round did not run");
+    expect(next.run.status).toBe("ok");
+    expect(await storedDays(waiting.account.id)).toBeGreaterThan(0);
+    expect((await alertsOf(waiting.account.id)).filter((item) => item.kind === "collection_failed").map((item) => item.state)).toEqual(["resolved"]);
+  });
+});
+
 describe("a source still syncing", () => {
   it("waits once, looks again for a fresh answer and goes on when the sync finished", async () => {
     const { account } = await newAccount("400000000000031");

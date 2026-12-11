@@ -138,6 +138,56 @@ describe("decideFreshness", () => {
       expect(decideFreshness(source({}), evening)).toMatchObject({ state: "fresh" });
     });
 
+    describe("a sync that ended on a day after the reference day", () => {
+      // The round's reference time is fixed when it starts. Waiting for a sync that was still running can carry the
+      // round past midnight: the sync then ends on the day after the one the round is judging.
+      const lastMinute = new Date("2026-12-12T02:59:59.000Z"); // 11 Dec 23:59:59 in São Paulo
+      const afterMidnight = { startedAt: "2026-12-11T23:58:00-03:00", endedAt: "2026-12-12T00:03:10-03:00" };
+
+      it("is not today's: the account waits for a round whose reference day is the new one", () => {
+        expect(decideFreshness(source({ run: afterMidnight }), lastMinute)).toEqual({
+          state: "ahead",
+          syncedAt: new Date("2026-12-12T00:03:10-03:00"),
+        });
+      });
+
+      it("is today's, and fresh, once the reference day is that day", () => {
+        const newDay = new Date("2026-12-12T03:00:00.000Z"); // 12 Dec 00:00:00 in São Paulo
+        expect(decideFreshness(source({ run: afterMidnight }), newDay)).toEqual({
+          state: "fresh",
+          syncedAt: new Date("2026-12-12T00:03:10-03:00"),
+          partial: false,
+        });
+        expect(decideFreshness(source({ run: afterMidnight }), new Date("2026-12-12T11:30:00.000Z"))).toMatchObject({ state: "fresh" });
+      });
+
+      it("counts the day in São Paulo, not in UTC, on both sides of the comparison", () => {
+        // 00:30 UTC on the 12th is still the 11th at 21:30 in São Paulo: a sync that ended then is the same day...
+        const sameDay = { startedAt: "2026-12-12T00:25:00Z", endedAt: "2026-12-12T00:30:00Z" };
+        expect(decideFreshness(source({ run: sameDay }), lastMinute)).toMatchObject({ state: "fresh" });
+        // ...and one that ended at 03:00:00 UTC is already the 12th.
+        const nextDay = { startedAt: "2026-12-12T02:55:00Z", endedAt: "2026-12-12T03:00:00Z" };
+        expect(decideFreshness(source({ run: nextDay }), lastMinute)).toMatchObject({ state: "ahead" });
+        // Several days ahead is no more today's than one.
+        const farAhead = { startedAt: "2026-12-14T06:00:00-03:00", endedAt: "2026-12-14T06:05:00-03:00" };
+        expect(decideFreshness(source({ run: farAhead }), NOW)).toMatchObject({ state: "ahead" });
+      });
+
+      it("treats a partial success the same way, and leaves failure, inactivity and a running sync as they are", () => {
+        expect(decideFreshness(source({ run: { ...afterMidnight, status: "partial_success" } }), lastMinute)).toMatchObject({ state: "ahead" });
+        expect(decideFreshness(source({ run: { ...afterMidnight, status: "failed" } }), lastMinute)).toMatchObject({ state: "failed", reason: "run_failed" });
+        expect(decideFreshness(source({ active: false, run: afterMidnight }), lastMinute)).toMatchObject({ state: "failed", reason: "inactive" });
+        expect(decideFreshness(source({ run: { ...afterMidnight, status: "running", endedAt: null } }), lastMinute)).toMatchObject({ state: "pending" });
+      });
+
+      it("does not change what a sync of the same day, even one that ended after the round started, is", () => {
+        // 08:34 on the reference day, five minutes after a round that started at 08:30: still today's.
+        expect(decideFreshness(source({ run: { endedAt: "2026-12-11T08:34:00-03:00" } }), NOW)).toMatchObject({ state: "fresh" });
+        expect(decideFreshness(source({ run: { endedAt: "2026-12-11T23:59:59.999-03:00" } }), NOW)).toMatchObject({ state: "fresh" });
+        expect(decideFreshness(source({ run: { endedAt: "2026-12-12T00:00:00.000-03:00" } }), NOW)).toMatchObject({ state: "ahead" });
+      });
+    });
+
     it("reads the instant, whatever offset the platform wrote it in", () => {
       // 09:05 UTC is 06:05 in São Paulo: both spellings name the same instant.
       const utc = { startedAt: "2026-12-11T09:00:00Z", endedAt: "2026-12-11T09:05:28+00:00" };

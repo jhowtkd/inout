@@ -114,6 +114,9 @@ Antes de avaliar uma conta, o agente lê o estado da fonte (`decideFreshness`, e
 | Sucesso de antes de hoje, nunca rodou, cancelada | Aviso `source_stale` ("Dados atrasados", atenção) com a data e a hora da última sincronização; a conta não é avaliada |
 | Falhou, ou fonte inativa | Aviso `source_failed` ("Fonte com falha", crítico); a conta não é avaliada |
 | Rodando ou na fila | Espera 5 minutos, uma única vez para a rodada inteira, e olha de novo; se ainda não terminou, `source_stale` |
+| Sucesso que terminou num dia depois do dia de referência da rodada (a espera passou da meia-noite) | A conta não é lida nesta rodada e abre um `collection_failed` que explica; a próxima rodada, com a data nova, lê. Não é `source_stale`: os dados não estão atrasados |
+
+"Hoje" é sempre o mesmo dia de America/Sao_Paulo da data de referência da rodada, fixada quando ela começa: não vale "esse dia ou um maior".
 
 O que a Nekt responde sobre uma fonte fica guardado até o fim da rodada, **a falha também**: várias contas que dividem uma fonte que deu erro (um 429, por exemplo) fazem uma única chamada, e todas dizem o motivo no próprio aviso. A única releitura é a segunda olhada explícita, e só de uma fonte que estava rodando ou na fila; o que ela encontra, inclusive uma falha, também fica guardado. A próxima rodada começa com um cliente novo e pergunta de novo.
 

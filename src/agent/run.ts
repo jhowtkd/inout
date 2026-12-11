@@ -363,7 +363,9 @@ type SourceGate =
   /** The sync is running or queued, and this is the first look: wait and look again. */
   | { kind: "pending" }
   /** The source is late or broken: raise its alert and leave the account out. */
-  | { kind: "blocked"; decision: Extract<FreshnessDecision, { state: "stale" | "failed" }> };
+  | { kind: "blocked"; decision: Extract<FreshnessDecision, { state: "stale" | "failed" }> }
+  /** The sync ended after the day this round is judging (the round crossed midnight): the next round reads it. */
+  | { kind: "next_round" };
 
 /**
  * Looks at the source of an account before anything is collected: a source that did not sync today is no
@@ -390,6 +392,8 @@ async function checkSource(
       return { kind: "ready", source: { syncedAt: decision.syncedAt, partial: decision.partial } };
     case "pending":
       return secondLook ? { kind: "blocked", decision: staleFromPending(decision) } : { kind: "pending" };
+    case "ahead":
+      return { kind: "next_round" };
     default:
       return { kind: "blocked", decision };
   }
@@ -427,6 +431,14 @@ async function collectAccount(
     if (gate.kind === "blocked") {
       const outcome = await raiseSourceAlert(account, gate.decision, now);
       return { ...NOT_COLLECTED, sourceBlocked: true, alertsOpened: outcome === "opened" ? 1 : 0 };
+    }
+    // The wait carried the round past midnight and the sync ended on the new day: not late, not broken, just not
+    // the day this round judges (its reference time is fixed at its start). The account is not read with it and
+    // says so, through the failure of the round, and the next round — whose reference day is the new one — reads it.
+    if (gate.kind === "next_round") {
+      throw new AdsApiError(
+        "A rodada atravessou a meia-noite enquanto esperava a fonte da Nekt; a conta fica para a próxima rodada, com a nova data de referência.",
+      );
     }
     // The source is on time again: whatever it raised before is over.
     await resolveAccountSourceAlerts(account.id);

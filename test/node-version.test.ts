@@ -199,6 +199,11 @@ function workflowProblems(file: string, workflow: string, wanted: string | null,
   });
 }
 
+// ---- Compose ------------------------------------------------------------------------------------------------------------
+
+/** Whether a Compose file names NODE_IMAGE outside its comments: a build argument by that name would replace the pin without touching the Dockerfile. */
+const namesNodeImage = (compose: string) => compose.split(/\r?\n/).some((line) => withoutComment(line).includes("NODE_IMAGE"));
+
 // ---- The repository -----------------------------------------------------------------------------------------------------
 
 describe("pinned Node version", () => {
@@ -212,9 +217,8 @@ describe("pinned Node version", () => {
 
   it("writes that image once, in the NODE_IMAGE argument that every stage reads", () => {
     expect(pinProblems(dockerfile)).toEqual([]);
-    // A build argument in Compose would replace the pin without touching the Dockerfile
     for (const file of ["docker-compose.yml", "docker-compose.prod.yml"]) {
-      expect(read(file), `${file} must not set NODE_IMAGE`).not.toContain("NODE_IMAGE");
+      expect(namesNodeImage(read(file)), `${file} must not set NODE_IMAGE`).toBe(false);
     }
   });
 
@@ -293,6 +297,13 @@ describe("the Node image checks on a Dockerfile", () => {
     expect(dockerfileNodeVersion(`FROM ${PINNED}`)).toBe("24.24.0");
     expect(dockerfileNodeVersion("FROM node:24-alpine")).toBeNull();
     expect(dockerfileNodeVersion(lines(`FROM ${PINNED} AS build`, `FROM node:24.23.0-alpine3.25@${DIGEST} AS web`))).toBeNull();
+  });
+});
+
+describe("the Compose check", () => {
+  it("finds a build argument that replaces the pin, and ignores a comment that only names it", () => {
+    expect(namesNodeImage(lines("services:", "  web:", "    build:", "      args:", "        NODE_IMAGE: node:24-alpine # moves"))).toBe(true);
+    expect(namesNodeImage(lines("# the Dockerfile reads NODE_IMAGE", "services:", "  web: {} # NODE_IMAGE stays there"))).toBe(false);
   });
 });
 

@@ -75,9 +75,10 @@ afterAll(async () => {
 describe("nucleo_fluxo migration", () => {
   it("preserves legacy data: old statuses map over, subtasks become child tasks", async () => {
     const files = await migrationFiles();
-    expect(files[files.length - 1]).toBe("0003_nucleo_fluxo.sql");
+    const target = files.indexOf("0003_nucleo_fluxo.sql");
+    expect(target).toBeGreaterThanOrEqual(0);
     const pool = await scratchPool();
-    for (const file of files.slice(0, -1)) await applyMigration(pool, file);
+    for (const file of files.slice(0, target)) await applyMigration(pool, file);
 
     // Legacy data under the old schema: one task per old status, plus a checklist on the review one
     const client = await pool.query(`INSERT INTO clients (name, slug) VALUES ('Legado SA', 'legado-sa') RETURNING id`);
@@ -99,7 +100,7 @@ describe("nucleo_fluxo migration", () => {
       [reviewId],
     );
 
-    await applyMigration(pool, files[files.length - 1]!);
+    await applyMigration(pool, files[target]!);
 
     const statuses = await pool.query(`SELECT title, status::text AS status FROM tasks WHERE parent_id IS NULL ORDER BY title`);
     expect(statuses.rows).toEqual([

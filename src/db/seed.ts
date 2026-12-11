@@ -3,6 +3,7 @@
 import { STATUS_ORDER } from "@/data/transitions";
 import { createDb } from "./client";
 import { activityTypes, clients, taskEvents, tasks, workstreams } from "./schema";
+import { seedAgentData } from "./seed-agent";
 import { SEED, assignStatusPositions, type SeedStatus, type SeedTask } from "./seed-data";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -118,6 +119,12 @@ try {
     created.length > 0
       ? `seed applied: ${created.length} demo clients created (${created.join(", ")})`
       : "seed already applied: demo clients exist, nothing to do",
+  );
+  const agent = await seedAgentData();
+  console.log(
+    agent.accounts > 0 || agent.alerts > 0
+      ? `agent seed applied: ${agent.accounts} ad accounts, ${agent.alerts} alerts opened`
+      : "agent seed already applied: demo ad accounts exist, nothing to do",
   );
 } finally {
   await pool.end();

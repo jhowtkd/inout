@@ -10,8 +10,8 @@ import { Text } from "@astryxdesign/core/Text";
 import { Theme } from "@astryxdesign/core/theme";
 import { appTheme, useThemeMode } from "@/app/providers";
 import type { AuthUser } from "@/auth/users";
-import type { ClientSummary } from "@/data/types";
-import { HEALTH_DOT_VARIANT, HEALTH_LABELS } from "./labels";
+import type { AgentAlertSeverity, ClientSummary } from "@/data/types";
+import { HEALTH_DOT_VARIANT, HEALTH_LABELS, SEVERITY_DOT_VARIANT, SEVERITY_LABELS } from "./labels";
 import { SignOutButton } from "./SignOutButton";
 
 export type NavView = "tasks" | "alerts" | "director";
@@ -22,6 +22,7 @@ export function AppSideNav({
   clients,
   openTaskCount,
   alertCount,
+  clientAlertSeverity = {},
   navView,
   selectedSlug,
   isAdmin,
@@ -33,6 +34,8 @@ export function AppSideNav({
   clients: ClientSummary[];
   openTaskCount: number;
   alertCount: number;
+  /** Worst open alert severity per client; the dot shows it instead of the stored health. */
+  clientAlertSeverity?: Partial<Record<string, AgentAlertSeverity>>;
   navView: NavView;
   selectedSlug: string | null;
   isAdmin: boolean;
@@ -114,21 +117,31 @@ export function AppSideNav({
         ) : null}
 
         <SideNavSection title="Clientes (Espaços)">
-          {clients.map((client) => (
-            <SideNavItem
-              key={client.id}
-              label={client.name}
-              icon={
-                <StatusDot
-                  variant={HEALTH_DOT_VARIANT[client.healthStatus]}
-                  label={`Saúde: ${HEALTH_LABELS[client.healthStatus]}`}
-                />
-              }
-              isSelected={navView === "tasks" && client.slug === selectedSlug}
-              endContent={<Badge label={String(client.openTaskCount)} />}
-              onClick={() => onSelectClient(client.slug)}
-            />
-          ))}
+          {clients.map((client) => {
+            const alertSeverity = clientAlertSeverity[client.id];
+            return (
+              <SideNavItem
+                key={client.id}
+                label={client.name}
+                icon={
+                  alertSeverity ? (
+                    <StatusDot
+                      variant={SEVERITY_DOT_VARIANT[alertSeverity]}
+                      label={`Alerta ${SEVERITY_LABELS[alertSeverity]} do agente`}
+                    />
+                  ) : (
+                    <StatusDot
+                      variant={HEALTH_DOT_VARIANT[client.healthStatus]}
+                      label={`Saúde: ${HEALTH_LABELS[client.healthStatus]}`}
+                    />
+                  )
+                }
+                isSelected={navView === "tasks" && client.slug === selectedSlug}
+                endContent={<Badge label={String(client.openTaskCount)} />}
+                onClick={() => onSelectClient(client.slug)}
+              />
+            );
+          })}
         </SideNavSection>
       </SideNav>
     </Theme>

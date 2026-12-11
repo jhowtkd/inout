@@ -1,0 +1,575 @@
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { inArray, like } from "drizzle-orm";
+import type { PoolClient } from "pg";
+import { findLiveAlert, monthKeyOf, nextMonthKey, toAgentDayKey } from "@/agent";
+import { applyDraft } from "@/agent/notify";
+import { closeSharedDb, getDb } from "@/db/client";
+import { adAccountBalance, adAccountCollectedDays, adAccountDaily, adAccounts, agentAlerts, clients } from "@/db/schema";
+import {
+  createAdAccount,
+  createClient,
+  DataError,
+  getAccountBudgetForMonth,
+  getAdAccount,
+  getBalance,
+  getLastCollectedDay,
+  listAdAccounts,
+  listAgentAlerts,
+  listDailyInsights,
+  markDaysCollected,
+  monthSpendTotal,
+  setAccountBudgetForMonth,
+  storeBalance,
+  storeDailyInsights,
+  updateAdAccount,
+  updateClient,
+} from "@/data";
+import { createFixtures } from "./fixtures";
+
+const fx = createFixtures();
+
+async function cleanup() {
+  const { db } = getDb();
+  const ownClients = db.select({ id: clients.id }).from(clients).where(like(clients.slug, `${fx.run}-%`));
+  const ownAccounts = db.select({ id: adAccounts.id }).from(adAccounts).where(inArray(adAccounts.clientId, ownClients));
+  await db.delete(agentAlerts).where(inArray(agentAlerts.clientId, ownClients));
+  await db.delete(adAccountDaily).where(inArray(adAccountDaily.adAccountId, ownAccounts));
+  await db.delete(adAccountCollectedDays).where(inArray(adAccountCollectedDays.adAccountId, ownAccounts));
+  await db.delete(adAccountBalance).where(inArray(adAccountBalance.adAccountId, ownAccounts));
+  await db.delete(adAccounts).where(inArray(adAccounts.id, ownAccounts));
+  await fx.cleanup();
+}
+
+afterEach(cleanup);
+afterAll(() => closeSharedDb());
+
+async function newClient() {
+  return createClient({ name: fx.name(), slug: fx.slug() });
+}
+
+/** Waits until a backend is blocked on a lock by a query matching `pattern` (the save reached the database). */
+async function waitForLockWait(pattern: string): Promise<void> {
+  const { pool } = getDb();
+  for (let attempt = 0; attempt < 250; attempt += 1) {
+    const { rows } = await pool.query<{ waiting: number }>(
+      "select count(*)::int as waiting from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock' and query ilike $1",
+      [pattern],
+    );
+    if (rows[0].waiting > 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  throw new Error(`no backend waited on a lock for ${pattern}`);
+}
+
+describe("createAdAccount", () => {
+  it("creates an account with the pace defaults", async () => {
+    const client = await newClient();
+    const account = await createAdAccount({
+      clientId: client.id,
+      platform: "meta",
+      externalAccountId: "100000000000001",
+      name: "Conta Principal",
+      monthlyBudgetCents: 310000,
+    });
+    expect(account).toMatchObject({
+      clientId: client.id,
+      platform: "meta",
+      externalAccountId: "100000000000001",
+      name: "Conta Principal",
+      monthlyBudgetCents: 310000,
+      paceTolerancePct: 10,
+      paceMinDiffCents: 20000,
+      isPrepaid: false,
+      active: true,
+    });
+  });
+
+  it("accepts an undefined budget and custom limits", async () => {
+    const client = await newClient();
+    const account = await createAdAccount({
+      clientId: client.id,
+      platform: "google",
+      externalAccountId: "200000000000002",
+      name: "Conta Futura",
+      monthlyBudgetCents: null,
+      paceTolerancePct: 25,
+      paceMinDiffCents: 50000,
+      isPrepaid: true,
+    });
+    expect(account).toMatchObject({ monthlyBudgetCents: null, paceTolerancePct: 25, paceMinDiffCents: 50000, isPrepaid: true });
+  });
+
+  it("rejects a duplicate platform id, an invalid id and an archived client", async () => {
+    const client = await newClient();
+    await createAdAccount({ clientId: client.id, platform: "meta", externalAccountId: "100000000000003", name: "Uma" });
+    await expect(
+      createAdAccount({ clientId: client.id, platform: "meta", externalAccountId: "100000000000003", name: "Outra" }),
+    ).rejects.toThrowError(DataError);
+    // The same id on another platform is a different account.
+    const other = await createAdAccount({
+      clientId: client.id,
+      platform: "google",
+      externalAccountId: "100000000000003",
+      name: "Outra",
+    });
+    expect(other.platform).toBe("google");
+
+    await expect(
+      createAdAccount({ clientId: client.id, platform: "meta", externalAccountId: "act_zzz", name: "Ruim" }),
+    ).rejects.toThrow("ID na plataforma: só números.");
+
+    await updateClient(client.id, { archived: true });
+    await expect(
+      createAdAccount({ clientId: client.id, platform: "meta", externalAccountId: "100000000000004", name: "Nova" }),
+    ).rejects.toThrow("Cliente arquivado não recebe tarefas novas.");
+  });
+});
+
+describe("updateAdAccount", () => {
+  it("updates the budget, limits and flags, and deactivates instead of deleting", async () => {
+    const client = await newClient();
+    const account = await createAdAccount({
+      clientId: client.id,
+      platform: "meta",
+      externalAccountId: "100000000000005",
+      name: "Conta",
+      monthlyBudgetCents: 100000,
+    });
+    const updated = await updateAdAccount(account.id, {
+      name: "Conta Renomeada",
+      monthlyBudgetCents: 200000,
+      paceTolerancePct: 15,
+      paceMinDiffCents: 30000,
+      isPrepaid: true,
+    });
+    expect(updated).toMatchObject({
+      name: "Conta Renomeada",
+      monthlyBudgetCents: 200000,
+      paceTolerancePct: 15,
+      paceMinDiffCents: 30000,
+      isPrepaid: true,
+      active: true,
+    });
+    const cleared = await updateAdAccount(account.id, { monthlyBudgetCents: null });
+    expect(cleared.monthlyBudgetCents).toBeNull();
+    const off = await updateAdAccount(account.id, { active: false });
+    expect(off.active).toBe(false);
+    // Still there: deactivating keeps the history.
+    expect((await getAdAccount(account.id)).active).toBe(false);
+  });
+
+  it("refuses identity changes and unknown accounts", async () => {
+    const client = await newClient();
+    const account = await createAdAccount({
+      clientId: client.id,
+      platform: "meta",
+      externalAccountId: "100000000000006",
+      name: "Conta",
+    });
+    await expect(updateAdAccount(account.id, { platform: "google" })).rejects.toThrowError(DataError);
+    await expect(updateAdAccount(account.id, { externalAccountId: "999" })).rejects.toThrowError(DataError);
+    await expect(updateAdAccount("00000000-0000-4000-8000-000000000000", { name: "x" })).rejects.toThrow(
+      "Conta de anúncio não encontrada.",
+    );
+  });
+});
+
+describe("monthly budgets", () => {
+  it("stores the planned budget per month, current and next editable apart", async () => {
+    const client = await newClient();
+    const current = monthKeyOf(toAgentDayKey(new Date()));
+    const next = nextMonthKey(current);
+    const account = await createAdAccount({
+      clientId: client.id,
+      platform: "meta",
+      externalAccountId: "100000000000007",
+      name: "Conta",
+      monthlyBudgetCents: 100000,
+      nextMonthBudgetCents: 50000,
+    });
+    expect(account.budgets).toEqual([
+      { adAccountId: account.id, month: current, budgetCents: 100000 },
+      { adAccountId: account.id, month: next, budgetCents: 50000 },
+    ]);
+    expect(await getAccountBudgetForMonth(account.id, current)).toBe(100000);
+    expect(await getAccountBudgetForMonth(account.id, next)).toBe(50000);
+    expect(await getAccountBudgetForMonth(account.id, "2020-01")).toBeNull();
+
+    // A month of its own (always the one after next, never a fixed date the calendar can reach),
+    // set, changed and cleared without touching the others.
+    const later = nextMonthKey(next);
+    await setAccountBudgetForMonth(account.id, later, 70000);
+    expect(await getAccountBudgetForMonth(account.id, later)).toBe(70000);
+    await setAccountBudgetForMonth(account.id, later, 80000);
+    expect(await getAccountBudgetForMonth(account.id, later)).toBe(80000);
+    await setAccountBudgetForMonth(account.id, later, null);
+    expect(await getAccountBudgetForMonth(account.id, later)).toBeNull();
+    expect(await getAccountBudgetForMonth(account.id, current)).toBe(100000);
+
+    // The plain update still edits the current month (and the next one when asked).
+    const updated = await updateAdAccount(account.id, { monthlyBudgetCents: 120000, nextMonthBudgetCents: null });
+    expect(updated.monthlyBudgetCents).toBe(120000);
+    expect(await getAccountBudgetForMonth(account.id, current)).toBe(120000);
+    expect(await getAccountBudgetForMonth(account.id, next)).toBeNull();
+    const listed = await listAdAccounts(client.id);
+    expect(listed[0].budgets).toEqual([{ adAccountId: account.id, month: current, budgetCents: 120000 }]);
+  });
+
+  it("refuses a budget save from a form opened in a previous month, writing nothing", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-15T12:00:00-03:00"));
+      const client = await newClient();
+      const account = await createAdAccount({
+        clientId: client.id,
+        platform: "meta",
+        externalAccountId: "100000000000050",
+        name: "Conta",
+        monthlyBudgetCents: 100000,
+        nextMonthBudgetCents: 50000,
+      });
+      expect(await getAccountBudgetForMonth(account.id, "2027-01")).toBe(50000);
+
+      // The form was opened in December; the server month is already January when it saves.
+      vi.setSystemTime(new Date("2027-01-02T12:00:00-03:00"));
+      await expect(
+        updateAdAccount(account.id, {
+          name: "Conta Renomeada",
+          monthlyBudgetCents: 100000,
+          nextMonthBudgetCents: 50000,
+          budgetMonth: "2026-12",
+        }),
+      ).rejects.toThrow("reabra o formulário");
+      // Nothing landed: January keeps its budget, February stays undefined, the name is untouched.
+      expect(await getAccountBudgetForMonth(account.id, "2027-01")).toBe(50000);
+      expect(await getAccountBudgetForMonth(account.id, "2027-02")).toBeNull();
+      expect((await getAdAccount(account.id)).name).toBe("Conta");
+
+      await expect(
+        createAdAccount({
+          clientId: client.id,
+          platform: "meta",
+          externalAccountId: "100000000000051",
+          name: "Conta Nova",
+          monthlyBudgetCents: 100000,
+          budgetMonth: "2026-12",
+        }),
+      ).rejects.toThrow("reabra o formulário");
+      expect(await listAdAccounts(client.id)).toHaveLength(1);
+
+      // A form opened in the server's month saves normally.
+      const updated = await updateAdAccount(account.id, { monthlyBudgetCents: 60000, budgetMonth: "2027-01" });
+      expect(updated.monthlyBudgetCents).toBe(60000);
+      expect(await getAccountBudgetForMonth(account.id, "2027-01")).toBe(60000);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("writes no budget when an update waiting on the account row crosses the month turn", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { pool } = getDb();
+    let holder: PoolClient | undefined;
+    try {
+      vi.setSystemTime(new Date("2026-12-15T12:00:00-03:00"));
+      const client = await newClient();
+      const account = await createAdAccount({
+        clientId: client.id,
+        platform: "meta",
+        externalAccountId: "100000000000052",
+        name: "Conta",
+        monthlyBudgetCents: 100000,
+        nextMonthBudgetCents: 50000,
+      });
+
+      // Another connection holds the account row, so the save waits in the database while the
+      // clock crosses midnight into January: the December numbers must land in no month at all.
+      vi.setSystemTime(new Date("2026-12-31T23:59:59-03:00"));
+      holder = await pool.connect();
+      const held = holder;
+      await held.query("begin");
+      await held.query("select id from ad_accounts where id = $1 for update", [account.id]);
+
+      const save = updateAdAccount(account.id, {
+        name: "Conta Renomeada",
+        monthlyBudgetCents: 110000,
+        nextMonthBudgetCents: 55000,
+        budgetMonth: "2026-12",
+      });
+      const refused = expect(save).rejects.toThrow("reabra o formulário");
+      try {
+        await waitForLockWait("%ad_accounts%");
+        vi.setSystemTime(new Date("2027-01-01T00:00:01-03:00"));
+      } finally {
+        await held.query("rollback");
+        held.release();
+        holder = undefined;
+      }
+      await refused;
+
+      expect(await getAccountBudgetForMonth(account.id, "2026-12")).toBe(100000);
+      expect(await getAccountBudgetForMonth(account.id, "2027-01")).toBe(50000);
+      expect(await getAccountBudgetForMonth(account.id, "2027-02")).toBeNull();
+      const stored = await getAdAccount(account.id);
+      expect(stored.name).toBe("Conta");
+      expect(stored.monthlyBudgetCents).toBe(100000);
+    } finally {
+      if (holder) {
+        await holder.query("rollback").catch(() => undefined);
+        holder.release();
+      }
+      vi.useRealTimers();
+    }
+  });
+
+  it("creates no account when a creation waiting on the client row crosses the month turn", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { pool } = getDb();
+    let holder: PoolClient | undefined;
+    try {
+      vi.setSystemTime(new Date("2026-12-15T12:00:00-03:00"));
+      const client = await newClient();
+
+      // The creation locks the client row first (assertActiveClient): holding it makes the save
+      // wait in the database while the clock crosses midnight into January.
+      vi.setSystemTime(new Date("2026-12-31T23:59:59-03:00"));
+      holder = await pool.connect();
+      const held = holder;
+      await held.query("begin");
+      await held.query("select id from clients where id = $1 for update", [client.id]);
+
+      const save = createAdAccount({
+        clientId: client.id,
+        platform: "meta",
+        externalAccountId: "100000000000053",
+        name: "Conta Nova",
+        monthlyBudgetCents: 110000,
+        nextMonthBudgetCents: 55000,
+        budgetMonth: "2026-12",
+      });
+      const refused = expect(save).rejects.toThrow("reabra o formulário");
+      try {
+        await waitForLockWait("%clients%");
+        vi.setSystemTime(new Date("2027-01-01T00:00:01-03:00"));
+      } finally {
+        await held.query("rollback");
+        held.release();
+        holder = undefined;
+      }
+      await refused;
+
+      expect(await listAdAccounts(client.id)).toHaveLength(0);
+    } finally {
+      if (holder) {
+        await holder.query("rollback").catch(() => undefined);
+        holder.release();
+      }
+      vi.useRealTimers();
+    }
+  });
+
+  it("rejects an invalid month or budget", async () => {
+    const client = await newClient();
+    const account = await createAdAccount({
+      clientId: client.id,
+      platform: "meta",
+      externalAccountId: "100000000000008",
+      name: "Conta",
+    });
+    await expect(setAccountBudgetForMonth(account.id, "2026-13", 100)).rejects.toThrowError(DataError);
+    await expect(setAccountBudgetForMonth(account.id, "jan/27", 100)).rejects.toThrowError(DataError);
+    await expect(setAccountBudgetForMonth(account.id, "2027-01", 0)).rejects.toThrowError(DataError);
+    await expect(setAccountBudgetForMonth("00000000-0000-4000-8000-000000000000", "2027-01", 100)).rejects.toThrow(
+      "Conta de anúncio não encontrada.",
+    );
+  });
+});
+
+describe("deactivation", () => {
+  it("resolves the live alerts without erasing the history", async () => {
+    const client = await newClient();
+    const account = await createAdAccount({
+      clientId: client.id,
+      platform: "meta",
+      externalAccountId: "100000000000030",
+      name: "Conta",
+    });
+    const dedupeKey = `${account.id}:overspend_month:2026-12`;
+    await applyDraft(
+      {
+        kind: "overspend_month",
+        severity: "critical",
+        title: "Gasto acima da verba",
+        detail: "Detalhe com números e fonte.",
+        metrics: { monthTotalCents: 150000 },
+        dataAsOf: "2026-12-09",
+        dedupeKey,
+      },
+      { agent: "meta_ads", clientId: client.id, adAccountId: account.id },
+      new Date("2026-12-10T12:00:00-03:00"),
+    );
+    expect((await findLiveAlert(dedupeKey))?.state).toBe("open");
+
+    await updateAdAccount(account.id, { active: false });
+
+    expect(await findLiveAlert(dedupeKey)).toBeNull();
+    const resolved = await listAgentAlerts({ state: "resolved" });
+    expect(resolved.map((alert) => alert.dedupeKey)).toContain(dedupeKey);
+  });
+
+  it("resolves the client alerts when the client is archived", async () => {
+    const client = await newClient();
+    const account = await createAdAccount({
+      clientId: client.id,
+      platform: "meta",
+      externalAccountId: "100000000000031",
+      name: "Conta",
+    });
+    const dedupeKey = `${account.id}:pace_above:2026-12`;
+    await applyDraft(
+      {
+        kind: "pace_above",
+        severity: "warning",
+        title: "Ritmo acima",
+        detail: "Detalhe com números e fonte.",
+        metrics: {},
+        dataAsOf: "2026-12-09",
+        dedupeKey,
+      },
+      { agent: "meta_ads", clientId: client.id, adAccountId: account.id },
+      new Date("2026-12-10T12:00:00-03:00"),
+    );
+    expect((await findLiveAlert(dedupeKey))?.state).toBe("open");
+
+    await updateClient(client.id, { archived: true });
+
+    expect(await findLiveAlert(dedupeKey)).toBeNull();
+  });
+});
+
+describe("listAdAccounts", () => {
+  it("lists by client ordered by name", async () => {
+    const first = await newClient();
+    const second = await newClient();
+    await createAdAccount({ clientId: first.id, platform: "meta", externalAccountId: "100000000000007", name: "Zeta" });
+    await createAdAccount({ clientId: first.id, platform: "meta", externalAccountId: "100000000000008", name: "Alfa" });
+    await createAdAccount({ clientId: second.id, platform: "meta", externalAccountId: "100000000000009", name: "Beta" });
+    expect((await listAdAccounts(first.id)).map((account) => account.name)).toEqual(["Alfa", "Zeta"]);
+    expect((await listAdAccounts(second.id)).map((account) => account.name)).toEqual(["Beta"]);
+  });
+});
+
+describe("daily storage", () => {
+  it("reimporting the same day updates instead of duplicating", async () => {
+    const client = await newClient();
+    const account = await createAdAccount({
+      clientId: client.id,
+      platform: "meta",
+      externalAccountId: "100000000000010",
+      name: "Conta",
+    });
+    const collected = new Date("2026-12-10T12:00:00-03:00");
+    const range = { from: "2026-12-09", to: "2026-12-09" };
+    await storeDailyInsights(
+      account.id,
+      [{ day: "2026-12-09", spendCents: 10000, impressions: 100, clicks: 10, leads: 2 }],
+      collected,
+      range,
+    );
+    await storeDailyInsights(
+      account.id,
+      [{ day: "2026-12-09", spendCents: 12000, impressions: 110, clicks: 11, leads: null }],
+      collected,
+      range,
+    );
+    const rows = await listDailyInsights(account.id, "2026-12-01", "2026-12-09");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ day: "2026-12-09", spendCents: 12000, impressions: 110, clicks: 11, leads: null });
+    expect(await monthSpendTotal(account.id, "2026-12-01", "2026-12-09")).toBe(12000);
+  });
+
+  it("leaves no row for a day without spend, and clears a row adjusted to zero", async () => {
+    const client = await newClient();
+    const account = await createAdAccount({
+      clientId: client.id,
+      platform: "meta",
+      externalAccountId: "100000000000011",
+      name: "Conta",
+    });
+    const collected = new Date("2026-12-10T12:00:00-03:00");
+    await storeDailyInsights(
+      account.id,
+      [
+        { day: "2026-12-08", spendCents: 0, impressions: 0, clicks: 0, leads: null },
+        { day: "2026-12-09", spendCents: 5000, impressions: 50, clicks: 5, leads: null },
+      ],
+      collected,
+      { from: "2026-12-08", to: "2026-12-09" },
+    );
+    expect((await listDailyInsights(account.id, "2026-12-01", "2026-12-09")).map((row) => row.day)).toEqual(["2026-12-09"]);
+    await storeDailyInsights(
+      account.id,
+      [{ day: "2026-12-09", spendCents: 0, impressions: 0, clicks: 0, leads: null }],
+      collected,
+      { from: "2026-12-09", to: "2026-12-09" },
+    );
+    expect(await listDailyInsights(account.id, "2026-12-01", "2026-12-09")).toEqual([]);
+    expect(await monthSpendTotal(account.id, "2026-12-01", "2026-12-09")).toBe(0);
+  });
+
+  it("replaces the requested range, dropping days the platform no longer reports", async () => {
+    const client = await newClient();
+    const account = await createAdAccount({
+      clientId: client.id,
+      platform: "meta",
+      externalAccountId: "100000000000020",
+      name: "Conta",
+    });
+    const collected = new Date("2026-12-10T12:00:00-03:00");
+    const range = { from: "2026-12-07", to: "2026-12-09" };
+    await storeDailyInsights(
+      account.id,
+      [{ day: "2026-12-09", spendCents: 150000, impressions: 100, clicks: 10, leads: null }],
+      collected,
+      range,
+    );
+    expect(await monthSpendTotal(account.id, "2026-12-01", "2026-12-09")).toBe(150000);
+    // A successful re-read of the same range omits the corrected day: the stale R$ 1.500 goes.
+    await storeDailyInsights(account.id, [], collected, range);
+    expect(await listDailyInsights(account.id, "2026-12-01", "2026-12-09")).toEqual([]);
+    expect(await monthSpendTotal(account.id, "2026-12-01", "2026-12-09")).toBe(0);
+  });
+
+  it("tracks collected days so the round backfills once and fills gaps", async () => {
+    const client = await newClient();
+    const account = await createAdAccount({
+      clientId: client.id,
+      platform: "meta",
+      externalAccountId: "100000000000021",
+      name: "Conta",
+    });
+    const collected = new Date("2026-12-10T12:00:00-03:00");
+    expect(await getLastCollectedDay(account.id, "2026-12-09")).toBeNull();
+    await markDaysCollected(account.id, "2026-12-07", "2026-12-09", collected);
+    expect(await getLastCollectedDay(account.id, "2026-12-09")).toBe("2026-12-09");
+    expect(await getLastCollectedDay(account.id, "2026-12-07")).toBe("2026-12-07");
+    // Re-marking is idempotent and never moves the cursor backwards.
+    await markDaysCollected(account.id, "2026-12-01", "2026-12-03", collected);
+    expect(await getLastCollectedDay(account.id, "2026-12-09")).toBe("2026-12-09");
+  });
+
+  it("overwrites the last known balance", async () => {
+    const client = await newClient();
+    const account = await createAdAccount({
+      clientId: client.id,
+      platform: "meta",
+      externalAccountId: "100000000000012",
+      name: "Conta",
+    });
+    expect(await getBalance(account.id)).toBeNull();
+    await storeBalance(account.id, 50000, new Date("2026-12-09T12:00:00-03:00"));
+    await storeBalance(account.id, 40000, new Date("2026-12-10T12:00:00-03:00"));
+    const balance = await getBalance(account.id);
+    expect(balance?.balanceCents).toBe(40000);
+  });
+});

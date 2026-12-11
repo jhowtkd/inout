@@ -1,6 +1,8 @@
 // Data layer: the only place that talks to the database for clients, tasks and their catalogue.
 // Every function validates its untrusted input and throws DataError (invalid_input | not_found | conflict).
 export * from "./activity-types";
+export * from "./adAccounts";
+export * from "./agentAlerts";
 export * from "./clients";
 export * from "./errors";
 export * from "./task-events";

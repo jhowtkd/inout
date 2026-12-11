@@ -20,12 +20,14 @@ export function ClientActions({
   isAdmin,
   onEdit,
   onRemoved,
+  onManageAccounts,
 }: {
   client: ClientSummary;
   workstreams: Workstream[];
   isAdmin: boolean;
   onEdit: () => void;
   onRemoved: () => void;
+  onManageAccounts: () => void;
 }) {
   const runAction = useActionFeedback();
   const showToast = useToast();
@@ -83,6 +85,8 @@ export function ClientActions({
         size="sm"
         alignment="end"
         items={[
+          { label: "Contas de anúncio", onClick: onManageAccounts },
+          { type: "divider" },
           ...(isAdmin ? [{ label: "Gerenciar frentes", onClick: () => setIsManagingFronts(true) }] : []),
           { label: "Arquivar cliente", onClick: () => setConfirm("archive") },
           { type: "divider" },

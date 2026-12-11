@@ -1,0 +1,205 @@
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { getDb } from "@/db/client";
+import { adAccounts, agentAlerts, agentRuns, clients, tasks, users } from "@/db/schema";
+import { DataError } from "./errors";
+import { createTask } from "./tasks";
+import {
+  AGENT_ALERT_STATES,
+  type AgentAlert,
+  type AgentAlertListItem,
+  type AgentAlertState,
+  type AgentName,
+  type AgentRun,
+  type AgentRunTrigger,
+  type Task,
+  type TaskPriority,
+} from "./types";
+import { InputReader, parseId } from "./validation";
+
+// Critical first, then warning, then info; inside a severity the most recently notified goes top.
+const SEVERITY_RANK = sql`case ${agentAlerts.severity} when 'critical' then 0 when 'warning' then 1 else 2 end`;
+
+function parseAlertFilter(filter: unknown): { states?: AgentAlertState[] } {
+  const reader = new InputReader(filter ?? {}, ["state"]);
+  let states: AgentAlertState[] | undefined;
+  if (reader.has("state")) {
+    const raw = (filter as { state: unknown }).state;
+    const list = Array.isArray(raw) ? raw : [raw];
+    const valid = list.every((value) => typeof value === "string" && (AGENT_ALERT_STATES as readonly string[]).includes(value));
+    if (valid && list.length > 0) states = list as AgentAlertState[];
+    else reader.oneOf("state", [] as const, "Estado");
+  }
+  reader.done();
+  return { states };
+}
+
+function parseAlertPage(page: unknown): { limit?: number; offset?: number } {
+  const reader = new InputReader(page ?? {}, ["limit", "offset"]);
+  const limit = reader.has("limit")
+    ? reader.int("limit", { min: 1, max: 200, label: "Limite" })
+    : undefined;
+  const offset = reader.has("offset")
+    ? reader.int("offset", { min: 0, max: 1000000, label: "Deslocamento" })
+    : undefined;
+  reader.done();
+  return { limit, offset };
+}
+
+/**
+ * Alerts with their client and account names, critical first, then most recently notified. The
+ * optional page (limit/offset) slices in the database, so the history view never loads everything.
+ */
+export async function listAgentAlerts(filter: unknown = {}, page: unknown = {}): Promise<AgentAlertListItem[]> {
+  const { states } = parseAlertFilter(filter);
+  const { limit, offset } = parseAlertPage(page);
+  const { db } = getDb();
+  const query = db
+    .select({
+      alert: agentAlerts,
+      clientName: clients.name,
+      clientSlug: clients.slug,
+      accountName: adAccounts.name,
+    })
+    .from(agentAlerts)
+    .leftJoin(clients, eq(agentAlerts.clientId, clients.id))
+    .leftJoin(adAccounts, eq(agentAlerts.adAccountId, adAccounts.id))
+    .where(states ? inArray(agentAlerts.state, states) : undefined)
+    .orderBy(SEVERITY_RANK, desc(agentAlerts.lastNotifiedAt), desc(agentAlerts.createdAt), asc(agentAlerts.id));
+  if (limit !== undefined) query.limit(limit);
+  if (offset !== undefined) query.offset(offset);
+  const rows = await query;
+  return rows.map((row) => ({ ...row.alert, clientName: row.clientName, clientSlug: row.clientSlug, accountName: row.accountName }));
+}
+
+export async function getAgentAlert(id: unknown): Promise<AgentAlert> {
+  const alertId = parseId(id, "Aviso");
+  const { db } = getDb();
+  const [alert] = await db.select().from(agentAlerts).where(eq(agentAlerts.id, alertId));
+  if (!alert) throw new DataError("not_found", "Aviso não encontrado.");
+  return alert;
+}
+
+async function assertUser(userId: string): Promise<void> {
+  const { db } = getDb();
+  const [user] = await db.select({ id: users.id }).from(users).where(eq(users.id, userId));
+  if (!user) throw new DataError("invalid_input", "Usuário não encontrado.");
+}
+
+/**
+ * Marks an open alert as seen. The write lands only while the alert is still open, so a worker
+ * resolving it in parallel wins over the acknowledgement; seeing twice keeps the first viewer.
+ */
+export async function acknowledgeAlert(id: unknown, userId: unknown): Promise<AgentAlert> {
+  const alertId = parseId(id, "Aviso");
+  const viewerId = parseId(userId, "Usuário");
+  await assertUser(viewerId);
+  const { db } = getDb();
+  const [seen] = await db
+    .update(agentAlerts)
+    .set({ state: "acknowledged", acknowledgedBy: viewerId })
+    .where(and(eq(agentAlerts.id, alertId), eq(agentAlerts.state, "open")))
+    .returning();
+  if (seen) return seen;
+  const [current] = await db.select().from(agentAlerts).where(eq(agentAlerts.id, alertId));
+  if (!current) throw new DataError("not_found", "Aviso não encontrado.");
+  if (current.state === "acknowledged") return current;
+  throw new DataError("conflict", "Este aviso já foi resolvido.");
+}
+
+const CORRECTIVE_PRIORITY: Record<AgentAlert["severity"], TaskPriority> = {
+  critical: "urgent",
+  warning: "high",
+  info: "normal",
+};
+
+/**
+ * Creates the corrective task of an alert: a top-level task of the alert client through the data
+ * layer, linked back on `created_task_id`, with the alert acknowledged. The alert row is locked
+ * and task plus link commit in one transaction, so a second click waits and returns the same task
+ * instead of a duplicate, and any failure leaves no orphan task behind. Alerts without a client (a
+ * missed run) have nowhere to file it.
+ */
+export async function createCorrectiveTask(alertId: unknown, userId: unknown): Promise<{ alert: AgentAlert; task: Task }> {
+  const id = parseId(alertId, "Aviso");
+  const ownerId = parseId(userId, "Usuário");
+  await assertUser(ownerId);
+  const { db } = getDb();
+
+  return db.transaction(async (tx) => {
+    const [alert] = await tx.select().from(agentAlerts).where(eq(agentAlerts.id, id)).for("update");
+    if (!alert) throw new DataError("not_found", "Aviso não encontrado.");
+    if (alert.state === "resolved") throw new DataError("conflict", "Este aviso já foi resolvido.");
+    if (!alert.clientId) throw new DataError("invalid_input", "Este aviso não pertence a um cliente.");
+    if (alert.createdTaskId) {
+      const [task] = await tx.select().from(tasks).where(eq(tasks.id, alert.createdTaskId));
+      if (task) return { alert, task };
+    }
+
+    const task = await createTask(
+      {
+        clientId: alert.clientId,
+        title: `Corrigir: ${alert.title}`.slice(0, 200),
+        description: `Aviso do agente ${alert.agent} (${alert.kind}) com dados até ${alert.dataAsOf ?? "—"}.\n\n${alert.detail}`.slice(
+          0,
+          5000,
+        ),
+        priority: CORRECTIVE_PRIORITY[alert.severity],
+        assigneeId: ownerId,
+        source: "agent",
+      },
+      { type: "user", userId: ownerId },
+      tx,
+    );
+    const [claimed] = await tx
+      .update(agentAlerts)
+      .set({ createdTaskId: task.id, state: "acknowledged", acknowledgedBy: ownerId })
+      .where(eq(agentAlerts.id, id))
+      .returning();
+    return { alert: claimed, task };
+  });
+}
+
+/**
+ * Resolves every live alert of an account (deactivation) or a client (archiving), without erasing
+ * the history: unwatched accounts and archived clients leave the open queue and the counters.
+ */
+export async function resolveAccountAlerts(adAccountId: string): Promise<{ resolved: number }> {
+  return resolveLive(and(eq(agentAlerts.adAccountId, adAccountId), liveStates()));
+}
+
+/** Resolves every live alert of a client, without erasing the history. */
+export async function resolveClientAlerts(clientId: string): Promise<{ resolved: number }> {
+  return resolveLive(and(eq(agentAlerts.clientId, clientId), liveStates()));
+}
+
+function liveStates() {
+  return inArray(agentAlerts.state, ["open", "acknowledged"]);
+}
+
+async function resolveLive(condition: ReturnType<typeof and>): Promise<{ resolved: number }> {
+  const { db } = getDb();
+  const rows = await db.select({ id: agentAlerts.id }).from(agentAlerts).where(condition);
+  if (rows.length === 0) return { resolved: 0 };
+  await db
+    .update(agentAlerts)
+    .set({ state: "resolved" })
+    .where(
+      inArray(
+        agentAlerts.id,
+        rows.map((row) => row.id),
+      ),
+    );
+  return { resolved: rows.length };
+}
+
+/** Latest run of an agent (scheduled ones only when asked), or null when it never ran. */
+export async function getLastAgentRun(agent: AgentName = "meta_ads", trigger?: AgentRunTrigger): Promise<AgentRun | null> {
+  const { db } = getDb();
+  const [run] = await db
+    .select()
+    .from(agentRuns)
+    .where(trigger ? and(eq(agentRuns.agent, agent), eq(agentRuns.trigger, trigger)) : eq(agentRuns.agent, agent))
+    .orderBy(desc(agentRuns.startedAt))
+    .limit(1);
+  return run ?? null;
+}

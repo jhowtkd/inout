@@ -1,6 +1,6 @@
 import { and, asc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
-import { getDb, type Database } from "@/db/client";
+import { getDb, type Database, type DbTransaction } from "@/db/client";
 import { activityTypes, clients, tasks, workstreams } from "@/db/schema";
 import { assertActiveClient } from "./clients";
 import { DataError, pgErrorCode } from "./errors";
@@ -482,8 +482,11 @@ const CREATE_TASK_MAX_ATTEMPTS = 5;
  * mother changes clients while the creation waits, the attempt restarts, so the locks always come in
  * tree order. Creation always stores not_started (an input status is validated but never honored): only
  * the seed and the migration write other statuses directly, with SQL inserts instead of this function.
+ * With a transaction, the task and its `created` event join it instead of opening a new one (the
+ * corrective-task link needs task, event and link in one unit of work); the join runs a single
+ * attempt, so a mother that moved mid-creation surfaces as a conflict for the caller to retry.
  */
-export async function createTask(input: unknown, actor?: TaskActor): Promise<Task> {
+export async function createTask(input: unknown, actor?: TaskActor, outerTx?: DbTransaction): Promise<Task> {
   const reader = new InputReader(input, TASK_KEYS);
   const fields = readTaskFields(reader, "create");
   reader.done();
@@ -494,78 +497,90 @@ export async function createTask(input: unknown, actor?: TaskActor): Promise<Tas
   }
 
   const status = "not_started" as const;
+  const attemptCreate = async (tx: Tx): Promise<Task[]> => {
+    // Planning read (no locks yet): only decides which client row to lock first. The placement is
+    // rechecked on locked rows below, so a concurrent move is seen, not missed.
+    let plannedClient = fields.clientId ?? null;
+    if (fields.parentId) {
+      const [planned] = await tx.select().from(tasks).where(eq(tasks.id, fields.parentId));
+      if (!planned) throw new DataError("not_found", "Tarefa mãe não encontrada.");
+      plannedClient = planned.clientId;
+    }
+    await lockStatusGroup(tx, status);
+    await lockTreeForWrite(tx, plannedClient ? [plannedClient] : [], []);
+
+    let clientId = plannedClient;
+    let workstreamId: string | null = null;
+    if (fields.parentId) {
+      const { parent, ancestors } = await lockMotherChain(tx, fields.parentId);
+      if (ancestors.length >= MAX_TASK_DEPTH) {
+        const message = "No máximo dois níveis abaixo da tarefa principal.";
+        throw new DataError("invalid_input", message, { parentId: message });
+      }
+      if (fields.clientId && fields.clientId !== parent.clientId) {
+        const message = "A filha herda o cliente da mãe.";
+        throw new DataError("invalid_input", message, { clientId: message });
+      }
+      if (fields.workstreamId !== undefined && fields.workstreamId !== parent.workstreamId) {
+        const message = "A filha herda a frente da mãe.";
+        throw new DataError("invalid_input", message, { workstreamId: message });
+      }
+      // The mother moved to another client while this creation waited for the chain. Locking that
+      // client now would invert the tree order (tasks before clients) and can deadlock against a
+      // writer holding it: roll back instead, so the next attempt locks the right client first.
+      if (parent.clientId !== plannedClient) throw new MotherMovedDuringCreate();
+      clientId = parent.clientId;
+      workstreamId = parent.workstreamId;
+    }
+    if (!fields.parentId && fields.workstreamId) {
+      const workstream = await requireWorkstream(tx, fields.workstreamId);
+      if (workstream.clientId !== clientId) {
+        const message = "A frente pertence a outro cliente.";
+        throw new DataError("invalid_input", message, { workstreamId: message });
+      }
+      workstreamId = workstream.id;
+    }
+    if (fields.activityTypeId) await requireActivityType(tx, fields.activityTypeId);
+
+    const [created] = await tx
+      .insert(tasks)
+      .values({
+        clientId: clientId!,
+        title: fields.title!,
+        description: fields.description ?? null,
+        status,
+        priority: fields.priority ?? "normal",
+        source: fields.source ?? "manual",
+        dueAt: fields.dueAt ?? null,
+        assigneeId: fields.assigneeId ?? null,
+        activityTypeId: fields.activityTypeId ?? null,
+        workstreamId,
+        parentId: fields.parentId ?? null,
+        copyUrl: fields.copyUrl ?? null,
+        kvUrl: fields.kvUrl ?? null,
+        creativeUrl: fields.creativeUrl ?? null,
+        landingPageUrl: fields.landingPageUrl ?? null,
+        position: fields.parentId ? endOfChildren(fields.parentId) : endOfStatus(status),
+      })
+      .returning();
+    await appendEvents(tx, created.id, actor, [{ kind: "created" }]);
+    return [created];
+  };
+  if (outerTx) {
+    try {
+      const [task] = await attemptCreate(outerTx);
+      return task;
+    } catch (error) {
+      if (error instanceof MotherMovedDuringCreate) {
+        throw new DataError("conflict", "A tarefa mãe mudou de cliente durante a criação. Tente criar de novo.");
+      }
+      rethrowReference(error);
+    }
+  }
   const { db } = getDb();
   for (let attempt = 1; ; attempt += 1) {
     try {
-      const [task] = await db.transaction(async (tx) => {
-        // Planning read (no locks yet): only decides which client row to lock first. The placement is
-        // rechecked on locked rows below, so a concurrent move is seen, not missed.
-        let plannedClient = fields.clientId ?? null;
-        if (fields.parentId) {
-          const [planned] = await tx.select().from(tasks).where(eq(tasks.id, fields.parentId));
-          if (!planned) throw new DataError("not_found", "Tarefa mãe não encontrada.");
-          plannedClient = planned.clientId;
-        }
-        await lockStatusGroup(tx, status);
-        await lockTreeForWrite(tx, plannedClient ? [plannedClient] : [], []);
-
-        let clientId = plannedClient;
-        let workstreamId: string | null = null;
-        if (fields.parentId) {
-          const { parent, ancestors } = await lockMotherChain(tx, fields.parentId);
-          if (ancestors.length >= MAX_TASK_DEPTH) {
-            const message = "No máximo dois níveis abaixo da tarefa principal.";
-            throw new DataError("invalid_input", message, { parentId: message });
-          }
-          if (fields.clientId && fields.clientId !== parent.clientId) {
-            const message = "A filha herda o cliente da mãe.";
-            throw new DataError("invalid_input", message, { clientId: message });
-          }
-          if (fields.workstreamId !== undefined && fields.workstreamId !== parent.workstreamId) {
-            const message = "A filha herda a frente da mãe.";
-            throw new DataError("invalid_input", message, { workstreamId: message });
-          }
-          // The mother moved to another client while this creation waited for the chain. Locking that
-          // client now would invert the tree order (tasks before clients) and can deadlock against a
-          // writer holding it: roll back instead, so the next attempt locks the right client first.
-          if (parent.clientId !== plannedClient) throw new MotherMovedDuringCreate();
-          clientId = parent.clientId;
-          workstreamId = parent.workstreamId;
-        }
-        if (!fields.parentId && fields.workstreamId) {
-          const workstream = await requireWorkstream(tx, fields.workstreamId);
-          if (workstream.clientId !== clientId) {
-            const message = "A frente pertence a outro cliente.";
-            throw new DataError("invalid_input", message, { workstreamId: message });
-          }
-          workstreamId = workstream.id;
-        }
-        if (fields.activityTypeId) await requireActivityType(tx, fields.activityTypeId);
-
-        const [created] = await tx
-          .insert(tasks)
-          .values({
-            clientId: clientId!,
-            title: fields.title!,
-            description: fields.description ?? null,
-            status,
-            priority: fields.priority ?? "normal",
-            source: fields.source ?? "manual",
-            dueAt: fields.dueAt ?? null,
-            assigneeId: fields.assigneeId ?? null,
-            activityTypeId: fields.activityTypeId ?? null,
-            workstreamId,
-            parentId: fields.parentId ?? null,
-            copyUrl: fields.copyUrl ?? null,
-            kvUrl: fields.kvUrl ?? null,
-            creativeUrl: fields.creativeUrl ?? null,
-            landingPageUrl: fields.landingPageUrl ?? null,
-            position: fields.parentId ? endOfChildren(fields.parentId) : endOfStatus(status),
-          })
-          .returning();
-        await appendEvents(tx, created.id, actor, [{ kind: "created" }]);
-        return [created];
-      });
+      const [task] = await db.transaction(attemptCreate);
       return task;
     } catch (error) {
       if (error instanceof MotherMovedDuringCreate) {

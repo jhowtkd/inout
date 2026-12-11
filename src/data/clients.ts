@@ -2,6 +2,7 @@ import { asc, eq, isNull, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { getDb, type Database } from "@/db/client";
 import { activityTypes, clients, tasks } from "@/db/schema";
+import { resolveClientAlerts } from "./agentAlerts";
 import { DataError, pgErrorCode } from "./errors";
 import { taskOpenCondition } from "./tasks";
 import {
@@ -132,6 +133,7 @@ export async function updateClient(id: unknown, input: unknown): Promise<Client>
   try {
     const [client] = await db.update(clients).set(changes).where(eq(clients.id, clientId)).returning();
     if (!client) throw new DataError("not_found", "Cliente não encontrado.");
+    if (archived === true) await resolveClientAlerts(client.id);
     return client;
   } catch (error) {
     rethrowConflict(error);

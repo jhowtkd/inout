@@ -1,0 +1,655 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
+
+vi.mock("next/cache", () => ({ refresh: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
+
+const hoisted = vi.hoisted(() => ({
+  acknowledgeAlertAction: vi.fn(async () => ({ ok: true as const, data: null })),
+  createCorrectiveTaskAction: vi.fn(async () => ({
+    ok: true as const,
+    data: { alert: null, task: { code: "IN-101" } },
+  })),
+  listAgentAlertsAction: vi.fn(
+    async (): Promise<{ ok: boolean; data?: unknown[]; error?: string }> => ({ ok: true, data: [] }),
+  ),
+}));
+vi.mock("@/app/actions", () => ({
+  createTaskAction: vi.fn(async () => ({ ok: true as const, data: null })),
+  createClientAction: vi.fn(async () => ({ ok: true as const, data: null })),
+  updateClientAction: vi.fn(async () => ({ ok: true as const, data: null })),
+  deleteClientAction: vi.fn(async () => ({ ok: true as const, data: null })),
+  setClientArchivedAction: vi.fn(async () => ({ ok: true as const, data: null })),
+  logoutAction: vi.fn(async () => ({ ok: true as const, data: null })),
+  createSubtaskAction: vi.fn(async () => ({ ok: true as const, data: null })),
+  updateSubtaskAction: vi.fn(async () => ({ ok: true as const, data: null })),
+  deleteSubtaskAction: vi.fn(async () => ({ ok: true as const, data: null })),
+  deleteTaskAction: vi.fn(async () => ({ ok: true as const, data: null })),
+  updateTaskAction: vi.fn(async () => ({ ok: true as const, data: null })),
+  setTaskStatusAction: vi.fn(async () => ({ ok: true as const, data: null })),
+  setTaskPriorityAction: vi.fn(async () => ({ ok: true as const, data: null })),
+  createAdAccountAction: vi.fn(async () => ({ ok: true as const, data: null })),
+  updateAdAccountAction: vi.fn(async () => ({ ok: true as const, data: null })),
+  setAdAccountActiveAction: vi.fn(async () => ({ ok: true as const, data: null })),
+  acknowledgeAlertAction: hoisted.acknowledgeAlertAction,
+  createCorrectiveTaskAction: hoisted.createCorrectiveTaskAction,
+  listAgentAlertsAction: hoisted.listAgentAlertsAction,
+}));
+
+import { formatMonthKey, monthKeyOf, nextMonthKey, toAgentDayKey } from "@/agent";
+import { createAdAccountAction, updateAdAccountAction } from "@/app/actions";
+import { AdAccountsDialog } from "@/app/_components/workspace/AdAccountsDialog";
+import { AgentAlertsView } from "@/app/_components/workspace/AgentAlertsView";
+import { AppSideNav } from "@/app/_components/workspace/AppSideNav";
+import { CompanionPanel } from "@/app/_components/workspace/CompanionPanel";
+import { lastSlotBefore } from "@/agent/schedule";
+import type { AuthUser } from "@/auth/users";
+import type { AdAccountWithBudgets, AgentAlertListItem, AgentRun, ClientSummary, CompanionSummary } from "@/data/types";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+if (!window.matchMedia) {
+  window.matchMedia = ((query: string) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    addListener: () => {},
+    removeListener: () => {},
+    dispatchEvent: () => false,
+  })) as typeof window.matchMedia;
+}
+
+const SUMMARY: CompanionSummary = { openTaskCount: 2, warnings: [], warningCount: 0 };
+
+function alert(overrides: Partial<AgentAlertListItem> = {}): AgentAlertListItem {
+  return {
+    id: "alerta-1",
+    agent: "meta_ads",
+    clientId: "cliente-1",
+    adAccountId: "conta-1",
+    kind: "overspend_month",
+    severity: "critical",
+    state: "open",
+    title: "Gasto de dezembro acima da verba",
+    detail: "A conta Aurora gastou R$ 600,00. Fonte: Meta Ads, dados até 9 de dez.",
+    metrics: {},
+    dataAsOf: "2026-12-09",
+    dedupeKey: "conta-1:overspend_month:2026-12",
+    lastNotifiedAt: new Date("2026-12-10T12:00:00.000Z"),
+    createdTaskId: null,
+    acknowledgedBy: null,
+    createdAt: new Date("2026-12-10T12:00:00.000Z"),
+    updatedAt: new Date("2026-12-10T12:00:00.000Z"),
+    clientName: "Padaria Aurora",
+    clientSlug: "padaria-aurora",
+    accountName: "Aurora · Meta Principal",
+    ...overrides,
+  };
+}
+
+function run(overrides: Partial<AgentRun> = {}): AgentRun {
+  const startedAt = new Date(Date.now() - 10 * 60 * 1000);
+  return {
+    id: "rodada-1",
+    agent: "meta_ads",
+    startedAt,
+    finishedAt: startedAt,
+    status: "ok",
+    trigger: "scheduled",
+    accountsRead: 1,
+    alertsOpened: 1,
+    error: null,
+    ...overrides,
+  };
+}
+
+/** A successful run covering the latest slot (never in the future). */
+function freshRun(overrides: Partial<AgentRun> = {}): AgentRun {
+  const now = new Date();
+  return run({ startedAt: new Date(Math.min(now.getTime(), lastSlotBefore(now).getTime() + 60_000)), ...overrides });
+}
+
+/** A successful run older than the latest slot. */
+function staleRun(overrides: Partial<AgentRun> = {}): AgentRun {
+  return run({ startedAt: new Date(lastSlotBefore(new Date()).getTime() - 24 * 3600_000), ...overrides });
+}
+
+function client(overrides: Partial<ClientSummary> = {}): ClientSummary {
+  return {
+    id: "cliente-1",
+    name: "Padaria Aurora",
+    slug: "padaria-aurora",
+    channel: "meta_ads",
+    healthStatus: "ok",
+    slaTargetMinutes: null,
+    archivedAt: null,
+    createdAt: new Date("2026-12-01T12:00:00.000Z"),
+    updatedAt: new Date("2026-12-01T12:00:00.000Z"),
+    openTaskCount: 2,
+    totalTaskCount: 3,
+    ...overrides,
+  };
+}
+
+const USER: AuthUser = { id: "user-1", email: "equipe@agencia.example.test", name: "Equipe", avatarUrl: null, role: "member" };
+
+let root: Root | null = null;
+let host: HTMLElement | null = null;
+
+beforeEach(() => {
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  root = createRoot(host);
+  vi.clearAllMocks();
+});
+
+afterEach(async () => {
+  await act(async () => {
+    root?.unmount();
+  });
+  host?.remove();
+  root = null;
+  host = null;
+});
+
+function click(label: string) {
+  const button = [...host!.querySelectorAll("button")].find((element) => element.textContent === label);
+  expect(button, `botão "${label}"`).toBeDefined();
+  button!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+}
+
+describe("CompanionPanel", () => {
+  it("shows open alerts with one row of actions each, and the online round age", async () => {
+    await act(async () => {
+      root!.render(
+        createElement(CompanionPanel, {
+          summary: SUMMARY,
+          alerts: [alert(), alert({ id: "alerta-2", severity: "info", kind: "no_spend_active", title: "Conta ativa sem gasto recente" })],
+          lastRun: run(),
+          today: "2026-12-10",
+          onOpenClient: () => undefined,
+        }),
+      );
+    });
+    const text = host!.textContent ?? "";
+    expect(text).toContain("Gasto de dezembro acima da verba");
+    expect(text).toContain("Conta ativa sem gasto recente");
+    expect(text).toContain("Fonte: Meta Ads, dados até 9 de dez.");
+    expect(text).toContain("Online · rodada há");
+    expect(text).toContain("Conversa com o agente em breve");
+    expect(text).not.toContain("Desconectado");
+    expect(text).not.toContain("Conecte Meta Ads no próximo passo");
+    expect(host!.querySelectorAll("button").length).toBeGreaterThan(0);
+  });
+
+  it("marks an alert as seen through its banner action", async () => {
+    await act(async () => {
+      root!.render(
+        createElement(CompanionPanel, { summary: SUMMARY, alerts: [alert()], lastRun: run(), today: "2026-12-10", onOpenClient: () => undefined }),
+      );
+    });
+    await act(async () => {
+      click("Marcar como visto");
+    });
+    expect(hoisted.acknowledgeAlertAction).toHaveBeenCalledWith("alerta-1");
+  });
+
+  it("files the corrective task through its banner action", async () => {
+    await act(async () => {
+      root!.render(
+        createElement(CompanionPanel, { summary: SUMMARY, alerts: [alert()], lastRun: run(), today: "2026-12-10", onOpenClient: () => undefined }),
+      );
+    });
+    await act(async () => {
+      click("Criar tarefa corretiva");
+    });
+    expect(hoisted.createCorrectiveTaskAction).toHaveBeenCalledWith("alerta-1");
+  });
+
+  it("reflects a collection failure and a missing round in the status", async () => {
+    await act(async () => {
+      root!.render(
+        createElement(CompanionPanel, {
+          summary: SUMMARY,
+          alerts: [alert({ kind: "collection_failed", severity: "warning", title: "Falha na coleta — Aurora" })],
+          lastRun: run({ status: "failed", error: "Token do Meta Ads não configurado." }),
+          today: "2026-12-10",
+          onOpenClient: () => undefined,
+        }),
+      );
+    });
+    expect(host!.textContent).toContain("Falha na coleta");
+
+    await act(async () => {
+      root!.render(
+        createElement(CompanionPanel, { summary: SUMMARY, alerts: [], lastRun: null, today: "2026-12-10", onOpenClient: () => undefined }),
+      );
+    });
+    expect(host!.textContent).toContain("Nunca rodou");
+    expect(host!.textContent).toContain("O agente ainda não rodou");
+  });
+});
+
+describe("AgentAlertsView", () => {
+  const props = {
+    lastRun: run(),
+    onBack: () => undefined,
+    onOpenClient: () => undefined,
+  };
+
+  it("lists open alerts with severity, client, source and data date, and the same actions", async () => {
+    await act(async () => {
+      root!.render(createElement(AgentAlertsView, { ...props, alerts: [alert()] }));
+    });
+    const text = host!.textContent ?? "";
+    expect(text).toContain("Gasto de dezembro acima da verba");
+    expect(text).toContain("Padaria Aurora");
+    expect(text).toContain("Aurora · Meta Principal");
+    expect(text).toContain("Meta Ads · 9 de dez.");
+    expect(text).toContain("Criar tarefa corretiva");
+    expect(text).toContain("Marcar como visto");
+    expect(text).toContain("Abrir conta");
+  });
+
+  it("loads other states on demand instead of carrying the whole history", async () => {
+    const seen = alert({ id: "visto-1", state: "acknowledged", title: "Ritmo abaixo do planejado" });
+    hoisted.listAgentAlertsAction.mockResolvedValueOnce({ ok: true, data: [seen] });
+    await act(async () => {
+      root!.render(createElement(AgentAlertsView, { ...props, alerts: [alert()] }));
+    });
+    expect(host!.textContent).toContain("Gasto de dezembro acima da verba");
+    expect(host!.textContent).not.toContain("Ritmo abaixo do planejado");
+    await act(async () => {
+      click("Mostrar todos");
+    });
+    expect(host!.textContent).toContain("Ritmo abaixo do planejado");
+    expect(hoisted.listAgentAlertsAction).toHaveBeenCalledWith(expect.objectContaining({ state: "all", offset: 0 }));
+  });
+
+  it("pages through history with Carregar mais", async () => {
+    const first = Array.from({ length: 50 }, (_, index) =>
+      alert({ id: `hist-${index}`, state: "resolved", title: `Histórico ${index}` }),
+    );
+    hoisted.listAgentAlertsAction.mockResolvedValueOnce({ ok: true, data: first });
+    await act(async () => {
+      root!.render(createElement(AgentAlertsView, { ...props, alerts: [] }));
+    });
+    await act(async () => {
+      click("Mostrar todos");
+    });
+    expect(host!.textContent).toContain("Histórico 0");
+    expect(host!.textContent).toContain("Carregar mais");
+
+    hoisted.listAgentAlertsAction.mockResolvedValueOnce({
+      ok: true,
+      data: [alert({ id: "hist-50", state: "resolved", title: "Histórico 50" })],
+    });
+    await act(async () => {
+      click("Carregar mais");
+    });
+    expect(host!.textContent).toContain("Histórico 50");
+    expect(hoisted.listAgentAlertsAction).toHaveBeenCalledWith(expect.objectContaining({ offset: 50 }));
+  });
+
+  it("explains when the history fails to load", async () => {
+    hoisted.listAgentAlertsAction.mockResolvedValueOnce({ ok: false, error: "Falha." });
+    await act(async () => {
+      root!.render(createElement(AgentAlertsView, { ...props, alerts: [] }));
+    });
+    await act(async () => {
+      click("Mostrar todos");
+    });
+    expect(host!.textContent).toContain("Não foi possível carregar os avisos");
+  });
+
+  function buttonLabels(): string[] {
+    return [...host!.querySelectorAll("button")].map((button) => button.textContent ?? "");
+  }
+
+  it("reloads the first page after marking an alert as seen", async () => {
+    hoisted.listAgentAlertsAction.mockResolvedValueOnce({ ok: true, data: [alert()] });
+    await act(async () => {
+      root!.render(createElement(AgentAlertsView, { ...props, alerts: [] }));
+    });
+    await act(async () => {
+      click("Mostrar todos");
+    });
+    expect(buttonLabels()).toContain("Marcar como visto");
+
+    hoisted.listAgentAlertsAction.mockResolvedValueOnce({ ok: true, data: [alert({ state: "acknowledged" })] });
+    await act(async () => {
+      click("Marcar como visto");
+    });
+    expect(hoisted.acknowledgeAlertAction).toHaveBeenCalledWith("alerta-1");
+    expect(hoisted.listAgentAlertsAction).toHaveBeenCalledTimes(2);
+    expect(hoisted.listAgentAlertsAction).toHaveBeenLastCalledWith(expect.objectContaining({ state: "all", offset: 0 }));
+    expect(host!.textContent).toContain("Visto");
+    expect(buttonLabels()).not.toContain("Marcar como visto");
+  });
+
+  it("reloads the first page after creating the corrective task", async () => {
+    hoisted.listAgentAlertsAction.mockResolvedValueOnce({ ok: true, data: [alert()] });
+    await act(async () => {
+      root!.render(createElement(AgentAlertsView, { ...props, alerts: [] }));
+    });
+    await act(async () => {
+      click("Mostrar todos");
+    });
+    expect(buttonLabels()).toContain("Criar tarefa corretiva");
+
+    hoisted.listAgentAlertsAction.mockResolvedValueOnce({
+      ok: true,
+      data: [alert({ state: "acknowledged", createdTaskId: "tarefa-1" })],
+    });
+    await act(async () => {
+      click("Criar tarefa corretiva");
+    });
+    expect(hoisted.createCorrectiveTaskAction).toHaveBeenCalledWith("alerta-1");
+    expect(hoisted.listAgentAlertsAction).toHaveBeenLastCalledWith(expect.objectContaining({ state: "all", offset: 0 }));
+    expect(buttonLabels()).toContain("Tarefa criada");
+    expect(buttonLabels()).not.toContain("Criar tarefa corretiva");
+  });
+
+  it("discards a stale page that arrives after the post-action reload", async () => {
+    const first = Array.from({ length: 50 }, (_, index) =>
+      index === 0 ? alert({ id: "hist-0" }) : alert({ id: `hist-${index}`, state: "resolved", title: `Histórico ${index}` }),
+    );
+    hoisted.listAgentAlertsAction.mockResolvedValueOnce({ ok: true, data: first });
+    await act(async () => {
+      root!.render(createElement(AgentAlertsView, { ...props, alerts: [] }));
+    });
+    await act(async () => {
+      click("Mostrar todos");
+    });
+
+    let releaseStale!: (value: { ok: boolean; data: unknown[] }) => void;
+    const stale = new Promise<{ ok: boolean; data: unknown[] }>((resolve) => {
+      releaseStale = resolve;
+    });
+    hoisted.listAgentAlertsAction.mockReturnValueOnce(stale);
+    await act(async () => {
+      click("Carregar mais");
+    });
+
+    hoisted.listAgentAlertsAction.mockResolvedValueOnce({
+      ok: true,
+      data: [alert({ id: "hist-0", state: "acknowledged", title: "Atualizado após a ação" })],
+    });
+    await act(async () => {
+      click("Marcar como visto");
+    });
+    expect(host!.textContent).toContain("Atualizado após a ação");
+
+    await act(async () => {
+      releaseStale({ ok: true, data: [alert({ id: "velho", title: "Resposta antiga" })] });
+    });
+    expect(host!.textContent).not.toContain("Resposta antiga");
+    expect(host!.textContent).toContain("Atualizado após a ação");
+  });
+
+  it("reloads the filter on screen when an action finishes after a filter switch", async () => {
+    const resolvedRow = alert({ id: "res-1", state: "resolved", title: "Aviso já resolvido" });
+    hoisted.listAgentAlertsAction.mockImplementation(async (input?: { state?: string }) => ({
+      ok: true,
+      data: input?.state === "resolved" ? [resolvedRow] : [alert()],
+    }));
+    try {
+      await act(async () => {
+        root!.render(createElement(AgentAlertsView, { ...props, alerts: [] }));
+      });
+      await act(async () => {
+        click("Mostrar todos");
+      });
+      expect(buttonLabels()).toContain("Marcar como visto");
+
+      // Hold the action's answer, switch to Resolvido mid-flight, then let the action finish.
+      let releaseSeen!: (value: { ok: true; data: null }) => void;
+      const seen = new Promise<{ ok: true; data: null }>((resolve) => {
+        releaseSeen = resolve;
+      });
+      hoisted.acknowledgeAlertAction.mockReturnValueOnce(seen);
+      await act(async () => {
+        click("Marcar como visto");
+      });
+      await act(async () => {
+        host!.querySelector('[role="combobox"]')!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+      await act(async () => {
+        const option = [...host!.querySelectorAll('[role="option"]')].find((element) => element.textContent === "Resolvido");
+        expect(option, "opção Resolvido").toBeDefined();
+        option!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+      expect(host!.textContent).toContain("Aviso já resolvido");
+
+      await act(async () => {
+        releaseSeen({ ok: true, data: null });
+      });
+      // The post-action reload asks for the filter on screen now, not the one from the click.
+      expect(hoisted.listAgentAlertsAction).toHaveBeenLastCalledWith(
+        expect.objectContaining({ state: "resolved", offset: 0 }),
+      );
+      expect(host!.textContent).toContain("Aviso já resolvido");
+      expect(host!.textContent).not.toContain("Gasto de dezembro acima da verba");
+    } finally {
+      hoisted.listAgentAlertsAction.mockImplementation(async () => ({ ok: true, data: [] }));
+    }
+  });
+});
+
+describe("AdAccountsDialog signup", () => {
+  it("creates Meta accounts without asking for a platform", async () => {
+    await act(async () => {
+      root!.render(createElement(AdAccountsDialog, { client: client(), accounts: [], onClose: () => undefined }));
+    });
+    await act(async () => {
+      click("Nova conta");
+    });
+    expect(host!.textContent).not.toContain("Plataforma");
+    await act(async () => {
+      click("Cadastrar conta");
+    });
+    expect(vi.mocked(createAdAccountAction)).toHaveBeenCalledWith(expect.objectContaining({ platform: "meta" }));
+  });
+
+  it("edits the current and next month budgets in separate fields", async () => {
+    const current = monthKeyOf(toAgentDayKey(new Date()));
+    const next = nextMonthKey(current);
+    const account: AdAccountWithBudgets = {
+      id: "conta-1",
+      clientId: "cliente-1",
+      platform: "meta",
+      externalAccountId: "123456789012345",
+      name: "Conta principal",
+      monthlyBudgetCents: 100000,
+      paceTolerancePct: 10,
+      paceMinDiffCents: 20000,
+      isPrepaid: false,
+      active: true,
+      createdAt: new Date("2026-12-01T12:00:00.000Z"),
+      updatedAt: new Date("2026-12-01T12:00:00.000Z"),
+      budgets: [
+        { adAccountId: "conta-1", month: current, budgetCents: 100000 },
+        { adAccountId: "conta-1", month: next, budgetCents: 50000 },
+      ],
+    };
+    await act(async () => {
+      root!.render(createElement(AdAccountsDialog, { client: client(), accounts: [account], onClose: () => undefined }));
+    });
+    expect(host!.textContent).toContain("no próximo mês");
+    await act(async () => {
+      click("Editar");
+    });
+    const text = host!.textContent ?? "";
+    expect(text).toContain("Verba deste mês");
+    expect(text).toContain("Verba do próximo mês");
+    expect(text).toContain(formatMonthKey(current));
+    expect(text).toContain(formatMonthKey(next));
+    await act(async () => {
+      click("Salvar alterações");
+    });
+    // Saving untouched keeps each month as registered: nothing is sent to overwrite either one.
+    expect(vi.mocked(updateAdAccountAction)).toHaveBeenCalledWith("conta-1", {});
+  });
+
+  it("shows verba a definir when the current month has no budget, ignoring the legacy column", async () => {
+    const account: AdAccountWithBudgets = {
+      id: "conta-1",
+      clientId: "cliente-1",
+      platform: "meta",
+      externalAccountId: "123456789012345",
+      name: "Conta principal",
+      monthlyBudgetCents: 100000,
+      paceTolerancePct: 10,
+      paceMinDiffCents: 20000,
+      isPrepaid: false,
+      active: true,
+      createdAt: new Date("2026-12-01T12:00:00.000Z"),
+      updatedAt: new Date("2026-12-01T12:00:00.000Z"),
+      // Only a past month has a budget row; the legacy column still carries its old value.
+      budgets: [{ adAccountId: "conta-1", month: "2020-01", budgetCents: 100000 }],
+    };
+    await act(async () => {
+      root!.render(createElement(AdAccountsDialog, { client: client(), accounts: [account], onClose: () => undefined }));
+    });
+    const text = host!.textContent ?? "";
+    expect(text).toContain("verba a definir");
+    expect(text).not.toContain("1.000,00");
+    // The form opens with this month undefined too: no input carries the legacy R$ 1.000.
+    await act(async () => {
+      click("Editar");
+    });
+    const values = [...host!.querySelectorAll("input")].map((input) => input.value);
+    expect(values.join(" ")).not.toContain("1000");
+    await act(async () => {
+      click("Salvar alterações");
+    });
+    expect(vi.mocked(updateAdAccountAction)).toHaveBeenCalledWith("conta-1", {});
+  });
+
+  it("keeps the budgets of the month the form opened in when saved after the turn", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-31T23:59:00-03:00"));
+      const account: AdAccountWithBudgets = {
+        id: "conta-1",
+        clientId: "cliente-1",
+        platform: "meta",
+        externalAccountId: "123456789012345",
+        name: "Conta principal",
+        monthlyBudgetCents: 100000,
+        paceTolerancePct: 10,
+        paceMinDiffCents: 20000,
+        isPrepaid: false,
+        active: true,
+        createdAt: new Date("2026-12-01T12:00:00.000Z"),
+        updatedAt: new Date("2026-12-01T12:00:00.000Z"),
+        budgets: [
+          { adAccountId: "conta-1", month: "2026-12", budgetCents: 100000 },
+          { adAccountId: "conta-1", month: "2027-01", budgetCents: 50000 },
+        ],
+      };
+      const tree = () => createElement(AdAccountsDialog, { client: client(), accounts: [account], onClose: () => undefined });
+      await act(async () => {
+        root!.render(tree());
+      });
+      await act(async () => {
+        click("Editar");
+      });
+      // The month turns while the form stays open; the screen redraws in January.
+      vi.setSystemTime(new Date("2027-01-01T00:01:00-03:00"));
+      await act(async () => {
+        root!.render(tree());
+      });
+      await act(async () => {
+        click("Salvar alterações");
+      });
+      // Untouched fields send no budget change: December's numbers never land on January or February.
+      expect(vi.mocked(updateAdAccountAction)).toHaveBeenCalledWith("conta-1", {});
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("quiet states", () => {
+  async function companionText(lastRun: AgentRun | null): Promise<string> {
+    await act(async () => {
+      root!.render(
+        createElement(CompanionPanel, { summary: SUMMARY, alerts: [], lastRun, today: "2026-12-10", onOpenClient: () => undefined }),
+      );
+    });
+    return host!.textContent ?? "";
+  }
+
+  async function emptyViewText(lastRun: AgentRun | null): Promise<string> {
+    await act(async () => {
+      root!.render(
+        createElement(AgentAlertsView, { alerts: [], lastRun, onBack: () => undefined, onOpenClient: () => undefined }),
+      );
+    });
+    return host!.textContent ?? "";
+  }
+
+  it("celebrates only a fresh successful round", async () => {
+    expect(await companionText(freshRun())).toContain("Tudo dentro do planejado");
+    expect(await emptyViewText(freshRun())).toContain("Tudo dentro do planejado");
+  });
+
+  it("explains a running round instead of celebrating", async () => {
+    const running = freshRun({ status: "running", finishedAt: null });
+    expect(await companionText(running)).toContain("Rodada em andamento");
+    expect(await companionText(running)).toContain("desatualizados");
+    expect(await emptyViewText(running)).toContain("Rodada em andamento");
+  });
+
+  it("explains a stale round instead of celebrating", async () => {
+    expect(await companionText(staleRun())).toContain("Rodada atrasada");
+    expect(await companionText(staleRun())).toContain("desatualizados");
+    expect(await emptyViewText(staleRun())).toContain("Rodada atrasada");
+  });
+
+  it("keeps the failure and never-ran explanations", async () => {
+    const failed = freshRun({ status: "failed", error: "Nenhuma conta pôde ser lida." });
+    expect(await companionText(failed)).toContain("Falha na coleta");
+    expect(await emptyViewText(failed)).toContain("Falha na coleta");
+    expect(await companionText(null)).toContain("O agente ainda não rodou");
+    expect(await emptyViewText(null)).toContain("O agente ainda não rodou");
+  });
+});
+
+describe("agent counts in the side navigation", () => {
+  function sideNavHtml(alertCount: number, severity: AgentAlertListItem["severity"] | null) {
+    return renderToStaticMarkup(
+      createElement(AppSideNav, {
+        user: USER,
+        isAdmin: false,
+        clients: [client()],
+        openTaskCount: 2,
+        alertCount,
+        clientAlertSeverity: severity ? { "cliente-1": severity } : {},
+        navView: "tasks",
+        selectedSlug: null,
+        onNavigate: () => undefined,
+        onSelectClient: () => undefined,
+        onCreateClient: () => undefined,
+      }),
+    );
+  }
+
+  it("counts open alerts and paints the client dot with the worst severity", () => {
+    const html = sideNavHtml(3, "critical");
+    expect(html).toContain("Alertas do Agente");
+    expect(html).toContain(">3</span>");
+    expect(html).toContain('aria-label="Alerta Crítico do agente"');
+    expect(html).not.toContain("Saúde: Saudável");
+  });
+
+  it("keeps the stored health dot without open alerts", () => {
+    const html = sideNavHtml(0, null);
+    expect(html).toContain('aria-label="Saúde: Saudável"');
+  });
+});

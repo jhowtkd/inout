@@ -2,19 +2,29 @@ import { sql } from "drizzle-orm";
 import {
   boolean,
   customType,
+  date,
   index,
   integer,
   jsonb,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import {
   ACTIVITY_AREAS,
+  AD_PLATFORMS,
+  AGENT_ALERT_KINDS,
+  AGENT_ALERT_SEVERITIES,
+  AGENT_ALERT_STATES,
+  AGENT_NAMES,
+  AGENT_RUN_STATUSES,
+  AGENT_RUN_TRIGGERS,
   CLIENT_CHANNELS,
   CLIENT_HEALTH_STATUSES,
   TASK_EVENT_ACTORS,
@@ -34,6 +44,13 @@ export const userRole = pgEnum("user_role", USER_ROLES);
 export const activityArea = pgEnum("activity_area", ACTIVITY_AREAS);
 export const taskEventActor = pgEnum("task_event_actor", TASK_EVENT_ACTORS);
 export const taskEventKind = pgEnum("task_event_kind", TASK_EVENT_KINDS);
+export const adPlatform = pgEnum("ad_platform", AD_PLATFORMS);
+export const agentName = pgEnum("agent_name", AGENT_NAMES);
+export const agentRunStatus = pgEnum("agent_run_status", AGENT_RUN_STATUSES);
+export const agentRunTrigger = pgEnum("agent_run_trigger", AGENT_RUN_TRIGGERS);
+export const agentAlertKind = pgEnum("agent_alert_kind", AGENT_ALERT_KINDS);
+export const agentAlertSeverity = pgEnum("agent_alert_severity", AGENT_ALERT_SEVERITIES);
+export const agentAlertState = pgEnum("agent_alert_state", AGENT_ALERT_STATES);
 
 /**
  * A timestamptz read back exactly, including years below 0100. Drizzle hands this column the raw text
@@ -223,4 +240,167 @@ export const taskEvents = pgTable(
     createdAt: createdAt(),
   },
   (table) => [index("task_events_task_id_created_at_idx").on(table.taskId, table.createdAt)],
+);
+
+// Ad accounts of a client (Meta Ads today, Google Ads later through the same tables). Never deleted:
+// deactivating keeps the history while the worker skips the account.
+export const adAccounts = pgTable(
+  "ad_accounts",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    // A client with ad accounts cannot be deleted: archive it instead (archived_at)
+    clientId: uuid("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "restrict" }),
+    platform: adPlatform("platform").notNull(),
+    // The account id on the platform (Meta act_<id> without the prefix), unique per platform
+    externalAccountId: text("external_account_id").notNull(),
+    name: text("name").notNull(),
+    // Monthly planned spend in cents; null means "to be defined" and disables the pace alerts
+    monthlyBudgetCents: integer("monthly_budget_cents"),
+    // Pace alert fires past both: |actual - expected| above this share of the expected...
+    paceTolerancePct: integer("pace_tolerance_pct").notNull().default(10),
+    // ...and above this absolute difference in cents
+    paceMinDiffCents: integer("pace_min_diff_cents").notNull().default(20000),
+    isPrepaid: boolean("is_prepaid").notNull().default(false),
+    active: boolean("active").notNull().default(true),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    unique("ad_accounts_platform_external_uniq").on(table.platform, table.externalAccountId),
+    index("ad_accounts_client_id_idx").on(table.clientId),
+  ],
+);
+
+// Planned budget per account and month ("YYYY-MM"): the month closing judges a month against its
+// own budget, so registering next month's budget early never rewrites this month's verdict. A
+// missing row means "to be defined" for that month. ad_accounts.monthly_budget_cents mirrors the
+// current month for display.
+export const adAccountBudgets = pgTable(
+  "ad_account_budgets",
+  {
+    adAccountId: uuid("ad_account_id")
+      .notNull()
+      .references(() => adAccounts.id, { onDelete: "cascade" }),
+    month: text("month").notNull(),
+    budgetCents: integer("budget_cents").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.adAccountId, table.month] })],
+);
+
+// One row per account and day with the collected spend. Reimporting the same day overwrites it
+// (ON CONFLICT DO UPDATE); a day without spend leaves no row.
+export const adAccountDaily = pgTable(
+  "ad_account_daily",
+  {
+    adAccountId: uuid("ad_account_id")
+      .notNull()
+      .references(() => adAccounts.id, { onDelete: "cascade" }),
+    day: date("day", { mode: "string" }).notNull(),
+    spendCents: integer("spend_cents").notNull().default(0),
+    impressions: integer("impressions").notNull().default(0),
+    clicks: integer("clicks").notNull().default(0),
+    leads: integer("leads"),
+    collectedAt: timestamp("collected_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.adAccountId, table.day] })],
+);
+
+// Days successfully collected per account, even when the platform reported no rows for them. The
+// round backfills from the first of the month on first collection and later fetches everything past
+// the last collected day, so outages leave no permanent gap.
+export const adAccountCollectedDays = pgTable(
+  "ad_account_collected_days",
+  {
+    adAccountId: uuid("ad_account_id")
+      .notNull()
+      .references(() => adAccounts.id, { onDelete: "cascade" }),
+    day: date("day", { mode: "string" }).notNull(),
+    collectedAt: timestamp("collected_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.adAccountId, table.day] })],
+);
+
+// Last known balance per account (prepaid Meta accounts); overwritten on every collection.
+export const adAccountBalance = pgTable("ad_account_balance", {
+  adAccountId: uuid("ad_account_id")
+    .primaryKey()
+    .references(() => adAccounts.id, { onDelete: "cascade" }),
+  balanceCents: integer("balance_cents").notNull(),
+  collectedAt: timestamp("collected_at", { withTimezone: true }).notNull(),
+});
+
+// One row per agent run (the Meta Ads round): when it started and finished, what it read and opened.
+export const agentRuns = pgTable(
+  "agent_runs",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    agent: agentName("agent").notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }).defaultNow().notNull(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    status: agentRunStatus("status").notNull().default("running"),
+    // Who started the round: the worker schedule, or a manual CLI run. Manual rounds neither hold
+    // the schedule off nor satisfy the watchdog — only the scheduled round of the slot does.
+    trigger: agentRunTrigger("trigger").notNull().default("scheduled"),
+    accountsRead: integer("accounts_read").notNull().default(0),
+    alertsOpened: integer("alerts_opened").notNull().default(0),
+    // Short failure note (never a token or a payload)
+    error: text("error"),
+  },
+  (table) => [index("agent_runs_agent_started_idx").on(table.agent, table.startedAt)],
+);
+
+export interface AgentAlertMetrics {
+  monthTotalCents?: number;
+  monthlyBudgetCents?: number | null;
+  overCents?: number;
+  expectedCents?: number;
+  diffCents?: number;
+  balanceCents?: number;
+  neededCents?: number;
+  daysWithoutSpend?: number;
+  daysElapsed?: number;
+  remainingDays?: number;
+  collectedAt?: string;
+  currency?: string;
+  [key: string]: unknown;
+}
+
+// Preventive alerts opened by the agents. The open alert is unique per dedupe key (account + kind +
+// month), so a repeated round updates the same row instead of opening another; acknowledged and
+// resolved rows keep their history outside that uniqueness.
+export const agentAlerts = pgTable(
+  "agent_alerts",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    agent: agentName("agent").notNull(),
+    // Null for alerts that belong to no client (a missed run, a missing token)
+    clientId: uuid("client_id").references(() => clients.id, { onDelete: "restrict" }),
+    // Null for alerts that belong to no account (a missed run, a missing token)
+    adAccountId: uuid("ad_account_id").references(() => adAccounts.id, { onDelete: "set null" }),
+    kind: agentAlertKind("kind").notNull(),
+    severity: agentAlertSeverity("severity").notNull(),
+    state: agentAlertState("state").notNull().default("open"),
+    title: text("title").notNull(),
+    // Portuguese text with the numbers, the data source and date, and what to check
+    detail: text("detail").notNull(),
+    metrics: jsonb("metrics").$type<AgentAlertMetrics>().notNull(),
+    // Last day the underlying data covers (usually yesterday); null when there are no data
+    dataAsOf: date("data_as_of", { mode: "string" }),
+    dedupeKey: text("dedupe_key").notNull(),
+    lastNotifiedAt: timestamp("last_notified_at", { withTimezone: true }).defaultNow().notNull(),
+    createdTaskId: uuid("created_task_id").references(() => tasks.id, { onDelete: "set null" }),
+    acknowledgedBy: uuid("acknowledged_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    uniqueIndex("agent_alerts_open_dedupe_uniq")
+      .on(table.dedupeKey)
+      .where(sql`${table.state} = 'open'`),
+    index("agent_alerts_client_state_idx").on(table.clientId, table.state),
+    // The alerts view pages one state at a time; the open-only workspace query uses it too.
+    index("agent_alerts_state_notified_idx").on(table.state, table.lastNotifiedAt),
+  ],
 );

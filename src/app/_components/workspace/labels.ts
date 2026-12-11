@@ -2,11 +2,17 @@
 import { allowedTransitions, STATUS_ORDER, TASK_STATUS_LABELS } from "@/data/transitions";
 import {
   ACTIVITY_AREAS,
+  AD_PLATFORMS,
+  AGENT_ALERT_SEVERITIES,
+  AGENT_ALERT_STATES,
   CLIENT_CHANNELS,
   CLIENT_HEALTH_STATUSES,
   TASK_PRIORITIES,
   TASK_STATUSES,
   type ActivityArea,
+  type AdPlatform,
+  type AgentAlertSeverity,
+  type AgentAlertState,
   type ClientChannel,
   type ClientHealthStatus,
   type TaskEventWithAuthor,
@@ -121,6 +127,64 @@ export function isClientChannel(value: string | null): value is ClientChannel {
 
 export function isClientHealthStatus(value: string | null): value is ClientHealthStatus {
   return value !== null && (CLIENT_HEALTH_STATUSES as readonly string[]).includes(value);
+}
+
+export const SEVERITY_LABELS: Record<AgentAlertSeverity, string> = {
+  critical: "Crítico",
+  warning: "Atenção",
+  info: "Informativo",
+};
+
+/** StatusDot variant of each alert severity (drawn beside Text, never a Badge per row). */
+export const SEVERITY_DOT_VARIANT: Record<AgentAlertSeverity, "error" | "warning" | "accent"> = {
+  critical: "error",
+  warning: "warning",
+  info: "accent",
+};
+
+export const ALERT_STATE_LABELS: Record<AgentAlertState, string> = {
+  open: "Aberto",
+  acknowledged: "Visto",
+  resolved: "Resolvido",
+};
+
+export const PLATFORM_LABELS: Record<AdPlatform, string> = {
+  meta: "Meta Ads",
+  google: "Google Ads",
+};
+
+export const SEVERITY_ORDER: readonly AgentAlertSeverity[] = ["critical", "warning", "info"];
+
+export const ALERT_STATE_OPTIONS = [
+  { value: "all", label: "Todos os estados" },
+  ...AGENT_ALERT_STATES.map((value) => ({ value, label: ALERT_STATE_LABELS[value] })),
+];
+
+export const PLATFORM_OPTIONS = AD_PLATFORMS.map((value) => ({ value, label: PLATFORM_LABELS[value] }));
+
+/** Signup offers Meta only until the Google integration lands; the schema keeps both. */
+export const SIGNUP_PLATFORM_OPTIONS = PLATFORM_OPTIONS.filter((option) => option.value === "meta");
+
+export function isAlertState(value: string | null): value is AgentAlertState {
+  return value !== null && (AGENT_ALERT_STATES as readonly string[]).includes(value);
+}
+
+export function isAdPlatform(value: string | null): value is AdPlatform {
+  return value !== null && (AD_PLATFORMS as readonly string[]).includes(value);
+}
+
+export function isAlertSeverity(value: string | null): value is AgentAlertSeverity {
+  return value !== null && (AGENT_ALERT_SEVERITIES as readonly string[]).includes(value);
+}
+
+/** "agora mesmo", "há 5 min", "há 3 h", "há 4 d": coarse on purpose, so server and client agree. */
+export function timeAgo(from: Date, now: Date): string {
+  const minutes = Math.max(0, Math.floor((now.getTime() - from.getTime()) / 60000));
+  if (minutes < 1) return "agora mesmo";
+  if (minutes < 60) return `há ${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `há ${hours} h`;
+  return `há ${Math.floor(hours / 24)} d`;
 }
 
 export function isActivityArea(value: string | null): value is ActivityArea {

@@ -28,3 +28,20 @@ export const TASK_EVENT_KINDS = [
   "field_changed",
   "archived",
 ] as const;
+export const AD_PLATFORMS = ["meta", "google"] as const;
+export const AGENT_NAMES = ["meta_ads"] as const;
+export const AGENT_RUN_STATUSES = ["running", "ok", "failed"] as const;
+export const AGENT_RUN_TRIGGERS = ["scheduled", "manual"] as const;
+export const AGENT_ALERT_KINDS = [
+  "overspend_month",
+  "pace_above",
+  "pace_below",
+  "low_balance",
+  "no_spend_active",
+  "collection_failed",
+  "run_missed",
+  "balance_unknown",
+  "unsupported_currency",
+] as const;
+export const AGENT_ALERT_SEVERITIES = ["critical", "warning", "info"] as const;
+export const AGENT_ALERT_STATES = ["open", "acknowledged", "resolved"] as const;

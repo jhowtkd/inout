@@ -5,7 +5,7 @@ const requireShim =
   "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);";
 
 await build({
-  entryPoints: ["src/worker/index.ts", "src/db/migrate.ts", "src/auth/revoke-cli.ts", "src/auth/role-cli.ts"],
+  entryPoints: ["src/worker/index.ts", "src/worker/run-agent-cli.ts", "src/db/migrate.ts", "src/auth/revoke-cli.ts", "src/auth/role-cli.ts"],
   outdir: "dist",
   outbase: "src",
   bundle: true,

@@ -1,17 +1,5 @@
-import { writeFile } from "node:fs/promises";
-import { sql } from "drizzle-orm";
-import { createDb } from "@/db/client";
-
-const HEARTBEAT_INTERVAL_MS = 30_000;
-const HEARTBEAT_FILE = "/tmp/inout-worker-alive";
-
-const { db, pool } = createDb();
-
-async function beat() {
-  await db.execute(sql`select 1`);
-  await writeFile(HEARTBEAT_FILE, Date.now().toString());
-  console.log(`worker alive at ${new Date().toISOString()}`);
-}
+import { closeSharedDb } from "@/db/client";
+import { beat, HEARTBEAT_INTERVAL_MS } from "./beat";
 
 await beat();
 const timer = setInterval(() => {
@@ -24,7 +12,7 @@ const timer = setInterval(() => {
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, async () => {
     clearInterval(timer);
-    await pool.end();
+    await closeSharedDb();
     console.log("worker stopped");
   });
 }

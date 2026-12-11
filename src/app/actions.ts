@@ -8,26 +8,36 @@
 import { refresh } from "next/cache";
 import { requireAuth, signOutCurrentSession, UnauthenticatedError } from "@/auth/session";
 import {
+  acknowledgeAlert,
   createActivityType,
+  createAdAccount,
   createClient,
+  createCorrectiveTask,
   createTask,
   createWorkstream,
   DataError,
   deleteClient,
   deleteTask,
   isDataError,
+  listAgentAlerts,
   listTaskEvents,
   pgErrorCode,
   reorderActivityTypes,
   setTaskPriority,
   setTaskStatus,
   updateActivityType,
+  updateAdAccount,
   updateClient,
   updateTask,
   updateWorkstream,
   type ActivityType,
+  type AdAccountWithBudgets,
+  type AgentAlert,
+  type AgentAlertListItem,
+  type AgentAlertState,
   type Client,
   type CreateActivityTypeInput,
+  type CreateAdAccountInput,
   type CreateClientInput,
   type CreateTaskInput,
   type CreateWorkstreamInput,
@@ -37,6 +47,7 @@ import {
   type TaskPriority,
   type TaskStatus,
   type UpdateActivityTypeInput,
+  type UpdateAdAccountInput,
   type UpdateClientInput,
   type UpdateTaskInput,
   type UpdateWorkstreamInput,
@@ -191,6 +202,61 @@ export async function updateWorkstreamAction(
   return run("updateWorkstream", async () => {
     await requireAdmin();
     return updateWorkstream(id, input);
+  });
+}
+
+export async function createAdAccountAction(input: CreateAdAccountInput): Promise<ActionResult<AdAccountWithBudgets>> {
+  return run("createAdAccount", async () => {
+    await requireAuth();
+    // Only Meta is supported for now; the schema keeps Google for the future integration.
+    if (input.platform !== "meta") {
+      throw new DataError("invalid_input", "Por enquanto, só contas Meta Ads. A integração com Google Ads vem em breve.");
+    }
+    return createAdAccount(input);
+  });
+}
+
+export async function updateAdAccountAction(id: string, input: UpdateAdAccountInput): Promise<ActionResult<AdAccountWithBudgets>> {
+  return run("updateAdAccount", async () => {
+    await requireAuth();
+    return updateAdAccount(id, input);
+  });
+}
+
+export async function setAdAccountActiveAction(id: string, active: boolean): Promise<ActionResult<AdAccountWithBudgets>> {
+  return run("setAdAccountActive", async () => {
+    await requireAuth();
+    return updateAdAccount(id, { active });
+  });
+}
+
+export async function acknowledgeAlertAction(id: string): Promise<ActionResult<AgentAlert>> {
+  return run("acknowledgeAlert", async () => {
+    const { user } = await requireAuth();
+    return acknowledgeAlert(id, user.id);
+  });
+}
+
+export async function createCorrectiveTaskAction(id: string): Promise<ActionResult<{ alert: AgentAlert; task: Task }>> {
+  return run("createCorrectiveTask", async () => {
+    const { user } = await requireAuth();
+    return createCorrectiveTask(id, user.id);
+  });
+}
+
+/**
+ * One page of agent alerts in the requested state ("all" for every state). The workspace ships
+ * open alerts only; the alerts view pages the rest through here instead of loading the history.
+ */
+export async function listAgentAlertsAction(input: {
+  state?: AgentAlertState | "all";
+  limit?: number;
+  offset?: number;
+}): Promise<ActionResult<AgentAlertListItem[]>> {
+  return run("listAgentAlerts", async () => {
+    await requireAuth();
+    const { state, limit, offset } = input ?? {};
+    return listAgentAlerts(state === "all" || state === undefined ? {} : { state }, { limit, offset });
   });
 }
 

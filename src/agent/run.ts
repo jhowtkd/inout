@@ -1,0 +1,509 @@
+import { and, eq } from "drizzle-orm";
+import { AdsApiError, type AdsPlatformClient } from "@/ads";
+import { getDb } from "@/db/client";
+import { agentRuns } from "@/db/schema";
+import { getLastAgentRun, resolveAccountAlerts } from "@/data/agentAlerts";
+import { DataError, pgErrorCode } from "@/data/errors";
+import {
+  getLastCollectedDay,
+  isAccountCollectible,
+  listActiveAdAccounts,
+  listDailyInsights,
+  markDaysCollected,
+  storeBalance,
+  storeDailyInsights,
+} from "@/data/adAccounts";
+import type { AdAccount, AdAccountWithBudgets, AgentRun, AgentRunTrigger } from "@/data/types";
+import { addDaysKey, lastDayKeyOfMonth, monthKeyOf, previousDayKey, toAgentDayKey } from "./calendar";
+import { evaluateAccount, evaluateClosedMonth, type AlertDraft, type EvaluateBalanceInput } from "./evaluate";
+import { formatDayKey } from "./format";
+import {
+  applyDraft,
+  resolveAccountBalanceUnknown,
+  resolveAccountCollectionFailures,
+  resolveAccountUnsupportedCurrency,
+  resolveGlobalAlerts,
+  resolveStaleAccountAlerts,
+} from "./notify";
+import { lastSlotBefore, MISSED_RUN_GRACE_MINUTES, shouldRunNow } from "./schedule";
+
+export type RoundResult = { status: "ran"; run: AgentRun } | { status: "locked" } | { status: "skipped" };
+
+export interface RoundOptions {
+  /** Who started the round: the worker schedule, or a manual CLI run. Defaults to scheduled. */
+  trigger?: AgentRunTrigger;
+  /** Re-check the schedule inside the lock and skip when another round already covered the slot. */
+  skipUnlessDue?: boolean;
+}
+
+// The collection always rereads the last 3 days so late Meta adjustments land on the stored rows,
+// on top of the backfill (first collection) and any gap left by an outage.
+const COLLECTION_DAYS = 3;
+const ROUND_LOCK_KEY = "inout:agent:meta_ads:run";
+
+/**
+ * Runs `work` under the single-round advisory lock. Every round — collection or misconfiguration —
+ * passes here, so concurrent beats and manual runs never interleave; a round finding the lock held
+ * reports `locked` and touches nothing.
+ */
+async function withRoundLock<T>(work: () => Promise<T>): Promise<T | { status: "locked" }> {
+  const { pool } = getDb();
+  const holder = await pool.connect();
+  try {
+    const locked = await holder.query("select pg_try_advisory_lock(hashtext($1)) as locked", [ROUND_LOCK_KEY]);
+    if (!locked.rows[0].locked) return { status: "locked" };
+    try {
+      return await work();
+    } finally {
+      await holder.query("select pg_advisory_unlock(hashtext($1))", [ROUND_LOCK_KEY]).catch(() => undefined);
+    }
+  } finally {
+    holder.release();
+  }
+}
+
+/** Whether the slot still wants a scheduled round: re-checked inside the lock by automatic runs. */
+async function scheduledRoundDue(now: Date): Promise<boolean> {
+  const last = await getLastAgentRun("meta_ads", "scheduled");
+  return shouldRunNow(last?.startedAt ?? null, now);
+}
+
+/**
+ * One Meta Ads round: collects the last days of every active account, stores the balances,
+ * evaluates the month rules and applies the drafts through the anti-noise rule. Failures are
+ * recorded on the run row and raised as alerts — never silence.
+ */
+export async function runMetaAdsRound(
+  client: AdsPlatformClient,
+  now: Date = new Date(),
+  options: RoundOptions = {},
+): Promise<RoundResult> {
+  const trigger = options.trigger ?? "scheduled";
+  return withRoundLock(async (): Promise<RoundResult> => {
+    if (options.skipUnlessDue && !(await scheduledRoundDue(now))) return { status: "skipped" };
+    return { status: "ran", run: await collectAndEvaluate(client, now, trigger) };
+  });
+}
+
+/**
+ * The configuration-failure round: without META_ACCESS_TOKEN the worker calls no API, records the
+ * round as failed and raises the single global collection alert. The worker stays alive. The run
+ * row and its alert commit together, under the same lock as a collection.
+ */
+export async function recordMisconfiguredRun(now: Date = new Date(), options: RoundOptions = {}): Promise<RoundResult> {
+  const trigger = options.trigger ?? "scheduled";
+  return withRoundLock(async (): Promise<RoundResult> => {
+    if (options.skipUnlessDue && !(await scheduledRoundDue(now))) return { status: "skipped" };
+    const { db } = getDb();
+    const todayKey = toAgentDayKey(now);
+    const failed = await db.transaction(async (tx) => {
+      const [run] = await tx
+        .insert(agentRuns)
+        .values({ agent: "meta_ads", status: "running", startedAt: now, trigger })
+        .returning();
+      const outcome = await applyDraft(
+        {
+          kind: "collection_failed",
+          severity: "warning",
+          title: "Coleta do Meta Ads sem token",
+          detail:
+            `O worker está sem o token do Meta Ads, então nenhuma conta foi lida na rodada de ${formatDayKey(todayKey)}. ` +
+            `Os avisos de mídia paga podem estar desatualizados — nada foi concluído sobre o mês. ` +
+            `Confira o token do worker com o responsável.`,
+          metrics: {},
+          dataAsOf: null,
+          dedupeKey: "config:collection_failed",
+        },
+        { agent: "meta_ads", clientId: null, adAccountId: null },
+        now,
+        tx,
+      );
+      const [finished] = await tx
+        .update(agentRuns)
+        .set({
+          status: "failed",
+          finishedAt: now,
+          accountsRead: 0,
+          alertsOpened: outcome === "opened" ? 1 : 0,
+          error: "Token do Meta Ads não configurado.",
+        })
+        .where(eq(agentRuns.id, run.id))
+        .returning();
+      return finished;
+    });
+    return { status: "ran", run: failed };
+  });
+}
+
+async function collectAndEvaluate(client: AdsPlatformClient, now: Date, trigger: AgentRunTrigger): Promise<AgentRun> {
+  const { db } = getDb();
+  const [run] = await db
+    .insert(agentRuns)
+    .values({ agent: "meta_ads", status: "running", startedAt: now, trigger })
+    .returning();
+
+  const todayKey = toAgentDayKey(now);
+  const dataAsOf = previousDayKey(todayKey);
+  const monthKey = monthKeyOf(todayKey);
+  // accountsConsulted is what the run row records as accountsRead: the platform answered for the
+  // account (its spend was collected, or its currency turned out unsupported). The watchdog
+  // accepts an on-time failed round that consulted accounts as the round of the slot, while a
+  // round where no account answered still opens run_missed. spendRead is narrower: only the
+  // accounts whose spend was actually read and evaluated.
+  let accountsConsulted = 0;
+  let spendRead = 0;
+  let alertsOpened = 0;
+  let spendFailures = 0;
+
+  try {
+    const accounts = await listActiveAdAccounts("meta");
+    for (const account of accounts) {
+      const collected = await collectAccount(client, account, dataAsOf, monthKey, todayKey, now);
+      if (!collected.collected) {
+        // The failure (and any balance warning collected on the way) was just published: an account
+        // deactivated — or a client archived — during the wait must not keep it.
+        if (!(await isAccountCollectible(account.id))) {
+          await resolveAccountAlerts(account.id);
+          continue;
+        }
+        spendFailures += 1;
+        continue;
+      }
+      // The account may have been deactivated (or its client archived) while the collection ran:
+      // publish nothing for it, and leave no live alert behind.
+      if (!(await isAccountCollectible(account.id))) {
+        await resolveAccountAlerts(account.id);
+        continue;
+      }
+      accountsConsulted += 1;
+      // A non-BRL account was warned about, but its spend was never read or compared: incomplete
+      // coverage, so the round fails below instead of reading as fully checked. It still counts
+      // as consulted above: the routine ran and the platform answered, so this is not a missed
+      // round for the watchdog.
+      if (collected.unsupportedCurrency) {
+        spendFailures += 1;
+        continue;
+      }
+      spendRead += 1;
+      alertsOpened += await evaluateStoredAccount(
+        account,
+        dataAsOf,
+        todayKey,
+        collected.balance,
+        collected.collectedMonths,
+        now,
+      );
+      // A deactivation between the check above and these writes leaves nothing behind either.
+      if (!(await isAccountCollectible(account.id))) {
+        await resolveAccountAlerts(account.id);
+        continue;
+      }
+      await resolveAccountCollectionFailures(account.id);
+    }
+    if (accountsConsulted > 0 && trigger === "scheduled") {
+      await resolveGlobalAlerts("collection_failed");
+    }
+    // Any active account whose spend was not read fails the round (an unavailable balance does
+    // not): a partial collection never reads as "everything checked" on the quiet screens.
+    const failed = spendFailures > 0;
+    const finished = await finishRun(run.id, {
+      status: failed ? "failed" : "ok",
+      finishedAt: now,
+      accountsRead: accountsConsulted,
+      alertsOpened,
+      error: !failed ? null : spendRead === 0 ? "Nenhuma conta pôde ser lida." : "Parte das contas não pôde ser lida.",
+    });
+    // A late recovery leaves fresh data but keeps the miss: the morning stayed stale. Only a round
+    // whose own running → ok write won (the watchdog did not fail it first) and that started on
+    // time resolves the missed-run alert.
+    if (
+      finished.won &&
+      finished.run.status === "ok" &&
+      accountsConsulted > 0 &&
+      trigger === "scheduled" &&
+      roundOnTime(run.startedAt)
+    ) {
+      await resolveGlobalAlerts("run_missed");
+    }
+    return finished.run;
+  } catch (error) {
+    console.error("agent round failed:", shortError(error), pgErrorCode(error).code ?? "");
+    const finished = await finishRun(run.id, {
+      status: "failed",
+      finishedAt: now,
+      accountsRead: accountsConsulted,
+      alertsOpened,
+      error: shortError(error),
+    });
+    return finished.run;
+  }
+}
+
+/** Whether a round that started at `startedAt` counts as the on-time round of its slot. */
+function roundOnTime(startedAt: Date): boolean {
+  const slot = lastSlotBefore(startedAt);
+  return startedAt.getTime() <= slot.getTime() + MISSED_RUN_GRACE_MINUTES * 60_000;
+}
+
+/**
+ * Finishes a run, but only from `running`: when the watchdog already failed a stuck round, a late
+ * collection finishing afterwards keeps the watchdog verdict instead of flipping it to success.
+ * `won` reports whether this write landed — callers gate side effects (resolving run_missed) on it.
+ */
+async function finishRun(
+  id: string,
+  patch: { status: "ok" | "failed"; finishedAt: Date; accountsRead: number; alertsOpened: number; error: string | null },
+): Promise<{ run: AgentRun; won: boolean }> {
+  const { db } = getDb();
+  const [finished] = await db
+    .update(agentRuns)
+    .set(patch)
+    .where(and(eq(agentRuns.id, id), eq(agentRuns.status, "running")))
+    .returning();
+  if (finished) return { run: finished, won: true };
+  const [current] = await db.select().from(agentRuns).where(eq(agentRuns.id, id));
+  if (!current) throw new Error("A rodada do agente sumiu antes de terminar.");
+  return { run: current, won: false };
+}
+
+interface CollectedAccount {
+  collected: boolean;
+  /** Distinct "YYYY-MM" touched by this collection, for the month-closing evaluation. */
+  collectedMonths: string[];
+  /** Balance read by this round, or null when not prepaid, failed or unreported. */
+  balance: EvaluateBalanceInput | null;
+  /** The account bills in a currency other than BRL: warned, never compared, spend not stored. */
+  unsupportedCurrency: boolean;
+}
+
+const NOT_COLLECTED: CollectedAccount = {
+  collected: false,
+  collectedMonths: [],
+  balance: null,
+  unsupportedCurrency: false,
+};
+
+/**
+ * Collects one account and freezes its month alerts on spend failure: nothing is resolved or
+ * updated, and the collection failure itself is raised through the anti-noise rule. The balance is
+ * independent: it is only consulted on prepaid accounts, and a balance failure never hides the
+ * spend verdict — it raises its own warning instead.
+ */
+async function collectAccount(
+  client: AdsPlatformClient,
+  account: AdAccount,
+  dataAsOf: string,
+  monthKey: string,
+  todayKey: string,
+  now: Date,
+): Promise<CollectedAccount> {
+  try {
+    // Spend arrives in the account currency: only BRL is ever compared against the planned
+    // budget (in reais) or stored as cents. Any other currency warns and stops here.
+    const currency = (await client.fetchCurrency(account.externalAccountId)).toUpperCase();
+    if (currency !== "BRL") {
+      await raiseUnsupportedCurrency(account, currency, todayKey, now);
+      return { collected: true, collectedMonths: [], balance: null, unsupportedCurrency: true };
+    }
+    await resolveAccountUnsupportedCurrency(account.id);
+    const { from, to } = await planCollectionRange(account.id, dataAsOf);
+    const insights = await client.fetchDailyInsights(account.externalAccountId, from, to);
+    await storeDailyInsights(account.id, insights, now, { from, to });
+    await markDaysCollected(account.id, from, to, now);
+    const balance = await collectBalance(client, account, todayKey, now);
+    return { collected: true, collectedMonths: monthsInRange(from, to), balance, unsupportedCurrency: false };
+  } catch (error) {
+    const draft: AlertDraft = {
+      kind: "collection_failed",
+      severity: "warning",
+      title: `Falha na coleta — ${account.name}`,
+      detail:
+        `Não foi possível ler a conta ${account.name} no Meta Ads na rodada de ${formatDayKey(todayKey)} ` +
+        `(${shortError(error)}). Os avisos dela podem estar desatualizados — nada foi concluído sobre o mês. ` +
+        `Fonte: tentativa de coleta de ${formatDayKey(todayKey)}. ` +
+        `Confira se a conta segue acessível e avise o responsável se a falha repetir.`,
+      metrics: {},
+      dataAsOf: null,
+      dedupeKey: `${account.id}:collection_failed:${monthKey}`,
+    };
+    await applyDraft(draft, { agent: "meta_ads", clientId: account.clientId, adAccountId: account.id }, now);
+    return NOT_COLLECTED;
+  }
+}
+
+/**
+ * The days to fetch for an account: everything past the last collected day (a first collection
+ * backfills from the first of the month, an outage leaves a gap to fill), always extended to the
+ * last 3 days so late adjustments land. Ranges are recorded whole on success, so the uncollected
+ * days always form a single suffix and one range covers them.
+ */
+async function planCollectionRange(accountId: string, dataAsOf: string): Promise<{ from: string; to: string }> {
+  const monthStart = `${monthKeyOf(dataAsOf)}-01`;
+  const lastOk = await getLastCollectedDay(accountId, dataAsOf);
+  const missingFrom = lastOk === null ? monthStart : addDaysKey(lastOk, 1);
+  const refreshFrom = addDaysKey(dataAsOf, -(COLLECTION_DAYS - 1));
+  return { from: missingFrom < refreshFrom ? missingFrom : refreshFrom, to: dataAsOf };
+}
+
+/** Every "YYYY-MM" between two day keys (inclusive), for the collected-months bookkeeping. */
+function monthsInRange(from: string, to: string): string[] {
+  const months: string[] = [];
+  let cursor = from.slice(0, 7);
+  const end = to.slice(0, 7);
+  while (cursor <= end) {
+    months.push(cursor);
+    const year = Number(cursor.slice(0, 4));
+    const month = Number(cursor.slice(5, 7));
+    cursor = month === 12 ? `${year + 1}-01` : `${year}-${String(month + 1).padStart(2, "0")}`;
+  }
+  return months;
+}
+
+/**
+ * Reads the prepaid balance of an account, or null without consulting anything on postpaid ones. A
+ * failed or unreported balance raises balance_unknown and never borrows the last known reading:
+ * only a balance collected by this round counts as current.
+ */
+async function collectBalance(
+  client: AdsPlatformClient,
+  account: AdAccount,
+  todayKey: string,
+  now: Date,
+): Promise<EvaluateBalanceInput | null> {
+  if (!account.isPrepaid) {
+    await resolveAccountBalanceUnknown(account.id);
+    return null;
+  }
+  try {
+    const funds = await client.fetchBalance(account.externalAccountId);
+    if (!funds) {
+      await raiseBalanceUnknown(account, todayKey, now, null);
+      return null;
+    }
+    await storeBalance(account.id, funds.balanceCents, now);
+    await resolveAccountBalanceUnknown(account.id);
+    return { balanceCents: funds.balanceCents, collectedDay: todayKey };
+  } catch (error) {
+    await raiseBalanceUnknown(account, todayKey, now, error);
+    return null;
+  }
+}
+
+async function raiseUnsupportedCurrency(
+  account: AdAccount,
+  currency: string,
+  todayKey: string,
+  now: Date,
+): Promise<void> {
+  await applyDraft(
+    {
+      kind: "unsupported_currency",
+      severity: "warning",
+      title: `Conta em outra moeda — ${account.name}`,
+      detail:
+        `A conta ${account.name} está em ${currency} no Meta Ads, mas o Hub só compara verbas em reais (BRL). ` +
+        `Na rodada de ${formatDayKey(todayKey)} o gasto dela não foi comparado com a verba nem com o ritmo planejado, ` +
+        `para não mostrar valores de outra moeda como se fossem reais. ` +
+        `Acompanhe essa conta direto no Meta Ads ou fale com o responsável sobre a moeda dela.`,
+      metrics: { currency },
+      dataAsOf: null,
+      dedupeKey: `${account.id}:unsupported_currency`,
+    },
+    { agent: "meta_ads", clientId: account.clientId, adAccountId: account.id },
+    now,
+  );
+}
+
+async function raiseBalanceUnknown(
+  account: AdAccount,
+  todayKey: string,
+  now: Date,
+  error: unknown,
+): Promise<void> {
+  const cause = error === null ? "a Meta não informou fundos pré-pagos" : shortError(error);
+  await applyDraft(
+    {
+      kind: "balance_unknown",
+      severity: "warning",
+      title: `Saldo não conferido — ${account.name}`,
+      detail:
+        `Não foi possível conferir o saldo da conta ${account.name} na rodada de ${formatDayKey(todayKey)} ` +
+        `(${cause}). Os avisos de gasto seguem normais, mas uma recarga pode ser necessária sem aviso. ` +
+        `Fonte: tentativa de leitura de saldo de ${formatDayKey(todayKey)}. ` +
+        `Confira o saldo no Meta Ads e programe a recarga antes que a entrega pare.`,
+      metrics: {},
+      dataAsOf: null,
+      dedupeKey: `${account.id}:balance_unknown`,
+    },
+    { agent: "meta_ads", clientId: account.clientId, adAccountId: account.id },
+    now,
+  );
+}
+
+async function evaluateStoredAccount(
+  account: AdAccountWithBudgets,
+  dataAsOf: string,
+  todayKey: string,
+  balance: EvaluateBalanceInput | null,
+  collectedMonths: string[],
+  now: Date,
+): Promise<number> {
+  const fresh = new Set<string>();
+  let opened = 0;
+  const apply = async (draft: AlertDraft): Promise<void> => {
+    const outcome = await applyDraft(
+      draft,
+      { agent: "meta_ads", clientId: account.clientId, adAccountId: account.id },
+      now,
+    );
+    fresh.add(draft.dedupeKey);
+    if (outcome === "opened") opened += 1;
+  };
+
+  // Each month is judged against its own planned budget: no budget for a month means no
+  // comparison for it — never another month's number as a substitute.
+  const budgetFor = (month: string): number | null =>
+    account.budgets.find((budget) => budget.month === month)?.budgetCents ?? null;
+
+  const monthStart = `${monthKeyOf(dataAsOf)}-01`;
+  const rows = await listDailyInsights(account.id, monthStart, dataAsOf);
+  const drafts = evaluateAccount(
+    {
+      id: account.id,
+      name: account.name,
+      monthlyBudgetCents: budgetFor(monthKeyOf(todayKey)),
+      paceTolerancePct: account.paceTolerancePct,
+      paceMinDiffCents: account.paceMinDiffCents,
+      isPrepaid: account.isPrepaid,
+    },
+    rows,
+    balance,
+    now,
+  );
+  for (const draft of drafts) await apply(draft);
+
+  // Collected days of a finished month close it: the verdict carries the previous month key, and
+  // only evaluated months resolve their stale alerts.
+  const currentMonth = monthKeyOf(todayKey);
+  const evaluated = new Set([currentMonth]);
+  for (const closed of collectedMonths) {
+    if (closed === currentMonth) continue;
+    evaluated.add(closed);
+    const closedRows = await listDailyInsights(account.id, `${closed}-01`, lastDayKeyOfMonth(closed));
+    const closing = evaluateClosedMonth(
+      { id: account.id, name: account.name, monthlyBudgetCents: budgetFor(closed) },
+      closedRows,
+      closed,
+    );
+    for (const draft of closing) await apply(draft);
+  }
+  await resolveStaleAccountAlerts(account.id, fresh, [...evaluated]);
+  return opened;
+}
+
+/** Short failure note for the run row: safe data-layer and platform messages pass, nothing else. */
+function shortError(error: unknown): string {
+  if (error instanceof AdsApiError) return error.message;
+  if (error instanceof DataError) return error.message;
+  return "Falha inesperada na rodada.";
+}

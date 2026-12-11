@@ -1,0 +1,345 @@
+"use client";
+
+import { useState } from "react";
+import { Button } from "@astryxdesign/core/Button";
+import { HStack, VStack } from "@astryxdesign/core/Layout";
+import { List, ListItem } from "@astryxdesign/core/List";
+import { NumberInput } from "@astryxdesign/core/NumberInput";
+import { Switch } from "@astryxdesign/core/Switch";
+import { Text } from "@astryxdesign/core/Text";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { monthKeyOf, nextMonthKey, toAgentDayKey } from "@/agent/calendar";
+import { formatCentsBRL, formatMonthKey } from "@/agent/format";
+import {
+  createAdAccountAction,
+  setAdAccountActiveAction,
+  updateAdAccountAction,
+} from "@/app/actions";
+import type { AdAccountWithBudgets, ClientSummary, UpdateAdAccountInput } from "@/data/types";
+import { PLATFORM_LABELS } from "./labels";
+import { ResponsiveDialog } from "./ResponsiveDialog";
+import { errorStatus, withoutError } from "./fieldErrors";
+import { useActionFeedback } from "./useActionFeedback";
+
+type FormState = { account: AdAccountWithBudgets | null } | null;
+
+/** The "YYYY-MM" being planned now, in the agency zone. */
+function currentMonthKey(): string {
+  return monthKeyOf(toAgentDayKey(new Date()));
+}
+
+/** The planned budget of a month, or null when that month has none (never another source). */
+function budgetOf(account: AdAccountWithBudgets | null, month: string): number | null {
+  if (!account) return null;
+  return account.budgets.find((budget) => budget.month === month)?.budgetCents ?? null;
+}
+
+/** Ad accounts of a client: list, create, edit (budget, limits, prepaid) and deactivate. */
+export function AdAccountsDialog({
+  client,
+  accounts,
+  onClose,
+}: {
+  client: ClientSummary;
+  accounts: AdAccountWithBudgets[];
+  onClose: () => void;
+}) {
+  const [form, setForm] = useState<FormState>(null);
+
+  if (form) {
+    return (
+      <AdAccountForm
+        clientId={client.id}
+        clientName={client.name}
+        account={form.account}
+        onBack={() => setForm(null)}
+        onClose={onClose}
+      />
+    );
+  }
+
+  return (
+    <ResponsiveDialog
+      isOpen
+      onOpenChange={(isOpen) => {
+        if (!isOpen) onClose();
+      }}
+      title="Contas de anúncio"
+      subtitle={client.name}
+      footer={
+        <HStack gap={2} hAlign="end" wrap="wrap">
+          <Button label="Fechar" variant="secondary" onClick={onClose} />
+          <Button label="Nova conta" variant="primary" onClick={() => setForm({ account: null })} />
+        </HStack>
+      }
+    >
+      {accounts.length === 0 ? (
+        <Text type="supporting" color="secondary">
+          Nenhuma conta cadastrada. Cadastre a primeira para o agente acompanhar o gasto dela.
+        </Text>
+      ) : (
+        <List hasDividers>
+          {accounts.map((account) => (
+            <AdAccountRow key={account.id} account={account} onEdit={() => setForm({ account })} />
+          ))}
+        </List>
+      )}
+    </ResponsiveDialog>
+  );
+}
+
+function AdAccountRow({ account, onEdit }: { account: AdAccountWithBudgets; onEdit: () => void }) {
+  const runAction = useActionFeedback();
+  const [isBusy, setIsBusy] = useState(false);
+  const current = currentMonthKey();
+  const currentBudget = budgetOf(account, current);
+  const nextBudget = budgetOf(account, nextMonthKey(current));
+  const parts = [
+    PLATFORM_LABELS[account.platform],
+    currentBudget === null ? "verba a definir" : `verba ${formatCentsBRL(currentBudget)}/mês`,
+    nextBudget === null ? null : `${formatCentsBRL(nextBudget)} no próximo mês`,
+    account.isPrepaid ? "pré-paga" : null,
+    account.active ? null : "desativada",
+  ].filter(Boolean);
+
+  const toggleActive = async () => {
+    if (isBusy) return;
+    setIsBusy(true);
+    await runAction(setAdAccountActiveAction(account.id, !account.active), {
+      success: account.active ? `${account.name} desativada.` : `${account.name} ativada.`,
+    });
+    setIsBusy(false);
+  };
+
+  return (
+    <ListItem
+      label={account.name}
+      description={<Text type="supporting">{parts.join(" · ")}</Text>}
+      endContent={
+        <HStack gap={1.5}>
+          <Button size="sm" variant="ghost" label="Editar" onClick={onEdit} />
+          <Button
+            size="sm"
+            variant="ghost"
+            label={account.active ? "Desativar" : "Ativar"}
+            isLoading={isBusy}
+            onClick={toggleActive}
+          />
+        </HStack>
+      }
+    />
+  );
+}
+
+function AdAccountForm({
+  clientId,
+  clientName,
+  account,
+  onBack,
+  onClose,
+}: {
+  clientId: string;
+  clientName: string;
+  account: AdAccountWithBudgets | null;
+  onBack: () => void;
+  onClose: () => void;
+}) {
+  const isNew = !account;
+  const runAction = useActionFeedback();
+  const [name, setName] = useState(account?.name ?? "");
+  const [externalAccountId, setExternalAccountId] = useState("");
+  // Frozen when the form opens: a month turn while it stays open never relabels the fields or
+  // re-bases the change detection onto the new months.
+  const [current] = useState(currentMonthKey);
+  const next = nextMonthKey(current);
+  const initialBudgetCents = budgetOf(account, current);
+  const initialNextBudgetCents = budgetOf(account, next);
+  const [budgetReais, setBudgetReais] = useState<number | null>(
+    initialBudgetCents === null ? null : initialBudgetCents / 100,
+  );
+  const [nextBudgetReais, setNextBudgetReais] = useState<number | null>(
+    initialNextBudgetCents === null ? null : initialNextBudgetCents / 100,
+  );
+  const [paceTolerancePct, setPaceTolerancePct] = useState<number | null>(account?.paceTolerancePct ?? 10);
+  const [minDiffReais, setMinDiffReais] = useState<number | null>((account?.paceMinDiffCents ?? 20000) / 100);
+  const [isPrepaid, setIsPrepaid] = useState(account?.isPrepaid ?? false);
+  const [active, setActive] = useState(account?.active ?? true);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [isSaving, setIsSaving] = useState(false);
+
+  const save = async () => {
+    if (isSaving) return;
+    setIsSaving(true);
+    const monthlyBudgetCents = budgetReais === null ? null : Math.round(budgetReais * 100);
+    const nextMonthBudgetCents = nextBudgetReais === null ? null : Math.round(nextBudgetReais * 100);
+    const paceMinDiffCents = minDiffReais === null ? null : Math.round(minDiffReais * 100);
+    let action;
+    if (isNew) {
+      action = createAdAccountAction({
+        clientId,
+        platform: "meta",
+        externalAccountId: externalAccountId.trim(),
+        name,
+        monthlyBudgetCents,
+        nextMonthBudgetCents,
+        budgetMonth: current,
+        paceTolerancePct: paceTolerancePct ?? 10,
+        paceMinDiffCents: paceMinDiffCents ?? 20000,
+        isPrepaid,
+      });
+    } else {
+      const changes: UpdateAdAccountInput = {};
+      if (name !== account.name) changes.name = name;
+      if (monthlyBudgetCents !== initialBudgetCents) changes.monthlyBudgetCents = monthlyBudgetCents;
+      if (nextMonthBudgetCents !== initialNextBudgetCents) changes.nextMonthBudgetCents = nextMonthBudgetCents;
+      if ((paceTolerancePct ?? 10) !== account.paceTolerancePct) changes.paceTolerancePct = paceTolerancePct ?? 10;
+      if ((paceMinDiffCents ?? 20000) !== account.paceMinDiffCents) changes.paceMinDiffCents = paceMinDiffCents ?? 20000;
+      if (isPrepaid !== account.isPrepaid) changes.isPrepaid = isPrepaid;
+      if (active !== account.active) changes.active = active;
+      // The budgets refer to the months this form opened on; the server refuses the save when its
+      // month has already turned instead of landing them on the new months.
+      if (changes.monthlyBudgetCents !== undefined || changes.nextMonthBudgetCents !== undefined) {
+        changes.budgetMonth = current;
+      }
+      action = updateAdAccountAction(account.id, changes);
+    }
+    const result = await runAction(action, { hasInlineFieldErrors: true });
+    setIsSaving(false);
+    if (result.ok) {
+      onBack();
+      return;
+    }
+    // Money errors arrive in cents fields; show them on the reais inputs they came from.
+    const mapped = { ...result.fieldErrors };
+    if (mapped.monthlyBudgetCents && !mapped.budgetReais) mapped.budgetReais = mapped.monthlyBudgetCents;
+    if (mapped.nextMonthBudgetCents && !mapped.nextBudgetReais) mapped.nextBudgetReais = mapped.nextMonthBudgetCents;
+    if (mapped.paceMinDiffCents && !mapped.minDiffReais) mapped.minDiffReais = mapped.paceMinDiffCents;
+    setFieldErrors(mapped);
+  };
+
+  return (
+    <ResponsiveDialog
+      isOpen
+      onOpenChange={(isOpen) => {
+        if (!isOpen) onClose();
+      }}
+      title={isNew ? "Nova conta de anúncio" : "Editar conta de anúncio"}
+      subtitle={isNew ? clientName : `${account.name} · ${PLATFORM_LABELS[account.platform]} ${account.externalAccountId}`}
+      footer={
+        <HStack gap={2} hAlign="end" wrap="wrap">
+          <Button label="Voltar" variant="secondary" onClick={onBack} />
+          <Button
+            label={isNew ? "Cadastrar conta" : "Salvar alterações"}
+            variant="primary"
+            isLoading={isSaving}
+            onClick={save}
+          />
+        </HStack>
+      }
+    >
+      <VStack gap={4}>
+        <TextInput
+          label="Nome"
+          value={name}
+          onChange={(value) => {
+            setName(value);
+            setFieldErrors((errors) => withoutError(errors, "name"));
+          }}
+          onEnter={save}
+          isRequired
+          hasAutoFocus
+          placeholder="Ex.: Conta principal Meta"
+          status={errorStatus(fieldErrors.name)}
+        />
+        {isNew ? (
+          <>
+            <Text type="supporting" color="secondary">
+              Por enquanto, só contas Meta Ads. A integração com Google Ads vem em breve.
+            </Text>
+            <TextInput
+              label="ID na plataforma"
+              value={externalAccountId}
+              onChange={(value) => {
+                setExternalAccountId(value.trim());
+                setFieldErrors((errors) => withoutError(errors, "externalAccountId"));
+              }}
+              onEnter={save}
+              isRequired
+              placeholder="Ex.: 123456789012345"
+              description="Só números, como aparece no Gerenciador de Anúncios. Não muda depois."
+              status={errorStatus(fieldErrors.externalAccountId)}
+            />
+          </>
+        ) : null}
+        <NumberInput
+          label="Verba deste mês"
+          description={`Planejado para ${formatMonthKey(current)}, em reais. Em branco, fica a definir (sem avisos de ritmo).`}
+          value={budgetReais}
+          onChange={(value) => {
+            setBudgetReais(Number.isFinite(value) ? value : null);
+            setFieldErrors((errors) => withoutError(errors, "budgetReais"));
+          }}
+          units="R$"
+          min={0.01}
+          isOptional
+          hasClear
+          status={errorStatus(fieldErrors.budgetReais)}
+        />
+        <NumberInput
+          label="Verba do próximo mês"
+          description={`Planejado para ${formatMonthKey(next)}, em reais. Pode cadastrar antes da virada, sem mudar a deste mês.`}
+          value={nextBudgetReais}
+          onChange={(value) => {
+            setNextBudgetReais(Number.isFinite(value) ? value : null);
+            setFieldErrors((errors) => withoutError(errors, "nextBudgetReais"));
+          }}
+          units="R$"
+          min={0.01}
+          isOptional
+          hasClear
+          status={errorStatus(fieldErrors.nextBudgetReais)}
+        />
+        <NumberInput
+          label="Tolerância do ritmo"
+          description="O aviso de ritmo passa dessa porcentagem do esperado e da diferença mínima."
+          value={paceTolerancePct}
+          onChange={(value) => {
+            setPaceTolerancePct(Number.isFinite(value) ? value : null);
+            setFieldErrors((errors) => withoutError(errors, "paceTolerancePct"));
+          }}
+          units="%"
+          min={0}
+          max={100}
+          isIntegerOnly
+          status={errorStatus(fieldErrors.paceTolerancePct)}
+        />
+        <NumberInput
+          label="Diferença mínima"
+          description="O aviso de ritmo passa dessa diferença em reais e da tolerância."
+          value={minDiffReais}
+          onChange={(value) => {
+            setMinDiffReais(Number.isFinite(value) ? value : null);
+            setFieldErrors((errors) => withoutError(errors, "minDiffReais"));
+          }}
+          units="R$"
+          min={0}
+          status={errorStatus(fieldErrors.minDiffReais)}
+        />
+        <Switch
+          label="Conta pré-paga"
+          description="O agente avisa quando o saldo não cobre os dias restantes no ritmo planejado."
+          value={isPrepaid}
+          onChange={setIsPrepaid}
+        />
+        {isNew ? null : (
+          <Switch
+            label="Conta ativa"
+            description="Desativar pausa a coleta sem apagar o histórico."
+            value={active}
+            onChange={setActive}
+          />
+        )}
+      </VStack>
+    </ResponsiveDialog>
+  );
+}

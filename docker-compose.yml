@@ -69,7 +69,11 @@ services:
       context: .
       target: node
     restart: unless-stopped
-    environment: *database
+    environment:
+      <<: *database
+      # Meta Ads: só o worker lê; sem o token, a rodada registra falha de configuração
+      META_ACCESS_TOKEN: ${META_ACCESS_TOKEN}
+      META_API_VERSION: ${META_API_VERSION}
     depends_on:
       migrate:
         condition: service_completed_successfully

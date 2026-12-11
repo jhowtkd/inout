@@ -76,9 +76,12 @@ check_init() {
 
 start_postgres() {
   docker network create "$NET" >/dev/null
+  # autovacuum=off: an autovacuum worker is listed in pg_stat_activity with the name of the database it is working on, and
+  # restore.sh --overwrite-live counts it as an open connection and refuses (measured: with no client connected, "há 1
+  # conexão(ões) abertas"). Right after the checks change a lot of rows, that made a check fail now and then
   docker run -d --name "$DB_CONTAINER" --network "$NET" --network-alias db \
     -e POSTGRES_USER=hubcheck -e POSTGRES_PASSWORD="$PGPASS" -e POSTGRES_DB=postgres \
-    -p 127.0.0.1::5432 "$POSTGRES_IMAGE" >/dev/null
+    -p 127.0.0.1::5432 "$POSTGRES_IMAGE" -c autovacuum=off >/dev/null
   # By TCP, like the production healthcheck: while a new volume initializes, Postgres first answers only on the Unix socket
   local tries=0
   until docker exec "$DB_CONTAINER" pg_isready -q -h 127.0.0.1 -U hubcheck -d postgres; do

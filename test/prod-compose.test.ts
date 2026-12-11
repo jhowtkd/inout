@@ -1,0 +1,245 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, describe, expect, it } from "vitest";
+
+// The production Compose overlay is what keeps the database off the network and the web behind a proxy, so its
+// promises are checked on the rendered configuration (`docker compose config`, which needs no daemon). Skipped
+// when Compose is older than 2.24: without the !reset and !override tags the overlay cannot drop the dev ports.
+
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const EXAMPLE_ENV = join(ROOT, ".env.production.example");
+const BASE_FILES = ["-f", "docker-compose.yml", "-f", "docker-compose.prod.yml"];
+const REQUIRED = [
+  "PGUSER",
+  "PGPASSWORD",
+  "PGDATABASE",
+  "APP_DOMAIN",
+  "GOOGLE_CLIENT_ID",
+  "GOOGLE_CLIENT_SECRET",
+  "GOOGLE_ALLOWED_DOMAIN",
+] as const;
+
+interface PublishedPort {
+  host_ip?: string;
+  target: number;
+  published: string;
+  protocol: string;
+}
+interface RenderedService {
+  image?: string;
+  restart?: string;
+  ports?: PublishedPort[];
+  environment?: Record<string, string>;
+  networks?: Record<string, unknown>;
+  logging?: { driver?: string; options?: Record<string, string> };
+}
+interface RenderedConfig {
+  services: Record<string, RenderedService>;
+}
+
+function composeVersion(): string | null {
+  try {
+    return execFileSync("docker", ["compose", "version", "--short"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    })
+      .trim()
+      .replace(/^v/, "");
+  } catch {
+    return null;
+  }
+}
+
+function atLeast(version: string, minimum: [number, number]): boolean {
+  const [major = 0, minor = 0] = version.split(".").map(Number);
+  return major > minimum[0] || (major === minimum[0] && minor >= minimum[1]);
+}
+
+const version = composeVersion();
+const describeIfCompose = version !== null && atLeast(version, [2, 24]) ? describe : describe.skip;
+
+// Compose reads the shell before the env file, so the shell is cut down to what the docker CLI needs: a PGPASSWORD
+// exported for the database tests must not mask a missing variable here
+// (NODE_ENV only satisfies the Next typing that makes it required; docker ignores it)
+const cleanEnv: NodeJS.ProcessEnv = { NODE_ENV: "test" };
+for (const name of ["PATH", "HOME", "DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG"]) {
+  const value = process.env[name];
+  if (value !== undefined) cleanEnv[name] = value;
+}
+
+const scratch = mkdtempSync(join(tmpdir(), "hub-compose-test-"));
+afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+
+let counter = 0;
+/** The example env with some variables replaced (a null value removes the line). */
+function writeEnv(overrides: Record<string, string | null> = {}): string {
+  const seen = new Set<string>();
+  const lines: string[] = [];
+  for (const line of readFileSync(EXAMPLE_ENV, "utf8").split("\n")) {
+    const name = /^([A-Z][A-Z0-9_]*)=/.exec(line)?.[1];
+    if (name && name in overrides) {
+      seen.add(name);
+      if (overrides[name] !== null) lines.push(`${name}=${overrides[name]}`);
+    } else {
+      lines.push(line);
+    }
+  }
+  for (const [name, value] of Object.entries(overrides)) {
+    if (value !== null && !seen.has(name)) lines.push(`${name}=${value}`);
+  }
+  const file = join(scratch, `env-${counter++}`);
+  writeFileSync(file, lines.join("\n"));
+  return file;
+}
+
+function render(envFile: string, profile?: string): RenderedConfig {
+  const args = ["compose", "--env-file", envFile, ...BASE_FILES, ...(profile ? ["--profile", profile] : []), "config", "--format", "json"];
+  // stderr stays piped: it carries the "required variable" message that renderError reads (and Compose warnings)
+  const output = execFileSync("docker", args, { cwd: ROOT, env: cleanEnv, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  return JSON.parse(output) as RenderedConfig;
+}
+
+function renderError(envFile: string, profile?: string): string {
+  try {
+    render(envFile, profile);
+  } catch (error) {
+    const { stderr } = error as { stderr?: Buffer | string };
+    return String(stderr ?? error);
+  }
+  throw new Error("expected docker compose config to fail");
+}
+
+/** Ports a service publishes on something other than the host's loopback. */
+function exposedPorts(config: RenderedConfig): { service: string; port: PublishedPort }[] {
+  return Object.entries(config.services).flatMap(([service, { ports = [] }]) =>
+    ports.filter((port) => port.host_ip !== "127.0.0.1").map((port) => ({ service, port })),
+  );
+}
+
+describeIfCompose("production Compose overlay", { timeout: 30_000 }, () => {
+  describe("mode (a): behind a proxy that already exists", () => {
+    const config = render(writeEnv({ WEB_PORT: "3100", APP_DOMAIN: "hub.example.com" }));
+
+    it("starts no proxy", () => {
+      expect(Object.keys(config.services)).not.toContain("proxy");
+    });
+
+    it("publishes only the web, on the loopback, on the port of WEB_PORT", () => {
+      expect(config.services.web?.ports).toEqual([
+        { mode: "ingress", host_ip: "127.0.0.1", target: 3000, published: "3100", protocol: "tcp" },
+      ]);
+      expect(exposedPorts(config)).toEqual([]);
+    });
+
+    it("follows WEB_PORT and falls back to 3100, never to the 3000 of the dev file", () => {
+      expect(render(writeEnv({ WEB_PORT: "3200" })).services.web?.ports?.map((port) => port.published)).toEqual(["3200"]);
+      expect(render(writeEnv({ WEB_PORT: null })).services.web?.ports?.map((port) => port.published)).toEqual(["3100"]);
+    });
+
+    it("leaves the database without any published port", () => {
+      expect(config.services.db?.ports ?? []).toEqual([]);
+      for (const name of Object.keys(config.services)) {
+        if (name !== "web") expect(config.services[name]?.ports ?? [], name).toEqual([]);
+      }
+    });
+
+    it("builds APP_URL from APP_DOMAIN, so the callback and the cookie prefix follow the public https address", () => {
+      expect(config.services.web?.environment?.APP_URL).toBe("https://hub.example.com");
+    });
+
+    it("hands the Nekt key only to the worker", () => {
+      for (const [name, service] of Object.entries(config.services)) {
+        const hasNekt = Object.keys(service.environment ?? {}).some((variable) => variable.startsWith("NEKT_"));
+        expect(hasNekt, name).toBe(name === "worker");
+      }
+    });
+  });
+
+  describe("mode (b): own proxy (--profile proxy)", () => {
+    const config = render(writeEnv({ APP_DOMAIN: "hub.example.com", ACME_EMAIL: "ops@example.com" }), "proxy");
+
+    it("is the only service publishing on the network: 80, 443 and 443/udp for HTTP/3", () => {
+      const exposed = exposedPorts(config);
+      expect(new Set(exposed.map(({ service }) => service))).toEqual(new Set(["proxy"]));
+      expect(exposed.map(({ port }) => `${port.published}/${port.protocol}`).sort()).toEqual(["443/tcp", "443/udp", "80/tcp"]);
+    });
+
+    it("keeps the database unpublished and the web on the loopback", () => {
+      expect(config.services.db?.ports ?? []).toEqual([]);
+      expect(config.services.web?.ports?.map((port) => port.host_ip)).toEqual(["127.0.0.1"]);
+    });
+
+    it("puts the proxy only on the edge network, away from the database", () => {
+      expect(Object.keys(config.services.proxy?.networks ?? {})).toEqual(["edge"]);
+      expect(Object.keys(config.services.web?.networks ?? {}).sort()).toEqual(["default", "edge"]);
+      expect(Object.keys(config.services.db?.networks ?? {})).toEqual(["default"]);
+    });
+
+    it("gives the proxy the domain and the ACME e-mail, and no database credential", () => {
+      const environment = config.services.proxy?.environment ?? {};
+      expect(environment.APP_DOMAIN).toBe("hub.example.com");
+      expect(environment.CADDY_TLS).toBe("ops@example.com");
+      expect(Object.keys(environment).filter((name) => name.startsWith("PG") || name.startsWith("GOOGLE"))).toEqual([]);
+    });
+
+    it("lets CADDY_TLS=internal swap in the Caddy internal certificate for a local rehearsal", () => {
+      const rehearsal = render(writeEnv({ CADDY_TLS: "internal" }), "proxy");
+      expect(rehearsal.services.proxy?.environment?.CADDY_TLS).toBe("internal");
+    });
+  });
+
+  describe("required variables fail early", () => {
+    it.each(REQUIRED)("names %s when it is missing or empty", (name) => {
+      expect(renderError(writeEnv({ [name]: null }))).toContain(name);
+      expect(renderError(writeEnv({ [name]: "" }))).toContain(name);
+    });
+
+    it("does not ask for ACME_EMAIL in mode (a), where nothing uses it", () => {
+      expect(() => render(writeEnv({ ACME_EMAIL: null }))).not.toThrow();
+    });
+  });
+
+  describe("operation", () => {
+    const withProxy = render(writeEnv(), "proxy");
+
+    it("pins the version of every pulled image", () => {
+      for (const name of ["db", "proxy"]) {
+        expect(withProxy.services[name]?.image, name).toMatch(/:\d+\.\d+(\.\d+)?-/);
+      }
+    });
+
+    it("restarts what is long-lived and runs the migration once", () => {
+      for (const name of Object.keys(withProxy.services)) {
+        expect(withProxy.services[name]?.restart, name).toBe(name === "migrate" ? "no" : "unless-stopped");
+      }
+    });
+
+    it("rotates the log of every service", () => {
+      for (const [name, service] of Object.entries(withProxy.services)) {
+        expect(service.logging?.driver, name).toBe("json-file");
+        expect(service.logging?.options?.["max-size"], name).toBeTruthy();
+        expect(service.logging?.options?.["max-file"], name).toBeTruthy();
+      }
+    });
+  });
+
+  describe(".env.production.example", () => {
+    it("lists every variable the Compose files read, so a new one is never forgotten", () => {
+      const example = readFileSync(EXAMPLE_ENV, "utf8");
+      const documented = new Set([...example.matchAll(/^#?([A-Z][A-Z0-9_]*)=/gm)].map((match) => match[1]));
+      for (const file of ["docker-compose.yml", "docker-compose.prod.yml"]) {
+        // Comments mention ${VAR:?} as prose and $$ is an escaped dollar for the container: neither is an interpolation
+        const text = readFileSync(join(ROOT, file), "utf8").replaceAll("$$", "").replace(/(^|\s)#.*$/gm, "");
+        const used = [...text.matchAll(/\$\{([A-Z][A-Z0-9_]*)/g)].map((match) => match[1]);
+        for (const name of used) {
+          // The overlay builds APP_URL from APP_DOMAIN, so production never sets it; every other variable is listed
+          if (name === "APP_URL") continue;
+          expect(documented.has(name), `${name} (${file})`).toBe(true);
+        }
+      }
+    });
+  });
+});

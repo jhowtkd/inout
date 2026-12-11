@@ -45,14 +45,16 @@ services:
     restart: unless-stopped
     environment:
       <<: *database
-      # Login com Google; sem elas a web sobe mas ninguém entra (falha fechado)
-      APP_URL: ${APP_URL}
+      # Login com Google; sem elas a web sobe mas ninguém entra (falha fechado). Em produção a
+      # sobreposição monta a APP_URL a partir de APP_DOMAIN, então o default vazio evita um aviso a cada comando
+      APP_URL: ${APP_URL:-}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
       GOOGLE_ALLOWED_DOMAIN: ${GOOGLE_ALLOWED_DOMAIN}
     ports:
-      # Só o host alcança a web de propósito: sem login, ela só pode ser publicada atrás de VPN ou de
-      # proxy reverso com autenticação — TLS sozinho deixaria qualquer visitante ler e alterar os dados
+      # Em desenvolvimento só o host alcança a web (127.0.0.1). A web exige o login com Google, mas para publicá-la
+      # use a sobreposição de produção (docker-compose.prod.yml, roteiro em docs/deploy.md): proxy com TLS na
+      # frente e APP_URL em https, que o cookie de sessão usa para ganhar Secure e o prefixo __Host-
       - "127.0.0.1:${WEB_PORT}:3000"
     depends_on:
       migrate:

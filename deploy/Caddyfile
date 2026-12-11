@@ -1,0 +1,23 @@
+# Caddy do modo "proxy próprio" (docker compose --profile proxy). Roteiro em docs/deploy.md.
+# Variáveis, entregues pelo Compose:
+#   APP_DOMAIN  domínio público, sem https:// (ex.: hub.example.com)
+#   CADDY_TLS   e-mail da conta ACME (vem de ACME_EMAIL) ou "internal", só em ensaio local
+#
+# O Caddy redireciona HTTP para HTTPS sozinho (308) e emite e renova o certificado deste domínio.
+# Os cabeçalhos de segurança têm de ser os mesmos de deploy/Caddyfile.host.example (confere: scripts/deploy/check-caddy.sh).
+{$APP_DOMAIN} {
+	tls {$CADDY_TLS}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Frame-Options "DENY"
+		Content-Security-Policy "frame-ancestors 'none'"
+		-Server
+	}
+
+	reverse_proxy web:3000 {
+		header_down -X-Powered-By
+	}
+}

@@ -7,3 +7,14 @@ dist
 !.env.example
 *.tsbuildinfo
 next-env.d.ts
+# Fora do build do Next e do worker: mexer nisto não deve recompilar nem recriar a web
+docs
+deploy
+scripts/backup
+scripts/deploy
+.github
+docker-compose*.yml
+backups
+*.dump
+*.dump.age
+rclone.conf

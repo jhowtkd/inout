@@ -172,6 +172,8 @@ docker compose run --rm migrate node dist/auth/role-cli.js <email> <admin|manage
 
 ## Banco e migrações
 
+Para importar um export local do ClickUp, veja [ensaio, corte e reimportação](docs/importacao-clickup.md).
+
 - A conexão vem de `PGHOST`, `PGUSER`, `PGPASSWORD` e `PGDATABASE`, lidas pelo `pg`; a senha não passa por URL.
 - Esquema em `src/db/schema.ts`; migrações geradas em `drizzle/`.
 - `pnpm db:generate nome` gera a migração a partir do esquema, sem precisar de banco.

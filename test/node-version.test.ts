@@ -11,6 +11,10 @@ import { describe, expect, it } from "vitest";
 // when a digest is present. docs/deploy.md says to take both from one `docker buildx imagetools inspect` and to check
 // `node --version` in the built image.
 //
+// A Compose build argument named NODE_IMAGE would also replace the image without touching the Dockerfile. That is checked
+// in prod-compose.test.ts, on the configuration `docker compose config` renders: a search of the Compose text takes a #
+// inside quotes for a comment and misses the argument.
+//
 // The Dockerfile and the workflows are read by lines: the project has no YAML parser, and one is not worth a dependency
 // here. So a form these readers do not understand counts as a failure, never as a file with nothing to check.
 
@@ -109,7 +113,7 @@ function imageProblems(stages: NodeStage[]): string[] {
   });
 }
 
-// ---- Workflows and Compose (YAML) ---------------------------------------------------------------------------------------
+// ---- Workflows (YAML) ---------------------------------------------------------------------------------------------------
 
 interface SetupNodeStep {
   line: number;
@@ -177,9 +181,6 @@ function workflowProblems(file: string, workflow: string, wanted: string | null)
   });
 }
 
-/** Whether a Compose file names NODE_IMAGE outside its comments: a build argument by that name would replace the pin without touching the Dockerfile. */
-const namesNodeImage = (compose: string) => compose.split(/\r?\n/).some((line) => withoutComment(line).includes("NODE_IMAGE"));
-
 // ---- The repository -----------------------------------------------------------------------------------------------------
 
 describe("pinned Node version", () => {
@@ -189,12 +190,6 @@ describe("pinned Node version", () => {
   it("pins every Node image of the Dockerfile: an exact version and the digest of the index, written once in the NODE_IMAGE argument", () => {
     expect(stages.length, "FROM lines with a Node image").toBeGreaterThan(0);
     expect(imageProblems(stages)).toEqual([]);
-  });
-
-  it("does not let a Compose build argument replace that image", () => {
-    for (const file of ["docker-compose.yml", "docker-compose.prod.yml"]) {
-      expect(namesNodeImage(read(file)), `${file} must not set NODE_IMAGE`).toBe(false);
-    }
   });
 
   it("has the same version in .node-version, which local tools read, as in the Dockerfile", () => {
@@ -224,7 +219,7 @@ const PIN_ARG = "${NODE_IMAGE}";
 const lines = (...parts: string[]) => parts.join("\n");
 const withArg = (...parts: string[]) => lines(`ARG NODE_IMAGE=${PINNED}`, ...parts); // a Dockerfile whose argument is pinned
 
-describe("the Node image checks on a Dockerfile and on Compose", () => {
+describe("the Node image checks on a Dockerfile", () => {
   const NOT_PINNED = "not an exact version with a digest";
 
   it.each([
@@ -249,11 +244,6 @@ describe("the Node image checks on a Dockerfile and on Compose", () => {
     const stages = nodeStages(dockerfile);
     expect(stages, "Node stages read").toHaveLength(count);
     expect(imageProblems(stages)).toEqual([]);
-  });
-
-  it("sees a Compose build argument that replaces the pin, and ignores a comment that only names it", () => {
-    expect(namesNodeImage(lines("services:", "  web:", "    build:", "      args:", "        NODE_IMAGE: node:24-alpine # moves"))).toBe(true);
-    expect(namesNodeImage(lines("# the Dockerfile reads NODE_IMAGE", "services:", "  web: {} # NODE_IMAGE stays there"))).toBe(false);
   });
 });
 

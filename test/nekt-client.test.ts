@@ -726,7 +726,11 @@ describe("what the query and the platform answer", () => {
     const hung = fakeNekt({
       handler: (call) =>
         new Promise<Response>((_resolve, reject) => {
-          (call.init.signal as AbortSignal).addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+          // Like fetch: a signal that already fired rejects at once, and one that has not rejects when it does.
+          const signal = call.init.signal as AbortSignal;
+          const abort = () => reject(new DOMException("aborted", "AbortError"));
+          if (signal.aborted) abort();
+          else signal.addEventListener("abort", abort, { once: true });
         }),
     });
     const failure = await failureOf(read(hung, { timeoutMs: 20 }));
@@ -742,7 +746,9 @@ describe("what the query and the platform answer", () => {
         const body = new ReadableStream<Uint8Array>({
           start(controller) {
             controller.enqueue(new TextEncoder().encode('{"table_prefix": '));
-            signal.addEventListener("abort", () => controller.error(new DOMException("aborted", "AbortError")));
+            const abort = () => controller.error(new DOMException("aborted", "AbortError"));
+            if (signal.aborted) abort();
+            else signal.addEventListener("abort", abort, { once: true });
           },
         });
         return new Response(body, { status: 200 });

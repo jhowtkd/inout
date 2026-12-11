@@ -50,7 +50,8 @@ case "$target" in
 esac
 
 [[ -f $file && -r $file ]] || die "não consigo ler o arquivo de backup: $file"
-if [[ $file == *.age ]] || [[ $(head -c 21 "$file" 2>/dev/null) == "age-encryption.org/v1" ]]; then
+# (a real dump starts with binary bytes, NUL included, which a bash command substitution would warn about)
+if [[ $file == *.age ]] || [[ $(head -c 21 "$file" 2>/dev/null | tr -d '\000') == "age-encryption.org/v1" ]]; then
   die "$(basename "$file") está cifrado com age. Decifre antes, com a chave PRIVADA (que não fica no servidor): age -d -i chave.key -o hub.dump $(basename "$file")"
 fi
 pg_restore --list "$file" >/dev/null 2>&1 \

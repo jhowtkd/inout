@@ -130,14 +130,15 @@ export interface CsvTable {
 }
 
 /**
- * Reads CSV text whose first record is the header. Header names must be unique and not blank, and every row
- * must have exactly as many fields as the header. An empty text has no header and no rows.
+ * Reads CSV text whose first record is the header. Header names are kept exactly as written (a line break or a
+ * space at the edge of a name is part of it: what a name may look like is for the caller to decide), and they must
+ * be unique and not blank. Every row must have exactly as many fields as the header. An empty text has no header
+ * and no rows.
  */
 export function readCsv(text: string): CsvTable {
-  const [headerRow, ...rows] = parseCsv(text);
-  if (!headerRow) return { header: [], records: [] };
-  const header = headerRow.map((name) => name.trim());
-  if (header.some((name) => name === "")) throw new CsvFormatError("CSV malformado: coluna sem nome.");
+  const [header, ...rows] = parseCsv(text);
+  if (!header) return { header: [], records: [] };
+  if (header.some((name) => name.trim() === "")) throw new CsvFormatError("CSV malformado: coluna sem nome.");
   if (new Set(header).size !== header.length) throw new CsvFormatError("CSV malformado: coluna repetida.");
   const records = rows.map((row) => {
     if (row.length !== header.length) throw new CsvFormatError("CSV malformado: linha com colunas a mais ou a menos.");

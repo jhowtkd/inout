@@ -127,6 +127,15 @@ describe("readCsv", () => {
     expect(() => readCsv("a,b\n1,2,3\n")).toThrow(CsvFormatError);
   });
 
+  it("keeps each header name exactly as written: a line break or a space at its edge is not trimmed into another name", () => {
+    expect(readCsv('"a\n",b\n1,2\n').header).toEqual(["a\n", "b"]);
+    expect(readCsv('"\r\na",b\n1,2\n').header).toEqual(["\r\na", "b"]);
+    expect(readCsv(" a,b \n1,2\n").header).toEqual([" a", "b "]);
+    expect(readCsv(" a,b \n1,2\n").records[0]![" a"]).toBe("1");
+    // A name of nothing but spaces is still no name.
+    expect(() => readCsv("a, \n1,2\n")).toThrow(CsvFormatError);
+  });
+
   it("is not polluted by a column named like a prototype member", () => {
     const { records } = readCsv("__proto__,constructor\nx,y\n");
     expect(Object.getPrototypeOf(records[0])).toBeNull();

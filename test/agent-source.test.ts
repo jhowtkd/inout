@@ -16,7 +16,7 @@ import {
 import { row, source, stubClient, type SlugSeen } from "./agent-helpers";
 import { setupAgentTestDb, teardownAgentTestDb } from "./agent-test-db";
 import { createFixtures } from "./fixtures";
-import { ACCOUNT, fakeNekt, insightsCsv, json, KEY, OTHER_ACCOUNT, SLUG, sourceBody } from "./nekt-fake";
+import { ACCOUNT, fakeNekt, INSIGHTS_HEADER, insightsCsv, json, KEY, OTHER_ACCOUNT, SLUG, sourceBody } from "./nekt-fake";
 
 const fx = createFixtures();
 
@@ -798,15 +798,26 @@ describe("a result the client cannot trust, with spend already stored", () => {
     return rows.map((day) => ({ day: day.day, spendCents: day.spendCents, collectedAt: day.collectedAt.toISOString() })).sort((a, b) => a.day.localeCompare(b.day));
   }
 
-  const BROKEN: [string, string][] = [
+  // "account_id\nday" is ONE column name here, yet joined with line breaks this header read as the two columns of the
+  // other part: the part was accepted without a look at its columns, and its rows were all dropped as a stranger's.
+  const DISGUISED = '"account_id\nday",spend,impressions,clicks,leads\n' + `${ACCOUNT},200.00,100,10,3\n`;
+  const REORDERED = "account_id,spend,day,impressions,clicks,leads\n" + `${ACCOUNT},200.00,2026-12-09,100,10,\n`;
+  const BROKEN: [string, string | string[]][] = [
     ["a header that renames account_id", "account,day,spend,impressions,clicks,leads\n" + `${ACCOUNT},2026-12-08,200.00,100,10,3\n`],
     ["a file with no header at all", ""],
+    // The data-loss case: the part with the header has no rows, so the result read as "no spend" and cleared the days.
+    ["an empty part beside a part with only the header", [insightsCsv(), ""]],
+    ["an empty part before a part with only the header", ["", insightsCsv()]],
+    ["a part of blank lines beside a good part", [GOOD, "\n\n"]],
+    ["parts with the columns in a different order", [GOOD, REORDERED]],
+    ["a quoted column name with a line break in the second part", [insightsCsv(), DISGUISED]],
+    ["a quoted column name with a line break in an extra column", `${INSIGHTS_HEADER},"extra\ncoluna"\n${ACCOUNT},2026-12-08,200.00,100,10,3,x\n`],
   ];
 
   for (const [name, broken] of BROKEN) {
     it(`keeps the stored days and opens a collection failure when the answer is ${name}`, async () => {
       const { account } = await newAccount(ACCOUNT, { monthlyBudgetCents: 50000 });
-      let insights = GOOD;
+      let insights: string | string[] = GOOD;
       const fake = fakeNekt({
         source: sourceBody(),
         currencyFor: () => `account_id,currency\n${ACCOUNT},BRL\n`,
@@ -842,7 +853,7 @@ describe("a result the client cannot trust, with spend already stored", () => {
       const byKind = Object.fromEntries(alerts.map((alert) => [alert.kind, alert.state]));
       expect(byKind).toEqual({ overspend_month: "open", collection_failed: "open" });
       const failure = alerts.find((alert) => alert.kind === "collection_failed")!;
-      expect(failure.detail).toMatch(/\(Resposta da Nekt inválida \((coluna account_id ausente|arquivo sem cabeçalho)\)\.\)/);
+      expect(failure.detail).toMatch(/\(Resposta da Nekt inválida \((coluna account_id ausente|arquivo sem cabeçalho|CSV|nome de coluna)\)\.\)/);
       expect(failure.detail).not.toContain(KEY);
       expect(alerts.find((alert) => alert.kind === "overspend_month")!.metrics.monthTotalCents).toBe(60000);
     });
@@ -869,6 +880,44 @@ describe("a result the client cannot trust, with spend already stored", () => {
     const byKind = Object.fromEntries((await alertsOf(account.id)).map((alert) => [alert.kind, alert.state]));
     expect(byKind).toEqual({ collection_failed: "resolved", overspend_month: "open" });
   });
+
+  // The contrast: what the platform answers for a range without spend is a valid result, the header and no lines
+  // (or no files at all), and it still reads as "no spend": the days of the range go and the round is ok.
+  const NO_ROWS: [string, { insights?: string | string[]; links?: string[] }][] = [
+    ["only the header", { insights: insightsCsv() }],
+    ["only the header, in two parts", { insights: [insightsCsv(), insightsCsv()] }],
+    ["no files at all", { links: [] }],
+  ];
+
+  for (const [name, answer] of NO_ROWS) {
+    it(`still reads a result with ${name} as no spend: the round is ok and the days of the range are replaced by nothing`, async () => {
+      const { account } = await newAccount(ACCOUNT, { monthlyBudgetCents: 50000 });
+      // What the platform answers to the spend query: the files it is made of, or (with `links`) no files at all.
+      const served: { insights: string | string[]; links?: string[] } = { insights: GOOD };
+      const fake = fakeNekt({
+        source: sourceBody(),
+        currencyFor: () => `account_id,currency\n${ACCOUNT},BRL\n`,
+        insightsFor: () => served.insights,
+        handler: (call) => {
+          const isInsights = call.method === "POST" && call.body !== null && (JSON.parse(call.body) as { sql: string }).sql.includes("_adsinsights");
+          if (isInsights && served.links !== undefined) {
+            return json({ state: "SUCCEEDED", presigned_urls: served.links, data_scanned_in_bytes: 1024 });
+          }
+          return undefined as never;
+        },
+      });
+      const newClient = () => new NektAdsClient({ apiKey: KEY, fetchImpl: fake.fetchImpl, log: () => undefined });
+      await runMetaAdsRound(newClient(), NOW, { sleep: instantSleep() });
+      expect(await dailyOf(account.id)).toHaveLength(3);
+
+      Object.assign(served, answer);
+      const second = await runMetaAdsRound(newClient(), LATER, { trigger: "manual", sleep: instantSleep() });
+      if (second.status !== "ran") throw new Error("round did not run");
+      expect(second.run).toMatchObject({ status: "ok", error: null });
+      expect(await dailyOf(account.id)).toEqual([]);
+      expect((await alertsOf(account.id)).filter((alert) => alert.kind === "collection_failed")).toEqual([]);
+    });
+  }
 });
 
 describe("changing the source of an account", () => {

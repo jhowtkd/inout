@@ -775,16 +775,126 @@ describe("fetchDailyInsights", () => {
     });
 
     it("reads a result with a header and no data lines, or with no files at all, as no rows", async () => {
+      // What the platform really answers for a range with no spend: a file with the header and nothing else.
       expect(await read(fakeNekt({ insights: insightsCsv() }))).toEqual([]);
       expect(await read(fakeNekt({ queryExtra: { presigned_urls: [] } }))).toEqual([]);
+      // However the header-only file is dressed (CRLF, quotes around the names, gzip), and however many parts there are.
+      const quoted = '"account_id","day","spend","impressions","clicks","leads"\r\n';
+      expect(await read(fakeNekt({ insights: quoted }))).toEqual([]);
+      expect(await read(fakeNekt({ insights: gzipSync(new TextEncoder().encode(insightsCsv())) }))).toEqual([]);
+      expect(await read(fakeNekt({ insights: [insightsCsv(), insightsCsv(), quoted] }))).toEqual([]);
+      // A part with a header and no rows next to a part with rows is an ordinary split: it adds nothing, and fails nothing.
+      expect(await read(fakeNekt({ insights: [insightsCsv(), insightsCsv(row)] }))).toEqual([
+        { day: "2026-12-08", spendCents: 1000, impressions: 100, clicks: 10, leads: 1 },
+      ]);
     });
 
-    it("lets an empty shard sit beside a shard that has the header, which is the one that proves the columns", async () => {
-      const rows = await read(fakeNekt({ insights: ["", insightsCsv(row), ""] }));
-      expect(rows).toEqual([{ day: "2026-12-08", spendCents: 1000, impressions: 100, clicks: 10, leads: 1 }]);
-      // Several files and not one with a header: nothing proves what they hold.
-      const failure = await failureOf(read(fakeNekt({ insights: ["", ""] })));
-      expect(failure.message).toBe("Resposta da Nekt inválida (arquivo sem cabeçalho).");
+    // Every part of a result is a CSV with its own header. A part with none is not an export of this query, and
+    // it does not matter what the other parts hold: set beside a part that has only the header, the result would
+    // read as "no rows" and the caller would clear the stored days of the range.
+    const HEADERLESS_PARTS: [string, string | Uint8Array][] = [
+      ["zero bytes", ""],
+      ["só linhas em branco", "\n\r\n\n"],
+      ["zero bytes compactado", gzipSync(new Uint8Array(0))],
+    ];
+
+    it("refuses a part with no header even when another part has one, wherever it sits", async () => {
+      const good = insightsCsv(row);
+      const headerOnly = insightsCsv();
+      for (const [name, empty] of HEADERLESS_PARTS) {
+        const arrangements: [string, (string | Uint8Array)[]][] = [
+          ["antes de uma parte boa", [empty, good]],
+          ["depois de uma parte boa", [good, empty]],
+          ["entre duas partes boas", [good, empty, insightsCsv(`${ACCOUNT},2026-12-09,20.00,200,20,2`)]],
+          ["depois de uma parte só com o cabeçalho", [headerOnly, empty]],
+          ["antes de uma parte só com o cabeçalho", [empty, headerOnly]],
+        ];
+        for (const [where, parts] of arrangements) {
+          const failure = await failureOf(read(fakeNekt({ insights: parts })));
+          expect(failure.message, `${name}, ${where}`).toBe("Resposta da Nekt inválida (arquivo sem cabeçalho).");
+          expect(failure.retryable, `${name}, ${where}`).toBe(false);
+        }
+      }
+    });
+
+    it("refuses the parts of a result whose headers are not the same, compared column by column", async () => {
+      const good = insightsCsv(row);
+      const reordered = "account_id,spend,day,impressions,clicks,leads\n" + `${ACCOUNT},20.00,2026-12-09,200,20,2\n`;
+      const withExtra = "account_id,day,spend,impressions,clicks,leads,extra\n" + `${ACCOUNT},2026-12-09,20.00,200,20,2,x\n`;
+      for (const parts of [[good, reordered], [reordered, good], [good, withExtra], [withExtra, good], [good, good, reordered]]) {
+        const failure = await failureOf(read(fakeNekt({ insights: parts })));
+        expect(failure.message).toBe("Resposta da Nekt inválida (CSV).");
+        expect(failure.retryable).toBe(false);
+      }
+    });
+
+    describe("the names of the columns", () => {
+      const REQUIRED = INSIGHTS_COLUMNS.join(",");
+      const dataRow = `${ACCOUNT},2026-12-08,10.00,100,10,1`;
+      const fail = (insights: string | (string | Uint8Array)[]) => failureOf(read(fakeNekt({ insights })));
+
+      it("refuses a quoted column name with a line break, wherever it hides", async () => {
+        // The break at an end of a required name is not trimmed away into a name that passes.
+        for (const [name, header] of [
+          ["quebra no fim do nome de uma coluna obrigatória", 'account_id,"day\n",spend,impressions,clicks,leads'],
+          ["quebra no começo do nome de uma coluna obrigatória", 'account_id,"\nday",spend,impressions,clicks,leads'],
+          ["CRLF no fim do nome de uma coluna obrigatória", 'account_id,"day\r\n",spend,impressions,clicks,leads'],
+          ["quebra no meio do nome de uma coluna obrigatória", 'account_id,"da\ny",spend,impressions,clicks,leads'],
+        ] as const) {
+          const failure = await fail(`${header}\n${dataRow}\n`);
+          expect(failure.message, name).toMatch(/^Resposta da Nekt inválida \(coluna (account_id|day) ausente\)\.$/);
+          expect(failure.retryable, name).toBe(false);
+        }
+        // An extra column is not exempt: every name of the header is checked, the ones the query did not ask for too.
+        const extra = await fail(`${REQUIRED},"extra\ncoluna"\n${dataRow},x\n`);
+        expect(extra.message).toBe("Resposta da Nekt inválida (nome de coluna).");
+        expect(extra.retryable).toBe(false);
+      });
+
+      it("refuses a part whose header reads like the first one only when the line breaks of its names are joined", async () => {
+        // "account_id\nday" is ONE column of this part (it has five, the first has six). Joined with line breaks the
+        // header reads as the first part's, so the part used to be accepted without its columns being looked at: no
+        // row of it had an `account_id`, all were dropped as another account's, and a result whose other part held
+        // only the header read as "no rows" — the stored days of the range cleared.
+        const disguised = '"account_id\nday",spend,impressions,clicks,leads\n' + `${ACCOUNT},20.00,200,20,2\n`;
+        for (const parts of [[insightsCsv(), disguised], [insightsCsv(row), disguised], [insightsCsv(), insightsCsv(), disguised]]) {
+          const failure = await fail(parts);
+          expect(failure.message).toBe("Resposta da Nekt inválida (CSV).");
+          expect(failure.retryable).toBe(false);
+        }
+        // The same ambiguity from the other side: a column named "x\ny" in one part, two columns x and y in the other.
+        const merged = `${REQUIRED},"x\ny"\n${dataRow},z\n`;
+        const split = `${REQUIRED},x,y\n${ACCOUNT},2026-12-09,20.00,200,20,2,z,w\n`;
+        expect((await fail([merged, split])).message).toBe("Resposta da Nekt inválida (nome de coluna).");
+        expect((await fail([split, merged])).message).toBe("Resposta da Nekt inválida (CSV).");
+      });
+
+      it("refuses a column name that is not a plain identifier: lower-case letters, digits and underscore, not starting with a digit", async () => {
+        for (const name of ["Extra", "extra-col", "1extra", "extra col", "extra.col", "extração", " extra", "extra ", "ex\ttra"]) {
+          const failure = await fail(`${REQUIRED},"${name}"\n${dataRow},x\n`);
+          expect(failure.message, JSON.stringify(name)).toBe("Resposta da Nekt inválida (nome de coluna).");
+          expect(failure.retryable, JSON.stringify(name)).toBe(false);
+        }
+        // A required column written with a space around it is not that column either.
+        const padded = await fail(`account_id, day,spend,impressions,clicks,leads\n${dataRow}\n`);
+        expect(padded.message).toBe("Resposta da Nekt inválida (coluna day ausente).");
+      });
+
+      it("never repeats a name the platform sent", async () => {
+        const failure = await fail(`${REQUIRED},"segredo-xyz\nno-nome"\n${dataRow},x\n`);
+        expect(failure.message).toBe("Resposta da Nekt inválida (nome de coluna).");
+        expect(failure.message).not.toContain("segredo");
+        expect(failure.message).not.toContain("no-nome");
+      });
+
+      it("accepts any plain identifier as an extra column, in any order, and the same header in every part", async () => {
+        const header = "_interno,leads,clicks,extra_2,impressions,spend,day,account_id";
+        const first = `${header}\nz,1,10,x,100,10.00,2026-12-08,${ACCOUNT}\n`;
+        const second = `${header}\nz,2,20,x,200,20.00,2026-12-09,${ACCOUNT}\n`;
+        expect(await read(fakeNekt({ insights: first }))).toEqual([{ day: "2026-12-08", spendCents: 1000, impressions: 100, clicks: 10, leads: 1 }]);
+        const rows = await read(fakeNekt({ insights: [first, second] }));
+        expect(rows.map((day) => day.day)).toEqual(["2026-12-08", "2026-12-09"]);
+      });
     });
   });
 

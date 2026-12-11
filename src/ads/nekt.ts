@@ -209,12 +209,27 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** The header of a result file must name every column the query selects (extra ones and any order are fine). */
+/**
+ * What a column name of a result file looks like: a plain identifier, the kind of alias the queries give their
+ * columns. A name with a line break, a space, a capital or any other character is not one.
+ */
+const COLUMN_NAME_PATTERN = /^[a-z_][a-z0-9_]*$/;
+
+/**
+ * The header of a result file must name every column the query selects (extra ones and any order are fine), and
+ * every name in it, the extra ones too, must be a plain identifier. The texts never repeat what the platform sent:
+ * they name the column this client asked for, or the kind of problem.
+ */
 function assertColumns(header: readonly string[], columns: readonly string[]): void {
   for (const column of columns) {
-    // The text names the column this client asked for, never anything the platform sent.
     if (!header.includes(column)) throw invalid(`coluna ${column} ausente`);
   }
+  if (!header.every((name) => COLUMN_NAME_PATTERN.test(name))) throw invalid("nome de coluna");
+}
+
+/** Whether two headers are the same list of names, in the same order: compared position by position. */
+function sameHeader(first: readonly string[], second: readonly string[]): boolean {
+  return first.length === second.length && first.every((name, position) => name === second[position]);
 }
 
 /**
@@ -432,7 +447,7 @@ export class NektAdsClient implements AdsPlatformClient {
 
   /**
    * Runs one read-only query and returns its CSV result (every part of it). `columns` are the ones the query
-   * selects: the header of the result must carry all of them, so a result that does not look like this query's
+   * selects: the header of every part must carry all of them, so a result that does not look like this query's
    * is a failure here and never an empty list for the caller to act on.
    */
   async #query(sql: string, columns: readonly string[]): Promise<CsvTable> {
@@ -478,23 +493,21 @@ export class NektAdsClient implements AdsPlatformClient {
     const records: CsvTable["records"] = [];
     for (const link of links as string[]) {
       const part = await this.#download(link);
-      // A shard with no header at all (no bytes, or only blank lines) adds nothing next to a shard that has one.
-      if (part.header.length === 0) continue;
-      if (header === null) {
-        // The first file with a header proves the columns, and it is checked before any row is read.
-        assertColumns(part.header, columns);
-        header = part.header;
-      } else if (header.join("\n") !== part.header.join("\n")) {
-        // Parts of one result always share their columns.
-        throw invalid("CSV");
-      }
+      // Every part is a CSV with its own header, whatever the other parts hold: the query always names its columns
+      // and the platform writes the header into each file. A part with none (no bytes, only blank lines, an empty
+      // gzip) is not an export of this query and never means "no rows": set beside a part that has only the header,
+      // it would make the whole result read as empty, and the caller would clear the stored days of the range.
+      if (part.header.length === 0) throw invalid("arquivo sem cabeçalho");
+      // The parts of one result share their columns, in the same order: compared name by name, by position (a name
+      // with a line break must not make two different headers read as one).
+      if (header !== null && !sameHeader(header, part.header)) throw invalid("CSV");
+      // The columns and the names are checked in every part, before any row of it is read.
+      assertColumns(part.header, columns);
+      header ??= part.header;
       records.push(...part.records);
     }
-    // The decision on an empty file: the query always names its columns and the platform says each result file is
-    // a CSV with its header, so files that came with no header among them are not a valid export of this query —
-    // never "no rows", which the caller would answer by clearing the stored days. What does mean "no rows" is a
-    // result with no files at all, or with a header and no data lines.
-    if (links.length > 0 && header === null) throw invalid("arquivo sem cabeçalho");
+    // What does mean "no rows" is a result with no files at all, or whose files carry the header and no data lines
+    // (which is what the platform answers for a range without spend).
     return { header: header ?? [], records };
   }
 

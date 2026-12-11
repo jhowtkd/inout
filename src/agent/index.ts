@@ -31,4 +31,6 @@ export {
   previousDayKey,
   toAgentDayKey,
 } from "./calendar";
-export { formatCentsBRL, formatDayKey, formatMonthKey } from "./format";
+export { formatCentsBRL, formatDayKey, formatMonthKey, formatSyncStamp } from "./format";
+export { decideFreshness, staleFromPending } from "./freshness";
+export type { FailedReason, FreshnessDecision, StaleReason } from "./freshness";

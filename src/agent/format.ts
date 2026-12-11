@@ -1,4 +1,4 @@
-import { parseDayKey } from "./calendar";
+import { AGENT_TIME_ZONE, parseDayKey } from "./calendar";
 
 const brlFormat = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 
@@ -34,4 +34,21 @@ export function formatMonthKey(monthKey: string): string {
   const year = Number(monthKey.slice(0, 4));
   const month = Number(monthKey.slice(5, 7));
   return `${MONTHS[month - 1]} de ${year}`;
+}
+
+// hourCycle "h23" keeps midnight as 00 (hour12: false can print 24 on some ICU builds).
+const syncStampFormat = new Intl.DateTimeFormat("pt-BR", {
+  timeZone: AGENT_TIME_ZONE,
+  day: "2-digit",
+  month: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+/** An instant as the alerts name a sync, in the agency zone: "11/12 às 06:05". */
+export function formatSyncStamp(date: Date): string {
+  const parts = syncStampFormat.formatToParts(date);
+  const value = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+  return `${value("day")}/${value("month")} às ${value("hour")}:${value("minute")}`;
 }

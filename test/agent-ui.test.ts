@@ -288,6 +288,62 @@ describe("AgentAlertsView", () => {
     expect(text).toContain("Abrir conta");
   });
 
+  it("shows the hour of the Nekt sync in the source and data of an alert, and the new alert kinds by their titles", async () => {
+    const synced = alert({
+      id: "alerta-nekt",
+      detail: "A conta Aurora gastou R$ 600,00. Fonte: Nekt, sincronizado em 11/12 às 06:05; dados do Meta Ads até 9 de dez. (1 dia de atraso).",
+      metrics: { syncedAt: "2026-12-11T09:05:28.000Z" },
+    });
+    const stale = alert({
+      id: "alerta-atrasado",
+      kind: "source_stale",
+      severity: "warning",
+      title: "Dados atrasados — Aurora · Meta Principal",
+      detail: "Os dados da conta Aurora na Nekt estão atrasados: a última sincronização foi em 10/12 às 06:04, antes de hoje.",
+      dataAsOf: null,
+      metrics: { syncedAt: "2026-12-10T09:04:51.000Z" },
+    });
+    const failed = alert({
+      id: "alerta-falha",
+      kind: "source_failed",
+      severity: "critical",
+      title: "Fonte com falha — Aurora · Meta Principal",
+      detail: "A última execução da fonte da conta Aurora na Nekt falhou.",
+      dataAsOf: null,
+    });
+    await act(async () => {
+      root!.render(createElement(AgentAlertsView, { ...props, alerts: [synced, stale, failed] }));
+    });
+    const text = host!.textContent ?? "";
+    expect(text).toContain("Nekt, sincronizado em 11/12 às 06:05 · dados até 9 de dez.");
+    expect(text).toContain("Nekt, sincronizado em 10/12 às 06:04");
+    expect(text).toContain("Nekt · sem dados");
+    expect(text).toContain("Dados atrasados — Aurora · Meta Principal");
+    expect(text).toContain("Fonte com falha — Aurora · Meta Principal");
+    // The severity labels of the two kinds: attention for late data, critical for a failed source.
+    const dots = [...host!.querySelectorAll("[aria-label]")].map((element) => element.getAttribute("aria-label"));
+    expect(dots).toEqual(expect.arrayContaining(["Crítico", "Atenção"]));
+  });
+
+  it("shows the Nekt alerts in the Companion panel with the sync hour inside the text", async () => {
+    const stale = alert({
+      id: "alerta-atrasado",
+      kind: "source_stale",
+      severity: "warning",
+      title: "Dados atrasados — Aurora · Meta Principal",
+      detail: "Os dados da conta Aurora na Nekt estão atrasados: a última sincronização foi em 10/12 às 06:04, antes de hoje.",
+      dataAsOf: null,
+    });
+    await act(async () => {
+      root!.render(
+        createElement(CompanionPanel, { summary: SUMMARY, alerts: [stale], lastRun: run(), today: "2026-12-11", onOpenClient: () => undefined }),
+      );
+    });
+    const text = host!.textContent ?? "";
+    expect(text).toContain("Dados atrasados — Aurora · Meta Principal");
+    expect(text).toContain("a última sincronização foi em 10/12 às 06:04");
+  });
+
   it("loads other states on demand instead of carrying the whole history", async () => {
     const seen = alert({ id: "visto-1", state: "acknowledged", title: "Ritmo abaixo do planejado" });
     hoisted.listAgentAlertsAction.mockResolvedValueOnce({ ok: true, data: [seen] });

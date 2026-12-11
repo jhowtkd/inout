@@ -9,10 +9,10 @@ import { Selector } from "@astryxdesign/core/Selector";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { Table, proportional, type TableColumn } from "@astryxdesign/core/Table";
 import { Text } from "@astryxdesign/core/Text";
-import { formatDayKey } from "@/agent/format";
 import { listAgentAlertsAction } from "@/app/actions";
 import type { AgentAlertListItem, AgentAlertState, AgentRun } from "@/data/types";
 import { AlertActions } from "./AlertActions";
+import { describeAlertSource } from "./alertSource";
 import { AgentAlertsEmptyState } from "./EmptyStates";
 import {
   ALERT_STATE_LABELS,
@@ -168,7 +168,7 @@ export function AgentAlertsView({
       width: proportional(1, { minWidth: 140 }),
       renderCell: ({ alert }) => (
         <Text type="supporting" color="secondary">
-          {alert.dataAsOf ? `${agentSource(alert.agent)} · ${formatDayKey(alert.dataAsOf)}` : "Sem dados"}
+          {describeAlertSource(alert)}
         </Text>
       ),
     },
@@ -246,8 +246,4 @@ export function AgentAlertsView({
       ) : null}
     </VStack>
   );
-}
-
-function agentSource(agent: string): string {
-  return agent === "meta_ads" ? "Meta Ads" : agent;
 }

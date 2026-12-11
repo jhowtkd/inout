@@ -34,6 +34,7 @@ interface PublishedPort {
 }
 interface RenderedService {
   image?: string;
+  build?: { args?: Record<string, string | null> };
   restart?: string;
   user?: string;
   read_only?: boolean;
@@ -150,8 +151,10 @@ function writeEnv(overrides: Record<string, string | null> = {}): string {
   return file;
 }
 
-function render(envFile: string, profile?: string): RenderedConfig {
-  const args = ["compose", "--env-file", envFile, ...BASE_FILES, ...(profile ? ["--profile", profile] : []), "config", "--format", "json"];
+/** The rendered configuration of the two files, with one more Compose file on top of them when `extraFile` is given. */
+function render(envFile: string, profile?: string, extraFile?: string): RenderedConfig {
+  const files = extraFile ? [...BASE_FILES, "-f", extraFile] : BASE_FILES;
+  const args = ["compose", "--env-file", envFile, ...files, ...(profile ? ["--profile", profile] : []), "config", "--format", "json"];
   // stderr stays piped: it carries the "required variable" message that renderError reads (and Compose warnings)
   const output = execFileSync("docker", args, { cwd: ROOT, env: cleanEnv, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   const config = JSON.parse(output) as RenderedConfig;
@@ -182,6 +185,20 @@ function exposedPorts(config: RenderedConfig): { service: string; port: Publishe
   return Object.entries(config.services).flatMap(([service, { ports = [] }]) =>
     ports.filter((port) => port.host_ip !== "127.0.0.1").map((port) => ({ service, port })),
   );
+}
+
+/**
+ * The services that set a NODE_IMAGE build argument, which would replace the Node image pinned in the Dockerfile without
+ * touching it. Read on the rendered configuration, not on the text: Compose resolves the quotes, the comments, the
+ * anchors and the overlays, where a search of the text takes a # inside quotes for the start of a comment. The
+ * environment defines NODE_IMAGE because Compose leaves out an argument with no value of its own (`args: [NODE_IMAGE]`)
+ * while the variable is unset: with it set, a developer's .env or shell would turn that argument into the image.
+ */
+function replacingNodeImage(extraFile?: string): string[] {
+  const { services } = render(writeEnv({ NODE_IMAGE: "node:24-alpine" }), "proxy", extraFile);
+  return Object.entries(services)
+    .filter(([, { build }]) => build?.args !== undefined && "NODE_IMAGE" in build.args)
+    .map(([name]) => name);
 }
 
 describeIfCompose("production Compose overlay", { timeout: 30_000 }, () => {
@@ -376,6 +393,21 @@ describeIfCompose("production Compose overlay", { timeout: 30_000 }, () => {
       for (const name of ["db", "proxy"]) {
         expect(withProxy.services[name]?.image, name).toMatch(/:\d+\.\d+(\.\d+)?-/);
       }
+    });
+
+    it("leaves the Node image to the Dockerfile: no service sets a NODE_IMAGE build argument", () => {
+      expect(replacingNodeImage()).toEqual([]);
+    });
+
+    // Each one is an overlay on the real files that sets the argument on the web where a plain reading misses it: a # inside
+    // quotes hides it from a search of the text, and having no value of its own hides it from a render with NODE_IMAGE unset
+    it.each([
+      ["written among others after a # inside quotes", '{BUILD_NOTE: "teste #1", NODE_IMAGE: "node:24-alpine"}'],
+      ["passed through from the environment, with no value of its own", "[NODE_IMAGE]"],
+    ])("sees a NODE_IMAGE build argument %s", (_how, args) => {
+      const overlay = join(scratch, `overlay-${counter++}.yml`);
+      writeFileSync(overlay, ["services:", "  web:", "    build:", `      args: ${args}`, ""].join("\n"));
+      expect(replacingNodeImage(overlay)).toContain("web");
     });
 
     it("restarts what is long-lived and runs the migration once", () => {

@@ -60,7 +60,7 @@ export async function completeGoogleLogin({
   if (!validated.ok) return { ok: false, code: validated.code };
 
   try {
-    const user = await findOrCreateUserByGoogleLogin(validated.profile);
+    const user = await findOrCreateUserByGoogleLogin(validated.profile, { allowedDomains: config.allowedDomains });
     await deleteExpiredSessionsForUser(user.id, validatedAt);
     const session = await createSession(user.id, validated.profile.hd, validatedAt);
     return { ok: true, sessionToken: session.token, expiresAt: session.expiresAt };

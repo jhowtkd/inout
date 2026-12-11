@@ -100,6 +100,8 @@ export async function exchangeCodeForTokens({
 export interface GoogleProfile {
   sub: string;
   email: string;
+  /** Always true: validateIdToken refuses a token whose e-mail Google did not verify, so no profile exists without it. */
+  emailVerified: true;
   name: string | null;
   avatarUrl: string | null;
   /** Workspace domain confirmed by Google (`hd`), lowercased, exactly equal to one of the allowed domains. */
@@ -151,5 +153,5 @@ export function validateIdToken(
   const picture = claims.picture;
   const avatarUrl = typeof picture === "string" && picture.startsWith("https://") ? picture : null;
   // The `hd` check above already required exact equality with an allowed domain
-  return { ok: true, profile: { sub, email, name, avatarUrl, hd } };
+  return { ok: true, profile: { sub, email, emailVerified: true, name, avatarUrl, hd } };
 }

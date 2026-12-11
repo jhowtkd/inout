@@ -230,6 +230,7 @@ describe("validateIdToken", () => {
       profile: {
         sub: expect.stringContaining("google-sub-"),
         email: expect.stringContaining("@example.test"),
+        emailVerified: true,
         name: "Colaboradora Fictícia",
         avatarUrl: "https://example.test/avatar.png",
         hd: TEST_AUTH_ENV.GOOGLE_ALLOWED_DOMAIN,
@@ -518,7 +519,7 @@ describe("completeGoogleLogin", () => {
     });
   });
 
-  it("leaves a pre-sign-in row with the same e-mail untouched instead of linking it", async () => {
+  it("leaves a pre-sign-in row untouched when its e-mail is not on an allowed domain (linking: auth-link.test.ts)", async () => {
     const config = testConfig();
     const { callbackUrl, oauthCookie, oauth } = attempt(config);
     const email = `${fx.run}-antiga@example.test`;
@@ -530,7 +531,8 @@ describe("completeGoogleLogin", () => {
       exchangeCode: async () => mintIdToken({ ...validClaims(config, oauth.nonce), email }),
     });
     if (!result.ok) throw new Error(`expected success, got ${JSON.stringify(result)}`);
-    // The legacy row keeps no Google identity and its task links; the login created its own row for them
+    // The address is on example.test, not on the allowed domain, so the row is not claimed: it keeps no
+    // Google identity and its task links, and the login created its own row
     const stored = await getDb().db.select().from(users).where(eq(users.id, legacy.id));
     expect(stored[0].googleSub).toBeNull();
     expect(await userAndSessionCounts()).toEqual({ users: 2, sessions: 1 });

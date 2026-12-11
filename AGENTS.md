@@ -58,6 +58,16 @@ O que o login cobre: a página `/` redireciona para `/login` sem sessão válida
 - O `hd` que o Google confirma no ID token tem de ser **igual** a um dos domínios (subdomínio, sufixo e prefixo não valem). O domínio do e-mail não substitui o `hd`; as demais verificações (emissor, público, validade, nonce, e-mail verificado) seguem como estavam.
 - A sessão guarda o `hd` com que nasceu e só vale enquanto esse domínio está na lista: tirar um domínio da lista invalida na hora as sessões dele, e as dos outros domínios seguem. As linhas não são apagadas, então devolver o domínio à lista devolve as sessões que ainda não venceram.
 
+### Primeiro acesso de quem já tem usuário
+
+Há usuários que existem antes do primeiro login: a importação do ClickUp cria um por pessoa, só com e-mail e nome, para que as tarefas dela tenham responsável. No primeiro login com Google essa linha é **vinculada** à identidade do Google (a linha mantém o `id`, então as tarefas continuam dela) quando todas estas condições valem:
+
+- o Google confirma o e-mail (`email_verified`);
+- o domínio do e-mail é, por igualdade exata, um dos domínios de `GOOGLE_ALLOWED_DOMAIN`;
+- existe exatamente uma linha ainda sem identidade do Google com esse mesmo endereço (maiúsculas e minúsculas não contam).
+
+Nada é inferido: nem alias (`+etiqueta`, pontos), nem o mesmo texto antes do `@` em outro domínio da lista, nem prefixo, nem o nome da pessoa. Duas linhas sem identidade com o mesmo endereço são ambíguas e nada é vinculado (a pessoa entra com uma linha nova). Uma linha que já tem identidade do Google nunca é revinculada, e o vínculo não mexe no papel (`users.role`) de ninguém: quem já era `admin` continua `admin`, e quem veio da importação segue como `member`.
+
 No desligamento de uma pessoa, siga estes passos — sem a revogação, a sessão continua valendo até vencer (7 dias):
 
 1. Suspenda a conta no Google Workspace e confirme que a suspensão está valendo.

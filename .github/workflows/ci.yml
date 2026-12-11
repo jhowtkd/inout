@@ -38,9 +38,10 @@ jobs:
           persist-credentials: false
       # A versão do pnpm vem do campo packageManager do package.json
       - uses: pnpm/action-setup@v6
+      # O Node é o do .node-version, o mesmo do ARG NODE_IMAGE do Dockerfile (test/node-version.test.ts confere)
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       # Prepara o banco efêmero do CI; a verificação é o pnpm verify, igual ao local
@@ -65,9 +66,10 @@ jobs:
           persist-credentials: false
       # A versão do pnpm vem do campo packageManager do package.json
       - uses: pnpm/action-setup@v6
+      # O Node é o do .node-version, o mesmo do ARG NODE_IMAGE do Dockerfile (test/node-version.test.ts confere)
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version-file: .node-version
           cache: pnpm
       # O seed e a migração que a prova de restauração usa vêm das dependências do projeto
       - run: pnpm install --frozen-lockfile

@@ -48,8 +48,9 @@ jobs:
       - run: pnpm verify
 
   # Infraestrutura de produção: a restauração do backup é provada de verdade, num Postgres 17 descartável com os
-  # dados fictícios do seed, e a configuração do Caddy é validada sem emitir certificado. Só lê o repositório e não
-  # usa segredo; as imagens (postgres, alpine, caddy, shellcheck) são baixadas do Docker Hub com versão fixada.
+  # dados fictícios do seed; a configuração do Caddy é validada e os cabeçalhos conferidos num Caddy de verdade, sem
+  # emitir certificado; e os blocos de comandos do roteiro são executados com comandos de mentira. Só lê o repositório e
+  # não usa segredo; as imagens (postgres, alpine, caddy, shellcheck) são baixadas do Docker Hub com versão fixada.
   backup:
     runs-on: ubuntu-latest
     # As provas esperam contêineres; um deles pendurado não pode prender o pipeline

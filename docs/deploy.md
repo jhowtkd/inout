@@ -597,9 +597,6 @@ docker compose run --rm --no-deps backup restore.sh --overwrite-live /backups/hu
 docker compose up -d --wait        # o migrate leva um backup mais antigo ao esquema atual
 ```
 
-Encadeado: se a restauração falhar ou for cancelada (confirmação errada, conexão aberta), o `up` não roda, a web e o
-worker continuam parados e o banco fica como estava.
-
 Ele **não apaga nada**. A restauração roda antes num banco temporário (`hub_novo_AAAAMMDDHHMMSS`) e é conferida (um
 backup sem nenhuma tabela é recusado); só então os dois nomes são trocados **numa transação só**: o banco atual vira
 `hub_antes_AAAAMMDDHHMMSS` (fica para você conferir e apagar depois: `DROP DATABASE "hub_antes_..."`) e o temporário
@@ -607,6 +604,9 @@ passa a ser o `hub`. Enquanto essa troca não acontece, o `hub` continua exatame
 com o comando: restauração que falha, `Ctrl-C`, sessão SSH que cai, contêiner morto (conferido matando o processo no meio
 de um `pg_restore` real). Se o comando morrer sem poder limpar, sobra um banco `hub_novo_...` incompleto: a próxima
 execução avisa e diz como apagá-lo. Recusa-se a rodar com conexões abertas no banco.
+
+Encadeado: se a restauração falhar ou for cancelada (confirmação errada, conexão aberta), o `up` não roda, a web e o
+worker continuam parados e o banco fica como estava.
 
 ## 10. Cópia externa do backup (Google Drive, cifrada)
 
@@ -800,8 +800,8 @@ que o Let's Encrypt enxerga o DNS novo (alguns minutos, conforme o TTL). Depois 
 **5. Depois**
 
 Deixe o antigo parado por alguns dias, até ter certeza de que o novo está bem, e só então desligue-o. Se algo falhar
-**antes** do passo 4, volte: `docker compose up -d` no antigo e o site é o que era, sem perda (o novo nunca recebeu
-gravações). Depois do passo 4, voltar ao antigo perderia o que foi gravado no novo. Se o antigo já morreu e não dá para
+**antes** do passo 4, volte: `docker compose up -d` no antigo e o site é o que era, sem perda (ninguém gravou nada no
+novo). Depois do passo 4, voltar ao antigo perderia o que foi gravado no novo. Se o antigo já morreu e não dá para
 parar nem fazer o backup final, restaure o backup mais recente que existir (o da pasta de backups, ou o da cópia
 externa, decifrado, seção 10.4) sabendo que o que foi gravado depois dele se perde.
 

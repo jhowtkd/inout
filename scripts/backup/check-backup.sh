@@ -409,7 +409,8 @@ expect_status 0 "$status" "e a saúde volta a ficar boa"
 check_section "cópia externa: configuração inválida nunca bloqueia o backup local"
 printf '[offsite]\ntype = local\n' >"$WORK/rclone-aberta.conf"
 chmod 644 "$WORK/rclone-aberta.conf"
-secret_like='AGE-SECRET-KEY-1TESTTESTTESTTESTTESTTESTTESTTESTTESTTESTTESTTESTTESTTESTTESTTEST'
+# A fake private key, built at run time: spelled out, it would look like a leaked key to secret scanners of a public repository
+secret_like="AGE-SECRET-KEY-1$(printf 'TEST%.0s' {1..16})"
 # label | message expected in the log | rclone config | remote | recipient | remote retention in days
 invalid_cases=(
   "chave-privada|contém uma chave PRIVADA|ok|offsite:/offsite/hub-backups|secret|30"

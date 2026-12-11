@@ -89,6 +89,8 @@ Preencha no `.env` (o Compose entrega só ao serviço `worker`; a web nunca lê)
 
 Cada conta de anúncio guarda a **Fonte na Nekt** (`ad_accounts.nekt_source_slug`, só letras, números, hífen e sublinhado): a fonte do Meta Ads de onde a conta é lida. O ID da conta segue sendo só os dígitos. Várias contas, de clientes diferentes, podem dividir a mesma fonte (a fonte traz tudo que o login do Meta enxerga; o agente sempre filtra pelo ID da conta). Conta ativa sem fonte não é coletada e abre um `collection_failed` que diz o que falta.
 
+Trocar a fonte de uma conta (cadastrar a primeira, trocar por outra ou limpar) faz o Hub esquecer as marcas de dias coletados da janela que a próxima coleta vai julgar: o mês avaliado e, nos primeiros dias do mês, também o anterior. O gasto já salvo não é apagado; a próxima coleta relê toda essa janela na fonte nova e substitui o intervalo antes de avaliar, então o total do mês nunca mistura as duas fontes. Se a fonte nova não puder ser lida, a conta não é avaliada e os avisos ficam como estavam. Reenviar a mesma fonte não conta como troca.
+
 ### O que o agente lê
 
 Só duas coisas, e nada além disso (a lista fechada está em `src/ads/nekt.ts` e é testada):

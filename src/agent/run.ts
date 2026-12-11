@@ -14,7 +14,7 @@ import {
   storeDailyInsights,
 } from "@/data/adAccounts";
 import type { AdAccount, AdAccountWithBudgets, AgentRun, AgentRunTrigger } from "@/data/types";
-import { addDaysKey, lastDayKeyOfMonth, monthKeyOf, previousDayKey, toAgentDayKey } from "./calendar";
+import { addDaysKey, COLLECTION_DAYS, lastDayKeyOfMonth, monthKeyOf, previousDayKey, toAgentDayKey } from "./calendar";
 import {
   evaluateAccount,
   evaluateClosedMonth,
@@ -57,9 +57,8 @@ export const SOURCE_RETRY_DELAY_MS = 5 * 60_000;
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-// The collection always rereads the last 3 days so late adjustments land on the stored rows,
+// The collection always rereads the last COLLECTION_DAYS days so late adjustments land on the stored rows,
 // on top of the backfill (first collection) and any gap left by an outage.
-const COLLECTION_DAYS = 3;
 const ROUND_LOCK_KEY = "inout:agent:meta_ads:run";
 
 /**

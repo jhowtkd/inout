@@ -70,10 +70,13 @@ export function fakeNekt(
     source?: Record<string, unknown> | ((slug: string) => Response);
     insights?: string | Uint8Array | (string | Uint8Array)[];
     currency?: string;
-    /** The CSV of each account's insights query (read off the account filter in the SQL), for rounds with several accounts. */
-    insightsFor?: (accountId: string) => string | Uint8Array | (string | Uint8Array)[];
+    /**
+     * The CSV of each account's insights query (read off the account filter in the SQL), for rounds with several
+     * accounts. The SQL comes as the second argument, so a test can answer by the table (that is, by the source).
+     */
+    insightsFor?: (accountId: string, sql: string) => string | Uint8Array | (string | Uint8Array)[];
     /** The CSV of each account's currency query. */
-    currencyFor?: (accountId: string) => string;
+    currencyFor?: (accountId: string, sql: string) => string;
     state?: string;
     scanned?: unknown;
     queryExtra?: Record<string, unknown>;
@@ -98,7 +101,8 @@ export function fakeNekt(
       if (custom) return custom;
     }
     if (call.method === "GET" && call.url.startsWith("https://api.nekt.ai/api/v1/sources/")) {
-      const slug = call.url.split("/")[5]!;
+      // https: / (empty) / api.nekt.ai / api / v1 / sources / <slug> / ?expand...
+      const slug = call.url.split("/")[6]!;
       if (typeof options.source === "function") return options.source(slug);
       return json(options.source ?? sourceBody());
     }
@@ -108,8 +112,8 @@ export function fakeNekt(
       sqls.push(sql);
       const accountId = /a\.account_id = '(\d+)'/.exec(sql)?.[1] ?? "";
       const wanted = sql.includes("_adaccounts")
-        ? [options.currencyFor ? options.currencyFor(accountId) : (options.currency ?? "account_id,currency\n")]
-        : [options.insightsFor ? options.insightsFor(accountId) : (options.insights ?? insightsCsv())].flat();
+        ? [options.currencyFor ? options.currencyFor(accountId, sql) : (options.currency ?? "account_id,currency\n")]
+        : [options.insightsFor ? options.insightsFor(accountId, sql) : (options.insights ?? insightsCsv())].flat();
       const urls = wanted.map((content) => {
         counter += 1;
         const url = `${RESULT_BASE}/consulta-${counter}.csv?X-Goog-Signature=assinatura-ficticia`;

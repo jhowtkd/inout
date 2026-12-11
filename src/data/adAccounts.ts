@@ -1,6 +1,6 @@
-import { and, asc, between, eq, inArray, isNull, lte, notInArray, sql } from "drizzle-orm";
+import { and, asc, between, eq, gte, inArray, isNull, lte, notInArray, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
-import { monthKeyOf, nextMonthKey, toAgentDayKey } from "@/agent/calendar";
+import { collectionWindowStart, monthKeyOf, nextMonthKey, previousDayKey, toAgentDayKey } from "@/agent/calendar";
 import { getDb, type DbTransaction } from "@/db/client";
 import { adAccountBalance, adAccountBudgets, adAccountCollectedDays, adAccountDaily, adAccounts, clients } from "@/db/schema";
 import { resolveAccountAlerts } from "./agentAlerts";
@@ -352,9 +352,24 @@ export async function createAdAccount(input: unknown): Promise<AdAccountWithBudg
 }
 
 /**
+ * Forgets that the days from `fromDay` on were collected, so the next collection reads them again whole. Only the
+ * marks go: the rows of spend stay until a collection replaces them, so an edit never erases the history.
+ */
+async function forgetCollectedDays(tx: DbTransaction, accountId: string, fromDay: string): Promise<void> {
+  await tx
+    .delete(adAccountCollectedDays)
+    .where(and(eq(adAccountCollectedDays.adAccountId, accountId), gte(adAccountCollectedDays.day, fromDay)));
+}
+
+/**
  * Partial update; the identity (client, platform, platform id) never changes. Deactivate instead
  * of deleting. monthlyBudgetCents edits the current month's budget, nextMonthBudgetCents the
  * next one's — each month keeps its own, so an early next-month edit never rewrites this month.
+ *
+ * A change of the Nekt source (a first one, another one, or none) means the spend already stored for the month
+ * under evaluation came from somewhere else: the collected-day marks of that window are forgotten, in the same
+ * transaction as the change, so the next collection rereads the whole window from the new source and replaces it
+ * before anything is evaluated. Re-sending the same source is not a change.
  */
 export async function updateAdAccount(id: unknown, input: unknown): Promise<AdAccountWithBudgets> {
   const accountId = parseId(id, "Conta de anúncio");
@@ -375,6 +390,16 @@ export async function updateAdAccount(id: unknown, input: unknown): Promise<AdAc
 
   const { db } = getDb();
   const account = await db.transaction(async (tx) => {
+    // The row is locked before the change, so the source it had is the one the change is compared with.
+    let previousSource: string | null | undefined;
+    if (fields.nektSourceSlug !== undefined) {
+      const [before] = await tx
+        .select({ nektSourceSlug: adAccounts.nektSourceSlug })
+        .from(adAccounts)
+        .where(eq(adAccounts.id, accountId))
+        .for("update");
+      previousSource = before ? before.nektSourceSlug : undefined;
+    }
     let row: AdAccount | undefined;
     if (Object.keys(changes).length > 0) {
       [row] = await tx.update(adAccounts).set(changes).where(eq(adAccounts.id, accountId)).returning();
@@ -384,6 +409,10 @@ export async function updateAdAccount(id: unknown, input: unknown): Promise<AdAc
     const current = currentMonthKey();
     assertBudgetMonthIsCurrent(fields, current);
     if (!row) throw new DataError("not_found", "Conta de anúncio não encontrada.");
+    if (previousSource !== undefined && previousSource !== row.nektSourceSlug) {
+      const dataAsOf = previousDayKey(toAgentDayKey(new Date()));
+      await forgetCollectedDays(tx, accountId, collectionWindowStart(dataAsOf));
+    }
     if (fields.monthlyBudgetCents !== undefined) await syncBudget(tx, accountId, current, fields.monthlyBudgetCents);
     if (fields.nextMonthBudgetCents !== undefined) {
       await syncBudget(tx, accountId, nextMonthKey(current), fields.nextMonthBudgetCents);

@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { AdsApiError, NektAdsClient } from "@/ads";
 import { runMetaAdsRound, SOURCE_RETRY_DELAY_MS } from "@/agent";
@@ -718,6 +718,87 @@ describe("a result the client cannot trust, with spend already stored", () => {
     expect((await dailyOf(account.id)).map((day) => day.spendCents)).toEqual([20000, 20000, 20000]);
     const byKind = Object.fromEntries((await alertsOf(account.id)).map((alert) => [alert.kind, alert.state]));
     expect(byKind).toEqual({ collection_failed: "resolved", overspend_month: "open" });
+  });
+});
+
+describe("changing the source of an account", () => {
+  // Two sources of the same account that disagree: the old one reports R$ 100 a day, the new one R$ 50 and
+  // nothing on the 3rd. Only the new one is right after the switch.
+  const fromSource = (sql: string) => {
+    const days = Array.from({ length: 10 }, (_, index) => `2026-12-${String(index + 1).padStart(2, "0")}`);
+    if (sql.includes("facebook_ads_aaaa_")) return insightsCsv(...days.map((day) => `${ACCOUNT},${day},100.00,100,10,`));
+    return insightsCsv(...days.filter((day) => day !== "2026-12-03").map((day) => `${ACCOUNT},${day},50.00,100,10,`));
+  };
+  const prefixOf = (slug: string) => (slug === "fonte-a" ? "facebook_ads_aaaa_" : "facebook_ads_bbbb_");
+  const LATER = new Date("2026-12-11T10:00:00-03:00");
+
+  function twoSources() {
+    return fakeNekt({
+      source: (slug) => json(sourceBody({ table_prefix: prefixOf(slug) })),
+      currencyFor: () => `account_id,currency\n${ACCOUNT},BRL\n`,
+      insightsFor: (_accountId, sql) => fromSource(sql),
+    });
+  }
+  const nektOf = (fake: ReturnType<typeof fakeNekt>) => new NektAdsClient({ apiKey: KEY, fetchImpl: fake.fetchImpl, log: () => undefined });
+
+  async function monthDays(accountId: string) {
+    const rows = await getDb().db.select().from(adAccountDaily).where(eq(adAccountDaily.adAccountId, accountId));
+    return rows.map((day) => [day.day, day.spendCents] as const).sort((a, b) => a[0].localeCompare(b[0]));
+  }
+
+  it("rereads the whole month from the new source, so the total is the new source's alone", async () => {
+    const { account } = await newAccount(ACCOUNT, { nektSourceSlug: "fonte-a", monthlyBudgetCents: 20000 });
+    const fake = twoSources();
+    const first = await runMetaAdsRound(nektOf(fake), NOW, { sleep: instantSleep() });
+    if (first.status !== "ran") throw new Error("round did not run");
+    expect((await monthDays(account.id)).reduce((sum, [, cents]) => sum + cents, 0)).toBe(100000);
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(NOW);
+      await updateAdAccount(account.id, { nektSourceSlug: "fonte-b" });
+    } finally {
+      vi.useRealTimers();
+    }
+    const second = await runMetaAdsRound(nektOf(fake), LATER, { trigger: "manual", sleep: instantSleep() });
+    if (second.status !== "ran") throw new Error("round did not run");
+    expect(second.run.status).toBe("ok");
+
+    // Nine days of R$ 50 from the new source: not seven days of R$ 100 left from the old one plus three of the new.
+    const days = await monthDays(account.id);
+    expect(days.reduce((sum, [, cents]) => sum + cents, 0)).toBe(45000);
+    expect(days.every(([, cents]) => cents === 5000)).toBe(true);
+    // The 3rd, which the new source does not report, left with the old source's number.
+    expect(days.map(([day]) => day)).not.toContain("2026-12-03");
+    expect(days).toHaveLength(9);
+    // The second round asked the new source for the first of the month on, not just the last three days.
+    const secondRoundSql = fake.sqls.filter((sql) => sql.includes("facebook_ads_bbbb_adsinsights"));
+    expect(secondRoundSql).toHaveLength(1);
+    expect(secondRoundSql[0]).toContain("a.date_start BETWEEN '2026-12-01' AND '2026-12-10'");
+  });
+
+  it("leaves the month as it was when the new source cannot be read, instead of judging it half old and half new", async () => {
+    const { account } = await newAccount(ACCOUNT, { nektSourceSlug: "fonte-a", monthlyBudgetCents: 20000 });
+    const fake = twoSources();
+    await runMetaAdsRound(nektOf(fake), NOW, { sleep: instantSleep() });
+    const overspend = (await alertsOf(account.id)).find((alert) => alert.kind === "overspend_month")!;
+    expect(overspend.metrics.monthTotalCents).toBe(100000);
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(NOW);
+      await updateAdAccount(account.id, { nektSourceSlug: "fonte-b" });
+    } finally {
+      vi.useRealTimers();
+    }
+    const broken = fakeNekt({ source: () => json({ detail: "indisponível" }, { status: 503 }) });
+    const result = await runMetaAdsRound(nektOf(broken), LATER, { trigger: "manual", sleep: instantSleep() });
+    if (result.status !== "ran") throw new Error("round did not run");
+    expect(result.run.status).toBe("failed");
+    // Nothing was evaluated or erased: the old rows and the month alert stay, and the failure is open.
+    expect((await monthDays(account.id)).reduce((sum, [, cents]) => sum + cents, 0)).toBe(100000);
+    const byKind = Object.fromEntries((await alertsOf(account.id)).map((alert) => [alert.kind, alert.state]));
+    expect(byKind).toEqual({ overspend_month: "open", collection_failed: "open" });
   });
 });
 

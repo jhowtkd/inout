@@ -1,23 +1,14 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { Pool } from "pg";
+import type { Pool } from "pg";
 import { afterAll, describe, expect, it } from "vitest";
+import { createScratchDatabase, type ScratchDatabase } from "./agent-test-db";
 
 /**
  * The leitor_nekt migration against a scratch database: applies every earlier migration, inserts data the
  * version in production could have written, applies the migration under test and checks it is additive — the
  * data stays, the version in production keeps working against the new schema, and the new values exist.
  */
-function adminPool(database: string): Pool {
-  return new Pool({
-    host: process.env.PGHOST,
-    port: process.env.PGPORT ? Number(process.env.PGPORT) : undefined,
-    user: process.env.PGUSER,
-    password: process.env.PGPASSWORD,
-    database,
-  });
-}
-
 async function migrationFiles(): Promise<string[]> {
   const journal = JSON.parse(await readFile(join(process.cwd(), "drizzle", "meta", "_journal.json"), "utf8")) as {
     entries: { tag: string }[];
@@ -44,32 +35,18 @@ async function applyMigration(pool: Pool, file: string): Promise<void> {
   }
 }
 
-const SCRATCH_DB = `inout_migration_nekt_${process.pid}`;
-let scratch: Pool | null = null;
+// A database of its own with a random name, created by this file and dropped by it at the end — never a database
+// that was already there: nothing is dropped before the create, and the name is not derived from the process id.
+let scratch: ScratchDatabase | null = null;
 
 async function scratchPool(): Promise<Pool> {
-  if (!scratch) {
-    const admin = adminPool("postgres");
-    try {
-      await admin.query(`DROP DATABASE IF EXISTS "${SCRATCH_DB}"`);
-      await admin.query(`CREATE DATABASE "${SCRATCH_DB}"`);
-    } finally {
-      await admin.end();
-    }
-    scratch = adminPool(SCRATCH_DB);
-  }
-  return scratch;
+  scratch ??= await createScratchDatabase("migration_nekt");
+  return scratch.pool;
 }
 
 afterAll(async () => {
-  await scratch?.end();
+  await scratch?.drop();
   scratch = null;
-  const admin = adminPool("postgres");
-  try {
-    await admin.query(`DROP DATABASE IF EXISTS "${SCRATCH_DB}"`);
-  } finally {
-    await admin.end();
-  }
 });
 
 describe("leitor_nekt migration", () => {

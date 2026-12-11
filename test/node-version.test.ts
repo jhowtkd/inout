@@ -45,24 +45,14 @@ function instructions(dockerfile: string): Instruction[] {
   return found;
 }
 
-/** The image with its $VAR and ${VAR} filled in; null when one has no value or the form is not read (${VAR:-fallback}). */
+/** The image with its $VAR and ${VAR} filled in; null when a `$` is left: a variable with no value, or a form not read (${VAR:-fallback}). */
 function expand(image: string, args: Map<string, string | null>): string | null {
-  let missing = false;
-  const text = image.replace(/\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)/g, (_match, braced?: string, bare?: string) => {
-    const value = args.get(braced ?? bare ?? "") ?? null;
-    if (value === null) missing = true;
-    return value ?? "";
-  });
-  return missing || text.includes("$") ? null : text;
+  const text = image.replace(/\$\{(\w+)\}|\$(\w+)/g, (match, braced?: string, bare?: string) => args.get(braced ?? bare ?? "") ?? match);
+  return text.includes("$") ? null : text;
 }
 
-/** Whether the repository of an image reference is `node`, on any registry and however it is spelled. */
-function isNodeImage(image: string): boolean {
-  const named = image.split("@")[0] ?? "";
-  const colon = named.lastIndexOf(":");
-  const repository = colon > named.lastIndexOf("/") ? named.slice(0, colon) : named;
-  return repository.split("/").at(-1) === "node";
-}
+/** Whether the repository of an image reference is `node`, on any registry and however it is spelled (the digest and the tag do not count). */
+const isNodeImage = (image: string) => image.replace(/@.*$/, "").replace(/:[^/:]*$/, "").split("/").at(-1) === "node";
 
 interface NodeStage {
   line: number;

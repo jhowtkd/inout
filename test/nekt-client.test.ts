@@ -1070,6 +1070,50 @@ describe("the scan ceiling", () => {
     expect(await fresh.fetchDailyInsights(ACCOUNT, "2026-12-08", "2026-12-08", SLUG)).toEqual([]);
   });
 
+  it("applies the ceiling as soon as the volume is read, whatever state the query ended in", async () => {
+    // A query that FAILED (or was cancelled, or was still running) after reading past the ceiling cost what it cost:
+    // the next queries of the round must not run, exactly as if it had succeeded.
+    for (const state of ["FAILED", "CANCELLED", "RUNNING", "SUCCEEDED"]) {
+      const fake = fakeNekt({ state, scanned: 60 * 1024 * 1024, queryExtra: state === "SUCCEEDED" ? {} : { presigned_urls: [] } });
+      const nekt = client(fake);
+      const first = await failureOf(nekt.fetchDailyInsights(ACCOUNT, "2026-12-08", "2026-12-08", SLUG));
+      expect(first.message, state).toBe(
+        "A consulta à Nekt leu mais dados que o limite de 50 MB; as consultas seguintes desta rodada foram suspensas.",
+      );
+      expect(first.retryable, state).toBe(false);
+      // Another account, another kind of query: none is made.
+      const second = await failureOf(nekt.fetchDailyInsights(OTHER_ACCOUNT, "2026-12-08", "2026-12-08", SLUG));
+      const third = await failureOf(nekt.fetchCurrency(ACCOUNT, SLUG));
+      expect(second.message, state).toBe(first.message);
+      expect(third.message, state).toBe(first.message);
+      expect(fake.sqls, state).toHaveLength(1);
+      expect(fake.calls.filter((call) => call.method === "POST"), state).toHaveLength(1);
+    }
+  });
+
+  it("still tells a query that failed under the ceiling from one that went over, and does not suspend the round for it", async () => {
+    const reason = `Not found: Table ${DATASET}.facebook_ads_abc1_adsinsights`;
+    for (const scanned of [1000, 0, undefined, "abc"]) {
+      const fake = fakeNekt({ state: "FAILED", scanned, queryExtra: { presigned_urls: [], state_change_reason: reason }, currency: `account_id,currency\n${ACCOUNT},BRL\n` });
+      const nekt = client(fake, { maxScanBytes: 1000 });
+      const failure = await failureOf(nekt.fetchDailyInsights(ACCOUNT, "2026-12-08", "2026-12-08", SLUG));
+      expect(failure.message, String(scanned)).toBe("A consulta à Nekt falhou.");
+      expect(failure.message).not.toContain(DATASET);
+      // The next query goes out (and fails the same way here, as the fake fails every query): one failed query
+      // under the ceiling suspends nothing.
+      const next = await failureOf(nekt.fetchCurrency(ACCOUNT, SLUG));
+      expect(next.message, String(scanned)).toBe("A consulta à Nekt falhou.");
+      expect(fake.sqls, String(scanned)).toHaveLength(2);
+    }
+  });
+
+  it("logs the volume of a query that failed, before saying it failed", async () => {
+    const lines: string[] = [];
+    const fake = fakeNekt({ state: "FAILED", scanned: 7777, queryExtra: { presigned_urls: [] } });
+    await failureOf(client(fake, { log: lines }).fetchDailyInsights(ACCOUNT, "2026-12-08", "2026-12-08", SLUG));
+    expect(lines).toEqual(["nekt sql-query data_scanned_in_bytes=7777"]);
+  });
+
   it("uses 50 MB when no ceiling is set", async () => {
     const under = fakeNekt({ scanned: 50 * 1024 * 1024, insights: insightsCsv() });
     expect(await client(under).fetchDailyInsights(ACCOUNT, "2026-12-08", "2026-12-08", SLUG)).toEqual([]);

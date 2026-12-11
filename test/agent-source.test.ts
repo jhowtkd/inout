@@ -802,6 +802,31 @@ describe("changing the source of an account", () => {
   });
 });
 
+describe("the scan ceiling in a round", () => {
+  it("stops the later accounts when the query that read past it was one that FAILED", async () => {
+    const first = await newAccount(ACCOUNT);
+    const second = await newAccount(OTHER_ACCOUNT);
+    const fake = fakeNekt({
+      source: sourceBody(),
+      state: "FAILED",
+      scanned: 60 * 1024 * 1024,
+      queryExtra: { presigned_urls: [], state_change_reason: "Resources exceeded during query execution" },
+    });
+    const nekt = new NektAdsClient({ apiKey: KEY, fetchImpl: fake.fetchImpl, log: () => undefined });
+    const result = await runMetaAdsRound(nekt, NOW, { sleep: instantSleep() });
+    if (result.status !== "ran") throw new Error("round did not run");
+    // One query ran and failed past the ceiling; the second account never got to ask.
+    expect(fake.sqls).toHaveLength(1);
+    for (const { account } of [first, second]) {
+      const [alert] = await alertsOf(account.id);
+      expect(alert).toMatchObject({ kind: "collection_failed" });
+      expect(alert!.detail).toContain("limite de 50 MB");
+      expect(alert!.detail).not.toContain("Resources exceeded");
+    }
+    expect(result.run).toMatchObject({ status: "failed", error: "Nenhuma conta pôde ser lida." });
+  });
+});
+
 describe("a source that fails, shared by several accounts", () => {
   const nektOf = (fake: ReturnType<typeof fakeNekt>) => new NektAdsClient({ apiKey: KEY, fetchImpl: fake.fetchImpl, log: () => undefined });
 

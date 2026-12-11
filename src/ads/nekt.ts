@@ -455,6 +455,13 @@ export class NektAdsClient implements AdsPlatformClient {
     // Only a number is ever logged: the query text carries the account id and the dataset.
     this.#log(`nekt sql-query data_scanned_in_bytes=${scanned ?? "n/d"}`);
 
+    // The ceiling counts as soon as the volume is known, before the state is looked at: a query that FAILED,
+    // was cancelled or was still running after reading past it cost what it cost, and the next ones must not run.
+    if (scanned !== null && scanned > this.#maxScanBytes) {
+      this.#scanLimitHit = true;
+      throw scanLimitError(this.#maxScanBytes);
+    }
+
     const state = typeof body.state === "string" ? body.state.toUpperCase() : "";
     // The platform has no endpoint to follow a query that is still running, so it counts as a failure of
     // this round that the next one may not have. `state_change_reason` can quote the query: never passed on.
@@ -462,11 +469,6 @@ export class NektAdsClient implements AdsPlatformClient {
     if (state === "FAILED") throw new AdsApiError("A consulta à Nekt falhou.");
     if (state === "CANCELLED") throw new AdsApiError("A consulta à Nekt foi cancelada.");
     if (state !== "SUCCEEDED") throw invalid("state");
-
-    if (scanned !== null && scanned > this.#maxScanBytes) {
-      this.#scanLimitHit = true;
-      throw scanLimitError(this.#maxScanBytes);
-    }
 
     const links = body.presigned_urls;
     if (!Array.isArray(links) || links.length > MAX_RESULT_PARTS || !links.every((link) => typeof link === "string")) {

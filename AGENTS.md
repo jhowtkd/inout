@@ -81,7 +81,7 @@ O agente roda no worker em dias úteis às 8h30 (São Paulo), confere as contas 
 Preencha no `.env` (o Compose entrega só ao serviço `worker`; a web nunca lê):
 
 - `NEKT_API_KEY`: a chave de API da Nekt. **Use a chave de uma conta de serviço só com leitura**, nunca a de uma pessoa, para o pior caso de um vazamento ser só leitura. Sem ela, a rodada não chama a API, registra a falha de configuração e abre **um** aviso `collection_failed` global ("Coleta do Meta Ads sem chave da Nekt"). A chave vai só no cabeçalho `x-api-key` das chamadas à Nekt; nunca aparece em log, erro, banco nem resposta.
-- `NEKT_MAX_SCAN_BYTES` (opcional): teto de leitura de uma consulta, em bytes; vazio vale 50 MB. A Nekt só informa o volume depois de rodar a consulta, então o teto serve para falhar a conta da rodada com uma mensagem clara e suspender as consultas seguintes daquela rodada. Cada consulta registra no log `data_scanned_in_bytes`, só como número.
+- `NEKT_MAX_SCAN_BYTES` (opcional): teto de leitura de uma consulta, em bytes; vazio vale 50 MB. A Nekt só informa o volume depois de rodar a consulta, então o teto serve para falhar a conta da rodada com uma mensagem clara e suspender as consultas seguintes daquela rodada. O teto vale assim que o volume é lido, antes de olhar o estado: uma consulta que terminou `FAILED` (ou cancelada) depois de ler acima dele também suspende as seguintes. Cada consulta registra no log `data_scanned_in_bytes`, só como número.
 
 `pnpm agent:run meta_ads` roda uma rodada manual pelo mesmo caminho (mesma configuração, mesma regra sem a chave). Rodada manual não segura o horário agendado nem resolve os avisos dele.
 

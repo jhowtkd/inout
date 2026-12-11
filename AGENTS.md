@@ -34,7 +34,7 @@ pnpm worker:dev   # worker
 pnpm verify
 ```
 
-Roda tipos, lint, testes e build, exatamente o que o CI roda em pull request e em push na `main`. O teste `test/prod-compose.test.ts` confere o Compose de produção (portas, redes, variáveis obrigatórias, versões) e precisa do Docker Compose 2.24 ou mais novo: sem ele, é pulado fora do CI e falha no CI. Os testes precisam de um Postgres acessível pelas variáveis `PGHOST`, `PGUSER`, `PGPASSWORD` e `PGDATABASE` (o do Compose serve) e de um usuário que possa criar papéis; nunca aponte essas variáveis para produção.
+Roda tipos, lint, testes e build, exatamente o que o CI roda em pull request e em push na `main`. O teste `test/prod-compose.test.ts` confere o Compose de produção (portas, redes, variáveis obrigatórias, versões) e precisa do Docker Compose 2.24.4 ou mais novo (a 2.24.0 repete a porta da web): sem ele, é pulado fora do CI e falha no CI. Os testes precisam de um Postgres acessível pelas variáveis `PGHOST`, `PGUSER`, `PGPASSWORD` e `PGDATABASE` (o do Compose serve) e de um usuário que possa criar papéis; nunca aponte essas variáveis para produção.
 
 ## Login com Google
 

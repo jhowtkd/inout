@@ -6,7 +6,7 @@ pelos seus no `.env` do servidor, que nunca é commitado.
 
 Tudo o que aparece aqui como "conferido" foi rodado numa pilha de teste (Docker Compose 5.3.1, certificado interno do
 Caddy, Google e Nekt nunca chamados). Os comandos de preparo da VPS (seção 2) são **exemplos para Ubuntu LTS**:
-ajuste ao seu provedor. O `pnpm verify` também foi conferido com o Compose 2.40.3.
+ajuste ao seu provedor. O `pnpm verify` também foi conferido com o Compose 2.40.3 e com o 2.24.4, o mínimo.
 
 - [1. Escolha o modo de publicar](#1-escolha-o-modo-de-publicar)
 - [2. Preparar a VPS](#2-preparar-a-vps-exemplo-ubuntu-lts)
@@ -108,8 +108,10 @@ subir no boot: `sudo systemctl enable docker`.
 
 ### 2.5 Docker e o plugin Compose
 
-O Compose precisa ser **2.24 ou mais novo** (as tags `!reset` e `!override` do `docker-compose.prod.yml`).
-**Versões testadas: 2.40.3 e 5.3.1**, ambas com `pnpm verify`; versões anteriores não foram validadas aqui.
+O Compose precisa ser **2.24.4 ou mais novo**. As tags `!reset` e `!override` do `docker-compose.prod.yml` existem
+desde a 2.24.0, mas a **2.24.0 repete a porta da web** (a mesma `127.0.0.1:WEB_PORT` sai duas vezes na configuração, e 3
+dos 34 testes do Compose de produção falham nela); a 2.24.4 é a mais antiga conferida e passa. **Versões testadas:
+2.24.4, 2.40.3 e 5.3.1**, todas com `pnpm verify`; as anteriores à 2.24.4 não são suportadas.
 
 ```bash
 # Instalação oficial para Ubuntu (docs.docker.com/engine/install/ubuntu); resumo:
@@ -120,7 +122,7 @@ sudo chmod a+r /etc/apt/keyrings/docker.asc
 echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}") stable" | sudo tee /etc/apt/sources.list.d/docker.list >/dev/null
 sudo apt update && sudo apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 sudo usermod -aG docker deploy        # vale no próximo login
-docker compose version                # confira: 2.24 ou mais novo
+docker compose version                # confira: 2.24.4 ou mais novo
 ```
 
 Quem está no grupo `docker` tem poder de root na máquina: só o usuário de deploy entra nele, e a chave SSH dele é

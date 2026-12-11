@@ -12,8 +12,9 @@
 # Nos dois modos o banco não publica porta nenhuma. Em (b) a web continua em 127.0.0.1:${WEB_PORT}
 # (só o próprio servidor alcança) para você conferir /api/health sem passar pelo proxy; o Caddy não usa essa porta.
 #
-# Exige Docker Compose >= 2.24: as tags !reset e !override abaixo são o que tira as portas de
-# desenvolvimento do arquivo base (sem elas, `ports` acumula com o que o base já publica).
+# Exige Docker Compose >= 2.24.4: as tags !reset e !override abaixo são o que tira as portas de
+# desenvolvimento do arquivo base (sem elas, `ports` acumula com o que o base já publica). A 2.24.0 tem as tags, mas
+# repete a porta da web na configuração; da 2.24.4 em diante sai uma só.
 #
 # As variáveis marcadas com :? falham cedo, com mensagem, quando faltam no .env.
 

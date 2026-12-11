@@ -7,9 +7,12 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 // The production Compose overlay is what keeps the database off the network and the web behind a proxy, so its
 // promises are checked on the rendered configuration (`docker compose config`, which needs no daemon). Skipped
-// when Compose is older than 2.24: without the !reset and !override tags the overlay cannot drop the dev ports.
+// when Compose is older than 2.24.4: without the !reset and !override tags (2.24.0) the overlay cannot drop the dev
+// ports, and 2.24.0 itself has the tags but lists the web port twice (3 of these tests fail on it; 2.24.4 passes).
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
+/** The oldest Docker Compose the production overlay is supported on. Also written in docs/deploy.md, docker-compose.prod.yml and AGENTS.md. */
+const MINIMUM_COMPOSE = [2, 24, 4] as const;
 const EXAMPLE_ENV = join(ROOT, ".env.production.example");
 const BASE_FILES = ["-f", "docker-compose.yml", "-f", "docker-compose.prod.yml"];
 const REQUIRED = [
@@ -60,23 +63,58 @@ function composeVersion(): string | null {
   }
 }
 
-function atLeast(version: string, minimum: [number, number]): boolean {
-  const [major = 0, minor = 0] = version.split(".").map(Number);
-  return major > minimum[0] || (major === minimum[0] && minor >= minimum[1]);
+/** major.minor.patch against the minimum; a suffix such as "-desktop.1" is ignored. An unreadable version is not supported. */
+function atLeast(version: string, minimum: readonly number[]): boolean {
+  const found = /^v?(\d+)\.(\d+)\.(\d+)/.exec(version);
+  if (!found) return false;
+  const parts = found.slice(1).map(Number);
+  for (const [index, wanted] of minimum.entries()) {
+    const have = parts[index] ?? 0;
+    if (have !== wanted) return have > wanted;
+  }
+  return true;
 }
 
 const version = composeVersion();
-const composeSupported = version !== null && atLeast(version, [2, 24]);
+const composeSupported = version !== null && atLeast(version, MINIMUM_COMPOSE);
 const describeIfCompose = composeSupported ? describe : describe.skip;
 
 // Vitest still runs the body of a skipped describe to collect its tests, so nothing below may call docker outside a
 // hook or a test: beforeAll does not run in a skipped suite. And a skipped suite must not pass for green where
 // Compose is part of the runner (GitHub Actions sets CI)
 if (!composeSupported && process.env.CI) {
-  it("finds Docker Compose 2.24 or newer", () => {
+  it(`finds Docker Compose ${MINIMUM_COMPOSE.join(".")} or newer`, () => {
     throw new Error(`docker compose ${version ?? "not found"}: the production overlay checks cannot run`);
   });
 }
+
+// The minimum is a promise made to whoever sets up the server, so it is the same in every place that states it. This
+// reads text only and runs with or without Compose
+describe("minimum Docker Compose version", () => {
+  it("is written the same in the guide, the overlay and AGENTS.md as in this test, with no older minimum left", () => {
+    const wanted = MINIMUM_COMPOSE.join(".");
+    for (const file of ["docs/deploy.md", "docker-compose.prod.yml", "AGENTS.md"]) {
+      const text = readFileSync(join(ROOT, file), "utf8");
+      expect(text, `${file} states ${wanted}`).toContain(wanted);
+      // "2.24" with no patch is the old minimum (2.24.0, the version with the duplicated web port, may still be named)
+      expect(text, `${file} still states the old minimum`).not.toMatch(/\b2\.24(?!\.\d)/);
+    }
+  });
+
+  it("reads versions the way Docker Desktop and the plugin print them", () => {
+    expect(atLeast("2.24.4", MINIMUM_COMPOSE)).toBe(true);
+    expect(atLeast("v2.24.4", MINIMUM_COMPOSE)).toBe(true);
+    expect(atLeast("2.24.3", MINIMUM_COMPOSE)).toBe(false);
+    expect(atLeast("2.24.0", MINIMUM_COMPOSE)).toBe(false);
+    expect(atLeast("2.9.9", MINIMUM_COMPOSE)).toBe(false);
+    expect(atLeast("2.25.0", MINIMUM_COMPOSE)).toBe(true);
+    expect(atLeast("2.40.3", MINIMUM_COMPOSE)).toBe(true);
+    expect(atLeast("2.29.7-desktop.1", MINIMUM_COMPOSE)).toBe(true);
+    expect(atLeast("5.3.1", MINIMUM_COMPOSE)).toBe(true);
+    expect(atLeast("1.29.2", MINIMUM_COMPOSE)).toBe(false);
+    expect(atLeast("", MINIMUM_COMPOSE)).toBe(false);
+  });
+});
 
 // Compose reads the shell before the env file, so the shell is cut down to what the docker CLI needs: a PGPASSWORD
 // exported for the database tests must not mask a missing variable here

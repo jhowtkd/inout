@@ -768,7 +768,10 @@ do passo 1 até o DNS propagar: marque uma janela e avise o time.
   consegue o certificado quando o DNS já aponta para o servidor (seção 3.4), e tentativas falhas repetidas acionam o limite
   do Let's Encrypt. **Modo (a):** só acrescente o bloco ao Caddy do host no passo 4, pelo mesmo motivo.
 - **Baixe o TTL do registro de DNS** com antecedência, e espere o TTL antigo passar, para a troca do passo 4 propagar rápido.
-- Se o domínio mudar, troque também o URI de redirecionamento no cliente do Google (seção 6).
+- **Se o domínio mudar na virada**, cadastre **agora** no cliente do Google (seção 6) o URI de redirecionamento do
+  domínio novo, `https://<domínio novo>/api/auth/google/callback`, **sem tirar o do antigo**: o servidor antigo segue com
+  o domínio antigo e é para ele que você volta se algo falhar (passo 5), então os dois URIs ficam cadastrados até o
+  antigo sair. O `APP_DOMAIN` do `.env` do novo é o domínio novo (veja o passo 3).
 
 **1. No servidor ANTIGO: pare as gravações e faça o backup final**
 
@@ -828,23 +831,35 @@ curl -fsS http://127.0.0.1:3100/api/health
 Dentro do contêiner, `/backups` é o `BACKUP_DIR` do novo: o mesmo lugar em que o passo 2 pôs o arquivo.
 
 O `--overwrite-live` está explicado na seção 9 (restaura num banco temporário e só então troca os nomes). O `.env` do
-novo precisa ter o mesmo `APP_DOMAIN`, o mesmo cliente do Google e a mesma chave da Nekt do antigo.
+novo leva o mesmo cliente do Google (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_ALLOWED_DOMAIN`) e a mesma
+chave da Nekt do antigo. **O `APP_DOMAIN` não se copia do antigo:** o `APP_DOMAIN` do novo é o domínio que o Hub vai
+atender depois da troca, e só repete o do antigo se o domínio não mudar. O login manda ao Google
+`https://<APP_DOMAIN>/api/auth/google/callback`, e o URI cadastrado no cliente do Google (seção 6) usa esse mesmo domínio:
+se o `.env` do novo mantivesse o `APP_DOMAIN` do antigo depois de uma mudança de domínio, o login devolveria o callback
+do domínio antigo. Dá para conferir antes do DNS, no próprio servidor novo, porque o `redirect_uri` sai do `APP_DOMAIN` e
+não do endereço pedido:
+
+```bash
+curl -sSI http://127.0.0.1:3100/api/auth/google/login | grep -i '^location' | tr '&' '\n' | grep redirect_uri
+# redirect_uri=https%3A%2F%2Fhub.example.com%2Fapi%2Fauth%2Fgoogle%2Fcallback   <- tem de ser o domínio de depois da troca
+```
 
 **4. Troque o DNS (só agora)**
 
-No painel do DNS, aponte o registro `A` (e o `AAAA`, se houver) do domínio para o IP do servidor novo e confira com
-`dig +short hub.example.com`. **Modo (b):** tire o `#` do `COMPOSE_PROFILES=proxy` no `.env` do novo e rode
-`docker compose up -d --wait`; **modo (a):** acrescente o bloco ao Caddy do host (seção 4). O certificado é emitido assim
-que o Let's Encrypt enxerga o DNS novo (alguns minutos, conforme o TTL). Depois confira o login em
+No painel do DNS, aponte o registro `A` (e o `AAAA`, se houver) do domínio do Hub (o `APP_DOMAIN` do novo) para o IP do
+servidor novo e confira com `dig +short hub.example.com`. **Modo (b):** tire o `#` do `COMPOSE_PROFILES=proxy` no `.env`
+do novo e rode `docker compose up -d --wait`; **modo (a):** acrescente o bloco ao Caddy do host (seção 4). O certificado
+é emitido assim que o Let's Encrypt enxerga o DNS novo (alguns minutos, conforme o TTL). Depois confira o login em
 `https://hub.example.com` e a seção 3.6.
 
 **5. Depois**
 
-Deixe o antigo parado por alguns dias, até ter certeza de que o novo está bem, e só então desligue-o. Se algo falhar
-**antes** do passo 4, volte: `docker compose up -d` no antigo e o site é o que era, sem perda (ninguém gravou nada no
-novo). Depois do passo 4, voltar ao antigo perderia o que foi gravado no novo. Se o antigo já morreu e não dá para
-parar nem fazer o backup final, restaure o backup mais recente que existir (o da pasta de backups, ou o da cópia
-externa, decifrado, seção 10.4) sabendo que o que foi gravado depois dele se perde.
+Deixe o antigo parado por alguns dias, até ter certeza de que o novo está bem, e só então desligue-o (se o domínio
+mudou, é só depois disso que o URI do domínio antigo sai do cliente do Google). Se algo falhar **antes** do passo 4,
+volte: `docker compose up -d` no antigo e o site é o que era, sem perda (ninguém gravou nada no novo). Depois do passo
+4, voltar ao antigo perderia o que foi gravado no novo. Se o antigo já morreu e não dá para parar nem fazer o backup
+final, restaure o backup mais recente que existir (o da pasta de backups, ou o da cópia externa, decifrado, seção 10.4)
+sabendo que o que foi gravado depois dele se perde.
 
 ### Parar e voltar
 

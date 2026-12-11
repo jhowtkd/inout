@@ -11,6 +11,11 @@
 #      --print-name), taken from the BACKUP_DIR configured on each server and never from a directory written in the guide or
 #      from "the newest file by date": the three blocks (old server, notebook, new server) are run one after the other, the
 #      way a person pastes them, with an older dump whose modification time is newer sitting in the old server's directory.
+#   4. what "Mudar de servidor" says about the domain: the APP_DOMAIN of the new server is the domain the Hub serves AFTER the
+#      switch (the old one only when the domain does not change), the login sends Google https://<APP_DOMAIN>/api/auth/google/callback
+#      and that is the URI to register, and during a period with both domains both URIs stay registered until the old server
+#      is gone. (The code side is proved elsewhere: APP_URL is built from APP_DOMAIN in test/prod-compose.test.ts and the
+#      redirect_uri comes from APP_URL in test/auth.test.ts.)
 # A shell keeps going after a failed command unless the commands are chained (&&), and so does a person pasting a block.
 set -euo pipefail
 
@@ -173,6 +178,27 @@ section11_commands=$(awk '/^```(bash|sh)[[:space:]]*$/ { inside = 1; next } /^``
 ! grep -Eq '(^|[^a-z])ls +(-[a-zA-Z]*t|--sort)|head -n 1 *$|find .*-newer' <<<"$section11_commands" \
   || fail "\"Mudar de servidor\": um comando escolhe o arquivo pela data de modificação (ls -t, head -n 1, find -newer), e o mais novo por data pode ser um dump mais velho"
 echo "ok: \"Mudar de servidor\": nenhum comando escreve a pasta de backups nem procura o arquivo pela data"
+
+# The domain: the new .env must not copy the old APP_DOMAIN by reflex. With a new domain, an APP_DOMAIN kept from the old server
+# makes the login send Google the callback of the OLD domain (APP_URL is https://APP_DOMAIN), so the guide has to say what the
+# APP_DOMAIN of the new server is, which URI is registered at Google, and that during a period with both domains both stay
+# registered (the old server is the way back until it leaves, and it keeps its own domain)
+section11_flat=$(tr -s '[:space:]' ' ' <<<"$section11") # one line: a phrase of the guide may be wrapped at any word
+# shellcheck disable=SC2016  # the backticks are the Markdown of the guide, not a command substitution
+[[ $section11_flat != *'precisa ter o mesmo `APP_DOMAIN`'* ]] \
+  || fail "\"Mudar de servidor\": o roteiro manda o .env do novo ter o mesmo APP_DOMAIN do antigo; se o domínio mudar na virada, o login devolve o callback do domínio antigo"
+[[ $section11_flat != *'troque também o URI de redirecionamento'* ]] \
+  || fail "\"Mudar de servidor\": o roteiro manda TROCAR o URI de redirecionamento do Google; o do domínio antigo tem de continuar cadastrado enquanto o antigo puder voltar (acrescente o novo)"
+# shellcheck disable=SC2016  # the same: backticks of the Markdown of the guide
+for fact in \
+  '`APP_DOMAIN` do novo é o domínio que o Hub vai atender depois da troca|o APP_DOMAIN do novo ser o domínio que o Hub atende DEPOIS da troca' \
+  'só repete o do antigo se o domínio não mudar|o APP_DOMAIN repetir o do antigo só se o domínio não mudar' \
+  '/api/auth/google/callback|o URI de redirecionamento do Google (…/api/auth/google/callback)' \
+  'usa esse mesmo domínio|o URI do Google usar o mesmo domínio do APP_DOMAIN' \
+  'os dois URIs ficam cadastrados até o antigo sair|os dois URIs continuarem cadastrados até o servidor antigo sair'; do
+  [[ $section11_flat == *"${fact%%|*}"* ]] || fail "\"Mudar de servidor\": o roteiro precisa dizer ${fact#*|} (esperava o trecho: ${fact%%|*})"
+done
+echo "ok: \"Mudar de servidor\": o APP_DOMAIN do novo é o domínio de depois da troca, o callback do Google usa esse domínio e os dois URIs ficam cadastrados até o antigo sair"
 
 # ---- "Mudar de servidor": the file that is carried and restored is the one the final backup reported ----------------------
 # The three blocks (step 1 on the old server, step 2 on the notebook, step 3 on the new server) run one after the other, the

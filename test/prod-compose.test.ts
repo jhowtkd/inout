@@ -40,6 +40,7 @@ interface RenderedService {
   networks?: Record<string, unknown>;
   volumes?: { type: string; source: string; target: string; read_only?: boolean; bind?: { create_host_path?: boolean } }[];
   healthcheck?: { test?: string[] };
+  depends_on?: Record<string, { condition: string; required: boolean }>;
   logging?: { driver?: string; options?: Record<string, string> };
 }
 interface RenderedConfig {
@@ -287,6 +288,13 @@ describeIfCompose("production Compose overlay", { timeout: 30_000 }, () => {
 
     it("never ships a private age key in the example env", () => {
       expect(readFileSync(EXAMPLE_ENV, "utf8")).not.toContain("AGE-SECRET-KEY");
+    });
+
+    it("starts after the migration, so the first backup already holds the schema", () => {
+      expect(backup?.depends_on).toEqual({
+        db: { condition: "service_healthy", required: true },
+        migrate: { condition: "service_completed_successfully", required: true },
+      });
     });
 
     it("works in São Paulo time and reports its health from the last good backup", () => {

@@ -104,9 +104,13 @@ services:
         read_only: true
         bind:
           create_host_path: false
+    # Depois do migrate: o primeiro backup (feito na partida) já leva o esquema, e não um banco vazio que ainda
+    # estava sendo migrado
     depends_on:
       db:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     # O estado vem do instante do último backup bem-sucedido (como o batimento do worker); falha ou atraso viram unhealthy
     healthcheck:
       test: ["CMD", "healthcheck.sh"]

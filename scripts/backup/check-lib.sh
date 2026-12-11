@@ -121,3 +121,10 @@ wait_for() { # <message> <seconds> <command...>
 
 # An mtime <days> in the past, for retention checks
 days_ago() { echo "@$(($(date +%s) - $1 * 86400))"; }
+
+# The hub-*.dump that a listing by modification time (ls -t) puts first: what "the latest backup" of a directory would be.
+# It is NOT how to pick the file of the final backup (a restored or copied older dump can have a newer mtime): the name
+# comes from `backup.sh once --print-name`. The checks use this only to arm that trap and to show what it would cost.
+newest_by_mtime() { # <backups dir> -> the file name
+  find "$1" -maxdepth 1 -type f -name 'hub-*.dump' -printf '%T@ %f\n' | sort -rn | head -n 1 | cut -d' ' -f2-
+}

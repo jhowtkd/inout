@@ -28,6 +28,12 @@ run_once() { # <backups dir> [docker flags...]
   shift
   in_image -e PGDATABASE=app -v "$dir:/backups" "$@" -- backup.sh once >"$WORK/last.log" 2>&1
 }
+# `backup.sh once --print-name`: the file name it prints (stdout) goes to $WORK/name.out and the log (stderr) to $WORK/last.log
+once_name() { # <backups dir> [docker flags...]
+  local dir=$1
+  shift
+  in_image -e PGDATABASE=app -v "$dir:/backups" "$@" -- backup.sh once --print-name >"$WORK/name.out" 2>"$WORK/last.log"
+}
 # The health check on a backups directory, log in $WORK/last.log
 health() { # <backups dir> [docker flags...]
   local dir=$1
@@ -59,6 +65,46 @@ in_image -v "$dir:/backups:ro" -- pg_restore --list "/backups/$name" | grep -q '
   || check_fail "pg_restore --list não enxerga a tabela notes no backup"
 check_ok "o arquivo é um dump legível (pg_restore --list vê a tabela e os dados)"
 expect_equal "$(partial_count "$dir")" 0 "não sobra arquivo parcial"
+
+check_section "once --print-name: o nome do arquivo que ESTA execução gravou (é o que se leva para outro servidor)"
+dir=$(new_dir print-name)
+# An older dump whose modification time is NEWER than the backup about to be written (a copy restored from elsewhere, say):
+# the newest file of the directory by date is the wrong one, and "the latest backup" of a listing would pick it
+decoy=hub-20200101-030000.dump
+printf 'um dump de outro dia\n' >"$dir/$decoy"
+touch -d '1 hour' "$dir/$decoy"
+status=0
+once_name "$dir" || status=$?
+expect_status 0 "$status" "backup.sh once --print-name termina com sucesso"
+printed=$(<"$WORK/name.out")
+[[ $printed =~ ^hub-[0-9]{8}-[0-9]{6}\.dump$ ]] || check_fail "o que once --print-name imprimiu não é um nome de backup: '$printed'"
+expect_equal "$(wc -l <"$WORK/name.out" | tr -d ' ')" 1 "a saída padrão é uma linha só: o nome do arquivo"
+[[ $printed != "$decoy" && -s $dir/$printed ]] || check_fail "o nome impresso ($printed) não é o do arquivo que esta execução gravou"
+in_image -v "$dir:/backups:ro" -- pg_restore --list "/backups/$printed" | grep -q 'TABLE DATA public notes' \
+  || check_fail "o arquivo $printed não é o dump que esta execução acabou de gravar"
+check_ok "o nome impresso ($printed) é o de um dump legível, gravado agora"
+expect_equal "$(newest_by_mtime "$dir")" "$decoy" "a armadilha está armada: o arquivo mais novo por data de modificação é o OUTRO"
+expect_log "backup: gravado $printed" "o log foi para a saída de erro e continua à vista (a saída padrão ficou só com o nome)"
+dir=$(new_dir print-name-plain)
+status=0
+in_image -e PGDATABASE=app -v "$dir:/backups" -- backup.sh once >"$WORK/plain.out" 2>"$WORK/plain.err" || status=$?
+[[ $status -eq 0 ]] || check_fail "backup.sh once (sem a opção) falhou: $(cat "$WORK/plain.err")"
+grep -q 'backup: gravado hub-' "$WORK/plain.out" || check_fail "sem --print-name o log deveria continuar na saída padrão"
+[[ ! -s $WORK/plain.err ]] || check_fail "sem --print-name a saída de erro deveria ficar vazia: $(cat "$WORK/plain.err")"
+check_ok "sem a opção nada muda: o log segue na saída padrão e a saída de erro fica vazia"
+status=0
+once_name "$(new_dir print-name-failure)" -e PGPASSWORD=senha-errada || status=$?
+expect_status 1 "$status" "com a senha errada, once --print-name falha (status 1)"
+[[ ! -s $WORK/name.out ]] || check_fail "um backup que falhou imprimiu um nome: $(<"$WORK/name.out")"
+check_ok "e não imprime nome algum: não há o que levar"
+dir=$(new_dir print-name-unknown)
+status=0
+in_image -e PGDATABASE=app -v "$dir:/backups" -- backup.sh once --nome >"$WORK/name.out" 2>"$WORK/last.log" || status=$?
+expect_status 1 "$status" "uma opção desconhecida é recusada (status 1: nenhum backup foi feito)"
+expect_log "opção desconhecida para once: '--nome'" "e o log diz qual"
+expect_equal "$(dump_count "$dir")" 0 "sem gravar backup algum"
+[[ ! -s $WORK/name.out ]] || check_fail "uma opção desconhecida imprimiu um nome: $(<"$WORK/name.out")"
+check_ok "e sem imprimir nome algum"
 
 check_section "agenda: o horário é de America/Sao_Paulo"
 slot_for() { # <BACKUP_TIME> <"now", São Paulo> -> the slot, São Paulo
@@ -180,6 +226,11 @@ run_once "$dir" || status=$?
 expect_status 3 "$status" "com a trava ocupada, o segundo backup desiste (status 3)"
 expect_log 'outro backup está em andamento' "e avisa no log"
 expect_equal "$(dump_count "$dir")" 0 "sem gravar nada"
+status=0
+once_name "$dir" || status=$?
+expect_status 3 "$status" "com a trava ocupada, once --print-name também desiste (status 3)"
+[[ ! -s $WORK/name.out ]] || check_fail "um backup que desistiu imprimiu um nome: $(<"$WORK/name.out")"
+check_ok "e não imprime nome algum (o arquivo de outro backup não é o desta execução)"
 docker rm -f "$holder" >/dev/null
 
 check_section "configuração inválida é recusada, sem apagar nada"
@@ -396,8 +447,11 @@ health "$dir" || status=$?
 expect_status 0 "$status" "sem a cópia externa ligada, o mesmo diretório está saudável (o backup local está em dia)"
 sleep 1 # the name of a dump has a one-second resolution, and the service refuses to overwrite a backup
 status=0
-run_once "$dir" -e BACKUP_OFFSITE_REMOTE=inexistente:/x -e BACKUP_AGE_RECIPIENT="$recipient" -v "$rclone_conf:/run/secrets/rclone.conf:ro" || status=$?
+once_name "$dir" -e BACKUP_OFFSITE_REMOTE=inexistente:/x -e BACKUP_AGE_RECIPIENT="$recipient" -v "$rclone_conf:/run/secrets/rclone.conf:ro" || status=$?
 expect_status 2 "$status" "um remote que não existe na configuração do rclone também é falha da cópia (status 2)"
+printed=$(<"$WORK/name.out")
+[[ $printed =~ ^hub-[0-9]{8}-[0-9]{6}\.dump$ && -s $dir/$printed ]] || check_fail "com a cópia falhando, o nome impresso ('$printed') deveria ser o do backup local que foi feito"
+check_ok "com a cópia externa falhando (status 2), once --print-name ainda imprime o nome do backup local que foi feito ($printed)"
 remote=$WORK/remote-recovered
 mkdir -m 700 "$remote"
 sleep 1

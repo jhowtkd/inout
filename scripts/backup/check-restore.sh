@@ -249,13 +249,14 @@ expect_equal "$(counts_of "$previous")" "$live_after_damage" "o banco antigo foi
 expect_equal "$(count_dbs "${source_db}_novo_%")" 0 "o banco temporário virou o banco em uso: nenhum sobra"
 expect_log "DROP DATABASE \"$previous\"" "e o log diz como apagá-lo"
 
-check_section "troca de servidor (seção 11 do roteiro): o antigo para de gravar antes do backup que se leva"
+check_section "troca de servidor (seção 11 do roteiro): o antigo para de gravar antes do backup que se leva, e o que se leva é o arquivo que o backup final informou"
 # The old server is $source_db, and its web and worker are a writer: a row every 0.1 s, each one acknowledged in a file
 # only after it was committed (that is what a person who saw "saved" can count on). The new server is another database
 # that a backup is restored into with --overwrite-live, as in the guide. "Switching the DNS" is the moment people start
 # reading the new one: every acknowledged row has to be there.
 sql_db "$source_db" "create table gravacoes (id serial primary key, quando timestamptz not null default now())" >/dev/null
 sql_db postgres "create database hub_check_nova_errada" >/dev/null
+sql_db postgres "create database hub_check_nova_data" >/dev/null
 sql_db postgres "create database hub_check_nova" >/dev/null
 mkdir -m 700 "$WORK/ack"
 writer="hubcheck-writer-$$"
@@ -271,7 +272,11 @@ stop_writer() { docker rm -f "$writer" >/dev/null; } # what `docker compose stop
 acked_count() { wc -l <"$WORK/ack/ack.txt" | tr -d ' '; }
 enough_writes() { [[ $(acked_count) -ge $1 ]]; }
 missing_in() { comm -23 <(sort "$WORK/ack/ack.txt") <(sql_db "$1" "select id from gravacoes" | sort); } # <database>: acknowledged rows it lacks
-latest_dump() { basename "$(find "$backups" -maxdepth 1 -name 'hub-*.dump' -printf '%T@ %p\n' | sort -n | tail -n 1 | cut -d' ' -f2-)"; }
+# What step 1 of the guide does: ARQUIVO=$(docker compose exec -T backup backup.sh once --print-name). The name of the file
+# THIS run wrote is on stdout and the log is on stderr; the exit status is the backup's
+final_backup() {
+  in_image -e PGDATABASE="$source_db" -v "$backups:/backups" -- backup.sh once --print-name 2>"$WORK/last.log"
+}
 restore_on_new() { # <new server's database> <dump>
   in_image -e PGDATABASE="$1" -v "$backups:/backups:ro" -i -- restore.sh --overwrite-live "/backups/$2" "$1" <<<"$1" >"$WORK/last.log" 2>&1
 }
@@ -281,9 +286,8 @@ start_writer
 wait_for "o servidor antigo gravar" 30 enough_writes 5
 sleep 1
 status=0
-in_image -e PGDATABASE="$source_db" -v "$backups:/backups" -- backup.sh once >"$WORK/last.log" 2>&1 || status=$?
+stale_dump=$(final_backup) || status=$?
 expect_status 0 "$status" "o backup de sempre (o 'mais recente'), com o servidor antigo no ar"
-stale_dump=$(latest_dump)
 written_at_backup=$(acked_count)
 wait_for "o antigo seguir gravando depois do backup" 30 enough_writes $((written_at_backup + 10))
 status=0
@@ -300,12 +304,26 @@ wait_for "o servidor antigo voltar a gravar" 30 enough_writes 10
 stop_writer
 sleep 1 # the name of a dump has a one-second resolution
 status=0
-in_image -e PGDATABASE="$source_db" -v "$backups:/backups" -- backup.sh once >"$WORK/last.log" 2>&1 || status=$?
+final_dump=$(final_backup) || status=$?
 expect_status 0 "$status" "passo 1: com web e worker parados, o backup final"
-final_dump=$(latest_dump)
+[[ $final_dump =~ ^hub-[0-9]{8}-[0-9]{6}\.dump$ && -s $backups/$final_dump ]] || check_fail "o nome que o backup final informou ('$final_dump') não é o de um arquivo gravado"
 [[ $final_dump != "$stale_dump" ]] || check_fail "o backup final não gerou um arquivo novo"
+check_ok "o backup final informou o nome do arquivo que gravou: $final_dump"
+
+# The trap of the old guide: it carried "the newest file by modification time". An older dump can have a newer mtime than the
+# final backup (a copy restored from elsewhere, a touch, a sync), and then that listing names the WRONG file. Here the dump
+# from before the old server stopped gets the newest mtime of the directory
+touch "$backups/$stale_dump"
+expect_equal "$(newest_by_mtime "$backups")" "$stale_dump" "a armadilha está armada: o arquivo mais novo por data de modificação é o dump de ANTES do backup final"
+status=0
+restore_on_new hub_check_nova_data "$(newest_by_mtime "$backups")" || status=$?
+expect_status 0 "$status" "o roteiro antigo (levar o mais novo por data) restaura sem erro algum"
+lost_by_date=$(missing_in hub_check_nova_data | wc -l | tr -d ' ')
+((lost_by_date > 0)) || check_fail "levar o mais novo por data deveria perder linhas e não perdeu: a prova não distingue o arquivo certo do errado"
+check_ok "controle negativo: o mais novo por data é o dump errado, e faltam $lost_by_date linhas já confirmadas ao usuário na nova"
+
 status=0
 restore_on_new hub_check_nova "$final_dump" || status=$?
-expect_status 0 "$status" "passos 2 e 3: o backup final é restaurado na nova"
-expect_equal "$(missing_in hub_check_nova | wc -l | tr -d ' ')" 0 "nenhuma linha confirmada ao usuário falta na nova ($(acked_count) confirmadas)"
+expect_status 0 "$status" "passos 2 e 3: o arquivo que o backup final informou é restaurado na nova"
+expect_equal "$(missing_in hub_check_nova | wc -l | tr -d ' ')" 0 "nenhuma linha confirmada ao usuário falta na nova ($(acked_count) confirmadas), mesmo com o dump errado mais novo por data"
 expect_equal "$(counts_of hub_check_nova)" "$(counts_of "$source_db")" "e a nova é idêntica à antiga: contagens e md5 de todas as tabelas"

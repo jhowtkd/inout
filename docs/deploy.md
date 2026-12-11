@@ -555,7 +555,12 @@ docker compose logs --tail 20 backup
 ls -l /srv/hub-backups
 ```
 
-Backup à mão (por exemplo, antes de uma atualização): `docker compose exec backup backup.sh once`.
+Backup à mão (por exemplo, antes de uma atualização): `docker compose exec backup backup.sh once`. Para guardar o nome do
+arquivo gravado (é o que a seção 11 faz), acrescente `--print-name` e use `-T`:
+
+```bash
+ARQUIVO=$(docker compose exec -T backup backup.sh once --print-name)    # a saída padrão traz só o nome; o log vai para a saída de erro
+```
 
 ### Restaurar (sempre num banco novo primeiro)
 
@@ -736,12 +741,16 @@ mesmas contagens e o mesmo `md5` que o banco em uso; com outra chave, não decif
 ### Mudar para a VPS definitiva (o primeiro deploy é provisório)
 
 **A regra: o servidor antigo para de aceitar gravações antes do backup que você leva, e o DNS é a última coisa a
-mudar.** O backup que se restaura no servidor novo é o **final**, feito com a web e o worker do antigo parados. Se você
+mudar.** O backup que se restaura no servidor novo é o **final**, feito com a web e o worker do antigo parados, e o
+arquivo que você leva é **o que esse próprio backup informa** (a opção `--print-name`), nunca "o mais recente" da
+pasta: pela data de modificação um dump mais velho (restaurado ou copiado de outro lugar) pode parecer o mais novo, e a
+pasta de backups de cada servidor é o `BACKUP_DIR` do `.env` dele, que não precisa ser `/srv/hub-backups`. Se você
 restaura "o último backup" com o site antigo ainda no ar, tudo o que for gravado nele depois do backup (e até o DNS
 apontar para o novo) some, e quem salvou algo viu "salvo". Conferido numa simulação com um escritor que só confirma uma
 linha depois do commit: com o antigo no ar, as linhas gravadas depois do backup não existiam no novo; parando o antigo
-antes do backup final, o novo ficou idêntico (contagens e `md5` de todas as tabelas). O site fica fora do ar do passo 1
-até o DNS propagar: marque uma janela e avise o time.
+antes do backup final, o novo ficou idêntico (contagens e `md5` de todas as tabelas), mesmo com um dump mais velho de
+data de modificação mais nova na pasta (o "mais recente" por data era justamente o dump errado). O site fica fora do ar
+do passo 1 até o DNS propagar: marque uma janela e avise o time.
 
 **Antes, sem tirar nada do ar:**
 
@@ -757,34 +766,58 @@ até o DNS propagar: marque uma janela e avise o time.
 
 ```bash
 cd ~/hub &&
-docker compose stop web worker &&              # daqui em diante o site está fora do ar e nada mais grava
-docker compose exec backup backup.sh once &&   # o backup FINAL, com tudo parado
-ls -t /srv/hub-backups/hub-*.dump | head -n 1  # o arquivo que você vai levar
+docker compose stop web worker &&                                        # daqui em diante o site está fora do ar e nada mais grava
+ARQUIVO=$(docker compose exec -T backup backup.sh once --print-name) &&  # o backup FINAL, com tudo parado; guarda o nome do arquivo que ESTA execução gravou
+: "${ARQUIVO:?o backup final não informou o arquivo que gravou: leia o log acima}" &&   # nome vazio: o bloco para aqui
+ls -l "$(sed -n 's/^BACKUP_DIR=//p' .env)/$ARQUIVO" &&                   # o arquivo que você vai levar, na pasta BACKUP_DIR configurada neste servidor
+echo "ARQUIVO=$ARQUIVO"                                                  # anote esta linha: os passos 2 e 3 usam o nome
 ```
+
+O `--print-name` faz o `backup.sh once` imprimir na saída padrão **só o nome do arquivo que aquela execução gravou**; o
+log vai para a saída de erro e continua na tela. Use o `-T` (sem pseudo-terminal), que é como se captura a saída de um
+`exec` num script: conferido com o Compose 5.3.1, o nome chega a `ARQUIVO` sozinho, sem `\r` nem log junto. É esse nome
+que os passos seguintes levam: não há busca por data nem uma pasta escrita no roteiro, e a pasta é a do `BACKUP_DIR` do
+`.env` deste servidor.
+
+Se o backup falhar (status `1`) ou outro estiver em andamento (status `3`), o comando falha e nenhum nome é impresso; se
+o nome vier vazio, o `:?` para o bloco antes de qualquer cópia. Com o status `2` (backup local feito, só a cópia externa
+falhou) o bloco também para, de propósito, mas o nome já está em `ARQUIVO`: leia o log e, estando o backup local bom,
+continue do `ls` em diante.
 
 O servidor antigo **fica com a web e o worker parados** até o fim: não os suba, porque o que gravassem lá seria perdido.
 Quem ainda usa o endereço antigo (cache de DNS) recebe um 502, e não consegue gravar nada.
 
 **2. No seu notebook: leve o arquivo para o servidor NOVO**
 
-O dump é o banco em claro: leve-o com modo `600` e apague a cópia do notebook.
+O dump é o banco em claro: leve-o com modo `600` e apague a cópia do notebook. Troque a primeira linha pelo nome que o
+passo 1 imprimiu; a pasta de cada servidor (o `BACKUP_DIR` do `.env` dele) o próprio bloco lê por SSH, e o arquivo sai da
+pasta do antigo e entra na do novo.
 
 ```bash
-scp deploy@servidor-antigo:/srv/hub-backups/hub-AAAAMMDD-HHMMSS.dump . &&
-scp hub-AAAAMMDD-HHMMSS.dump deploy@servidor-novo:/srv/hub-backups/ &&
-ssh deploy@servidor-novo 'chmod 600 /srv/hub-backups/hub-AAAAMMDD-HHMMSS.dump' &&
-shred -u hub-AAAAMMDD-HHMMSS.dump
+ARQUIVO=hub-AAAAMMDD-HHMMSS.dump        # o nome da linha ARQUIVO= do passo 1
+BACKUP_DIR_ANTIGO=$(ssh deploy@servidor-antigo "sed -n 's/^BACKUP_DIR=//p' ~/hub/.env") &&
+BACKUP_DIR_NOVO=$(ssh deploy@servidor-novo "sed -n 's/^BACKUP_DIR=//p' ~/hub/.env") &&
+scp "deploy@servidor-antigo:${BACKUP_DIR_ANTIGO:?}/${ARQUIVO:?}" . &&
+scp "$ARQUIVO" "deploy@servidor-novo:${BACKUP_DIR_NOVO:?}/" &&
+ssh deploy@servidor-novo "chmod 600 '$BACKUP_DIR_NOVO/$ARQUIVO'" &&
+shred -u "$ARQUIVO"
 ```
+
+Se uma pasta ou o nome vier vazio, o `:?` para o bloco antes de copiar qualquer coisa; um nome que não existe na pasta do
+antigo faz o primeiro `scp` falhar, e nada segue.
 
 **3. No servidor NOVO: restaure o arquivo e suba**
 
 ```bash
+ARQUIVO=hub-AAAAMMDD-HHMMSS.dump      # o mesmo nome do passo 1
 cd ~/hub &&
 docker compose stop web worker &&     # o novo ainda não atendeu ninguém: só garante que nada está conectado ao banco
-docker compose run --rm --no-deps backup restore.sh --overwrite-live /backups/hub-AAAAMMDD-HHMMSS.dump hub &&   # digite "hub" na confirmação
+docker compose run --rm --no-deps backup restore.sh --overwrite-live "/backups/${ARQUIVO:?}" hub &&   # digite "hub" na confirmação
 docker compose up -d --wait &&
 curl -fsS http://127.0.0.1:3100/api/health
 ```
+
+Dentro do contêiner, `/backups` é o `BACKUP_DIR` do novo: o mesmo lugar em que o passo 2 pôs o arquivo.
 
 O `--overwrite-live` está explicado na seção 9 (restaura num banco temporário e só então troca os nomes). O `.env` do
 novo precisa ter o mesmo `APP_DOMAIN`, o mesmo cliente do Google e a mesma chave da Nekt do antigo.

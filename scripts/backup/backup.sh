@@ -5,6 +5,11 @@
 #   backup.sh once     one backup now, then exits
 #                      0 = backed up, 1 = the backup failed, 2 = backed up but the off-site copy failed,
 #                      3 = another backup is running
+#   backup.sh once --print-name
+#                      the same, and stdout carries only the NAME of the file this very run wrote (hub-YYYYMMDD-HHMMSS.dump;
+#                      nothing when the run wrote none, i.e. with status 1 or 3), while the log goes to stderr. A script
+#                      captures it with ARQUIVO=$(backup.sh once --print-name) and keeps the exit status of the backup. It is
+#                      what to carry to another server: the newest file of the directory is not necessarily this one
 #
 # Each backup is `pg_dump --format=custom` of $PGDATABASE into $BACKUP_DIR/hub-YYYYMMDD-HHMMSS.dump (mode 600),
 # written under a hidden name and renamed only once pg_restore can read its table of contents, so a file with the
@@ -353,17 +358,28 @@ daemon() {
   done
 }
 
-once() {
+once() { # [--print-name]
+  local print_name=0 status=0
+  case "${1:-}" in
+    "") ;;
+    --print-name) print_name=1 ;;
+    *) die "opção desconhecida para once: '$1' (uso: backup.sh once [--print-name])" ;;
+  esac
   validate_config
   prepare_dirs
-  run_backup
+  # The name goes to the original stdout (fd 3) and nothing else does: from here on the log goes to stderr
+  if ((print_name)); then exec 3>&1 1>&2; fi
+  run_backup || status=$?
+  # LAST_DUMP is set only by a run that wrote a dump, so a failed or skipped run prints nothing
+  if ((print_name)) && [[ -n ${LAST_DUMP:-} ]]; then basename "$LAST_DUMP" >&3; fi
+  return "$status"
 }
 
 case "${1:-}" in
   daemon) daemon ;;
-  once) once ;;
+  once) once "${@:2}" ;;
   *)
-    echo "Uso: backup.sh daemon | once" >&2
+    echo "Uso: backup.sh daemon | once [--print-name]" >&2
     exit 2
     ;;
 esac

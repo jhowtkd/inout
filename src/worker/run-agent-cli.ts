@@ -1,10 +1,8 @@
-// Manual round: pnpm agent:run meta_ads. Uses the worker's Meta configuration; without a token it
-// records the misconfiguration round instead of calling the API. Manual rounds neither hold the
-// schedule off nor resolve its alerts — only the scheduled round of the slot does that.
-import { MetaAdsClient } from "@/ads";
-import { recordMisconfiguredRun, runMetaAdsRound } from "@/agent";
+// Manual round: pnpm agent:run meta_ads. Takes the same path as the schedule: the worker's Nekt
+// configuration; without a key it records the misconfiguration round instead of calling the API. Manual
+// rounds neither hold the schedule off nor resolve its alerts — only the scheduled round of the slot does that.
 import { closeSharedDb } from "@/db/client";
-import { readMetaConfig } from "./metaConfig";
+import { runConfiguredRound } from "./round";
 
 const agent = process.argv[2];
 if (agent !== "meta_ads") {
@@ -13,24 +11,16 @@ if (agent !== "meta_ads") {
 }
 
 try {
-  const config = readMetaConfig();
-  if (!config) {
-    const outcome = await recordMisconfiguredRun(new Date(), { trigger: "manual" });
-    if (outcome.status === "ran") {
-      console.log(`rodada ${outcome.run.id}: sem token, falha de configuração registrada`);
-    } else {
-      console.log("rodada em andamento, nada a fazer");
-    }
+  const { configured, result } = await runConfiguredRound({ trigger: "manual" });
+  if (result.status !== "ran") {
+    console.log("rodada em andamento, nada a fazer");
+  } else if (!configured) {
+    console.log(`rodada ${result.run.id}: sem chave da Nekt, falha de configuração registrada`);
   } else {
-    const result = await runMetaAdsRound(new MetaAdsClient(config), new Date(), { trigger: "manual" });
-    if (result.status !== "ran") {
-      console.log("rodada em andamento, nada a fazer");
-    } else {
-      console.log(
-        `rodada ${result.run.id}: ${result.run.status} ` +
-          `(${result.run.accountsRead} contas lidas, ${result.run.alertsOpened} avisos abertos)`,
-      );
-    }
+    console.log(
+      `rodada ${result.run.id}: ${result.run.status} ` +
+        `(${result.run.accountsRead} contas lidas, ${result.run.alertsOpened} avisos abertos)`,
+    );
   }
 } finally {
   await closeSharedDb();

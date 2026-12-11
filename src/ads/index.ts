@@ -9,5 +9,4 @@ export {
   type SourceSnapshot,
 } from "./client";
 export { FakeAdsClient } from "./fake";
-export { MetaAdsClient } from "./meta";
 export { NektAdsClient, type NektSource } from "./nekt";

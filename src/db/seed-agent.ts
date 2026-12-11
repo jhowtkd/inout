@@ -1,6 +1,6 @@
 // Development seed of the Meta Ads agent: fictitious accounts with FakeAdsClient days whose budgets
 // are derived to trigger every severity, evaluated once through the real rules so the interface has
-// alerts to show before the first round with a token. Idempotent per client: a demo client that
+// alerts to show before the first round with a Nekt key. Idempotent per client: a demo client that
 // already has accounts is left alone. On the first day of the month there is no data yet, so the
 // accounts are created with an undefined budget and no alerts.
 import { FakeAdsClient } from "@/ads";
@@ -94,6 +94,8 @@ export async function seedAgentData(now: Date = new Date()): Promise<{ accounts:
       platform: "meta",
       externalAccountId: demo.externalAccountId,
       name: demo.name,
+      // A made-up source: the demo accounts are not backed by any real one.
+      nektSourceSlug: "facebook-ads-demo",
       monthlyBudgetCents: numbers.monthlyBudgetCents,
       isPrepaid: demo.isPrepaid,
     });

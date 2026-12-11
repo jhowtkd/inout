@@ -249,7 +249,7 @@ describe("CompanionPanel", () => {
         createElement(CompanionPanel, {
           summary: SUMMARY,
           alerts: [alert({ kind: "collection_failed", severity: "warning", title: "Falha na coleta — Aurora" })],
-          lastRun: run({ status: "failed", error: "Token do Meta Ads não configurado." }),
+          lastRun: run({ status: "failed", error: "Chave da Nekt não configurada." }),
           today: "2026-12-10",
           onOpenClient: () => undefined,
         }),

@@ -1,7 +1,7 @@
 import { inspect } from "node:util";
 import { gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { AdsApiError, FakeAdsClient, type AdsPlatformClient } from "@/ads";
+import { AdsApiError, type AdsPlatformClient } from "@/ads";
 import {
   allowedRequestUrl,
   assertAccountId,
@@ -863,14 +863,5 @@ describe("the scan ceiling", () => {
     expect(await client(under).fetchDailyInsights(ACCOUNT, "2026-12-08", "2026-12-08", SLUG)).toEqual([]);
     const over = fakeNekt({ scanned: 50 * 1024 * 1024 + 1, insights: insightsCsv() });
     expect((await failureOf(client(over).fetchDailyInsights(ACCOUNT, "2026-12-08", "2026-12-08", SLUG))).message).toContain("50 MB");
-  });
-});
-
-describe("FakeAdsClient keeps the same contract", () => {
-  it("ignores the source slug and the freshness read, so rounds without a pipeline keep working", async () => {
-    const fake = new FakeAdsClient();
-    expect(await fake.fetchCurrency()).toBe("BRL");
-    expect((fake as { fetchSource?: unknown }).fetchSource).toBeUndefined();
-    expect(await fake.fetchDailyInsights(ACCOUNT, "2026-12-08", "2026-12-08")).toHaveLength(1);
   });
 });

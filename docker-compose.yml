@@ -71,9 +71,9 @@ services:
     restart: unless-stopped
     environment:
       <<: *database
-      # Meta Ads: só o worker lê; sem o token, a rodada registra falha de configuração
-      META_ACCESS_TOKEN: ${META_ACCESS_TOKEN}
-      META_API_VERSION: ${META_API_VERSION}
+      # Nekt (leitura do Meta Ads): só o worker lê; sem a chave, a rodada registra falha de configuração
+      NEKT_API_KEY: ${NEKT_API_KEY}
+      NEKT_MAX_SCAN_BYTES: ${NEKT_MAX_SCAN_BYTES}
     depends_on:
       migrate:
         condition: service_completed_successfully

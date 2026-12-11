@@ -54,7 +54,6 @@ describe("leitor_nekt migration", () => {
     const files = await migrationFiles();
     const target = files.indexOf("0005_leitor_nekt.sql");
     expect(target).toBeGreaterThanOrEqual(0);
-    expect(target).toBe(files.length - 1);
     const pool = await scratchPool();
     for (const file of files.slice(0, target)) await applyMigration(pool, file);
 
@@ -121,7 +120,7 @@ describe("leitor_nekt migration", () => {
   it("can be applied twice without failing (IF NOT EXISTS), for a database that got it by hand", async () => {
     const files = await migrationFiles();
     const pool = await scratchPool();
-    await expect(applyMigration(pool, files[files.length - 1]!)).resolves.toBeUndefined();
+    await expect(applyMigration(pool, files[files.indexOf("0005_leitor_nekt.sql")]!)).resolves.toBeUndefined();
     const kinds = (await pool.query(`SELECT unnest(enum_range(NULL::agent_alert_kind))::text AS kind`)).rows.map((row) => row.kind as string);
     expect(kinds.filter((kind) => kind === "source_stale")).toHaveLength(1);
   });

@@ -43,6 +43,13 @@
       "when": 1796993842342,
       "tag": "0005_leitor_nekt",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797032539051,
+      "tag": "0006_importacao_clickup",
+      "breakpoints": true
     }
   ]
 }

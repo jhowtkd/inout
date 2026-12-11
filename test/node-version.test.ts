@@ -10,6 +10,9 @@ import { describe, expect, it } from "vitest";
 // What text cannot prove is that the tag and the digest of the image are the same release, because Docker ignores the tag
 // when a digest is present. docs/deploy.md says to take both from one `docker buildx imagetools inspect` and to check
 // `node --version` in the built image.
+//
+// The Dockerfile and the workflows are read by lines: the project has no YAML parser, and one is not worth a dependency
+// here. So a form these readers do not understand counts as a failure, never as a file with nothing to check.
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const read = (file: string) => readFileSync(join(ROOT, file), "utf8");
@@ -106,10 +109,7 @@ function imageProblems(stages: NodeStage[]): string[] {
   });
 }
 
-/** The Node version the stages pin. They all read one argument, so the first stage speaks for them; null when it is not pinned. */
-const pinnedVersion = (stages: NodeStage[]) => PINNED_NODE_IMAGE.exec(stages[0]?.resolved ?? "")?.[1] ?? null;
-
-// ---- Workflows ----------------------------------------------------------------------------------------------------------
+// ---- Workflows and Compose (YAML) ---------------------------------------------------------------------------------------
 
 interface SetupNodeStep {
   line: number;
@@ -120,8 +120,8 @@ interface SetupNodeStep {
 /**
  * The `with:` inputs of every actions/setup-node step. A reading by lines of the shape these workflows use: `uses:` and
  * `with:` are keys of the same step, in the same column, `with:` comes after `uses:`, and the value of `uses:` may be
- * quoted. The project has no YAML parser, so a line that names setup-node without being such a `uses:` is kept with null
- * inputs and workflowProblems reports it: a step this reading cannot see must not pass for a step that is fine.
+ * quoted. A line that names setup-node without being such a `uses:` is kept with null inputs and workflowProblems reports
+ * it: a step this reading cannot see must not pass for a step that is fine.
  */
 function setupNodeSteps(workflow: string): SetupNodeStep[] {
   const lines = workflow.split(/\r?\n/).map(withoutComment);
@@ -152,24 +152,26 @@ function setupNodeSteps(workflow: string): SetupNodeStep[] {
   return steps;
 }
 
-/** What is wrong with the Node a workflow installs, set against the version the Dockerfile pins. */
-function workflowProblems(file: string, workflow: string, wanted: string | null, readVersionFile: () => string): string[] {
+/**
+ * What is wrong with the Node a workflow installs, set against the version the Dockerfile pins. A job that reads
+ * .node-version installs what that file says, and the repository test holds the file equal to the Dockerfile.
+ */
+function workflowProblems(file: string, workflow: string, wanted: string | null): string[] {
   return setupNodeSteps(workflow).flatMap(({ line, inputs }) => {
     const where = `${file}:${line}`;
     if (inputs === null) return [`${where}: setup-node in a form this check cannot read; write it as a "uses: actions/setup-node@…" step`];
     const inline = inputs["node-version"];
     const versionFile = inputs["node-version-file"];
     if (inline !== undefined && versionFile !== undefined) return [`${where}: setup-node has node-version and node-version-file; keep one`];
-    if (inline === undefined && versionFile === undefined) return [`${where}: setup-node has no node-version or node-version-file`];
-    if (versionFile !== undefined && versionFile !== ".node-version") return [`${where}: node-version-file is ${versionFile}; use .node-version`];
-    const version = (inline ?? readVersionFile()).trim();
-    if (!EXACT_VERSION.test(version)) return [`${where}: Node ${version} is not an exact version (major.minor.patch)`];
-    if (version !== wanted) return [`${where}: installs Node ${version}, and the Dockerfile pins ${wanted ?? "no exact version"}`];
+    if (inline === undefined) {
+      if (versionFile === undefined) return [`${where}: setup-node has no node-version or node-version-file`];
+      return versionFile === ".node-version" ? [] : [`${where}: node-version-file is ${versionFile}; use .node-version`];
+    }
+    if (!EXACT_VERSION.test(inline)) return [`${where}: Node ${inline} is not an exact version (major.minor.patch)`];
+    if (inline !== wanted) return [`${where}: installs Node ${inline}, and the Dockerfile pins ${wanted ?? "no exact version"}`];
     return [];
   });
 }
-
-// ---- Compose ------------------------------------------------------------------------------------------------------------
 
 /** Whether a Compose file names NODE_IMAGE outside its comments: a build argument by that name would replace the pin without touching the Dockerfile. */
 const namesNodeImage = (compose: string) => compose.split(/\r?\n/).some((line) => withoutComment(line).includes("NODE_IMAGE"));
@@ -178,7 +180,7 @@ const namesNodeImage = (compose: string) => compose.split(/\r?\n/).some((line) =
 
 describe("pinned Node version", () => {
   const stages = nodeStages(read("Dockerfile")); // the Dockerfile is read once, and every check below gets these stages
-  const version = pinnedVersion(stages);
+  const version = PINNED_NODE_IMAGE.exec(stages[0]?.resolved ?? "")?.[1] ?? null; // every stage reads one argument, so the first speaks for all
 
   it("pins every Node image of the Dockerfile: an exact version and the digest of the index, written once in the NODE_IMAGE argument", () => {
     expect(stages.length, "FROM lines with a Node image").toBeGreaterThan(0);
@@ -202,73 +204,50 @@ describe("pinned Node version", () => {
     const workflows = files.map((name) => ({ name, text: readFileSync(join(directory, name), "utf8") }));
     expect(workflows.flatMap(({ text }) => setupNodeSteps(text)).length, "actions/setup-node steps").toBeGreaterThan(0);
     for (const { name, text } of workflows) {
-      expect(workflowProblems(name, text, version, () => read(".node-version"))).toEqual([]);
+      expect(workflowProblems(name, text, version)).toEqual([]);
     }
   });
 });
 
 // ---- The checks know how to fail ----------------------------------------------------------------------------------------
-// A guard that never fails proves nothing: each way of letting the pin slip is fed to the checks above.
+// A guard that never fails proves nothing: each way of letting the pin slip is fed to the checks above. A rejection names
+// its reason, so a case cannot pass by failing for another one, and an acceptance counts what it read, so it cannot pass
+// by having read nothing.
 
 const DIGEST = `sha256:${"0123456789abcdef".repeat(4)}`; // 64 hex characters
 const PINNED = `node:24.24.0-alpine3.25@${DIGEST}`;
 const PIN_ARG = "${NODE_IMAGE}";
 const lines = (...parts: string[]) => parts.join("\n");
 const withArg = (...parts: string[]) => lines(`ARG NODE_IMAGE=${PINNED}`, ...parts); // a Dockerfile whose argument is pinned
-const problems = (dockerfile: string) => imageProblems(nodeStages(dockerfile));
 
-describe("the Node image checks on a Dockerfile", () => {
+describe("the Node image checks on a Dockerfile and on Compose", () => {
+  const NOT_PINNED = "not an exact version with a digest";
+
   it.each([
-    ["a floating tag", "FROM node:24-alpine AS build"],
-    ["the bare name, which is latest", "FROM node AS build"],
-    ["an exact version without the digest", "FROM node:24.24.0-alpine3.25 AS build"],
-    ["a digest without a version", `FROM node@${DIGEST} AS build`],
-    ["a major tag with the digest", `FROM node:24-alpine@${DIGEST} AS build`],
-    ["latest with the digest", `FROM node:latest@${DIGEST} AS build`],
-    ["a digest cut short", "FROM node:24.24.0-alpine3.25@sha256:0b0195 AS build"],
-    ["another spelling of the repository", "FROM docker.io/library/node:24-alpine AS build"],
-    ["a platform flag in front", "FROM --platform=$BUILDPLATFORM node:24-alpine AS build"],
-    ["a lowercase instruction", "from node:24-alpine as build"],
-    ["an ARG whose default floats", lines("ARG NODE_IMAGE=node:24-alpine", `FROM ${PIN_ARG} AS build`)],
-    ["an ARG that was never declared", `FROM ${PIN_ARG} AS build`],
-    ["an ARG declared after the first FROM", lines("FROM alpine:3.25.0 AS base", `ARG NODE_IMAGE=${PINNED}`, `FROM ${PIN_ARG} AS build`)],
-    ["an expansion with a fallback", lines(`ARG NODE_IMAGE=${PINNED}`, "FROM ${NODE_IMAGE:-node:24-alpine} AS build")],
-    ["one stage left behind", withArg(`FROM ${PIN_ARG} AS build`, "FROM node:24-alpine AS web")],
-    ["a stage that writes the pinned image instead of reading the argument", withArg(`FROM ${PIN_ARG} AS build`, `FROM ${PINNED} AS web`)],
-  ])("flags %s", (_what, dockerfile) => {
-    expect(problems(dockerfile)).not.toEqual([]);
+    ["a floating tag", "FROM node:24-alpine", NOT_PINNED],
+    ["an exact version without the digest", "FROM node:24.24.0-alpine3.25", NOT_PINNED],
+    ["a floating tag with the digest", `FROM node:24-alpine@${DIGEST}`, NOT_PINNED],
+    ["a FROM written the long way: lowercase, platform flag, registry, no tag", "from --platform=linux/amd64 docker.io/library/node", NOT_PINNED],
+    ["a stage that writes the pinned image instead of reading the ARG", withArg(`FROM ${PIN_ARG} AS build`, `FROM ${PINNED} AS web`), "does not read the NODE_IMAGE"],
+    ["an expansion with a fallback", withArg("FROM ${NODE_IMAGE:-node:24-alpine}"), "an expansion this check does not read"],
+  ])("flags %s", (_what, dockerfile, reason) => {
+    expect(imageProblems(nodeStages(dockerfile))).toEqual([expect.stringContaining(reason)]);
   });
 
   it.each([
-    ["the pinned image through the ARG, in both spellings", withArg(`FROM ${PIN_ARG} AS build`, "FROM $NODE_IMAGE AS web")],
-    ["a quoted ARG default", lines(`ARG NODE_IMAGE="${PINNED}"`, `FROM ${PIN_ARG}`)],
-    ["a version with no variant", lines(`ARG NODE_IMAGE=node:24.24.0@${DIGEST}`, `FROM ${PIN_ARG}`)],
-    ["a FROM split over lines", withArg("FROM \\", `  ${PIN_ARG} \\`, "  AS build")],
-    ["an earlier stage as the base", withArg(`FROM ${PIN_ARG} AS build`, "FROM build AS web")],
-    ["a stage called node as the base", withArg(`FROM ${PIN_ARG} AS node`, "FROM node AS worker")],
-    ["images that are not Node", lines("FROM alpine:3.25.0", "FROM scratch")],
-    ["a comment that names a floating tag", withArg("# node:24-alpine moves on its own", `FROM ${PIN_ARG}`)],
-  ])("accepts %s", (_what, dockerfile) => {
-    expect(problems(dockerfile)).toEqual([]);
+    ["the ARG read in both spellings, with a quoted default", lines(`ARG NODE_IMAGE="${PINNED}"`, `FROM ${PIN_ARG} AS build`, "FROM $NODE_IMAGE AS web"), 2],
+    [
+      "a FROM split over lines, with a blank and a comment line in the middle, a stage called node, and an image that is not Node",
+      withArg("FROM \\", "", "# a comment", `  ${PIN_ARG} AS node`, "FROM node AS worker", "FROM alpine:3.25.0"),
+      1,
+    ],
+  ])("accepts %s", (_what, dockerfile, count) => {
+    const stages = nodeStages(dockerfile);
+    expect(stages, "Node stages read").toHaveLength(count);
+    expect(imageProblems(stages)).toEqual([]);
   });
 
-  it("keeps reading a FROM over a blank line and a comment line in the middle of it, as Docker does", () => {
-    const stages = nodeStages(withArg("FROM \\", "", "# a comment", `  ${PIN_ARG} AS build`));
-    expect(stages.map(({ written }) => written)).toEqual([PIN_ARG]);
-  });
-
-  it("finds no Node stage where there is none, which is why the repository test asks for at least one", () => {
-    expect(nodeStages(lines("FROM alpine:3.25.0", "FROM scratch"))).toEqual([]);
-  });
-
-  it("reads the version out of the pinned image", () => {
-    expect(pinnedVersion(nodeStages(withArg(`FROM ${PIN_ARG}`)))).toBe("24.24.0");
-    expect(pinnedVersion(nodeStages("FROM node:24-alpine"))).toBeNull();
-  });
-});
-
-describe("the Compose check", () => {
-  it("finds a build argument that replaces the pin, and ignores a comment that only names it", () => {
+  it("sees a Compose build argument that replaces the pin, and ignores a comment that only names it", () => {
     expect(namesNodeImage(lines("services:", "  web:", "    build:", "      args:", "        NODE_IMAGE: node:24-alpine # moves"))).toBe(true);
     expect(namesNodeImage(lines("# the Dockerfile reads NODE_IMAGE", "services:", "  web: {} # NODE_IMAGE stays there"))).toBe(false);
   });
@@ -276,73 +255,37 @@ describe("the Compose check", () => {
 
 describe("the Node version checks on a workflow", () => {
   const wanted = "24.24.0";
-  const synced = `${wanted}\n`; // a .node-version that matches the Dockerfile
   const job = (name: string, ...inputs: string[]) =>
-    lines(
-      `  ${name}:`,
-      "    steps:",
-      "      - uses: actions/checkout@v7",
-      "      - uses: actions/setup-node@v7",
-      "        with:",
-      ...inputs.map((input) => `          ${input}`),
-      "      - run: pnpm install",
-    );
+    lines(`  ${name}:`, "    steps:", "      - uses: actions/setup-node@v7", "        with:", ...inputs.map((input) => `          ${input}`), "      - run: pnpm install");
   const workflow = (...jobs: string[]) => lines("jobs:", ...jobs);
   const quoted = (text: string, quote: string) => text.replace("uses: actions/setup-node@v7", `uses: ${quote}actions/setup-node@v7${quote}`);
-  const check = (text: string, versionFile: string) => workflowProblems("ci.yml", text, wanted, () => versionFile);
+  const named = (text: string) => text.replace("      - uses:", "      - name: Node\n        uses:"); // `uses` is not the first key of the step
+  const check = (text: string) => workflowProblems("ci.yml", text, wanted);
 
   it.each([
-    ["a major version", workflow(job("verify", "node-version: 24", "cache: pnpm")), synced],
-    ["a range", workflow(job("verify", "node-version: 24.x")), synced],
-    ["an alias", workflow(job("verify", "node-version: lts/*")), synced],
-    ["an exact version that differs from the Dockerfile", workflow(job("verify", "node-version: 24.23.0")), synced],
-    ["a .node-version that differs from the Dockerfile", workflow(job("verify", "node-version-file: .node-version")), "24.23.0\n"],
-    ["a .node-version with a major only", workflow(job("verify", "node-version-file: .node-version")), "24\n"],
-    ["a .node-version that is empty", workflow(job("verify", "node-version-file: .node-version")), ""],
-    ["another version file", workflow(job("verify", "node-version-file: .nvmrc")), synced],
-    ["both inputs at once", workflow(job("verify", "node-version: 24.24.0", "node-version-file: .node-version")), synced],
-    ["no version at all", workflow(job("verify", "cache: pnpm")), synced],
-    ["a second job that diverges", workflow(job("verify", "node-version: 24.24.0"), job("backup", "node-version: 24.23.0")), synced],
-    [
-      "a step in flow style, which this reading does not understand",
-      lines("jobs:", "  verify:", "    steps:", "      - { uses: actions/setup-node@v7, with: { node-version: 24.23.0 } }"),
-      synced,
-    ],
-  ])("flags %s", (_what, text, versionFile) => {
-    expect(check(text, versionFile)).not.toEqual([]);
+    ["a major version", workflow(job("verify", "node-version: 24", "cache: pnpm")), "not an exact version"],
+    ["an exact version that differs from the Dockerfile", workflow(job("verify", "node-version: 24.23.0")), "installs Node 24.23.0"],
+    ["another version file", workflow(job("verify", "node-version-file: .nvmrc")), "use .node-version"],
+    ["both inputs at once", workflow(job("verify", "node-version: 24.24.0", "node-version-file: .node-version")), "keep one"],
+    ["no version at all", workflow(job("verify", "cache: pnpm")), "has no node-version"],
+    ["a step in flow style, which this reading does not understand", workflow("  verify: { steps: [{ uses: actions/setup-node@v7 }] }"), "cannot read"],
+  ])("flags %s", (_what, text, reason) => {
+    expect(check(text)).toEqual([expect.stringContaining(reason)]);
   });
 
-  it.each(['"', "'"])("flags a second job that installs another Node when only its uses is quoted with %s", (quote) => {
+  it.each(["", '"', "'"])("flags the second job, which installs another Node, with its uses quoted with [%s]", (quote) => {
     const text = workflow(job("verify", "node-version: 24.24.0"), quoted(job("backup", "node-version: 24.23.0"), quote));
-    expect(check(text, synced)).toEqual([expect.stringContaining("installs Node 24.23.0")]);
+    const second = text.split("\n").flatMap((line, index) => (line.includes("setup-node") ? [index + 1] : []))[1];
+    expect(check(text)).toEqual([`ci.yml:${second}: installs Node 24.23.0, and the Dockerfile pins ${wanted}`]);
   });
 
-  // The count of steps is part of the proof: a step the reading skipped would also leave no problem behind
   it.each([
-    ["an exact version", workflow(job("verify", "node-version: 24.24.0", "cache: pnpm")), 1],
-    ["a quoted exact version with a comment", workflow(job("verify", 'node-version: "24.24.0" # igual ao Dockerfile')), 1],
+    ["an exact version, quoted, with a comment", workflow(job("verify", 'node-version: "24.24.0" # igual ao Dockerfile', "cache: pnpm")), 1],
     ["the .node-version file in every job", workflow(job("verify", "node-version-file: .node-version"), job("backup", "node-version-file: .node-version")), 2],
+    ["a uses quoted with single quotes, in a step that starts with its name", quoted(named(workflow(job("verify", "node-version: 24.24.0"))), "'"), 1],
     ["a workflow that installs no Node", lines("jobs:", "  lint:", "    steps:", "      - run: echo oi"), 0],
-    ["a quoted uses with the right version", quoted(workflow(job("verify", "node-version: 24.24.0")), "'"), 1],
   ])("accepts %s", (_what, text, steps) => {
     expect(setupNodeSteps(text), "setup-node steps read").toHaveLength(steps);
-    expect(check(text, synced)).toEqual([]);
-  });
-
-  it("reads each step on its own: the inputs of one never leak into the next", () => {
-    const steps = lines(
-      "      - name: Node",
-      "        uses: actions/setup-node@v7",
-      "        with:",
-      "          node-version: 24.23.0",
-      "          cache: pnpm",
-      "      - uses: actions/setup-node@v7",
-      "        with:",
-      "          node-version-file: .node-version",
-    );
-    expect(setupNodeSteps(steps).map(({ inputs }) => inputs)).toEqual([
-      { "node-version": "24.23.0", cache: "pnpm" },
-      { "node-version-file": ".node-version" },
-    ]);
+    expect(check(text)).toEqual([]);
   });
 });

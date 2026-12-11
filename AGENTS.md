@@ -19,7 +19,7 @@ docker compose up --build
 
 O Compose sobe `db`, aplica as migrações no job `migrate` e depois sobe `web` (http://localhost:3000) e `worker`. `GET /api/health` responde 200 com o banco conectado e 503 com o banco fora.
 
-Publicar: a web exige sessão do Google para tudo, exceto `GET /api/health` (o healthcheck do Compose depende dele), as rotas `/api/auth/*` e a tela `/login`. O `ports` da web ouve só o host (`127.0.0.1`) de propósito; para publicar, ponha um proxy reverso com TLS na frente e aponte `APP_URL` para a URL pública — o cookie de sessão só ganha `Secure` e o prefixo `__Host-` quando `APP_URL` é https.
+Publicar: a web exige sessão do Google para tudo, exceto `GET /api/health` (o healthcheck do Compose depende dele), as rotas `/api/auth/*` e a tela `/login`. O `ports` da web ouve só o host (`127.0.0.1`) de propósito; para publicar, siga o roteiro `docs/deploy.md`: a sobreposição `docker-compose.prod.yml` (que monta `APP_URL` como `https://${APP_DOMAIN}`, não publica o banco e traz o serviço de backup) e um proxy com TLS na frente, que pode ser o Caddy do próprio servidor ou o do Compose (`--profile proxy`). O cookie de sessão só ganha `Secure` e o prefixo `__Host-` quando `APP_URL` é https.
 
 Para desenvolver com recarregamento automático, deixe só o banco do Compose de pé (`docker compose up -d db`) e rode:
 
@@ -34,7 +34,7 @@ pnpm worker:dev   # worker
 pnpm verify
 ```
 
-Roda tipos, lint, testes e build, exatamente o que o CI roda em pull request e em push na `main`. Os testes precisam de um Postgres acessível pelas variáveis `PGHOST`, `PGUSER`, `PGPASSWORD` e `PGDATABASE` (o do Compose serve) e de um usuário que possa criar papéis; nunca aponte essas variáveis para produção.
+Roda tipos, lint, testes e build, exatamente o que o CI roda em pull request e em push na `main`. O teste `test/prod-compose.test.ts` confere o Compose de produção (portas, redes, variáveis obrigatórias, versões) e precisa do Docker Compose 2.24.4 ou mais novo (a 2.24.0 repete a porta da web): sem ele, é pulado fora do CI e falha no CI. Os testes precisam de um Postgres acessível pelas variáveis `PGHOST`, `PGUSER`, `PGPASSWORD` e `PGDATABASE` (o do Compose serve) e de um usuário que possa criar papéis; nunca aponte essas variáveis para produção.
 
 ## Login com Google
 
@@ -161,6 +161,7 @@ docker compose run --rm migrate node dist/auth/role-cli.js <email> <admin|manage
 - `pnpm db:seed` cria clientes e tarefas fictícios (slug `demo-*`) para desenvolver. Só para desenvolvimento: recusa rodar com `NODE_ENV=production`, e rodar de novo não duplica nada (cliente com o mesmo slug é mantido como está).
 - A web e a camada de dados usam um único pool por processo (`getDb()` em `src/db/client.ts`); `createDb()` abre um pool próprio, que quem chamou fecha (migração, worker, scripts).
 - Migração é aditiva e compatível com a versão que está no ar: primeiro adiciona, depois migra, por último remove.
+- Em produção, o serviço `backup` faz o `pg_dump` diário (às 03:00 de São Paulo) e `scripts/backup/restore.sh` restaura num banco novo; o CI prova a restauração com o seed (`scripts/backup/check-restore.sh`). Há uma cópia externa cifrada (age + rclone) opcional. Tudo está em `docs/deploy.md`.
 
 ### Migrações que exigem parada
 
@@ -190,6 +191,10 @@ src/worker    worker em Node
 src/db        cliente, esquema, migração e seed do banco, compartilhado pela web e pelo worker
 drizzle/      migrações geradas pelo drizzle-kit
 scripts/      build do worker, da migração e do auth:revoke (esbuild)
+scripts/backup   serviço de backup diário, restore.sh e as provas check-*.sh (rodam no CI com Docker)
+scripts/deploy   validação da configuração do Caddy e dos cabeçalhos que ele manda (Caddy de verdade, sem emitir certificado) e do roteiro (os blocos de comandos de docs/deploy.md são executados com comandos de mentira)
+deploy/       Caddyfile do proxy do Compose de produção e o bloco de exemplo para o Caddy do host
+docs/         roteiro de deploy na VPS (deploy.md)
 test/         testes (Vitest); os de integração usam o Postgres e apagam o que criam
 ```
 

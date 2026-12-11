@@ -1,0 +1,184 @@
+# Sobreposição de produção do Hub. Uso (roteiro completo em docs/deploy.md):
+#
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+#
+# (ou ponha COMPOSE_FILE no .env, como em .env.production.example, e use só `docker compose ...`)
+#
+# Dois modos de publicar a web:
+#   (a) padrão, "atrás de proxy existente": não sobe proxy. A web só ouve em 127.0.0.1:${WEB_PORT}, e o
+#       proxy que já roda no servidor (por exemplo o Caddy do host, nas portas 80/443) aponta para ela.
+#   (b) "proxy próprio": --profile proxy (ou COMPOSE_PROFILES=proxy) sobe o Caddy deste repositório em
+#       80/443, com TLS automático, falando com a web pela rede interna "edge".
+# Nos dois modos o banco não publica porta nenhuma. Em (b) a web continua em 127.0.0.1:${WEB_PORT}
+# (só o próprio servidor alcança) para você conferir /api/health sem passar pelo proxy; o Caddy não usa essa porta.
+#
+# Exige Docker Compose >= 2.24.4: as tags !reset e !override abaixo são o que tira as portas de
+# desenvolvimento do arquivo base (sem elas, `ports` acumula com o que o base já publica). A 2.24.0 tem as tags, mas
+# repete a porta da web na configuração; da 2.24.4 em diante sai uma só.
+#
+# As variáveis marcadas com :? falham cedo, com mensagem, quando faltam no .env.
+
+# Rotação de log: sem isso o json-file cresce sem limite no disco da VPS
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+# O mesmo bloco do arquivo base, com usuário, senha e nome do banco obrigatórios
+x-prod-database: &prod-database
+  PGHOST: db
+  PGUSER: ${PGUSER:?defina PGUSER no .env (veja .env.production.example)}
+  PGPASSWORD: ${PGPASSWORD:?defina PGPASSWORD no .env (veja .env.production.example)}
+  PGDATABASE: ${PGDATABASE:?defina PGDATABASE no .env (veja .env.production.example)}
+
+services:
+  db:
+    # Versão fixada: o Postgres só muda quando você troca a tag. Fica na série 17, a mesma do pg_dump do backup
+    image: postgres:17.12-alpine
+    # O arquivo base publica 127.0.0.1:5432 para pnpm verify e pnpm dev; em produção o banco não tem porta no host
+    ports: !reset []
+    environment:
+      POSTGRES_USER: ${PGUSER:?defina PGUSER no .env (veja .env.production.example)}
+      POSTGRES_PASSWORD: ${PGPASSWORD:?defina PGPASSWORD no .env (veja .env.production.example)}
+      POSTGRES_DB: ${PGDATABASE:?defina PGDATABASE no .env (veja .env.production.example)}
+    logging: *logging
+
+  migrate:
+    environment: *prod-database
+    logging: *logging
+
+  web:
+    environment:
+      <<: *prod-database
+      # O proxy termina o TLS; o cookie de sessão só ganha Secure e o prefixo __Host- com APP_URL em https,
+      # e o retorno do Google é ${APP_URL}/api/auth/google/callback
+      APP_URL: https://${APP_DOMAIN:?defina APP_DOMAIN no .env, só o domínio, sem https:// (veja .env.production.example)}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?defina GOOGLE_CLIENT_ID no .env (veja .env.production.example)}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:?defina GOOGLE_CLIENT_SECRET no .env (veja .env.production.example)}
+      GOOGLE_ALLOWED_DOMAIN: ${GOOGLE_ALLOWED_DOMAIN:?defina GOOGLE_ALLOWED_DOMAIN no .env (veja .env.production.example)}
+    # Só o loopback do servidor: o proxy do host (modo a) ou o próprio servidor (conferência) alcançam; a rede não
+    ports: !override
+      - "127.0.0.1:${WEB_PORT:-3100}:3000"
+    networks:
+      - default
+      - edge
+    logging: *logging
+
+  worker:
+    # Sem TZ de propósito: a agenda do agente (8h30, dias úteis) não depende do fuso do contêiner. src/agent/calendar.ts
+    # calcula o dia em America/Sao_Paulo com Intl e src/agent/schedule.ts fixa o horário em UTC-3; os logs saem em UTC
+    # NEKT_API_KEY e NEKT_MAX_SCAN_BYTES continuam só aqui (vêm do arquivo base): a web nunca lê
+    environment: *prod-database
+    logging: *logging
+
+  # Backup diário do banco (pg_dump -Fc) num diretório do servidor. Roteiro e restauração: docs/deploy.md
+  backup:
+    build:
+      context: ./scripts/backup
+    restart: unless-stopped
+    init: true
+    # Mesmo usuário que é dono de BACKUP_DIR no servidor: os arquivos nascem seus (modo 600), sem sudo para copiar ou restaurar
+    user: "${BACKUP_UID:-1000}:${BACKUP_GID:-1000}"
+    environment:
+      <<: *prod-database
+      # Aqui o fuso faz diferença: o horário do backup e a data no nome do arquivo são de São Paulo
+      TZ: America/Sao_Paulo
+      BACKUP_TIME: ${BACKUP_TIME:-03:00}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+      # Cópia externa cifrada, desligada enquanto BACKUP_OFFSITE_REMOTE estiver vazia. Só a chave PÚBLICA do age fica aqui
+      BACKUP_OFFSITE_REMOTE: ${BACKUP_OFFSITE_REMOTE:-}
+      BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:-}
+      BACKUP_OFFSITE_RETENTION_DAYS: ${BACKUP_OFFSITE_RETENTION_DAYS:-30}
+    volumes:
+      - type: bind
+        source: ${BACKUP_DIR:?defina BACKUP_DIR no .env, o diretório do servidor onde ficam os backups (veja .env.production.example)}
+        target: /backups
+        bind:
+          # Sem o diretório, falha em vez de o Docker criar um vazio e de dono root, onde o backup não consegue gravar
+          create_host_path: false
+      # Configuração do rclone (credenciais do destino): um arquivo do servidor, fora do repositório, modo 600, montado
+      # só para leitura. Sem BACKUP_RCLONE_CONFIG monta /dev/null, e a cópia externa fica desligada de qualquer jeito
+      - type: bind
+        source: ${BACKUP_RCLONE_CONFIG:-/dev/null}
+        target: /run/secrets/rclone.conf
+        read_only: true
+        bind:
+          create_host_path: false
+    # Depois do migrate: o primeiro backup (feito na partida) já leva o esquema, e não um banco vazio que ainda
+    # estava sendo migrado
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    # O estado vem do instante do último backup bem-sucedido (como o batimento do worker); falha ou atraso viram unhealthy
+    healthcheck:
+      test: ["CMD", "healthcheck.sh"]
+      interval: 5m
+      timeout: 10s
+      retries: 1
+      start_period: 5m
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging: *logging
+
+  proxy:
+    profiles: ["proxy"]
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp" # HTTP/3
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:?defina APP_DOMAIN no .env, só o domínio, sem https:// (veja .env.production.example)}
+      # E-mail da conta ACME (Let's Encrypt). CADDY_TLS=internal troca o certificado público pelo interno do
+      # Caddy: só para ensaio local (veja docs/deploy.md), nunca em produção
+      CADDY_TLS: ${CADDY_TLS:-${ACME_EMAIL:-}}
+    # O Compose avalia ${VAR:?} até em serviço de profile desligado, então um ACME_EMAIL:? aqui o tornaria
+    # obrigatório também no modo (a), onde não é usado. A checagem fica na partida do próprio proxy
+    command:
+      - sh
+      - -c
+      - |
+        [ -n "$$CADDY_TLS" ] || { echo "ACME_EMAIL é obrigatório no modo proxy próprio (veja .env.production.example)" >&2; exit 1; }
+        exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      # Certificados e conta ACME: perdê-los obriga a emitir tudo de novo (e o Let's Encrypt limita emissões)
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      - edge
+    depends_on:
+      web:
+        condition: service_healthy
+    # O painel de administração do Caddy só ouve dentro do contêiner (127.0.0.1:2019) e não é publicado
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    # Só precisa abrir as portas 80/443
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+    logging: *logging
+
+networks:
+  # Proxy e web conversam aqui; o proxy não enxerga o banco (que fica só na rede default)
+  edge: {}
+
+volumes:
+  caddy-data:
+  caddy-config:

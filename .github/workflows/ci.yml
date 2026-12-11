@@ -46,3 +46,39 @@ jobs:
       # Prepara o banco efêmero do CI; a verificação é o pnpm verify, igual ao local
       - run: pnpm db:migrate
       - run: pnpm verify
+
+  # Infraestrutura de produção: a restauração do backup é provada de verdade, num Postgres 17 descartável com os
+  # dados fictícios do seed; a configuração do Caddy é validada e os cabeçalhos conferidos num Caddy de verdade, sem
+  # emitir certificado; e os blocos de comandos do roteiro são executados com comandos de mentira. Só lê o repositório e
+  # não usa segredo; as imagens (postgres, alpine, caddy, shellcheck) são baixadas do Docker Hub com versão fixada.
+  backup:
+    runs-on: ubuntu-latest
+    # As provas esperam contêineres; um deles pendurado não pode prender o pipeline
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # A versão do pnpm vem do campo packageManager do package.json
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      # O seed e a migração que a prova de restauração usa vêm das dependências do projeto
+      - run: pnpm install --frozen-lockfile
+      - name: Lint dos scripts de shell
+        working-directory: scripts
+        run: docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:v0.11.0 -x -P SCRIPTDIR -s bash backup/*.sh deploy/*.sh
+      - name: Configuração do Caddy e cabeçalhos na rede (valida, não emite certificado)
+        run: scripts/deploy/check-caddy.sh
+      - name: Roteiro do deploy (os blocos de comandos param no primeiro erro)
+        run: scripts/deploy/check-docs.sh
+      - name: Prova de restauração do backup
+        run: scripts/backup/check-restore.sh
+      - name: Serviço de backup (agenda, retenção, falha, saúde)
+        run: scripts/backup/check-backup.sh

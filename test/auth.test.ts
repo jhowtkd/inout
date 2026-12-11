@@ -703,6 +703,24 @@ describe("GET /api/auth/google/login", () => {
     expect(response.status).toBe(307);
     expect(response.headers.get("location")).toBe("/login?error=config");
   });
+
+  // The production deploy puts a TLS proxy in front of the standalone server, which listens on an internal address.
+  // The route never reads the request, so what Google gets back and what the browser stores come from APP_URL only
+  it("starts the sign-in behind an https proxy: public callback, and a Secure __Host- cookie the browser accepts", async () => {
+    stubTestAuthEnv();
+    vi.stubEnv("APP_URL", "https://hub.example.com");
+    const response = await loginGET();
+    expect(response.status).toBe(307);
+    const location = new URL(response.headers.get("location")!);
+    expect(location.searchParams.get("redirect_uri")).toBe("https://hub.example.com/api/auth/google/callback");
+    const cookie = response.headers.getSetCookie().find((entry) => entry.startsWith("__Host-inout-oauth="));
+    expect(cookie).toBeDefined();
+    // A __Host- cookie is only stored with Secure, Path=/ and no Domain: any of them missing and the login never completes
+    expect(cookie).toContain("Secure");
+    expect(cookie).toContain("HttpOnly");
+    expect(cookie).toContain("Path=/");
+    expect(cookie).not.toMatch(/domain=/i);
+  });
 });
 
 describe("GET /api/auth/google/callback", () => {

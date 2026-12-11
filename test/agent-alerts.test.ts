@@ -1,9 +1,9 @@
 import { afterAll, afterEach, describe, expect, it } from "vitest";
-import { eq, inArray, like, sql } from "drizzle-orm";
+import { and, eq, inArray, like, sql } from "drizzle-orm";
 import { applyDraft } from "@/agent/notify";
 import type { AlertDraft } from "@/agent/evaluate";
 import { closeSharedDb, getDb } from "@/db/client";
-import { adAccountBalance, adAccountDaily, adAccounts, agentAlerts, clients, tasks } from "@/db/schema";
+import { adAccountBalance, adAccountDaily, adAccounts, agentAlerts, clients, taskEvents, tasks } from "@/db/schema";
 import {
   acknowledgeAlert,
   createAdAccount,
@@ -166,6 +166,16 @@ describe("createCorrectiveTask", () => {
     expect(second.task.id).toBe(task.id);
     const filed = await getDb().db.select().from(tasks).where(inArray(tasks.clientId, [client.id]));
     expect(filed).toHaveLength(1);
+
+    // The history names who clicked, even though the task itself comes from the agent; the repeat
+    // click above must not file a second creation.
+    const createdEvents = await getDb()
+      .db.select()
+      .from(taskEvents)
+      .where(and(eq(taskEvents.taskId, task.id), eq(taskEvents.kind, "created")));
+    expect(createdEvents).toHaveLength(1);
+    expect(createdEvents[0].actorUserId).toBe(owner.id);
+    expect(createdEvents[0].actorType).toBe("user");
   });
 
   it("files exactly one task for parallel clicks", async () => {

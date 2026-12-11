@@ -28,7 +28,7 @@ com TLS. O banco **nunca** publica porta. Há dois modos, e a única diferença 
 
 | | (a) padrão: atrás de um proxy que já existe | (b) proxy próprio |
 | --- | --- | --- |
-| Quando usar | O servidor já tem um Caddy (ou outro proxy) nas portas 80/443 servindo outros sites | O servidor é só do Hub, ou as portas 80/443 estão livres |
+| Quando usar | O servidor já tem um Caddy (ou outro proxy) nas portas 80/443 servindo outros sites; o proxy precisa estar no próprio servidor ou num contêiner com `network_mode: host` (seção 4) | O servidor é só do Hub, ou as portas 80/443 estão livres |
 | O que o Compose sobe | `db`, `migrate`, `web`, `worker`, `backup` | o mesmo, mais o `proxy` (Caddy 2.11.9) |
 | Portas publicadas no servidor | só `127.0.0.1:WEB_PORT` (a web) | `80`, `443` e `443/udp` (o proxy) e `127.0.0.1:WEB_PORT` (a web) |
 | TLS e redirecionamento de HTTP | no Caddy do host (seção 4) | no `proxy` do Compose (seção 5) |
@@ -273,9 +273,28 @@ importa uma pasta de sites, crie um arquivo lá). Troque o domínio nos dois blo
 `WEB_PORT`. O TLS fica por conta do Caddy do host, que já tem a conta ACME dele. É o conteúdo de
 `deploy/Caddyfile.host.example`, que o CI valida.
 
+**Onde o seu Caddy roda decide se o bloco funciona.** O `reverse_proxy 127.0.0.1:3100` fala com a porta que o Compose
+publica no loopback **do servidor**. Isso vale quando o Caddy:
+
+- roda no próprio servidor (o pacote `caddy` do Ubuntu, com systemd); ou
+- roda num contêiner com `network_mode: host` (`docker run --network host`), que usa a rede do servidor.
+
+Num contêiner na rede padrão do Docker, `127.0.0.1` é o **próprio contêiner** do Caddy, onde nada escuta na 3100: todo
+pedido dá **502** (conferido com o Caddy 2.11.9: o mesmo bloco deu 502 na rede padrão, com `dial tcp 127.0.0.1:3100:
+connect: connection refused` no log, e 200 com `network_mode: host`). **Não abra a porta da web para a rede (`0.0.0.0` ou
+o IP do servidor) para contornar:** ela ficaria sem TLS e sem os cabeçalhos de segurança, na frente do login. Se o seu
+Caddy roda em Docker, passe-o para `network_mode: host`; se isso não for possível, a outra saída que não abre porta é pôr
+o contêiner do Caddy na rede `edge` do Hub (`docker network ls` mostra `<pasta>_edge`) e apontar o `reverse_proxy` para
+`web:3000`, como faz o `deploy/Caddyfile` do modo (b). Combine isso antes com quem cuida do servidor.
+
 ```caddy
 # Bloco de site para o Caddyfile do HOST (modo "atrás de proxy existente"): cole no Caddyfile que já serve
 # os outros sites. Troque o domínio (nos dois blocos); 3100 é o WEB_PORT do .env do Hub. O TLS fica com o Caddy do host.
+#
+# ONDE ESTE CADDY RODA: 127.0.0.1:3100 é a porta que o Compose publica no loopback do SERVIDOR. Só serve se este Caddy roda
+# no próprio servidor (o pacote caddy, com systemd) ou num contêiner com network_mode: host. Num contêiner na rede padrão
+# do Docker, 127.0.0.1 é o próprio contêiner do Caddy e todo pedido dá 502. Não abra a porta da web para a rede para
+# contornar: veja a seção 4 de docs/deploy.md.
 
 # Redirecionamento de HTTP para HTTPS (308, mantendo caminho e query). Explícito, e não o automático do Caddy,
 # só para a resposta também sair sem o cabeçalho Server: o automático não passa pelos blocos do site

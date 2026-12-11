@@ -4,7 +4,9 @@
 #   2. deploy/Caddyfile.host.example (existing-proxy mode) loads as a standalone Caddyfile;
 #   3. both files set exactly the same security headers, in the site and in handle_errors (the error responses);
 #   4. the Caddy image used here is the one pinned in docker-compose.prod.yml;
-#   5. docs/deploy.md carries the host example verbatim;
+#   5. docs/deploy.md carries the host example verbatim, and both it and the guide say where that Caddy has to run
+#      (127.0.0.1:3100 is the server only for a Caddy on the server or in a container with network_mode: host; in the
+#      default Docker network it is the container of the Caddy itself and every request is a 502);
 #   6. on the wire, with a real Caddy (certificates of its own internal CA, never ACME) in front of a web that answers and
 #      is then stopped: the 200, the HTTP redirect and the 502 carry the security headers where they belong and never
 #      announce the software (no Server, no Via, no X-Powered-By), and the log still says why the 502 happened
@@ -74,6 +76,13 @@ if [[ $(<docs/deploy.md) != *"$(<"$HOST")"* ]]; then
   fail "docs/deploy.md não traz o conteúdo exato de $HOST (copie o arquivo para o bloco da seção do modo (a))"
 fi
 echo "ok: docs/deploy.md traz $HOST sem alterações"
+# The block talks to 127.0.0.1, which is the server only where the Caddy shares the network of the server. Both places a
+# person reads must say so, and the guide must never answer a 502 with "open the port of the web"
+for file in "$HOST" docs/deploy.md; do
+  grep -q 'network_mode: host' "$file" || fail "$file precisa dizer que o bloco do host só vale com o Caddy no próprio servidor ou com network_mode: host (na rede padrão do Docker, 127.0.0.1 é o contêiner do Caddy e dá 502)"
+done
+grep -q 'Não abra a porta da web' docs/deploy.md || fail "docs/deploy.md precisa avisar para não abrir a porta da web para contornar o 502 do Caddy em contêiner"
+echo "ok: o bloco do host e o roteiro dizem onde o Caddy precisa rodar (no servidor ou com network_mode: host) e não mandam abrir a porta"
 [[ $(<docs/deploy.md) == *"$HOST_LOG_OPTION"* ]] || fail "docs/deploy.md não traz o trecho de log do Caddy do host (HOST_LOG_OPTION, no começo de scripts/deploy/check-caddy.sh)"
 echo "ok: docs/deploy.md traz o trecho opcional de log do Caddy do host, o mesmo que a prova abaixo usa"
 

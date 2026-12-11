@@ -3,7 +3,8 @@
 #   1. deploy/Caddyfile (own-proxy mode) loads with a public ACME e-mail and with "internal";
 #   2. deploy/Caddyfile.host.example (existing-proxy mode) loads as a standalone Caddyfile;
 #   3. both files set exactly the same security headers;
-#   4. the Caddy image used here is the one pinned in docker-compose.prod.yml.
+#   4. the Caddy image used here is the one pinned in docker-compose.prod.yml;
+#   5. docs/deploy.md carries the host example verbatim.
 # `caddy validate` only loads and provisions the configuration: it never starts a server or contacts an ACME CA.
 set -euo pipefail
 
@@ -52,3 +53,9 @@ for file in "$OWN" "$HOST"; do
   fi
 done
 echo "ok: redirecionamento de HTTP explícito (308, sem Server) nos dois arquivos"
+
+# The block the deploy guide tells people to paste is the validated file, not a copy that drifted
+if [[ $(<docs/deploy.md) != *"$(<"$HOST")"* ]]; then
+  fail "docs/deploy.md não traz o conteúdo exato de $HOST (copie o arquivo para o bloco da seção do modo (a))"
+fi
+echo "ok: docs/deploy.md traz $HOST sem alterações"

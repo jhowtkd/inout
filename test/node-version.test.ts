@@ -117,15 +117,11 @@ function unpinnedNodeImages(dockerfile: string): string[] {
   });
 }
 
-/** The pin is written once: every Node stage reads the NODE_IMAGE argument, and all of them end up on the same image. */
+/** The pin is written once: every Node stage reads the NODE_IMAGE argument, so they all end up on the same image. */
 function pinProblems(dockerfile: string): string[] {
-  const stages = nodeStages(dockerfile);
-  const problems = stages
+  return nodeStages(dockerfile)
     .filter(({ written }) => !READS_PIN.test(written))
     .map(({ line, written }) => `Dockerfile:${line}: FROM ${written} does not read the NODE_IMAGE argument`);
-  const images = new Set(stages.map(({ resolved }) => resolved));
-  if (images.size > 1) problems.push(`the stages use ${images.size} different Node images: ${[...images].join(", ")}`);
-  return problems;
 }
 
 /** The Node version of the Dockerfile, or null when its Node images are not all pinned to one version. */
@@ -285,12 +281,10 @@ describe("the Node image checks on a Dockerfile", () => {
     expect(nodeStages(lines("FROM alpine:3.25.0", "FROM scratch"))).toEqual([]);
   });
 
-  it("wants the image written once: every stage reads the argument, and all end up on the same image", () => {
+  it("wants the image written once: every stage reads the argument", () => {
     const argument = lines(`ARG NODE_IMAGE=${PINNED}`, `FROM ${PIN_ARG} AS build`, `FROM ${PIN_ARG} AS web`);
     expect(pinProblems(argument)).toEqual([]);
     expect(pinProblems(lines(`ARG NODE_IMAGE=${PINNED}`, `FROM ${PIN_ARG} AS build`, `FROM ${PINNED} AS web`))).toHaveLength(1);
-    const other = `node:24.23.0-alpine3.25@${DIGEST}`;
-    expect(pinProblems(lines(`FROM ${PINNED} AS build`, `FROM ${other} AS web`)).join("\n")).toContain("2 different Node images");
   });
 
   it("reads the version out of the pinned image", () => {

@@ -13,6 +13,10 @@ import { describe, expect, it } from "vitest";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const read = (file: string) => readFileSync(join(ROOT, file), "utf8");
+/** A line of YAML without its comment: a `#` opens one at the start of the line or after a space. */
+const withoutComment = (line: string) => line.replace(/(^|\s)#.*$/, "");
+/** A value without its quotes, single or double. */
+const unquote = (value: string) => value.replace(/^(["'])(.*)\1$/, "$2");
 
 /** node:<major>.<minor>.<patch>[-variant]@sha256:<digest>: the one shape that cannot move. */
 const PINNED_NODE_IMAGE = /^node:(\d+\.\d+\.\d+)(?:-[a-z0-9.]+)?@sha256:[0-9a-f]{64}$/;
@@ -24,42 +28,21 @@ const READS_PIN = /^\$(\{NODE_IMAGE\}|NODE_IMAGE)$/;
 
 interface Instruction {
   line: number;
-  keyword: string;
   text: string;
 }
 
-/** One entry per instruction: comments dropped, continued lines joined, `line` is where the instruction starts. */
+/** One entry per instruction, continued lines joined; `line` is where it starts. Blank and comment lines are skipped, as Docker does. */
 function instructions(dockerfile: string): Instruction[] {
-  const lines = dockerfile.split(/\r?\n/);
   const found: Instruction[] = [];
-  for (let index = 0; index < lines.length; index++) {
-    if (/^\s*(#.*)?$/.test(lines[index] ?? "")) continue;
-    const line = index + 1;
-    let joined = "";
-    for (; index < lines.length; index++) {
-      const current = lines[index] ?? "";
-      if (/^\s*#/.test(current)) continue; // Docker skips a comment line in the middle of a continued instruction
-      joined += current.replace(/\\\s*$/, " ");
-      if (!/\\\s*$/.test(current)) break;
-    }
-    const [, keyword = "", text = ""] = /^\s*(\S+)\s*(.*?)\s*$/.exec(joined) ?? [];
-    found.push({ line, keyword: keyword.toUpperCase(), text });
-  }
+  let open: Instruction | null = null; // the instruction whose last line ended in a backslash
+  dockerfile.split(/\r?\n/).forEach((raw, index) => {
+    if (/^\s*(#.*)?$/.test(raw)) return;
+    const current = open ?? { line: index + 1, text: "" };
+    if (!open) found.push(current);
+    current.text += raw.replace(/\\\s*$/, " ");
+    open = /\\\s*$/.test(raw) ? current : null;
+  });
   return found;
-}
-
-/** The ARGs declared before the first FROM, the only ones a FROM line can read. A name with no default maps to null. */
-function globalArgs(items: Instruction[]): Map<string, string | null> {
-  const args = new Map<string, string | null>();
-  for (const { keyword, text } of items) {
-    if (keyword === "FROM") break;
-    if (keyword !== "ARG") continue;
-    for (const token of text.split(/\s+/)) {
-      const [name = "", ...value] = token.split("=");
-      args.set(name, value.length > 0 ? value.join("=").replace(/^(["'])(.*)\1$/, "$2") : null);
-    }
-  }
-  return args;
 }
 
 /** The image with its $VAR and ${VAR} filled in; null when one has no value or the form is not read (${VAR:-fallback}). */
@@ -89,21 +72,32 @@ interface NodeStage {
   resolved: string | null;
 }
 
-/** The FROM lines that run a Node image. A FROM of an earlier stage (`FROM build`) is not an image, and a stage may be named node. */
+/**
+ * The FROM lines that run a Node image. A FROM can read only the ARGs declared before the first FROM; a FROM of an earlier
+ * stage (`FROM build`) is not an image, and a stage may be named node.
+ */
 function nodeStages(dockerfile: string): NodeStage[] {
-  const items = instructions(dockerfile);
-  const args = globalArgs(items);
-  const stages = new Set<string>();
+  const args = new Map<string, string | null>(); // a name with no default maps to null
+  const names = new Set<string>(); // the stages named so far
   const found: NodeStage[] = [];
-  for (const { line, keyword, text } of items) {
-    if (keyword !== "FROM") continue;
-    const tokens = text.split(/\s+/).filter((token) => !token.startsWith("--")); // --platform=...
-    const written = tokens[0] ?? "";
-    if (!stages.has(written.toLowerCase())) {
+  let started = false; // the first FROM has been seen
+  for (const { line, text } of instructions(dockerfile)) {
+    const [keyword = "", ...tokens] = text.trim().split(/\s+/);
+    const instruction = keyword.toUpperCase();
+    if (instruction === "ARG" && !started) {
+      for (const token of tokens) {
+        const [name = "", ...value] = token.split("=");
+        args.set(name, value.length > 0 ? unquote(value.join("=")) : null);
+      }
+    }
+    if (instruction !== "FROM") continue;
+    started = true;
+    const [written = "", as, name] = tokens.filter((token) => !token.startsWith("--")); // a flag such as --platform comes first
+    if (!names.has(written.toLowerCase())) {
       const resolved = expand(written, args);
       if (resolved === null || isNodeImage(resolved)) found.push({ line, written, resolved });
     }
-    if (tokens[1]?.toUpperCase() === "AS" && tokens[2]) stages.add(tokens[2].toLowerCase());
+    if (as?.toUpperCase() === "AS" && name) names.add(name.toLowerCase());
   }
   return found;
 }
@@ -126,11 +120,6 @@ function imageProblems(stages: NodeStage[]): string[] {
 const pinnedVersion = (stages: NodeStage[]) => PINNED_NODE_IMAGE.exec(stages[0]?.resolved ?? "")?.[1] ?? null;
 
 // ---- Workflows ----------------------------------------------------------------------------------------------------------
-
-/** A line of YAML without its comment: a `#` opens one at the start of the line or after a space. */
-const withoutComment = (line: string) => line.replace(/(^|\s)#.*$/, "");
-/** A YAML scalar without its quotes, single or double. */
-const unquote = (value: string) => value.replace(/^(["'])(.*)\1$/, "$2");
 
 interface SetupNodeStep {
   line: number;
@@ -271,6 +260,11 @@ describe("the Node image checks on a Dockerfile", () => {
     ["a comment that names a floating tag", withArg("# node:24-alpine moves on its own", `FROM ${PIN_ARG}`)],
   ])("accepts %s", (_what, dockerfile) => {
     expect(problems(dockerfile)).toEqual([]);
+  });
+
+  it("keeps reading a FROM over a blank line and a comment line in the middle of it, as Docker does", () => {
+    const stages = nodeStages(withArg("FROM \\", "", "# a comment", `  ${PIN_ARG} AS build`));
+    expect(stages.map(({ written }) => written)).toEqual([PIN_ARG]);
   });
 
   it("finds no Node stage where there is none, which is why the repository test asks for at least one", () => {

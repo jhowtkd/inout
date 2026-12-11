@@ -7,9 +7,9 @@
 # Everything the backup scripts create (dumps, state, locks) is private to the owner
 umask 077
 
-# São Paulo has no daylight saving time. Fixing the zone here fixes the schedule and the file names no matter what
-# the TZ of the container says.
-export TZ="${BACKUP_TIMEZONE:-America/Sao_Paulo}"
+# São Paulo has no daylight saving time. The zone is fixed here, not configurable: the schedule and the file names are
+# São Paulo time no matter what the TZ of the container says.
+export TZ=America/Sao_Paulo
 
 # Inside the container this is the mount of the host directory chosen with BACKUP_DIR in the Compose .env
 BACKUP_DIR="${BACKUP_DIR:-/backups}"

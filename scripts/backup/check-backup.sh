@@ -72,6 +72,11 @@ expect_equal "$(slot_for 00:00 '2024-06-11 00:00:00')" "2024-06-11 00:00:00" "00
 expect_equal "$(slot_for 23:30 '2024-06-11 00:10:00')" "2024-06-10 23:30:00" "23:30 antes da meia-noite fica no dia anterior"
 expect_equal "$(slot_for 03:00 '2024-03-01 01:00:00')" "2024-02-29 03:00:00" "virada de mês em ano bissexto"
 expect_equal "$(slot_for 03:00 '2026-03-01 01:00:00')" "2026-02-28 03:00:00" "virada de mês em ano comum"
+# The zone is fixed in lib.sh: neither the TZ of the container nor a BACKUP_TIMEZONE in the environment moves the schedule
+# (1800000000 is 2027-01-15 08:00:00 UTC, which is 05:00:00 in São Paulo)
+# shellcheck disable=SC2016  # single quotes on purpose: the script runs inside the container
+sp_view=$(in_image -e TZ=UTC -e BACKUP_TIMEZONE=UTC -- bash -c 'source /opt/hub-backup/lib.sh; echo "$TZ|$(date -d @1800000000 "+%F %T")"')
+expect_equal "$sp_view" "America/Sao_Paulo|2027-01-15 05:00:00" "o fuso é fixo: nem o TZ do contêiner nem uma BACKUP_TIMEZONE do ambiente o mudam"
 due() { # <BACKUP_TIME> <now> <last success>: the exit status of backup_due (0 = a backup is due)
   # shellcheck disable=SC2016  # single quotes on purpose: the script runs inside the container
   in_image -e BACKUP_TIME="$1" -e BACKUP_DIR=/tmp/due -- bash -c '

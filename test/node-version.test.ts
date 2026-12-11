@@ -108,27 +108,22 @@ function nodeStages(dockerfile: string): NodeStage[] {
   return found;
 }
 
-/** The Node images that are not an exact version with a digest. */
-function unpinnedNodeImages(stages: NodeStage[]): string[] {
+/**
+ * What is wrong with the Node images: each one is an exact version with a digest, and the pin is written once, in the
+ * NODE_IMAGE argument that every stage reads (so they all end up on the same image).
+ */
+function imageProblems(stages: NodeStage[]): string[] {
   return stages.flatMap(({ line, written, resolved }) => {
-    if (resolved === null) return [`Dockerfile:${line}: FROM ${written} uses an ARG with no value before the first FROM`];
-    if (!PINNED_NODE_IMAGE.test(resolved)) return [`Dockerfile:${line}: FROM ${written} is ${resolved}, not an exact version with a digest`];
+    const stage = `Dockerfile:${line}: FROM ${written}`;
+    if (resolved === null) return [`${stage} uses an ARG with no value before the first FROM, or an expansion this check does not read`];
+    if (!PINNED_NODE_IMAGE.test(resolved)) return [`${stage} is ${resolved}, not an exact version with a digest`];
+    if (!READS_PIN.test(written)) return [`${stage} does not read the NODE_IMAGE argument`];
     return [];
   });
 }
 
-/** The pin is written once: every Node stage reads the NODE_IMAGE argument, so they all end up on the same image. */
-function pinProblems(stages: NodeStage[]): string[] {
-  return stages
-    .filter(({ written }) => !READS_PIN.test(written))
-    .map(({ line, written }) => `Dockerfile:${line}: FROM ${written} does not read the NODE_IMAGE argument`);
-}
-
-/** The Node version of the Dockerfile, or null when its Node images are not all pinned to one version. */
-function dockerfileNodeVersion(stages: NodeStage[]): string | null {
-  const versions = new Set(stages.map(({ resolved }) => PINNED_NODE_IMAGE.exec(resolved ?? "")?.[1] ?? null));
-  return versions.size === 1 ? ([...versions][0] ?? null) : null;
-}
+/** The Node version the stages pin. They all read one argument, so the first stage speaks for them; null when it is not pinned. */
+const pinnedVersion = (stages: NodeStage[]) => PINNED_NODE_IMAGE.exec(stages[0]?.resolved ?? "")?.[1] ?? null;
 
 // ---- Workflows ----------------------------------------------------------------------------------------------------------
 
@@ -204,15 +199,14 @@ const namesNodeImage = (compose: string) => compose.split(/\r?\n/).some((line) =
 
 describe("pinned Node version", () => {
   const stages = nodeStages(read("Dockerfile")); // the Dockerfile is read once, and every check below gets these stages
-  const version = dockerfileNodeVersion(stages);
+  const version = pinnedVersion(stages);
 
-  it("gives every Node image of the Dockerfile an exact version and the digest of the index", () => {
+  it("pins every Node image of the Dockerfile: an exact version and the digest of the index, written once in the NODE_IMAGE argument", () => {
     expect(stages.length, "FROM lines with a Node image").toBeGreaterThan(0);
-    expect(unpinnedNodeImages(stages)).toEqual([]);
+    expect(imageProblems(stages)).toEqual([]);
   });
 
-  it("writes that image once, in the NODE_IMAGE argument that every stage reads", () => {
-    expect(pinProblems(stages)).toEqual([]);
+  it("does not let a Compose build argument replace that image", () => {
     for (const file of ["docker-compose.yml", "docker-compose.prod.yml"]) {
       expect(namesNodeImage(read(file)), `${file} must not set NODE_IMAGE`).toBe(false);
     }
@@ -241,6 +235,8 @@ const DIGEST = `sha256:${"0123456789abcdef".repeat(4)}`; // 64 hex characters
 const PINNED = `node:24.24.0-alpine3.25@${DIGEST}`;
 const PIN_ARG = "${NODE_IMAGE}";
 const lines = (...parts: string[]) => parts.join("\n");
+const withArg = (...parts: string[]) => lines(`ARG NODE_IMAGE=${PINNED}`, ...parts); // a Dockerfile whose argument is pinned
+const problems = (dockerfile: string) => imageProblems(nodeStages(dockerfile));
 
 describe("the Node image checks on a Dockerfile", () => {
   it.each([
@@ -258,39 +254,32 @@ describe("the Node image checks on a Dockerfile", () => {
     ["an ARG that was never declared", `FROM ${PIN_ARG} AS build`],
     ["an ARG declared after the first FROM", lines("FROM alpine:3.25.0 AS base", `ARG NODE_IMAGE=${PINNED}`, `FROM ${PIN_ARG} AS build`)],
     ["an expansion with a fallback", lines(`ARG NODE_IMAGE=${PINNED}`, "FROM ${NODE_IMAGE:-node:24-alpine} AS build")],
-    ["one stage left behind", lines(`FROM ${PINNED} AS build`, "FROM node:24-alpine AS web")],
+    ["one stage left behind", withArg(`FROM ${PIN_ARG} AS build`, "FROM node:24-alpine AS web")],
+    ["a stage that writes the pinned image instead of reading the argument", withArg(`FROM ${PIN_ARG} AS build`, `FROM ${PINNED} AS web`)],
   ])("flags %s", (_what, dockerfile) => {
-    expect(unpinnedNodeImages(nodeStages(dockerfile))).not.toEqual([]);
+    expect(problems(dockerfile)).not.toEqual([]);
   });
 
   it.each([
-    ["the pinned image written in the FROM", `FROM ${PINNED} AS build`],
-    ["the pinned image through the ARG, in both spellings", lines(`ARG NODE_IMAGE=${PINNED}`, `FROM ${PIN_ARG} AS build`, "FROM $NODE_IMAGE AS web")],
+    ["the pinned image through the ARG, in both spellings", withArg(`FROM ${PIN_ARG} AS build`, "FROM $NODE_IMAGE AS web")],
     ["a quoted ARG default", lines(`ARG NODE_IMAGE="${PINNED}"`, `FROM ${PIN_ARG}`)],
-    ["a version with no variant", `FROM node:24.24.0@${DIGEST}`],
-    ["a FROM split over lines", lines("FROM \\", `  ${PINNED} \\`, "  AS build")],
-    ["an earlier stage as the base", lines(`FROM ${PINNED} AS build`, "FROM build AS web")],
-    ["a stage called node as the base", lines(`FROM ${PINNED} AS node`, "FROM node AS worker")],
+    ["a version with no variant", lines(`ARG NODE_IMAGE=node:24.24.0@${DIGEST}`, `FROM ${PIN_ARG}`)],
+    ["a FROM split over lines", withArg("FROM \\", `  ${PIN_ARG} \\`, "  AS build")],
+    ["an earlier stage as the base", withArg(`FROM ${PIN_ARG} AS build`, "FROM build AS web")],
+    ["a stage called node as the base", withArg(`FROM ${PIN_ARG} AS node`, "FROM node AS worker")],
     ["images that are not Node", lines("FROM alpine:3.25.0", "FROM scratch")],
-    ["a comment that names a floating tag", lines("# node:24-alpine moves on its own", `FROM ${PINNED}`)],
+    ["a comment that names a floating tag", withArg("# node:24-alpine moves on its own", `FROM ${PIN_ARG}`)],
   ])("accepts %s", (_what, dockerfile) => {
-    expect(unpinnedNodeImages(nodeStages(dockerfile))).toEqual([]);
+    expect(problems(dockerfile)).toEqual([]);
   });
 
   it("finds no Node stage where there is none, which is why the repository test asks for at least one", () => {
     expect(nodeStages(lines("FROM alpine:3.25.0", "FROM scratch"))).toEqual([]);
   });
 
-  it("wants the image written once: every stage reads the argument", () => {
-    const argument = lines(`ARG NODE_IMAGE=${PINNED}`, `FROM ${PIN_ARG} AS build`, `FROM ${PIN_ARG} AS web`);
-    expect(pinProblems(nodeStages(argument))).toEqual([]);
-    expect(pinProblems(nodeStages(lines(`ARG NODE_IMAGE=${PINNED}`, `FROM ${PIN_ARG} AS build`, `FROM ${PINNED} AS web`)))).toHaveLength(1);
-  });
-
   it("reads the version out of the pinned image", () => {
-    expect(dockerfileNodeVersion(nodeStages(`FROM ${PINNED}`))).toBe("24.24.0");
-    expect(dockerfileNodeVersion(nodeStages("FROM node:24-alpine"))).toBeNull();
-    expect(dockerfileNodeVersion(nodeStages(lines(`FROM ${PINNED} AS build`, `FROM node:24.23.0-alpine3.25@${DIGEST} AS web`)))).toBeNull();
+    expect(pinnedVersion(nodeStages(withArg(`FROM ${PIN_ARG}`)))).toBe("24.24.0");
+    expect(pinnedVersion(nodeStages("FROM node:24-alpine"))).toBeNull();
   });
 });
 

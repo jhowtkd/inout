@@ -248,3 +248,64 @@ previous=$(sql_db postgres "select datname from pg_database where datname like '
 expect_equal "$(counts_of "$previous")" "$live_after_damage" "o banco antigo foi preservado, com os dados que tinha antes da troca"
 expect_equal "$(count_dbs "${source_db}_novo_%")" 0 "o banco temporário virou o banco em uso: nenhum sobra"
 expect_log "DROP DATABASE \"$previous\"" "e o log diz como apagá-lo"
+
+check_section "troca de servidor (seção 11 do roteiro): o antigo para de gravar antes do backup que se leva"
+# The old server is $source_db, and its web and worker are a writer: a row every 0.1 s, each one acknowledged in a file
+# only after it was committed (that is what a person who saw "saved" can count on). The new server is another database
+# that a backup is restored into with --overwrite-live, as in the guide. "Switching the DNS" is the moment people start
+# reading the new one: every acknowledged row has to be there.
+sql_db "$source_db" "create table gravacoes (id serial primary key, quando timestamptz not null default now())" >/dev/null
+sql_db postgres "create database hub_check_nova_errada" >/dev/null
+sql_db postgres "create database hub_check_nova" >/dev/null
+mkdir -m 700 "$WORK/ack"
+writer="hubcheck-writer-$$"
+CHECK_CONTAINERS+=("$writer")
+start_writer() {
+  : >"$WORK/ack/ack.txt"
+  # shellcheck disable=SC2016  # single quotes on purpose: the loop runs inside the container
+  docker run -d --name "$writer" --network "$NET" --user "$(id -u):$(id -g)" -v "$WORK/ack:/ack" \
+    -e PGHOST=db -e PGUSER=hubcheck -e PGPASSWORD="$PGPASS" -e PGDATABASE="$source_db" "$BACKUP_IMAGE" \
+    sh -c 'while true; do id=$(psql -X -qAt -c "insert into gravacoes default values returning id") && echo "$id" >>/ack/ack.txt; sleep 0.1; done' >/dev/null
+}
+stop_writer() { docker rm -f "$writer" >/dev/null; } # what `docker compose stop web worker` does to the old server
+acked_count() { wc -l <"$WORK/ack/ack.txt" | tr -d ' '; }
+enough_writes() { [[ $(acked_count) -ge $1 ]]; }
+missing_in() { comm -23 <(sort "$WORK/ack/ack.txt") <(sql_db "$1" "select id from gravacoes" | sort); } # <database>: acknowledged rows it lacks
+latest_dump() { basename "$(find "$backups" -maxdepth 1 -name 'hub-*.dump' -printf '%T@ %p\n' | sort -n | tail -n 1 | cut -d' ' -f2-)"; }
+restore_on_new() { # <new server's database> <dump>
+  in_image -e PGDATABASE="$1" -v "$backups:/backups:ro" -i -- restore.sh --overwrite-live "/backups/$2" "$1" <<<"$1" >"$WORK/last.log" 2>&1
+}
+
+# The old script of the guide: the latest backup is restored on the new server while the old one is still taking writes
+start_writer
+wait_for "o servidor antigo gravar" 30 enough_writes 5
+sleep 1
+status=0
+in_image -e PGDATABASE="$source_db" -v "$backups:/backups" -- backup.sh once >"$WORK/last.log" 2>&1 || status=$?
+expect_status 0 "$status" "o backup de sempre (o 'mais recente'), com o servidor antigo no ar"
+stale_dump=$(latest_dump)
+written_at_backup=$(acked_count)
+wait_for "o antigo seguir gravando depois do backup" 30 enough_writes $((written_at_backup + 10))
+status=0
+restore_on_new hub_check_nova_errada "$stale_dump" || status=$?
+expect_status 0 "$status" "o backup mais recente é restaurado na nova"
+lost=$(missing_in hub_check_nova_errada | wc -l | tr -d ' ')
+((lost > 0)) || check_fail "o roteiro antigo deveria perder linhas e não perdeu nenhuma: a prova não distingue o procedimento certo do errado"
+check_ok "controle negativo: com o antigo ainda gravando, $lost linhas já confirmadas ao usuário não existem na nova (o defeito do roteiro antigo)"
+stop_writer
+
+# The corrected order: stop web and worker of the old server, final backup, restore it on the new one, and only then the DNS
+start_writer
+wait_for "o servidor antigo voltar a gravar" 30 enough_writes 10
+stop_writer
+sleep 1 # the name of a dump has a one-second resolution
+status=0
+in_image -e PGDATABASE="$source_db" -v "$backups:/backups" -- backup.sh once >"$WORK/last.log" 2>&1 || status=$?
+expect_status 0 "$status" "passo 1: com web e worker parados, o backup final"
+final_dump=$(latest_dump)
+[[ $final_dump != "$stale_dump" ]] || check_fail "o backup final não gerou um arquivo novo"
+status=0
+restore_on_new hub_check_nova "$final_dump" || status=$?
+expect_status 0 "$status" "passos 2 e 3: o backup final é restaurado na nova"
+expect_equal "$(missing_in hub_check_nova | wc -l | tr -d ' ')" 0 "nenhuma linha confirmada ao usuário falta na nova ($(acked_count) confirmadas)"
+expect_equal "$(counts_of hub_check_nova)" "$(counts_of "$source_db")" "e a nova é idêntica à antiga: contagens e md5 de todas as tabelas"

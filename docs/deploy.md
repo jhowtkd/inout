@@ -733,10 +733,79 @@ mesmas contagens e o mesmo `md5` que o banco em uso; com outra chave, não decif
 
 ## 11. Mudar de servidor, parar e voltar
 
-**Mudar para a VPS definitiva** (o primeiro deploy é provisório): faça o primeiro deploy na VPS nova inteiro (seções 2
-e 3, banco vazio), e então: baixe o backup mais recente (do servidor antigo, ou da cópia externa, decifrado, seção 10.4);
-no novo `docker compose stop web worker`; `restore.sh --overwrite-live` (seção 9); `docker compose up -d --wait`; troque o
-DNS (baixe o TTL com antecedência). Troque também o URI de redirecionamento no cliente do Google se o domínio mudar.
+### Mudar para a VPS definitiva (o primeiro deploy é provisório)
+
+**A regra: o servidor antigo para de aceitar gravações antes do backup que você leva, e o DNS é a última coisa a
+mudar.** O backup que se restaura no servidor novo é o **final**, feito com a web e o worker do antigo parados. Se você
+restaura "o último backup" com o site antigo ainda no ar, tudo o que for gravado nele depois do backup (e até o DNS
+apontar para o novo) some, e quem salvou algo viu "salvo". Conferido numa simulação com um escritor que só confirma uma
+linha depois do commit: com o antigo no ar, as linhas gravadas depois do backup não existiam no novo; parando o antigo
+antes do backup final, o novo ficou idêntico (contagens e `md5` de todas as tabelas). O site fica fora do ar do passo 1
+até o DNS propagar: marque uma janela e avise o time.
+
+**Antes, sem tirar nada do ar:**
+
+- Faça o primeiro deploy na VPS nova inteiro (seções 2 e 3, banco vazio) e confira a web por ali mesmo:
+  `curl -fsS http://127.0.0.1:3100/api/health` (troque `3100` pelo seu `WEB_PORT`). Pelo domínio ainda não dá: ele aponta
+  para o antigo. **Modo (b):** deixe o `COMPOSE_PROFILES=proxy` comentado no `.env` até o passo 4, porque o proxy só
+  consegue o certificado quando o DNS já aponta para o servidor (seção 3.4), e tentativas falhas repetidas acionam o limite
+  do Let's Encrypt. **Modo (a):** só acrescente o bloco ao Caddy do host no passo 4, pelo mesmo motivo.
+- **Baixe o TTL do registro de DNS** com antecedência, e espere o TTL antigo passar, para a troca do passo 4 propagar rápido.
+- Se o domínio mudar, troque também o URI de redirecionamento no cliente do Google (seção 6).
+
+**1. No servidor ANTIGO: pare as gravações e faça o backup final**
+
+```bash
+cd ~/hub &&
+docker compose stop web worker &&              # daqui em diante o site está fora do ar e nada mais grava
+docker compose exec backup backup.sh once &&   # o backup FINAL, com tudo parado
+ls -t /srv/hub-backups/hub-*.dump | head -n 1  # o arquivo que você vai levar
+```
+
+O servidor antigo **fica com a web e o worker parados** até o fim: não os suba, porque o que gravassem lá seria perdido.
+Quem ainda usa o endereço antigo (cache de DNS) recebe um 502, e não consegue gravar nada.
+
+**2. No seu notebook: leve o arquivo para o servidor NOVO**
+
+O dump é o banco em claro: leve-o com modo `600` e apague a cópia do notebook.
+
+```bash
+scp deploy@servidor-antigo:/srv/hub-backups/hub-AAAAMMDD-HHMMSS.dump . &&
+scp hub-AAAAMMDD-HHMMSS.dump deploy@servidor-novo:/srv/hub-backups/ &&
+ssh deploy@servidor-novo 'chmod 600 /srv/hub-backups/hub-AAAAMMDD-HHMMSS.dump' &&
+shred -u hub-AAAAMMDD-HHMMSS.dump
+```
+
+**3. No servidor NOVO: restaure o arquivo e suba**
+
+```bash
+cd ~/hub &&
+docker compose stop web worker &&     # o novo ainda não atendeu ninguém: só garante que nada está conectado ao banco
+docker compose run --rm --no-deps backup restore.sh --overwrite-live /backups/hub-AAAAMMDD-HHMMSS.dump hub &&   # digite "hub" na confirmação
+docker compose up -d --wait &&
+curl -fsS http://127.0.0.1:3100/api/health
+```
+
+O `--overwrite-live` está explicado na seção 9 (restaura num banco temporário e só então troca os nomes). O `.env` do
+novo precisa ter o mesmo `APP_DOMAIN`, o mesmo cliente do Google e a mesma chave da Nekt do antigo.
+
+**4. Troque o DNS (só agora)**
+
+No painel do DNS, aponte o registro `A` (e o `AAAA`, se houver) do domínio para o IP do servidor novo e confira com
+`dig +short hub.example.com`. **Modo (b):** tire o `#` do `COMPOSE_PROFILES=proxy` no `.env` do novo e rode
+`docker compose up -d --wait`; **modo (a):** acrescente o bloco ao Caddy do host (seção 4). O certificado é emitido assim
+que o Let's Encrypt enxerga o DNS novo (alguns minutos, conforme o TTL). Depois confira o login em
+`https://hub.example.com` e a seção 3.6.
+
+**5. Depois**
+
+Deixe o antigo parado por alguns dias, até ter certeza de que o novo está bem, e só então desligue-o. Se algo falhar
+**antes** do passo 4, volte: `docker compose up -d` no antigo e o site é o que era, sem perda (o novo nunca recebeu
+gravações). Depois do passo 4, voltar ao antigo perderia o que foi gravado no novo. Se o antigo já morreu e não dá para
+parar nem fazer o backup final, restaure o backup mais recente que existir (o da pasta de backups, ou o da cópia
+externa, decifrado, seção 10.4) sabendo que o que foi gravado depois dele se perde.
+
+### Parar e voltar
 
 **Parar sem perder dados:** `docker compose down` (os volumes ficam). **Nunca `docker compose down -v` em produção:** o
 `-v` apaga o volume do banco e o dos certificados.

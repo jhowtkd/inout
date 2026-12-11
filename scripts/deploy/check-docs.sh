@@ -12,7 +12,7 @@ set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
-DOC=docs/deploy.md
+DOC=${CHECK_DOC:-docs/deploy.md} # another copy of the guide can be checked: CHECK_DOC=/path/deploy.md
 fail() { echo "FALHA: $*" >&2; exit 1; }
 
 WORK=$(mktemp -d)
@@ -118,6 +118,10 @@ check_blocks "instalar o Docker" 'download\.docker\.com/linux/ubuntu/gpg' \
   '^sudo tee /etc/apt/sources.list.d/docker.list' '^sudo apt install -y docker-ce' '^sudo usermod -aG docker'
 check_blocks "teste do remote do rclone" 'rclone mkdir' \
   '^rclone mkdir' '^rclone copyto t\.txt' '^rclone ls' '^rclone deletefile'
+check_blocks "troca de servidor, no antigo: parar antes do backup final" 'ls -t /srv/hub-backups' \
+  '^docker compose stop web worker' '^docker compose exec backup backup\.sh once'
+check_blocks "troca de servidor, no notebook: levar o backup final" 'shred -u' \
+  '^scp deploy@servidor-antigo' '^scp hub-' '^ssh deploy@servidor-novo' '^shred -u'
 check_blocks "cópia do rclone.conf para o servidor" 'install -d -m 700 ~/hub-secrets' \
   '^ssh .*install -d' '^scp hub-rclone\.conf' '^ssh .*chmod 600'
 check_blocks "baixar, decifrar e enviar o backup da cópia externa" 'age --decrypt' \
@@ -133,3 +137,20 @@ stops_at_first_error "comparar o banco vivo com o restaurado" "$WORK/compare.sh"
 run_block "$WORK/compare.sh" 'table-counts\.sh hub --checksums'
 [[ $OUT != *idênticos* ]] || fail "comparar os bancos: a primeira listagem falhou e o bloco imprimiu \"idênticos\""
 echo "ok: comparar os bancos: com a listagem falhando, o bloco não imprime \"idênticos\""
+
+# ---- "Mudar de servidor": the order that loses no write -----------------------------------------------------------------
+# The backup that is carried to the new server must be taken AFTER the old one stopped taking writes, and the DNS is the
+# last thing to change. (scripts/backup/check-restore.sh proves, with a writer that acknowledges each row, that this order
+# loses nothing and that the old one, restoring "the latest backup" with the old server still up, loses rows.)
+section11=$(awk '/^## 11\. / { on = 1 } /^## 12\. / { on = 0 } on' "$DOC")
+[[ -n $section11 ]] || fail "\"Mudar de servidor\": não achei a seção 11 do roteiro"
+previous=-1 previous_marker=""
+for marker in 'docker compose stop web worker' 'backup.sh once' 'scp ' 'restore.sh --overwrite-live' '**4. Troque o DNS'; do
+  before=${section11%%"$marker"*}
+  [[ $before != "$section11" ]] || fail "\"Mudar de servidor\": não achei '$marker'"
+  ((${#before} > previous)) || fail "\"Mudar de servidor\": '$marker' vem antes de '$previous_marker': o servidor antigo precisa parar, o backup final ser feito, levado e restaurado, e só então o DNS trocar"
+  previous=${#before}
+  previous_marker=$marker
+done
+[[ $section11 != *'baixe o backup mais recente'* ]] || fail "\"Mudar de servidor\": o roteiro volta a mandar baixar \"o backup mais recente\" como caminho normal, e ele não é o final"
+echo "ok: \"Mudar de servidor\": parar o antigo, backup final, levar, restaurar na nova e só então o DNS"

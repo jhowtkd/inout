@@ -635,6 +635,92 @@ describe("the round through the real NektAdsClient (fetch simulated)", () => {
   });
 });
 
+describe("a result the client cannot trust, with spend already stored", () => {
+  const GOOD = insightsCsv(
+    `${ACCOUNT},2026-12-08,200.00,100,10,3`,
+    `${ACCOUNT},2026-12-09,200.00,100,10,`,
+    `${ACCOUNT},2026-12-10,200.00,100,10,0`,
+  );
+  const LATER = new Date("2026-12-11T10:00:00-03:00");
+
+  async function dailyOf(accountId: string) {
+    const rows = await getDb().db.select().from(adAccountDaily).where(eq(adAccountDaily.adAccountId, accountId));
+    return rows.map((day) => ({ day: day.day, spendCents: day.spendCents, collectedAt: day.collectedAt.toISOString() })).sort((a, b) => a.day.localeCompare(b.day));
+  }
+
+  const BROKEN: [string, string][] = [
+    ["a header that renames account_id", "account,day,spend,impressions,clicks,leads\n" + `${ACCOUNT},2026-12-08,200.00,100,10,3\n`],
+    ["a file with no header at all", ""],
+  ];
+
+  for (const [name, broken] of BROKEN) {
+    it(`keeps the stored days and opens a collection failure when the answer is ${name}`, async () => {
+      const { account } = await newAccount(ACCOUNT, { monthlyBudgetCents: 50000 });
+      let insights = GOOD;
+      const fake = fakeNekt({
+        source: sourceBody(),
+        currencyFor: () => `account_id,currency\n${ACCOUNT},BRL\n`,
+        insightsFor: () => insights,
+      });
+      const newClient = () => new NektAdsClient({ apiKey: KEY, fetchImpl: fake.fetchImpl, log: () => undefined });
+
+      // The morning round stored the three days and raised the overspend of the month (R$ 600 over R$ 500).
+      const first = await runMetaAdsRound(newClient(), NOW, { sleep: instantSleep() });
+      if (first.status !== "ran") throw new Error("round did not run");
+      expect(first.run.status).toBe("ok");
+      const stored = await dailyOf(account.id);
+      expect(stored.map((day) => [day.day, day.spendCents])).toEqual([
+        ["2026-12-08", 20000],
+        ["2026-12-09", 20000],
+        ["2026-12-10", 20000],
+      ]);
+      const markedBefore = await getDb().db.select().from(adAccountCollectedDays).where(eq(adAccountCollectedDays.adAccountId, account.id));
+
+      // Later the same day the platform answers with a result that cannot be trusted: the days of the range must
+      // not be cleared as if the account had stopped spending.
+      insights = broken;
+      const second = await runMetaAdsRound(newClient(), LATER, { trigger: "manual", sleep: instantSleep() });
+      if (second.status !== "ran") throw new Error("round did not run");
+      expect(second.run).toMatchObject({ status: "failed", error: "Nenhuma conta pôde ser lida." });
+
+      // Nothing was written: the same rows, with the collection time of the first round.
+      expect(await dailyOf(account.id)).toEqual(stored);
+      expect(await getDb().db.select().from(adAccountCollectedDays).where(eq(adAccountCollectedDays.adAccountId, account.id))).toEqual(markedBefore);
+
+      // The failure is open and short; the month alert of the first round was neither resolved nor touched.
+      const alerts = await alertsOf(account.id);
+      const byKind = Object.fromEntries(alerts.map((alert) => [alert.kind, alert.state]));
+      expect(byKind).toEqual({ overspend_month: "open", collection_failed: "open" });
+      const failure = alerts.find((alert) => alert.kind === "collection_failed")!;
+      expect(failure.detail).toMatch(/\(Resposta da Nekt inválida \((coluna account_id ausente|arquivo sem cabeçalho)\)\.\)/);
+      expect(failure.detail).not.toContain(KEY);
+      expect(alerts.find((alert) => alert.kind === "overspend_month")!.metrics.monthTotalCents).toBe(60000);
+    });
+  }
+
+  it("goes back to normal on the next good answer: the failure is resolved and the days are read again", async () => {
+    const { account } = await newAccount(ACCOUNT, { monthlyBudgetCents: 50000 });
+    let insights = "account,day,spend,impressions,clicks,leads\n";
+    const fake = fakeNekt({
+      source: sourceBody(),
+      currencyFor: () => `account_id,currency\n${ACCOUNT},BRL\n`,
+      insightsFor: () => insights,
+    });
+    const newClient = () => new NektAdsClient({ apiKey: KEY, fetchImpl: fake.fetchImpl, log: () => undefined });
+    await runMetaAdsRound(newClient(), NOW, { sleep: instantSleep() });
+    expect(await dailyOf(account.id)).toEqual([]);
+    expect((await alertsOf(account.id)).map((alert) => [alert.kind, alert.state])).toEqual([["collection_failed", "open"]]);
+
+    insights = GOOD;
+    const result = await runMetaAdsRound(newClient(), LATER, { trigger: "manual", sleep: instantSleep() });
+    if (result.status !== "ran") throw new Error("round did not run");
+    expect(result.run.status).toBe("ok");
+    expect((await dailyOf(account.id)).map((day) => day.spendCents)).toEqual([20000, 20000, 20000]);
+    const byKind = Object.fromEntries((await alertsOf(account.id)).map((alert) => [alert.kind, alert.state]));
+    expect(byKind).toEqual({ collection_failed: "resolved", overspend_month: "open" });
+  });
+});
+
 describe("source alerts in the alert list", () => {
   it("come with their client and account names like any other alert", async () => {
     const { client } = await newAccount("400000000000061");

@@ -98,6 +98,8 @@ Só duas coisas, e nada além disso (a lista fechada está em `src/ads/nekt.ts` 
 
 O dia de hoje chega parcial e nunca entra na avaliação: os dados valem "até ontem".
 
+Um resultado só é aceito se o cabeçalho de cada arquivo traz todas as colunas que a consulta pede (`account_id`, `day`, `spend`, `impressions`, `clicks` e `leads` no gasto; `account_id` e `currency` na moeda). Faltando uma, a coleta da conta falha com `Resposta da Nekt inválida (coluna … ausente)`, nada é gravado e os dias já salvos ficam como estavam: uma coluna renomeada nunca vale como "conta sem gasto". Arquivo sem nenhum cabeçalho (zero bytes ou só linhas em branco) também é falha, pois a consulta sempre nomeia as colunas; "sem linhas" é um resultado sem arquivos ou só com o cabeçalho.
+
 ### Frescor dos dados
 
 Antes de avaliar uma conta, o agente lê o estado da fonte (`decideFreshness`, em `src/agent/freshness.ts`):

@@ -131,6 +131,14 @@ export function assertReadOnlySql(sql: string): string {
 // ---------------------------------------------------------------------------------------------------------
 
 /**
+ * The columns each query selects, by the alias it gives them. A result file is trusted only when it carries
+ * every one of them: a file that lacks one (a renamed `account_id`, say) would make every row look like another
+ * account's, the result read as "no rows", and the caller clear the stored days of the range.
+ */
+export const INSIGHTS_COLUMNS = ["account_id", "day", "spend", "impressions", "clicks", "leads"] as const;
+export const CURRENCY_COLUMNS = ["account_id", "currency"] as const;
+
+/**
  * Daily spend of one account. The table holds one row per ad per day and, being shared, rows of every
  * account the Meta login sees: the account filter is always there, and the account id also comes back in
  * the result so the reader can drop a stranger's row should one ever arrive. The `lead` count is summed
@@ -198,6 +206,14 @@ function invalid(field?: string): AdsApiError {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** The header of a result file must name every column the query selects (extra ones and any order are fine). */
+function assertColumns(header: readonly string[], columns: readonly string[]): void {
+  for (const column of columns) {
+    // The text names the column this client asked for, never anything the platform sent.
+    if (!header.includes(column)) throw invalid(`coluna ${column} ausente`);
+  }
 }
 
 /**
@@ -336,6 +352,7 @@ export class NektAdsClient implements AdsPlatformClient {
     const source = await this.#sourceOf(sourceSlug);
     const table = await this.#query(
       buildCurrencySql({ dataset: source.datasetName, table: streamTable(source, "adaccounts"), accountId }),
+      CURRENCY_COLUMNS,
     );
     // The table lists accounts of other clients too: only this account's rows count.
     const currencies = new Set<string>();
@@ -363,6 +380,7 @@ export class NektAdsClient implements AdsPlatformClient {
     const source = await this.#sourceOf(sourceSlug);
     const table = await this.#query(
       buildInsightsSql({ dataset: source.datasetName, table: streamTable(source, "adsinsights"), accountId, from, to }),
+      INSIGHTS_COLUMNS,
     );
     const days = new Set<string>();
     const rows: DailyInsight[] = [];
@@ -407,8 +425,12 @@ export class NektAdsClient implements AdsPlatformClient {
     return parseNektSource(slug, await this.#readJson(response));
   }
 
-  /** Runs one read-only query and returns its CSV result (every part of it, header checked). */
-  async #query(sql: string): Promise<CsvTable> {
+  /**
+   * Runs one read-only query and returns its CSV result (every part of it). `columns` are the ones the query
+   * selects: the header of the result must carry all of them, so a result that does not look like this query's
+   * is a failure here and never an empty list for the caller to act on.
+   */
+  async #query(sql: string, columns: readonly string[]): Promise<CsvTable> {
     assertReadOnlySql(sql);
     // A query already went past the ceiling in this round: nothing else runs until the next one.
     if (this.#scanLimitHit) throw scanLimitError(this.#maxScanBytes);
@@ -449,12 +471,23 @@ export class NektAdsClient implements AdsPlatformClient {
     const records: CsvTable["records"] = [];
     for (const link of links as string[]) {
       const part = await this.#download(link);
-      // An empty file has no header: it adds nothing. Parts of one result always share their columns.
+      // A shard with no header at all (no bytes, or only blank lines) adds nothing next to a shard that has one.
       if (part.header.length === 0) continue;
-      if (header !== null && header.join("\n") !== part.header.join("\n")) throw invalid("CSV");
-      header ??= part.header;
+      if (header === null) {
+        // The first file with a header proves the columns, and it is checked before any row is read.
+        assertColumns(part.header, columns);
+        header = part.header;
+      } else if (header.join("\n") !== part.header.join("\n")) {
+        // Parts of one result always share their columns.
+        throw invalid("CSV");
+      }
       records.push(...part.records);
     }
+    // The decision on an empty file: the query always names its columns and the platform says each result file is
+    // a CSV with its header, so files that came with no header among them are not a valid export of this query —
+    // never "no rows", which the caller would answer by clearing the stored days. What does mean "no rows" is a
+    // result with no files at all, or with a header and no data lines.
+    if (links.length > 0 && header === null) throw invalid("arquivo sem cabeçalho");
     return { header: header ?? [], records };
   }
 

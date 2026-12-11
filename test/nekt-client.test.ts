@@ -11,6 +11,8 @@ import {
   assertSourceSlug,
   buildCurrencySql,
   buildInsightsSql,
+  CURRENCY_COLUMNS,
+  INSIGHTS_COLUMNS,
   NektAdsClient,
   parseInstant,
   parseNektSource,
@@ -182,6 +184,13 @@ describe("validators and the SQL they protect", () => {
     expect(buildCurrencySql({ dataset: DATASET, table: "facebook_ads_abc1_adaccounts", accountId: ACCOUNT })).toContain(
       `WHERE a.account_id = '${ACCOUNT}'`,
     );
+  });
+
+  it("aliases every column of a result as the reader expects it, so the column check and the query cannot drift apart", () => {
+    const insights = buildInsightsSql(input);
+    for (const column of INSIGHTS_COLUMNS) expect(insights, column).toMatch(new RegExp(`\\bAS ${column}\\b`));
+    const currency = buildCurrencySql({ dataset: DATASET, table: "facebook_ads_abc1_adaccounts", accountId: ACCOUNT });
+    for (const column of CURRENCY_COLUMNS) expect(currency, column).toMatch(new RegExp(`\\bAS ${column}\\b`));
   });
 
   it("refuses an identifier that is not lower-case letters, digits and underscore", () => {
@@ -574,12 +583,94 @@ describe("fetchDailyInsights", () => {
 
   it("returns nothing for a result with no rows, with no files, or for a range that is backwards", async () => {
     expect(await client(fakeNekt({ insights: insightsCsv() })).fetchDailyInsights(ACCOUNT, "2026-12-08", "2026-12-09", SLUG)).toEqual([]);
-    expect(await client(fakeNekt({ insights: "" })).fetchDailyInsights(ACCOUNT, "2026-12-08", "2026-12-09", SLUG)).toEqual([]);
     const noFiles = fakeNekt({ queryExtra: { presigned_urls: [] } });
     expect(await client(noFiles).fetchDailyInsights(ACCOUNT, "2026-12-08", "2026-12-09", SLUG)).toEqual([]);
     const backwards = fakeNekt();
     expect(await client(backwards).fetchDailyInsights(ACCOUNT, "2026-12-09", "2026-12-08", SLUG)).toEqual([]);
     expect(backwards.calls).toEqual([]);
+  });
+
+  describe("the columns of a result file", () => {
+    const row = `${ACCOUNT},2026-12-08,10.00,100,10,1`;
+    const read = (fake: Fake) => client(fake).fetchDailyInsights(ACCOUNT, "2026-12-08", "2026-12-09", SLUG);
+
+    it("refuses a file whose header lacks a column the query selects, instead of reading every row as a stranger's", async () => {
+      // A renamed or missing column would make every row look like another account's and the result "empty":
+      // the caller would then clear the stored days of the range. It is a failure, and the message is static.
+      const wrongHeaders: [string, string, string][] = [
+        ["account no lugar de account_id", "account,day,spend,impressions,clicks,leads", row],
+        ["date no lugar de day", "account_id,date,spend,impressions,clicks,leads", row],
+        ["sem spend", "account_id,day,impressions,clicks,leads", `${ACCOUNT},2026-12-08,100,10,1`],
+        ["sem leads", "account_id,day,spend,impressions,clicks", `${ACCOUNT},2026-12-08,10.00,100,10`],
+        ["maiúsculas", "Account_ID,Day,Spend,Impressions,Clicks,Leads", row],
+        ["a primeira linha de dados no lugar do cabeçalho", row, row],
+      ];
+      for (const [name, header, line] of wrongHeaders) {
+        const fake = fakeNekt({ insights: `${header}\n${line}\n` });
+        const failure = await failureOf(read(fake));
+        expect(failure.message, name).toMatch(/^Resposta da Nekt inválida \(coluna (account_id|day|spend|impressions|clicks|leads) ausente\)\.$/);
+        expect(failure.retryable, name).toBe(false);
+      }
+    });
+
+    it("refuses a wrong header even when the file has no rows, and names the first column that is missing", async () => {
+      const failure = await failureOf(read(fakeNekt({ insights: "account,day,spend,impressions,clicks,leads\n" })));
+      expect(failure.message).toBe("Resposta da Nekt inválida (coluna account_id ausente).");
+      // The wrong name the platform sent is not repeated: the text comes from the columns this client asks for.
+      expect(failure.message).not.toContain("account,");
+    });
+
+    it("refuses the result when any one file of it has the wrong header, even after a good one", async () => {
+      const good = insightsCsv(row);
+      const bad = "account,day,spend,impressions,clicks,leads\n" + `${ACCOUNT},2026-12-09,20.00,200,20,2\n`;
+      const failure = await failureOf(read(fakeNekt({ insights: [good, bad] })));
+      expect(failure.message).toBe("Resposta da Nekt inválida (CSV).");
+      const onlyBad = await failureOf(read(fakeNekt({ insights: [bad, good] })));
+      expect(onlyBad.message).toBe("Resposta da Nekt inválida (coluna account_id ausente).");
+    });
+
+    it("accepts extra columns and any column order, because the rows are read by name", async () => {
+      const csv = `leads,clicks,extra,impressions,spend,day,account_id\n1,10,x,100,10.00,2026-12-08,${ACCOUNT}\n`;
+      expect(await read(fakeNekt({ insights: csv }))).toEqual([{ day: "2026-12-08", spendCents: 1000, impressions: 100, clicks: 10, leads: 1 }]);
+    });
+
+    it("checks the columns of the currency read too", async () => {
+      const fake = fakeNekt({ currency: `account,currency\n${ACCOUNT},BRL\n` });
+      expect((await failureOf(client(fake).fetchCurrency(ACCOUNT, SLUG))).message).toBe("Resposta da Nekt inválida (coluna account_id ausente).");
+      const noCurrency = fakeNekt({ currency: `account_id,moeda\n${ACCOUNT},BRL\n` });
+      expect((await failureOf(client(noCurrency).fetchCurrency(ACCOUNT, SLUG))).message).toBe("Resposta da Nekt inválida (coluna currency ausente).");
+    });
+
+    // The explicit decision about an empty file. The query always names its columns, and the platform says each
+    // result file is a CSV with its header: a file with no header at all (no bytes, or only blank lines) is not a
+    // valid export of this query, so it can never be read as "no rows" — that reading would clear the stored days.
+    // What does mean "no rows" is a result with no files at all, or with a header and no data lines.
+    it("does not read a file with no header at all as a result with no rows", async () => {
+      for (const [name, content] of [
+        ["arquivo de zero bytes", ""],
+        ["só linhas em branco", "\n\r\n\n"],
+        ["zero bytes compactado", gzipSync(new Uint8Array(0))],
+      ] as const) {
+        const failure = await failureOf(read(fakeNekt({ insights: content })));
+        expect(failure.message, name).toBe("Resposta da Nekt inválida (arquivo sem cabeçalho).");
+        expect(failure.retryable, name).toBe(false);
+      }
+      const noCurrency = await failureOf(client(fakeNekt({ currency: "" })).fetchCurrency(ACCOUNT, SLUG));
+      expect(noCurrency.message).toBe("Resposta da Nekt inválida (arquivo sem cabeçalho).");
+    });
+
+    it("reads a result with a header and no data lines, or with no files at all, as no rows", async () => {
+      expect(await read(fakeNekt({ insights: insightsCsv() }))).toEqual([]);
+      expect(await read(fakeNekt({ queryExtra: { presigned_urls: [] } }))).toEqual([]);
+    });
+
+    it("lets an empty shard sit beside a shard that has the header, which is the one that proves the columns", async () => {
+      const rows = await read(fakeNekt({ insights: ["", insightsCsv(row), ""] }));
+      expect(rows).toEqual([{ day: "2026-12-08", spendCents: 1000, impressions: 100, clicks: 10, leads: 1 }]);
+      // Several files and not one with a header: nothing proves what they hold.
+      const failure = await failureOf(read(fakeNekt({ insights: ["", ""] })));
+      expect(failure.message).toBe("Resposta da Nekt inválida (arquivo sem cabeçalho).");
+    });
   });
 
   it("refuses a result it cannot trust instead of reading zeros", async () => {

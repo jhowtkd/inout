@@ -37,6 +37,20 @@ export interface SourceSnapshot {
   lastRun: SourceRun | null;
 }
 
+const SYNCING_STATUSES: ReadonlySet<string> = new Set(["running", "queued"]);
+
+/**
+ * Whether the source is on and its sync is running or queued right now (on the source or on its last run): the one
+ * answer worth asking again after a wait. A source switched off is not syncing, whatever its last run says. The
+ * platform's words are compared in lower case. The freshness check and the client share this, so "still syncing"
+ * means the same thing to both.
+ */
+export function isSyncInProgress(source: SourceSnapshot): boolean {
+  if (!source.active || source.status.toLowerCase() === "inactive") return false;
+  const runStatus = source.lastRun?.status.toLowerCase() ?? null;
+  return SYNCING_STATUSES.has(source.status.toLowerCase()) || (runStatus !== null && SYNCING_STATUSES.has(runStatus));
+}
+
 /**
  * What the agent needs from an ads platform. Google Ads arrives later behind this same interface; the worker
  * only ever talks to these methods. Reads go through the Nekt data platform: the optional `sourceSlug` names the
@@ -57,8 +71,9 @@ export interface AdsPlatformClient {
   fetchBalance(externalAccountId: string, sourceSlug?: string | null): Promise<AccountBalance | null>;
   /**
    * How the data source of an account is doing, for clients that read through a data pipeline (Nekt). A client
-   * without one leaves it out and its data counts as current. `refresh` skips what was resolved earlier in the
-   * round (the retry after a sync that was still running).
+   * without one leaves it out and its data counts as current. What was resolved is kept for the round, a failure
+   * included, so a failing source is not asked about once per account. `refresh` is the one way to ask again: the
+   * second look at a source whose sync was still running or queued; it changes nothing for any other answer.
    */
   fetchSource?(sourceSlug: string, options?: { refresh?: boolean }): Promise<SourceSnapshot>;
 }

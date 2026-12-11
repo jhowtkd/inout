@@ -1,4 +1,4 @@
-import type { SourceSnapshot } from "@/ads";
+import { isSyncInProgress, type SourceSnapshot } from "@/ads";
 import { toAgentDayKey } from "./calendar";
 
 /** Why a source that ran is still not good for today: when the problem is not a failure of the source itself. */
@@ -29,7 +29,6 @@ export type FreshnessDecision =
   /** The source is off or its last run failed: do not evaluate the account. */
   | { state: "failed"; reason: FailedReason; at: Date | null };
 
-const RUNNING_STATUSES: ReadonlySet<string> = new Set(["running", "queued"]);
 const SUCCESS_STATUSES: ReadonlySet<string> = new Set(["success", "partial_success"]);
 
 /**
@@ -51,9 +50,7 @@ export function decideFreshness(source: SourceSnapshot, now: Date): FreshnessDec
 
   if (!source.active || sourceStatus === "inactive") return { state: "failed", reason: "inactive", at: lastRunAt };
 
-  if (RUNNING_STATUSES.has(sourceStatus) || (runStatus !== null && RUNNING_STATUSES.has(runStatus))) {
-    return { state: "pending", startedAt: lastRun?.startedAt ?? null };
-  }
+  if (isSyncInProgress(source)) return { state: "pending", startedAt: lastRun?.startedAt ?? null };
 
   if (lastRun === null || runStatus === null) return { state: "stale", reason: "never_synced", at: null };
 

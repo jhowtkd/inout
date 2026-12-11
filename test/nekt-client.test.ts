@@ -362,7 +362,7 @@ describe("the source", () => {
     }
   });
 
-  it("asks once per slug and keeps the answer for the round, unless told to refresh", async () => {
+  it("asks once per slug and keeps the answer for the round", async () => {
     const fake = fakeNekt({ currency: `account_id,currency\n${ACCOUNT},BRL\n` });
     const nekt = client(fake);
     await nekt.fetchSource(SLUG);
@@ -370,10 +370,12 @@ describe("the source", () => {
     await nekt.fetchCurrency(ACCOUNT, SLUG);
     await nekt.fetchDailyInsights(ACCOUNT, "2026-12-09", "2026-12-09", SLUG);
     expect(fake.calls.filter((call) => call.url.includes("/sources/"))).toHaveLength(1);
+    // The source finished its sync today: asking for a refresh is no new question (only a sync that was still
+    // running or queued is asked again — see the tests of the second look below).
     await nekt.fetchSource(SLUG, { refresh: true });
-    expect(fake.calls.filter((call) => call.url.includes("/sources/"))).toHaveLength(2);
+    expect(fake.calls.filter((call) => call.url.includes("/sources/"))).toHaveLength(1);
     await nekt.fetchSource("facebook-ads-XyZ9");
-    expect(fake.calls.filter((call) => call.url.includes("/sources/"))).toHaveLength(3);
+    expect(fake.calls.filter((call) => call.url.includes("/sources/"))).toHaveLength(2);
     expect(fake.calls.at(-1)!.url).toContain("/sources/facebook-ads-XyZ9/");
   });
 
@@ -385,14 +387,127 @@ describe("the source", () => {
     expect(fake.calls).toHaveLength(1);
   });
 
-  it("does not keep a failed resolution: the next read asks again", async () => {
-    let answer = 503;
-    const fake = fakeNekt({ source: () => (answer === 200 ? json(sourceBody()) : json({}, { status: answer })) });
+  it("keeps the failure of a source for the round: every account that shares it gets it without another request", async () => {
+    const answers: [string, () => Response][] = [
+      ["429", () => json({}, { status: 429 })],
+      ["503", () => json({}, { status: 503 })],
+      ["401", () => json({}, { status: 401 })],
+      ["404", () => json({}, { status: 404 })],
+      ["corpo que não é JSON", () => new Response("não é json", { status: 200 })],
+      ["resposta sem o prefixo das tabelas", () => json({ output_layer: { database_name: DATASET } })],
+    ];
+    for (const [name, answer] of answers) {
+      const fake = fakeNekt({ source: answer });
+      const nekt = client(fake);
+      const failures: AdsApiError[] = [];
+      for (const account of [ACCOUNT, OTHER_ACCOUNT, "1000000000003"]) {
+        failures.push(await failureOf(nekt.fetchCurrency(account, SLUG)));
+        failures.push(await failureOf(nekt.fetchDailyInsights(account, "2026-12-08", "2026-12-09", SLUG)));
+      }
+      // One request in all, and the same failure for everyone (no query ran either: the source never resolved).
+      expect(fake.calls, name).toHaveLength(1);
+      expect(new Set(failures.map((failure) => failure.message)).size, name).toBe(1);
+      expect(fake.sqls, name).toEqual([]);
+    }
+  });
+
+  it("keeps the failure of a network that broke, too, instead of waiting for the timeout once per account", async () => {
+    let requests = 0;
+    const fake = fakeNekt({
+      handler: () => {
+        requests += 1;
+        throw new Error(`sem rede ${KEY}`);
+      },
+    });
     const nekt = client(fake);
-    await expect(nekt.fetchSource(SLUG)).rejects.toThrow(AdsApiError);
-    answer = 200;
-    expect((await nekt.fetchSource(SLUG)).datasetName).toBe(DATASET);
+    const failures = [];
+    for (const account of [ACCOUNT, OTHER_ACCOUNT, "1000000000003"]) failures.push(await failureOf(nekt.fetchCurrency(account, SLUG)));
+    expect(requests).toBe(1);
+    expect(failures.map((failure) => [failure.message, failure.retryable])).toEqual(
+      Array(3).fill(["Não foi possível falar com a Nekt.", true]),
+    );
+  });
+
+  it("answers concurrent reads of a failing slug with one request and one failure", async () => {
+    const fake = fakeNekt({ source: () => json({}, { status: 429 }) });
+    const nekt = client(fake);
+    const results = await Promise.allSettled([nekt.fetchSource(SLUG), nekt.fetchSource(SLUG), nekt.fetchSource(SLUG)]);
+    expect(results.map((result) => result.status)).toEqual(["rejected", "rejected", "rejected"]);
+    expect(fake.calls).toHaveLength(1);
+  });
+
+  it("does not ask again for a source that failed, not even when told to refresh: the failure holds until the round ends", async () => {
+    const fake = fakeNekt({ source: () => json({}, { status: 429 }) });
+    const nekt = client(fake);
+    const first = await failureOf(nekt.fetchSource(SLUG));
+    const refreshed = await failureOf(nekt.fetchSource(SLUG, { refresh: true }));
+    expect(refreshed).toBe(first);
+    expect(fake.calls).toHaveLength(1);
+    // A source it has never asked about is a first read, whatever the flag says; the failure of one is not the other's.
+    const other = await failureOf(nekt.fetchSource("facebook-ads-XyZ9", { refresh: true }));
+    expect(other.message).toBe(first.message);
     expect(fake.calls).toHaveLength(2);
+    expect(fake.calls[1]!.url).toContain("/sources/facebook-ads-XyZ9/");
+  });
+
+  it("rereads only a source whose sync was still running or queued, when told to refresh — and keeps that answer after", async () => {
+    const syncing: [string, Record<string, unknown>][] = [
+      ["última execução rodando", { last_run: { status: "running", started_at: "2026-12-11T06:00:02-03:00", ended_at: null } }],
+      ["última execução na fila", { last_run: { status: "queued", started_at: null, ended_at: null } }],
+      ["fonte rodando", { status: "running" }],
+      ["fonte na fila", { status: "queued" }],
+    ];
+    for (const [name, overrides] of syncing) {
+      let answers = 0;
+      const fake = fakeNekt({ source: () => json(answers++ === 0 ? sourceBody(overrides) : sourceBody()) });
+      const nekt = client(fake);
+      await nekt.fetchSource(SLUG);
+      // Without the flag the kept answer is the answer, however many accounts ask.
+      await nekt.fetchSource(SLUG);
+      expect(fake.calls, name).toHaveLength(1);
+      // The explicit second look is the one reread that is allowed.
+      const second = await nekt.fetchSource(SLUG, { refresh: true });
+      expect(fake.calls, name).toHaveLength(2);
+      expect(second.lastRun?.status, name).toBe("success");
+      // And what it found is final for the round: a source that finished is not asked about again.
+      await nekt.fetchSource(SLUG, { refresh: true });
+      await nekt.fetchSource(SLUG);
+      expect(fake.calls, name).toHaveLength(2);
+    }
+  });
+
+  it("keeps a failure of the second look too, so the accounts after the first one do not ask again either", async () => {
+    let answers = 0;
+    const fake = fakeNekt({
+      source: () => json(answers++ === 0 ? sourceBody({ last_run: { status: "running", started_at: "2026-12-11T06:00:02-03:00", ended_at: null } }) : {}, answers === 1 ? {} : { status: 429 }),
+    });
+    const nekt = client(fake);
+    expect((await nekt.fetchSource(SLUG)).lastRun?.status).toBe("running");
+    const second = await failureOf(nekt.fetchSource(SLUG, { refresh: true }));
+    expect(second.retryable).toBe(true);
+    expect(fake.calls).toHaveLength(2);
+    // The next account asks without the flag, and a refresh is no longer a source that was syncing: no third request.
+    expect(await failureOf(nekt.fetchSource(SLUG))).toBe(second);
+    expect(await failureOf(nekt.fetchSource(SLUG, { refresh: true }))).toBe(second);
+    expect(fake.calls).toHaveLength(2);
+  });
+
+  it("does not reread a source that already finished its sync, whatever its answer says, when told to refresh", async () => {
+    const finished: [string, Record<string, unknown>][] = [
+      ["sincronizou hoje", {}],
+      ["sincronizou ontem", { last_run: { status: "success", ended_at: "2026-12-10T06:05:00-03:00" } }],
+      ["última execução falhou", { last_run: { status: "failed", ended_at: "2026-12-11T06:05:00-03:00" } }],
+      ["nunca rodou", { last_run: null }],
+      ["inativa, mesmo com execução rodando", { active: false, last_run: { status: "running", started_at: "2026-12-11T06:00:02-03:00" } }],
+      ["inativa pelo status", { status: "inactive" }],
+    ];
+    for (const [name, overrides] of finished) {
+      const fake = fakeNekt({ source: sourceBody(overrides) });
+      const nekt = client(fake);
+      const kept = await nekt.fetchSource(SLUG);
+      expect(await nekt.fetchSource(SLUG, { refresh: true }), name).toBe(kept);
+      expect(fake.calls, name).toHaveLength(1);
+    }
   });
 
   it("parses the instants with microseconds and any offset, and refuses a time with no offset", () => {

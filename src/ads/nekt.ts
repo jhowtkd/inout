@@ -1,6 +1,7 @@
 import {
   AdsApiError,
   countToInt,
+  isSyncInProgress,
   spendToCents,
   type AccountBalance,
   type AdsPlatformClient,
@@ -330,21 +331,25 @@ export class NektAdsClient implements AdsPlatformClient {
   }
 
   /**
-   * The source, resolved once per slug and kept for the rest of the round. `refresh` asks again (the retry
-   * after a sync that was still running); a failed resolution is not kept.
+   * The source, resolved once per slug and kept for the rest of the round — the failure of a resolution too, so a
+   * source that answers 429 (or is down) is asked about once for every account that shares it, not once per
+   * account. This client lives for one round, so "kept" means until the round ends.
+   *
+   * `refresh` is the one way to ask again, and it is only for a source whose kept answer was a sync still running
+   * or queued (the second look after the wait). For anything else — a failure, a sync that finished, a source that
+   * is off — it returns what is kept. What the second look finds, failure included, is kept in turn.
    */
   async fetchSource(sourceSlug: string, options: { refresh?: boolean } = {}): Promise<NektSource> {
     const slug = assertSourceSlug(sourceSlug);
     const known = this.#sources.get(slug);
-    if (known && !options.refresh) return known;
+    if (known) {
+      if (!options.refresh) return known;
+      const kept = await known.catch(() => null);
+      if (kept === null || !isSyncInProgress(kept)) return known;
+    }
     const loading = this.#loadSource(slug);
     this.#sources.set(slug, loading);
-    try {
-      return await loading;
-    } catch (error) {
-      if (this.#sources.get(slug) === loading) this.#sources.delete(slug);
-      throw error;
-    }
+    return loading;
   }
 
   async fetchCurrency(externalAccountId: string, sourceSlug?: string | null): Promise<string> {

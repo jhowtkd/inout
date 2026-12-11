@@ -1,6 +1,7 @@
 export {
   AdsApiError,
   countToInt,
+  isSyncInProgress,
   spendToCents,
   type AccountBalance,
   type AdsPlatformClient,

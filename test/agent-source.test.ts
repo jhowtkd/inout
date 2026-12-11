@@ -802,6 +802,69 @@ describe("changing the source of an account", () => {
   });
 });
 
+describe("a source that fails, shared by several accounts", () => {
+  const nektOf = (fake: ReturnType<typeof fakeNekt>) => new NektAdsClient({ apiKey: KEY, fetchImpl: fake.fetchImpl, log: () => undefined });
+
+  it("is asked once for the whole round, and every account that shares it says why it could not be read", async () => {
+    const accounts = [await newAccount(ACCOUNT), await newAccount(OTHER_ACCOUNT), await newAccount("1000000000003")];
+    const fake = fakeNekt({ source: () => json({ detail: `muitas requisições ${KEY}` }, { status: 429 }) });
+    const result = await runMetaAdsRound(nektOf(fake), NOW, { sleep: instantSleep() });
+    if (result.status !== "ran") throw new Error("round did not run");
+
+    // One request for three accounts: a rate-limited source is not hammered once per account.
+    expect(fake.calls).toHaveLength(1);
+    expect(fake.sqls).toEqual([]);
+    for (const { account } of accounts) {
+      const [alert] = await alertsOf(account.id);
+      expect(alert).toMatchObject({ kind: "collection_failed", state: "open" });
+      expect(alert!.detail).toContain("(Limite de requisições da Nekt atingido, tente mais tarde.)");
+      expect(alert!.detail).not.toContain(KEY);
+    }
+    expect(result.run).toMatchObject({ status: "failed", error: "Nenhuma conta pôde ser lida." });
+  });
+
+  it("is asked once more at the second look, and no more than that, when it was syncing and then failed", async () => {
+    const accounts = [await newAccount(ACCOUNT), await newAccount(OTHER_ACCOUNT), await newAccount("1000000000003")];
+    let answers = 0;
+    const fake = fakeNekt({
+      source: () =>
+        answers++ === 0
+          ? json(sourceBody({ last_run: { status: "running", started_at: "2026-12-11T08:00:00-03:00", ended_at: null } }))
+          : json({}, { status: 429 }),
+    });
+    const waits: number[] = [];
+    const result = await runMetaAdsRound(nektOf(fake), NOW, { sleep: instantSleep(waits) });
+    if (result.status !== "ran") throw new Error("round did not run");
+
+    // The first look (syncing), one wait for the round, one fresh look that failed — kept for the other accounts.
+    expect(waits).toEqual([SOURCE_RETRY_DELAY_MS]);
+    expect(fake.calls).toHaveLength(2);
+    for (const { account } of accounts) {
+      const [alert] = await alertsOf(account.id);
+      expect(alert).toMatchObject({ kind: "collection_failed", state: "open" });
+      expect(alert!.detail).toContain("(Limite de requisições da Nekt atingido, tente mais tarde.)");
+    }
+    expect(result.run.status).toBe("failed");
+  });
+
+  it("is read again by the next round, which starts with a client of its own", async () => {
+    const { account } = await newAccount(ACCOUNT);
+    let healthy = false;
+    const fake = fakeNekt({
+      source: () => (healthy ? json(sourceBody()) : json({}, { status: 503 })),
+      currencyFor: () => `account_id,currency\n${ACCOUNT},BRL\n`,
+      insightsFor: () => insightsCsv(`${ACCOUNT},2026-12-10,10.00,100,10,`),
+    });
+    await runMetaAdsRound(nektOf(fake), NOW, { sleep: instantSleep() });
+    expect((await alertsOf(account.id)).map((alert) => [alert.kind, alert.state])).toEqual([["collection_failed", "open"]]);
+    healthy = true;
+    const next = await runMetaAdsRound(nektOf(fake), new Date("2026-12-11T10:00:00-03:00"), { trigger: "manual", sleep: instantSleep() });
+    if (next.status !== "ran") throw new Error("round did not run");
+    expect(next.run.status).toBe("ok");
+    expect((await alertsOf(account.id)).map((alert) => [alert.kind, alert.state])).toEqual([["collection_failed", "resolved"]]);
+  });
+});
+
 describe("a registration that changes while the platform is being read", () => {
   it("discards the answer of the old source, writes nothing and reads the account again next round with the new one", async () => {
     const { account } = await newAccount("400000000000071", { nektSourceSlug: "fonte-a", monthlyBudgetCents: 50000 });

@@ -115,6 +115,8 @@ Antes de avaliar uma conta, o agente lê o estado da fonte (`decideFreshness`, e
 | Falhou, ou fonte inativa | Aviso `source_failed` ("Fonte com falha", crítico); a conta não é avaliada |
 | Rodando ou na fila | Espera 5 minutos, uma única vez para a rodada inteira, e olha de novo; se ainda não terminou, `source_stale` |
 
+O que a Nekt responde sobre uma fonte fica guardado até o fim da rodada, **a falha também**: várias contas que dividem uma fonte que deu erro (um 429, por exemplo) fazem uma única chamada, e todas dizem o motivo no próprio aviso. A única releitura é a segunda olhada explícita, e só de uma fonte que estava rodando ou na fila; o que ela encontra, inclusive uma falha, também fica guardado. A próxima rodada começa com um cliente novo e pergunta de novo.
+
 Uma conta deixada de fora não é avaliada com dados velhos e os avisos de verba e ritmo dela ficam como estavam. Os dois avisos seguem o antirruído: uma `dedupe_key` por conta, tipo e dia; um dia novo substitui o aviso do dia anterior; e a fonte em dia resolve o aviso sozinha.
 
 ### Saldo pré-pago

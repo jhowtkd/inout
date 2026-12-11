@@ -1,4 +1,4 @@
-import { AdsApiError, type AdsPlatformClient, type DailyInsight, type SourceSnapshot } from "@/ads";
+import { AdsApiError, isSyncInProgress, type AdsPlatformClient, type DailyInsight, type SourceSnapshot } from "@/ads";
 
 /** What a stub client saw of one account call: the source slug the round handed over with it. */
 export interface SlugSeen {
@@ -53,20 +53,28 @@ export function stubClient(options: {
     },
   };
   if (options.sources) {
-    // Like the Nekt client: a source is resolved once and kept for the round, unless a fresh answer is asked.
-    const kept = new Map<string, SourceSnapshot>();
+    // Like the Nekt client: a source is resolved once and kept for the round, a failure included. A fresh answer
+    // is asked again only for a source whose kept answer was a sync still running or queued.
+    const kept = new Map<string, SourceSnapshot | AdsApiError>();
     client.fetchSource = async (slug, sourceOptions) => {
       const refresh = sourceOptions?.refresh === true;
       options.sourceRequested?.push({ slug, refresh });
       const known = kept.get(slug);
-      if (known && !refresh) return known;
+      if (known && (!refresh || known instanceof AdsApiError || !isSyncInProgress(known))) {
+        if (known instanceof AdsApiError) throw known;
+        return known;
+      }
       const asked = (asks.get(slug) ?? 0) + 1;
       asks.set(slug, asked);
       const scripted = options.sources?.[slug];
-      if (scripted === undefined) throw new AdsApiError("Fonte da Nekt não encontrada.");
-      const answer = typeof scripted === "function" ? scripted(asked) : scripted;
-      if (answer instanceof AdsApiError) throw answer;
+      const answer =
+        scripted === undefined
+          ? new AdsApiError("Fonte da Nekt não encontrada.")
+          : typeof scripted === "function"
+            ? scripted(asked)
+            : scripted;
       kept.set(slug, answer);
+      if (answer instanceof AdsApiError) throw answer;
       return answer;
     };
   }

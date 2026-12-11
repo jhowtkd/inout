@@ -211,6 +211,22 @@ describe("collection ranges", () => {
     expect((await findLiveAlert(`${account.id}:overspend_month:2026-12`))?.state).toBe("open");
   });
 
+  // With nothing collected yet the range starts where the window the round judges starts: the first of the month in
+  // which the last 3 days of data begin, which is the month before on the 2nd and the 3rd (and the very same window a
+  // change of source forgets). On the 1st the data is the month before's last day, and on the 4th the window is the month's.
+  it.each([
+    ["2026-12-01T12:00:00-03:00", { from: "2026-11-01", to: "2026-11-30" }],
+    ["2026-12-02T12:00:00-03:00", { from: "2026-11-01", to: "2026-12-01" }],
+    ["2026-12-03T12:00:00-03:00", { from: "2026-11-01", to: "2026-12-02" }],
+    ["2026-12-04T12:00:00-03:00", { from: "2026-12-01", to: "2026-12-03" }],
+    ["2027-01-02T12:00:00-03:00", { from: "2026-12-01", to: "2027-01-01" }],
+  ])("starts a collection with nothing collected yet at the start of the window: round of %s", async (at, expected) => {
+    await newAccount("300000000000025", { monthlyBudgetCents: 100000 });
+    const requested: { from: string; to: string }[] = [];
+    await runMetaAdsRound(stubClient({ requested }), new Date(at));
+    expect(requested).toEqual([expected]);
+  });
+
   it("fills gaps left by an outage longer than the refresh window", async () => {
     await newAccount("300000000000021", { monthlyBudgetCents: 100 });
     const requested: { from: string; to: string }[] = [];

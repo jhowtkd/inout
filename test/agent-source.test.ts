@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { eq } from "drizzle-orm";
 import { AdsApiError, NektAdsClient, type AdsPlatformClient } from "@/ads";
 import { runMetaAdsRound, SOURCE_RETRY_DELAY_MS } from "@/agent";
+import { addDaysKey } from "@/agent/calendar";
 import { applyDraft } from "@/agent/notify";
 import { getDb } from "@/db/client";
 import { adAccountBalance, adAccountCollectedDays, adAccountDaily, adAccounts, agentAlerts, agentRuns } from "@/db/schema";
@@ -998,6 +999,67 @@ describe("changing the source of an account", () => {
     expect((await monthDays(account.id)).reduce((sum, [, cents]) => sum + cents, 0)).toBe(100000);
     const byKind = Object.fromEntries((await alertsOf(account.id)).map((alert) => [alert.kind, alert.state]));
     expect(byKind).toEqual({ overspend_month: "open", collection_failed: "open" });
+  });
+
+  it("rereads the month before too when the switch is on the 2nd and the account has no collected days from before it", async () => {
+    // The account was first collected in November, so its marks start on the 1st of November: when the source is
+    // switched on 2 December, the window the next collection judges (3 and 2 December back to 1 November) is the whole
+    // of them, and none is left. Nothing marked is no reason to read only the last three days: the stored days of
+    // November still came from the old source, and the closing of the month would add them to the new source's.
+    const { account } = await newAccount(ACCOUNT, { nektSourceSlug: "fonte-a", monthlyBudgetCents: 20000 });
+    await setAccountBudgetForMonth(account.id, "2026-11", 10000);
+    // The old source overstates (R$ 10 a day: R$ 300 in November, over the R$ 100 budget), the new one is right
+    // (R$ 1 a day: R$ 30). Each answers for the days it is asked, and every round finds the sync of its own day.
+    const sync = { endedAt: "2026-12-01T06:05:28-03:00" };
+    const fake = fakeNekt({
+      source: (slug) =>
+        json(sourceBody({ table_prefix: prefixOf(slug), last_run: { status: "success", started_at: sync.endedAt, ended_at: sync.endedAt } })),
+      currencyFor: () => `account_id,currency\n${ACCOUNT},BRL\n`,
+      insightsFor: (_accountId, sql) => {
+        const [, from, to] = /BETWEEN '(\d{4}-\d{2}-\d{2})' AND '(\d{4}-\d{2}-\d{2})'/.exec(sql)!;
+        const spend = sql.includes("facebook_ads_aaaa_") ? "10.00" : "1.00";
+        const days: string[] = [];
+        for (let day = from!; day <= to!; day = addDaysKey(day, 1)) days.push(day);
+        return insightsCsv(...days.map((day) => `${ACCOUNT},${day},${spend},100,10,`));
+      },
+    });
+
+    // 1 December: the first collection reads November whole from the old source and the closing says it overspent.
+    const first = await runMetaAdsRound(nektOf(fake), new Date("2026-12-01T08:30:00-03:00"), { sleep: instantSleep() });
+    if (first.status !== "ran") throw new Error("round did not run");
+    expect(first.run.status).toBe("ok");
+    const closing = () => alertsOf(account.id).then((alerts) => alerts.filter((alert) => alert.dedupeKey === `${account.id}:overspend_month:2026-11`));
+    expect((await closing()).map((alert) => [alert.state, alert.metrics.monthTotalCents])).toEqual([["open", 30000]]);
+
+    // 2 December: the source is switched, and the account is left with no collected day at all.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-02T09:00:00-03:00"));
+      await updateAdAccount(account.id, { nektSourceSlug: "fonte-b" });
+    } finally {
+      vi.useRealTimers();
+    }
+    const { db } = getDb();
+    expect(await db.select().from(adAccountCollectedDays).where(eq(adAccountCollectedDays.adAccountId, account.id))).toEqual([]);
+
+    sync.endedAt = "2026-12-02T06:05:28-03:00";
+    const second = await runMetaAdsRound(nektOf(fake), new Date("2026-12-02T10:00:00-03:00"), { trigger: "manual", sleep: instantSleep() });
+    if (second.status !== "ran") throw new Error("round did not run");
+    expect(second.run.status).toBe("ok");
+
+    // The new source was asked for the whole window, November included, not for the last three days.
+    const newSourceSql = fake.sqls.filter((sql) => sql.includes("facebook_ads_bbbb_adsinsights"));
+    expect(newSourceSql).toHaveLength(1);
+    expect(newSourceSql[0]).toContain("a.date_start BETWEEN '2026-11-01' AND '2026-12-01'");
+    // So every stored day is the new source's (R$ 1): thirty days of November and the 1st of December.
+    const days = await monthDays(account.id);
+    expect(days).toHaveLength(31);
+    expect(days.every(([, cents]) => cents === 100)).toBe(true);
+    // And the closing of November was judged on R$ 30 alone: the overspend of the old source is over, not kept
+    // alive by the days the old source had stored (R$ 280 of them plus two of the new would still be over R$ 100).
+    expect((await closing()).map((alert) => alert.state)).toEqual(["resolved"]);
+    const live = (await alertsOf(account.id)).filter((alert) => alert.kind === "overspend_month" && alert.state !== "resolved");
+    expect(live).toEqual([]);
   });
 });
 

@@ -13,7 +13,15 @@ import {
   storeCollectedRange,
 } from "@/data/adAccounts";
 import type { AdAccount, AdAccountWithBudgets, AgentRun, AgentRunTrigger } from "@/data/types";
-import { addDaysKey, COLLECTION_DAYS, lastDayKeyOfMonth, monthKeyOf, previousDayKey, toAgentDayKey } from "./calendar";
+import {
+  addDaysKey,
+  COLLECTION_DAYS,
+  collectionWindowStart,
+  lastDayKeyOfMonth,
+  monthKeyOf,
+  previousDayKey,
+  toAgentDayKey,
+} from "./calendar";
 import {
   evaluateAccount,
   evaluateClosedMonth,
@@ -532,15 +540,17 @@ async function raiseSourceAlert(
 }
 
 /**
- * The days to fetch for an account: everything past the last collected day (a first collection
- * backfills from the first of the month, an outage leaves a gap to fill), always extended to the
- * last 3 days so late adjustments land. Ranges are recorded whole on success, so the uncollected
- * days always form a single suffix and one range covers them.
+ * The days to fetch for an account: everything past the last collected day (an outage leaves a gap to
+ * fill), always extended to the last 3 days so late adjustments land. With no collected day at all (a
+ * first collection, or an account whose marks a change of source forgot) it starts where the window the
+ * round judges starts (`collectionWindowStart`): the first of the month the last 3 days begin in, which
+ * in the first days of a month is the month before. That is the very window a change of source forgets,
+ * so the days stored from the old source are all read again, never just the last 3 of them. Ranges are
+ * recorded whole on success, so the uncollected days always form a single suffix and one range covers them.
  */
 async function planCollectionRange(accountId: string, dataAsOf: string): Promise<{ from: string; to: string }> {
-  const monthStart = `${monthKeyOf(dataAsOf)}-01`;
   const lastOk = await getLastCollectedDay(accountId, dataAsOf);
-  const missingFrom = lastOk === null ? monthStart : addDaysKey(lastOk, 1);
+  const missingFrom = lastOk === null ? collectionWindowStart(dataAsOf) : addDaysKey(lastOk, 1);
   const refreshFrom = addDaysKey(dataAsOf, -(COLLECTION_DAYS - 1));
   return { from: missingFrom < refreshFrom ? missingFrom : refreshFrom, to: dataAsOf };
 }

@@ -5,6 +5,7 @@ import { pgErrorCode } from "@/data/errors";
 import type { AgentAlert, AgentAlertKind, AgentName } from "@/data/types";
 import { businessDaysAfter, toAgentDayKey } from "./calendar";
 import type { AlertDraft } from "./evaluate";
+import { missingSourceDedupeKey } from "./source-alerts";
 
 /** The shared database or a transaction of it: drafts apply inside the caller's unit of work. */
 export type DbExecutor = Database | DbTransaction;
@@ -151,6 +152,23 @@ export async function resolveAccountCollectionFailures(adAccountId: string): Pro
     and(
       eq(agentAlerts.adAccountId, adAccountId),
       eq(agentAlerts.kind, "collection_failed"),
+      inArray(agentAlerts.state, ["open", "acknowledged"]),
+    ),
+  );
+}
+
+/**
+ * Resolves the configuration warning "account without a Nekt source" of one account, and only that one: it is
+ * called once a source is registered, before the Nekt is asked about it, so the warning never outlives the
+ * registration however the new source turns out. The other collection failures of the account (and every other
+ * kind) stay open until their own conditions clear.
+ */
+export async function resolveAccountMissingSource(adAccountId: string): Promise<ResolveOutcome> {
+  return resolveMatching(
+    and(
+      eq(agentAlerts.adAccountId, adAccountId),
+      eq(agentAlerts.kind, "collection_failed"),
+      eq(agentAlerts.dedupeKey, missingSourceDedupeKey(adAccountId)),
       inArray(agentAlerts.state, ["open", "acknowledged"]),
     ),
   );

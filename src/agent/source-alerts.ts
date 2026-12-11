@@ -5,6 +5,15 @@ import type { AlertDraft } from "./evaluate";
 import { formatDayKey, formatSyncStamp } from "./format";
 import type { FreshnessDecision } from "./freshness";
 
+/**
+ * The dedupe key of the warning about an active account that has no Nekt source registered. It is a
+ * `collection_failed` of its own (a configuration warning, not a failed read), keyed apart from the failures of
+ * the month so that closing one never closes the other.
+ */
+export function missingSourceDedupeKey(accountId: string): string {
+  return `${accountId}:collection_failed:source_missing`;
+}
+
 /** A decision that stops the account: its source is late or broken, so it is not evaluated today. */
 export type BlockedFreshness = Extract<FreshnessDecision, { state: "stale" | "failed" }>;
 

@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { eq } from "drizzle-orm";
 import { AdsApiError, NektAdsClient, type AdsPlatformClient } from "@/ads";
 import { runMetaAdsRound, SOURCE_RETRY_DELAY_MS } from "@/agent";
+import { applyDraft } from "@/agent/notify";
 import { getDb } from "@/db/client";
 import { adAccountBalance, adAccountCollectedDays, adAccountDaily, adAccounts, agentAlerts, agentRuns } from "@/db/schema";
 import {
@@ -506,6 +507,106 @@ describe("an active account without a Nekt source", () => {
     expect(result.run.status).toBe("ok");
     const byKind = Object.fromEntries((await alertsOf(account.id)).map((alert) => [alert.kind, alert.state]));
     expect(byKind).toEqual({ collection_failed: "resolved", overspend_month: "open" });
+  });
+
+  describe("once a source is registered, whatever that source answers", () => {
+    const LATER = new Date("2026-12-11T10:00:00-03:00");
+    const titleOf = (alert: AgentAlert) => alert.title.split(" — ")[0]!;
+    const MISSING = "Conta sem fonte na Nekt";
+
+    /** An account that was warned about for lacking a source, and then given one. */
+    async function warnedThenRegistered(externalId: string) {
+      const { account } = await newAccount(externalId, { nektSourceSlug: null });
+      await runMetaAdsRound(stubClient({ rows: {} }), NOW, { sleep: instantSleep() });
+      expect((await alertsOf(account.id)).map((alert) => [titleOf(alert), alert.state])).toEqual([[MISSING, "open"]]);
+      await updateAdAccount(account.id, { nektSourceSlug: SLUG });
+      return account;
+    }
+
+    it("closes the missing-source warning even when the new source fails, and opens the failure that is true", async () => {
+      const cases: [string, ReturnType<typeof stubClient>, string, string][] = [
+        [
+          "a source that does not exist",
+          stubClient({ rows: {}, sources: { [SLUG]: () => new AdsApiError("Fonte da Nekt não encontrada.") } }),
+          "Falha na coleta",
+          "collection_failed",
+        ],
+        [
+          "a source whose last run failed",
+          stubClient({ rows: {}, sources: { [SLUG]: source(SYNCED_TODAY, { runStatus: "failed" }) } }),
+          "Fonte com falha",
+          "source_failed",
+        ],
+        [
+          "a source with yesterday's data",
+          stubClient({ rows: {}, sources: { [SLUG]: source(SYNCED_YESTERDAY) } }),
+          "Dados atrasados",
+          "source_stale",
+        ],
+      ];
+      for (const [index, [name, platform, title, kind]] of cases.entries()) {
+        const account = await warnedThenRegistered(`40000000000010${index}`);
+        await runMetaAdsRound(platform, LATER, { trigger: "manual", sleep: instantSleep() });
+        const alerts = await alertsOf(account.id);
+        const live = alerts.filter((alert) => alert.state !== "resolved");
+        // "Conta sem fonte" is over: a source is registered. What is open is what the source actually did.
+        expect(alerts.find((alert) => titleOf(alert) === MISSING)?.state, name).toBe("resolved");
+        expect(live.map((alert) => [alert.kind, titleOf(alert)]), name).toEqual([[kind, title]]);
+      }
+    });
+
+    it("closes it before the Nekt is asked about the source", async () => {
+      const account = await warnedThenRegistered("400000000000111");
+      const inner = stubClient({ rows: {}, sources: { [SLUG]: () => new AdsApiError("Fonte da Nekt não encontrada.") } });
+      const seenWhenAsked: string[] = [];
+      const platform: AdsPlatformClient = {
+        ...inner,
+        fetchSource: async (...args) => {
+          const missing = (await alertsOf(account.id)).find((alert) => titleOf(alert) === MISSING);
+          seenWhenAsked.push(missing?.state ?? "sem aviso");
+          return inner.fetchSource!(...args);
+        },
+      };
+      await runMetaAdsRound(platform, LATER, { trigger: "manual", sleep: instantSleep() });
+      expect(seenWhenAsked).toEqual(["resolved"]);
+    });
+
+    it("leaves every other open warning of the account alone: only the one about the missing source goes", async () => {
+      const { client, account } = await newAccount("400000000000112", { nektSourceSlug: SLUG });
+      const failing = () => stubClient({ rows: {}, sources: { [SLUG]: () => new AdsApiError("Fonte da Nekt não encontrada.") } });
+      // A collection failure of the month, and warnings of other kinds that a round did not get to re-check.
+      await runMetaAdsRound(failing(), NOW, { sleep: instantSleep() });
+      const context = { agent: "meta_ads" as const, clientId: client.id, adAccountId: account.id };
+      for (const [kind, key] of [
+        ["unsupported_currency", `${account.id}:unsupported_currency`],
+        ["balance_unknown", `${account.id}:balance_unknown`],
+      ] as const) {
+        await applyDraft({ kind, severity: "warning", title: `Aviso ${kind}`, detail: "x", metrics: {}, dataAsOf: null, dedupeKey: key }, context, NOW);
+      }
+      // The source is cleared and registered again: the warning about the missing source opens and closes.
+      await updateAdAccount(account.id, { nektSourceSlug: null });
+      await runMetaAdsRound(failing(), NOW, { trigger: "manual", sleep: instantSleep() });
+      expect((await alertsOf(account.id)).filter((alert) => titleOf(alert) === MISSING).map((alert) => alert.state)).toEqual(["open"]);
+      await updateAdAccount(account.id, { nektSourceSlug: SLUG });
+      await runMetaAdsRound(failing(), LATER, { trigger: "manual", sleep: instantSleep() });
+
+      const states = (await alertsOf(account.id)).map((alert) => [alert.dedupeKey.replace(`${account.id}:`, ""), alert.state]);
+      expect(Object.fromEntries(states)).toEqual({
+        "collection_failed:source_missing": "resolved",
+        "collection_failed:2026-12": "open",
+        unsupported_currency: "open",
+        balance_unknown: "open",
+      });
+    });
+
+    it("does not touch the missing-source warning of another account, nor one that is still true", async () => {
+      const registered = await warnedThenRegistered("400000000000113");
+      const stillMissing = await newAccount("400000000000114", { nektSourceSlug: null });
+      const platform = stubClient({ rows: {}, sources: { [SLUG]: () => new AdsApiError("Fonte da Nekt não encontrada.") } });
+      await runMetaAdsRound(platform, LATER, { trigger: "manual", sleep: instantSleep() });
+      expect((await alertsOf(registered.id)).find((alert) => titleOf(alert) === MISSING)?.state).toBe("resolved");
+      expect((await alertsOf(stillMissing.account.id)).map((alert) => [titleOf(alert), alert.state])).toEqual([[MISSING, "open"]]);
+    });
   });
 
   it("is not warned about when it is deactivated: it is not watched", async () => {

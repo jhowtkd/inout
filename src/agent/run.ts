@@ -28,13 +28,14 @@ import {
   type ApplyOutcome,
   resolveAccountBalanceUnknown,
   resolveAccountCollectionFailures,
+  resolveAccountMissingSource,
   resolveAccountSourceAlerts,
   resolveAccountUnsupportedCurrency,
   resolveGlobalAlerts,
   resolveStaleAccountAlerts,
 } from "./notify";
 import { lastSlotBefore, MISSED_RUN_GRACE_MINUTES, shouldRunNow } from "./schedule";
-import { sourceAlertDraft } from "./source-alerts";
+import { missingSourceDedupeKey, sourceAlertDraft } from "./source-alerts";
 
 export type RoundResult = { status: "ran"; run: AgentRun } | { status: "locked" } | { status: "skipped" };
 
@@ -416,6 +417,10 @@ async function collectAccount(
     await raiseMissingSource(account, todayKey, now);
     return NOT_COLLECTED;
   }
+  // A source is registered, so the warning that it was missing is over — before the Nekt is asked and whatever it
+  // answers: a new source that fails must not leave "sem fonte" open beside its own, true, failure. Only that
+  // warning closes; every other one of the account stays until its own condition clears.
+  await resolveAccountMissingSource(account.id);
   try {
     const gate = await checkSource(client, sourceSlug, now, secondLook);
     if (gate.kind === "pending") return { ...NOT_COLLECTED, sourcePending: true };
@@ -491,7 +496,7 @@ async function raiseMissingSource(account: AdAccount, todayKey: string, now: Dat
         `Cadastre a "Fonte na Nekt" em Contas de anúncio do cliente (Editar), ou desative a conta se ela não deve ser acompanhada.`,
       metrics: {},
       dataAsOf: null,
-      dedupeKey: `${account.id}:collection_failed:source_missing`,
+      dedupeKey: missingSourceDedupeKey(account.id),
     },
     { agent: "meta_ads", clientId: account.clientId, adAccountId: account.id },
     now,

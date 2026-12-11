@@ -8,11 +8,27 @@ import { ListItem } from "@astryxdesign/core/List";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { Text } from "@astryxdesign/core/Text";
 import { setTaskStatusAction } from "@/app/actions";
-import type { ClientChannel, TaskStatus, TaskWithDetails } from "@/data/types";
+import { isOpenStatus, nextPipelineStatus } from "@/data/transitions";
+import type {
+  ActivityType,
+  ClientChannel,
+  ClientSummary,
+  TaskStatus,
+  TaskWithDetails,
+  Workstream,
+} from "@/data/types";
+import { ChildTaskList } from "./ChildTaskList";
 import { dueLabel } from "./dates";
-import { CHANNEL_LABELS, HEALTH_DOT_VARIANT, PRIORITY_DOT_VARIANT, PRIORITY_LABELS, STATUS_LABELS } from "./labels";
-import { SubtaskChecklist } from "./SubtaskList";
+import {
+  CHANNEL_LABELS,
+  HEALTH_DOT_VARIANT,
+  PRIORITY_DOT_VARIANT,
+  PRIORITY_LABELS,
+  STATUS_LABELS,
+  statusOptionsFor,
+} from "./labels";
 import { TaskEditor } from "./TaskEditor";
+import { clearEditorDraft } from "./taskEditorState";
 import { useActionFeedback } from "./useActionFeedback";
 
 /**
@@ -36,39 +52,77 @@ export function TaskRowToggle({
   );
 }
 
-/** One task row (prototype): done checkbox, code + title, client and priority line, subtasks, "Editar". */
+function shownStatus(task: Pick<TaskWithDetails, "status" | "derivedStatus">): TaskStatus {
+  return task.derivedStatus ?? task.status;
+}
+
+/** Counts the direct children (deliveries of a top task, steps of a delivery), done by displayed status. */
+function childCounts(task: TaskWithDetails): { done: number; total: number } {
+  const total = task.children.length;
+  const done = task.children.filter((child) => !isOpenStatus(shownStatus(child))).length;
+  return { done, total };
+}
+
+/** One task row (prototype): done checkbox, code + title, client and priority line, children, "Editar". */
 export function TaskItem({
   task,
   clientChannel,
   today,
   isExpanded,
   onToggleExpanded,
+  activityTypes,
+  workstreams,
+  clients,
+  depth,
 }: {
   task: TaskWithDetails;
   clientChannel: ClientChannel | null;
   today: string;
   isExpanded: boolean;
   onToggleExpanded: () => void;
+  activityTypes: ActivityType[];
+  workstreams: Workstream[];
+  clients: ClientSummary[];
+  depth: number;
 }) {
   const runAction = useActionFeedback();
   const [, startTransition] = useTransition();
   const [status, setOptimisticStatus] = useOptimistic<TaskStatus>(task.status);
-  const isDone = status === "done";
-  const doneSubtasks = task.subtasks.filter((subtask) => subtask.done).length;
+  const shown = task.derivedStatus ?? status;
+  const isDone = !isOpenStatus(shown);
+  const isUmbrella = task.activityType?.isUmbrella ?? false;
+  const { done: doneChildren, total: totalChildren } = childCounts(task);
 
-  const setDone = (checked: boolean) => {
-    // Unchecking a finished task puts it back in progress (prototype)
-    const next: TaskStatus = checked ? "done" : "in_progress";
+  // The checkbox advances one pipeline step (skipping the internal review when the type waives it). A
+  // finished task stays locked: done has no outgoing transition, so offering an uncheck would only fail.
+  // Umbrellas have no status of their own.
+  const skips = task.activityType?.skipsInternalReview ?? false;
+  const nextStatus = shown === "in_progress" && skips ? "client_review" : nextPipelineStatus(shown);
+  // Same rule as the editor selector (statusOptionsFor): Briefing without a type does not offer A fazer,
+  // so the checkbox stays locked instead of offering an advance the server refuses.
+  const canAdvance =
+    nextStatus !== null &&
+    statusOptionsFor(shown, skips, task.activityTypeId !== null).some((option) => option.value === nextStatus);
+  const advance = () => {
+    if (isUmbrella || isDone || !canAdvance || !nextStatus) return;
+    const next = nextStatus;
     startTransition(async () => {
       setOptimisticStatus(next);
       await runAction(setTaskStatusAction(task.id, next), { success: `${task.code} → ${STATUS_LABELS[next]}` });
     });
   };
 
+  const toggleExpanded = () => {
+    // An explicit close drops the draft; a remount (group move) keeps it.
+    if (isExpanded) clearEditorDraft(task.id);
+    onToggleExpanded();
+  };
+
   const meta = [
     PRIORITY_LABELS[task.priority],
     dueLabel(task.dueAt, today),
-    task.subtasks.length > 0 ? `${doneSubtasks}/${task.subtasks.length} subtarefas` : null,
+    task.activityType ? task.activityType.name : null,
+    totalChildren > 0 ? `${doneChildren}/${totalChildren} filhas` : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -77,7 +131,12 @@ export function TaskItem({
     <ListItem
       align="start"
       startContent={
-        <TaskRowToggle title={task.title} isDone={isDone} isDisabled={isExpanded} onChange={setDone} />
+        <TaskRowToggle
+          title={task.title}
+          isDone={isDone}
+          isDisabled={isExpanded || isUmbrella || isDone || !canAdvance}
+          onChange={advance}
+        />
       }
       label={
         <HStack gap={2} vAlign="center" wrap="wrap">
@@ -101,8 +160,29 @@ export function TaskItem({
               {meta}
             </Text>
           </HStack>
-          <SubtaskChecklist subtasks={task.subtasks} isEditing={isExpanded} />
-          {isExpanded ? <TaskEditor task={task} onClose={onToggleExpanded} /> : null}
+          <ChildTaskList
+            childTasks={task.children}
+            editor={(child, onClose) => (
+              <TaskEditor
+                task={child}
+                activityTypes={activityTypes}
+                workstreams={workstreams}
+                clients={clients}
+                depth={depth + 1}
+                onClose={onClose}
+              />
+            )}
+          />
+          {isExpanded ? (
+            <TaskEditor
+              task={task}
+              activityTypes={activityTypes}
+              workstreams={workstreams}
+              clients={clients}
+              depth={depth}
+              onClose={onToggleExpanded}
+            />
+          ) : null}
         </VStack>
       }
       endContent={
@@ -110,7 +190,7 @@ export function TaskItem({
           size="sm"
           variant="ghost"
           label={isExpanded ? "Fechar" : "Editar"}
-          onClick={onToggleExpanded}
+          onClick={toggleExpanded}
         />
       }
     />

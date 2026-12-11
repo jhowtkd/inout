@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { AddSubtaskInput } from "@/app/_components/workspace/SubtaskList";
+import { AddChildInput } from "@/app/_components/workspace/ChildTaskList";
 import { TaskEditorFields } from "@/app/_components/workspace/TaskEditor";
 import { TaskItem, TaskRowToggle } from "@/app/_components/workspace/TaskItem";
 import type { TaskWithDetails } from "@/data/types";
@@ -17,14 +17,14 @@ function openingTags(html: string, tag: "input" | "button" | "textarea"): string
   return html.match(new RegExp(`<${tag}[^>]*>`, "g")) ?? [];
 }
 
-describe("AddSubtaskInput", () => {
+describe("AddChildInput", () => {
   it("locks typing and the button while the task save is in flight", () => {
     const html = renderToStaticMarkup(
-      createElement(AddSubtaskInput, { taskId: "task-id", isDisabled: true }),
+      createElement(AddChildInput, { parentId: "task-id", placeholder: "Adicionar entrega...", isDisabled: true }),
     );
     const inputs = openingTags(html, "input");
     expect(inputs).toHaveLength(1);
-    expect(inputs[0]).toContain("Adicionar subtarefa manual...");
+    expect(inputs[0]).toContain("Adicionar entrega...");
     expect(inputs[0]).toContain(DISABLED);
     const buttons = openingTags(html, "button");
     expect(buttons).toHaveLength(1);
@@ -33,7 +33,7 @@ describe("AddSubtaskInput", () => {
 
   it("leaves typing and the button free otherwise", () => {
     const html = renderToStaticMarkup(
-      createElement(AddSubtaskInput, { taskId: "task-id", isDisabled: false }),
+      createElement(AddChildInput, { parentId: "task-id", placeholder: "Adicionar entrega...", isDisabled: false }),
     );
     expect(html).not.toContain(DISABLED);
   });
@@ -41,7 +41,20 @@ describe("AddSubtaskInput", () => {
 
 // Visible labels render in document order, each before its control; slicing between two labels isolates one
 // control, so removing the lock from any single control fails its own assertion.
-const LABELS = ["Status", "Prioridade", "Prazo", "Título", "Descrição", "Adicionar subtarefa"] as const;
+const LABELS = [
+  "Status",
+  "Prioridade",
+  "Prazo",
+  "Tipo de atividade",
+  "Frente",
+  "Título",
+  "Descrição",
+  "Link do copy",
+  "Link do KV",
+  "Link do criativo",
+  "Link da LP/site",
+  "Adicionar filha",
+] as const;
 
 function controlSlice(html: string, label: (typeof LABELS)[number]): string {
   // A visible label wraps its text in a span, a hidden one holds it directly; both open with ">text<"
@@ -58,26 +71,39 @@ function fieldsHtml(isDisabled: boolean): string {
     createElement(TaskEditorFields, {
       taskId: "task-id",
       status: "todo",
+      savedStatus: "todo",
       priority: "normal",
       dueDay: undefined,
       title: "",
       description: "",
+      activityTypeId: null,
+      workstreamId: null,
+      links: { copyUrl: "", kvUrl: "", creativeUrl: "", landingPageUrl: "" },
+      activityTypes: [],
+      workstreamOptions: [],
+      savedLinks: { copyUrl: null, kvUrl: null, creativeUrl: null, landingPageUrl: null },
       fieldErrors: {},
       isDisabled,
+      canAddChildren: true,
+      addChildPlaceholder: "Adicionar entrega...",
+      isWorkstreamLocked: false,
       onStatusChange: () => {},
       onPriorityChange: () => {},
       onDueDayChange: () => {},
+      onActivityTypeChange: () => {},
+      onWorkstreamChange: () => {},
       onTitleChange: () => {},
       onDescriptionChange: () => {},
+      onLinkChange: () => {},
       onSave: () => {},
     }),
   );
 }
 
 describe("TaskEditorFields", () => {
-  it("locks every field and the subtask line while a save is in flight", () => {
+  it("locks every field and the child line while a save is in flight", () => {
     const html = fieldsHtml(true);
-    for (const label of ["Status", "Prioridade"] as const) {
+    for (const label of ["Status", "Prioridade", "Tipo de atividade", "Frente"] as const) {
       const buttons = openingTags(controlSlice(html, label), "button");
       expect(buttons).toHaveLength(1);
       expect(buttons[0]).toContain(DISABLED);
@@ -95,13 +121,18 @@ describe("TaskEditorFields", () => {
     const description = openingTags(controlSlice(html, "Descrição"), "textarea");
     expect(description).toHaveLength(1);
     expect(description[0]).toContain(DISABLED);
-    const subtask = controlSlice(html, "Adicionar subtarefa");
-    const subtaskInputs = openingTags(subtask, "input");
-    expect(subtaskInputs).toHaveLength(1);
-    expect(subtaskInputs[0]).toContain(DISABLED);
-    const subtaskButtons = openingTags(subtask, "button");
-    expect(subtaskButtons).toHaveLength(1);
-    expect(subtaskButtons[0]).toContain(DISABLED);
+    for (const label of ["Link do copy", "Link do KV", "Link do criativo", "Link da LP/site"] as const) {
+      const inputs = openingTags(controlSlice(html, label), "input");
+      expect(inputs).toHaveLength(1);
+      expect(inputs[0]).toContain(DISABLED);
+    }
+    const child = controlSlice(html, "Adicionar filha");
+    const childInputs = openingTags(child, "input");
+    expect(childInputs).toHaveLength(1);
+    expect(childInputs[0]).toContain(DISABLED);
+    const childButtons = openingTags(child, "button");
+    expect(childButtons).toHaveLength(1);
+    expect(childButtons[0]).toContain(DISABLED);
   });
 
   it("leaves every control free otherwise", () => {
@@ -109,23 +140,35 @@ describe("TaskEditorFields", () => {
   });
 });
 
-function rowTask(): TaskWithDetails {
+export function testTask(): TaskWithDetails {
   return {
     id: "task-id",
     number: 101,
     code: "IN-101",
     clientId: "client-id",
     assigneeId: null,
+    parentId: null,
+    activityTypeId: null,
+    workstreamId: null,
     title: "Linha da tarefa",
     description: null,
     status: "todo",
     priority: "normal",
+    source: "manual",
     dueAt: null,
+    copyUrl: null,
+    kvUrl: null,
+    creativeUrl: null,
+    landingPageUrl: null,
     position: 0,
     createdAt: new Date("2027-01-10T12:00:00.000Z"),
     updatedAt: new Date("2027-01-10T12:00:00.000Z"),
     client: { id: "client-id", name: "Loja Vento Sul", slug: "loja-vento-sul", healthStatus: "ok" },
-    subtasks: [],
+    activityType: null,
+    workstream: null,
+    children: [],
+    derivedStatus: null,
+    events: [],
   };
 }
 
@@ -139,11 +182,15 @@ describe("TaskItem", () => {
   it("locks the row checkbox while the editor of that task is open", () => {
     const html = renderToStaticMarkup(
       createElement(TaskItem, {
-        task: rowTask(),
+        task: testTask(),
         clientChannel: null,
         today: "2027-01-15",
         isExpanded: true,
         onToggleExpanded: () => {},
+        activityTypes: [],
+        workstreams: [],
+        clients: [],
+        depth: 0,
       }),
     );
     expect(rowCheckbox(html)).toContain(DISABLED);
@@ -152,11 +199,15 @@ describe("TaskItem", () => {
   it("leaves the row checkbox free while the editor is closed", () => {
     const html = renderToStaticMarkup(
       createElement(TaskItem, {
-        task: rowTask(),
+        task: testTask(),
         clientChannel: null,
         today: "2027-01-15",
         isExpanded: false,
         onToggleExpanded: () => {},
+        activityTypes: [],
+        workstreams: [],
+        clients: [],
+        depth: 0,
       }),
     );
     expect(rowCheckbox(html)).not.toContain(DISABLED);

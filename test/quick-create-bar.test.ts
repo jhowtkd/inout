@@ -54,7 +54,8 @@ function barHtml(args: {
   selectedClient: ClientSummary | null;
   pageClientSlug: string | null;
 }): string {
-  return renderToStaticMarkup(createElement(QuickCreateBar, args));
+  args = { ...args };
+  return renderToStaticMarkup(createElement(QuickCreateBar, { ...args, workstreams: [] }));
 }
 
 // The client selector sits between its label and the priority label; slicing there isolates it, and its combobox

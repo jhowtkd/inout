@@ -66,11 +66,40 @@ export class InputReader {
     return this.fail(key, `${label}: valor inválido.`);
   }
 
-  /** A required integer (nullableInt that refuses null). */
   int(key: string, options: { min: number; max: number; label: string }): number | undefined {
-    const value = this.nullableInt(key, options);
-    if (value === null) return this.fail(key, `${options.label}: obrigatório.`);
+    const value = this.input[key];
+    if (typeof value !== "number" || !Number.isInteger(value)) {
+      return this.fail(key, `${options.label}: informe um número inteiro.`);
+    }
+    if (value < options.min || value > options.max) {
+      return this.fail(key, `${options.label}: entre ${options.min} e ${options.max}.`);
+    }
     return value;
+  }
+
+  /**
+   * An http(s) link up to 2.048 characters; null or blank clears the value. Stores the full address
+   * (href), not the text as typed: a text like `https:host/path` parses as host `host` but would open
+   * as a path inside the Hub, so the normalized address is what gets saved and measured.
+   */
+  nullableUrl(key: string, options: { label: string }): string | null | undefined {
+    const value = this.input[key];
+    if (value === null) return null;
+    if (typeof value !== "string") return this.fail(key, `${options.label}: informe um link.`);
+    const trimmed = value.trim();
+    if (trimmed === "") return null;
+    if (trimmed.length > 2_048) return this.fail(key, `${options.label}: máximo de 2048 caracteres.`);
+    let address: URL;
+    try {
+      address = new URL(trimmed);
+    } catch {
+      return this.fail(key, `${options.label}: informe um link http ou https válido.`);
+    }
+    if (address.protocol !== "http:" && address.protocol !== "https:") {
+      return this.fail(key, `${options.label}: use um link http ou https.`);
+    }
+    if (address.href.length > 2_048) return this.fail(key, `${options.label}: máximo de 2048 caracteres.`);
+    return address.href;
   }
 
   nullableInt(key: string, options: { min: number; max: number; label: string }): number | null | undefined {

@@ -1,1 +1,0 @@
-ALTER TYPE "public"."agent_alert_kind" ADD VALUE 'unsupported_currency';

@@ -153,7 +153,8 @@ describe("createCorrectiveTask", () => {
       clientId: client.id,
       title: "Corrigir: Aviso overspend_month",
       priority: "urgent",
-      status: "todo",
+      status: "not_started",
+      source: "agent",
       assigneeId: owner.id,
     });
     expect(task.description).toContain("Gastou R$ 600 de R$ 500.");

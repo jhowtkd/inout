@@ -1,18 +1,21 @@
 import { TASK_STATUSES, type TaskStatus } from "@/data/types";
 
 /**
- * Filters of the work area live in the URL (?cliente=<slug>&status=<status>&busca=<texto>), so a filtered view
- * can be reloaded and shared. Invalid values are dropped, never passed on to the data layer.
+ * Filters of the work area live in the URL (?cliente=<slug>&status=<status>&frente=<id>&busca=<texto>), so a
+ * filtered view can be reloaded and shared. Invalid values are dropped, never passed on to the data layer.
  */
 export interface WorkspaceFilter {
   clientSlug: string | null;
   status: TaskStatus | null;
+  workstreamId: string | null;
   search: string;
 }
 
-export const FILTER_PARAMS = { client: "cliente", status: "status", search: "busca" } as const;
+export const FILTER_PARAMS = { client: "cliente", status: "status", workstream: "frente", search: "busca" } as const;
 
 type SearchParams = Record<string, string | string[] | undefined>;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function first(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
@@ -38,10 +41,12 @@ export function normalizeSearch(value: string): string {
 export function parseWorkspaceFilter(params: SearchParams): WorkspaceFilter {
   const clientSlug = first(params[FILTER_PARAMS.client])?.trim();
   const status = first(params[FILTER_PARAMS.status]);
+  const workstreamId = first(params[FILTER_PARAMS.workstream]);
   const search = normalizeSearch(first(params[FILTER_PARAMS.search]) ?? "");
   return {
     clientSlug: clientSlug && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(clientSlug) ? clientSlug : null,
     status: (TASK_STATUSES as readonly string[]).includes(status ?? "") ? (status as TaskStatus) : null,
+    workstreamId: workstreamId && UUID.test(workstreamId) ? workstreamId.toLowerCase() : null,
     search,
   };
 }
@@ -51,6 +56,7 @@ export function workspaceFilterQuery(filter: WorkspaceFilter): string {
   const query = new URLSearchParams();
   if (filter.clientSlug) query.set(FILTER_PARAMS.client, filter.clientSlug);
   if (filter.status) query.set(FILTER_PARAMS.status, filter.status);
+  if (filter.workstreamId) query.set(FILTER_PARAMS.workstream, filter.workstreamId);
   if (filter.search) query.set(FILTER_PARAMS.search, filter.search);
   const text = query.toString();
   return text ? `?${text}` : "";

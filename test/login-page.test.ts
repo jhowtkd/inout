@@ -62,7 +62,7 @@ describe("login screen", () => {
   it("sends signed-in visitors straight to the work area", async () => {
     stubTestAuthEnv();
     sessionJar.session = {
-      user: { id: "user-1", email: "colaboradora@example.test", name: null, avatarUrl: null },
+      user: { id: "user-1", email: "colaboradora@example.test", name: null, avatarUrl: null, role: "member" },
     };
     await expect(renderLogin()).rejects.toThrow("redirected to /");
     expect(redirectMock.calls).toEqual(["/"]);

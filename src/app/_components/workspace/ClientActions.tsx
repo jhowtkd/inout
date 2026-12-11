@@ -7,19 +7,24 @@ import { HStack } from "@astryxdesign/core/Layout";
 import { MoreMenu } from "@astryxdesign/core/MoreMenu";
 import { useToast } from "@astryxdesign/core/Toast";
 import { deleteClientAction, setClientArchivedAction } from "@/app/actions";
-import type { ClientSummary } from "@/data/types";
+import type { ClientSummary, Workstream } from "@/data/types";
 import { useActionFeedback } from "./useActionFeedback";
+import { WorkstreamDialog } from "./WorkstreamDialog";
 
 type PendingConfirm = "archive" | "delete" | "deleteBlocked" | null;
 
 /** Edit, archive and delete for the selected client (header of the work area). */
 export function ClientActions({
   client,
+  workstreams,
+  isAdmin,
   onEdit,
   onRemoved,
   onManageAccounts,
 }: {
   client: ClientSummary;
+  workstreams: Workstream[];
+  isAdmin: boolean;
   onEdit: () => void;
   onRemoved: () => void;
   onManageAccounts: () => void;
@@ -29,6 +34,7 @@ export function ClientActions({
   const [confirm, setConfirm] = useState<PendingConfirm>(null);
   const [blockedMessage, setBlockedMessage] = useState("");
   const [isBusy, setIsBusy] = useState(false);
+  const [isManagingFronts, setIsManagingFronts] = useState(false);
 
   const archive = async () => {
     setIsBusy(true);
@@ -81,11 +87,19 @@ export function ClientActions({
         items={[
           { label: "Contas de anúncio", onClick: onManageAccounts },
           { type: "divider" },
+          ...(isAdmin ? [{ label: "Gerenciar frentes", onClick: () => setIsManagingFronts(true) }] : []),
           { label: "Arquivar cliente", onClick: () => setConfirm("archive") },
           { type: "divider" },
           { label: "Excluir cliente", variant: "destructive", onClick: () => setConfirm("delete") },
         ]}
       />
+      {isManagingFronts ? (
+        <WorkstreamDialog
+          client={client}
+          workstreams={workstreams.filter((front) => front.clientId === client.id)}
+          onClose={() => setIsManagingFronts(false)}
+        />
+      ) : null}
       <AlertDialog
         isOpen={confirm === "archive"}
         onOpenChange={(isOpen) => !isOpen && setConfirm(null)}

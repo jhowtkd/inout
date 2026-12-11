@@ -1,9 +1,100 @@
 {
-  "id": "f7aaad35-2cfa-4406-ad4f-83bd738fb544",
-  "prevId": "4eac0ebe-c311-4c95-9737-5ca2c97d3d03",
+  "id": "76650820-972d-4707-955c-ed04dce48b4e",
+  "prevId": "a68d7837-eb6f-46fc-a7b5-acfb97742773",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
+    "public.activity_types": {
+      "name": "activity_types",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "area": {
+          "name": "area",
+          "type": "activity_area",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "skips_internal_review": {
+          "name": "skips_internal_review",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "is_umbrella": {
+          "name": "is_umbrella",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "archived_at": {
+          "name": "archived_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "activity_types_name_active_unique": {
+          "name": "activity_types_name_active_unique",
+          "columns": [
+            {
+              "expression": "name",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"activity_types\".\"archived_at\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.ad_account_balance": {
       "name": "ad_account_balance",
       "schema": "",
@@ -44,6 +135,59 @@
         }
       },
       "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.ad_account_budgets": {
+      "name": "ad_account_budgets",
+      "schema": "",
+      "columns": {
+        "ad_account_id": {
+          "name": "ad_account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "month": {
+          "name": "month",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "budget_cents": {
+          "name": "budget_cents",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "ad_account_budgets_ad_account_id_ad_accounts_id_fk": {
+          "name": "ad_account_budgets_ad_account_id_ad_accounts_id_fk",
+          "tableFrom": "ad_account_budgets",
+          "tableTo": "ad_accounts",
+          "columnsFrom": [
+            "ad_account_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "ad_account_budgets_ad_account_id_month_pk": {
+          "name": "ad_account_budgets_ad_account_id_month_pk",
+          "columns": [
+            "ad_account_id",
+            "month"
+          ]
+        }
+      },
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
@@ -469,6 +613,27 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "agent_alerts_state_notified_idx": {
+          "name": "agent_alerts_state_notified_idx",
+          "columns": [
+            {
+              "expression": "state",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "last_notified_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -569,6 +734,14 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'running'"
+        },
+        "trigger": {
+          "name": "trigger",
+          "type": "agent_run_trigger",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'scheduled'"
         },
         "accounts_read": {
           "name": "accounts_read",
@@ -792,8 +965,8 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.subtasks": {
-      "name": "subtasks",
+    "public.task_events": {
+      "name": "task_events",
       "schema": "",
       "columns": {
         "id": {
@@ -809,33 +982,43 @@
           "primaryKey": false,
           "notNull": true
         },
-        "label": {
-          "name": "label",
-          "type": "text",
+        "actor_type": {
+          "name": "actor_type",
+          "type": "task_event_actor",
+          "typeSchema": "public",
           "primaryKey": false,
           "notNull": true
         },
-        "done": {
-          "name": "done",
-          "type": "boolean",
+        "actor_user_id": {
+          "name": "actor_user_id",
+          "type": "uuid",
           "primaryKey": false,
-          "notNull": true,
-          "default": false
+          "notNull": false
         },
-        "source": {
-          "name": "source",
-          "type": "subtask_source",
+        "actor_label": {
+          "name": "actor_label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "kind": {
+          "name": "kind",
+          "type": "task_event_kind",
           "typeSchema": "public",
           "primaryKey": false,
-          "notNull": true,
-          "default": "'manual'"
+          "notNull": true
         },
-        "position": {
-          "name": "position",
-          "type": "integer",
+        "from": {
+          "name": "from",
+          "type": "jsonb",
           "primaryKey": false,
-          "notNull": true,
-          "default": 0
+          "notNull": false
+        },
+        "to": {
+          "name": "to",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         },
         "created_at": {
           "name": "created_at",
@@ -846,8 +1029,8 @@
         }
       },
       "indexes": {
-        "subtasks_task_id_position_idx": {
-          "name": "subtasks_task_id_position_idx",
+        "task_events_task_id_created_at_idx": {
+          "name": "task_events_task_id_created_at_idx",
           "columns": [
             {
               "expression": "task_id",
@@ -856,7 +1039,7 @@
               "nulls": "last"
             },
             {
-              "expression": "position",
+              "expression": "created_at",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -869,9 +1052,9 @@
         }
       },
       "foreignKeys": {
-        "subtasks_task_id_tasks_id_fk": {
-          "name": "subtasks_task_id_tasks_id_fk",
-          "tableFrom": "subtasks",
+        "task_events_task_id_tasks_id_fk": {
+          "name": "task_events_task_id_tasks_id_fk",
+          "tableFrom": "task_events",
           "tableTo": "tasks",
           "columnsFrom": [
             "task_id"
@@ -880,6 +1063,19 @@
             "id"
           ],
           "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "task_events_actor_user_id_users_id_fk": {
+          "name": "task_events_actor_user_id_users_id_fk",
+          "tableFrom": "task_events",
+          "tableTo": "users",
+          "columnsFrom": [
+            "actor_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
@@ -939,6 +1135,24 @@
           "primaryKey": false,
           "notNull": false
         },
+        "parent_id": {
+          "name": "parent_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "activity_type_id": {
+          "name": "activity_type_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "workstream_id": {
+          "name": "workstream_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "title": {
           "name": "title",
           "type": "text",
@@ -957,7 +1171,7 @@
           "typeSchema": "public",
           "primaryKey": false,
           "notNull": true,
-          "default": "'todo'"
+          "default": "'not_started'"
         },
         "priority": {
           "name": "priority",
@@ -967,9 +1181,41 @@
           "notNull": true,
           "default": "'normal'"
         },
+        "source": {
+          "name": "source",
+          "type": "task_source",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'manual'"
+        },
         "due_at": {
           "name": "due_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "copy_url": {
+          "name": "copy_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "kv_url": {
+          "name": "kv_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "creative_url": {
+          "name": "creative_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "landing_page_url": {
+          "name": "landing_page_url",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },
@@ -1046,6 +1292,51 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "tasks_parent_id_idx": {
+          "name": "tasks_parent_id_idx",
+          "columns": [
+            {
+              "expression": "parent_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "tasks_workstream_id_idx": {
+          "name": "tasks_workstream_id_idx",
+          "columns": [
+            {
+              "expression": "workstream_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "tasks_activity_type_id_idx": {
+          "name": "tasks_activity_type_id_idx",
+          "columns": [
+            {
+              "expression": "activity_type_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -1073,6 +1364,45 @@
             "id"
           ],
           "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "tasks_parent_id_tasks_id_fk": {
+          "name": "tasks_parent_id_tasks_id_fk",
+          "tableFrom": "tasks",
+          "tableTo": "tasks",
+          "columnsFrom": [
+            "parent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "tasks_activity_type_id_activity_types_id_fk": {
+          "name": "tasks_activity_type_id_activity_types_id_fk",
+          "tableFrom": "tasks",
+          "tableTo": "activity_types",
+          "columnsFrom": [
+            "activity_type_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "tasks_workstream_id_workstreams_id_fk": {
+          "name": "tasks_workstream_id_workstreams_id_fk",
+          "tableFrom": "tasks",
+          "tableTo": "workstreams",
+          "columnsFrom": [
+            "workstream_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
           "onUpdate": "no action"
         }
       },
@@ -1125,6 +1455,14 @@
           "primaryKey": false,
           "notNull": false
         },
+        "role": {
+          "name": "role",
+          "type": "user_role",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'member'"
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -1148,9 +1486,131 @@
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
+    },
+    "public.workstreams": {
+      "name": "workstreams",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "client_id": {
+          "name": "client_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "archived_at": {
+          "name": "archived_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "workstreams_client_id_idx": {
+          "name": "workstreams_client_id_idx",
+          "columns": [
+            {
+              "expression": "client_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "workstreams_client_name_active_unique": {
+          "name": "workstreams_client_name_active_unique",
+          "columns": [
+            {
+              "expression": "client_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "name",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"workstreams\".\"archived_at\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "workstreams_client_id_clients_id_fk": {
+          "name": "workstreams_client_id_clients_id_fk",
+          "tableFrom": "workstreams",
+          "tableTo": "clients",
+          "columnsFrom": [
+            "client_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
     }
   },
   "enums": {
+    "public.activity_area": {
+      "name": "activity_area",
+      "schema": "public",
+      "values": [
+        "service",
+        "creative",
+        "traffic",
+        "automation",
+        "management"
+      ]
+    },
     "public.ad_platform": {
       "name": "ad_platform",
       "schema": "public",
@@ -1170,7 +1630,8 @@
         "no_spend_active",
         "collection_failed",
         "run_missed",
-        "balance_unknown"
+        "balance_unknown",
+        "unsupported_currency"
       ]
     },
     "public.agent_alert_severity": {
@@ -1207,6 +1668,14 @@
         "failed"
       ]
     },
+    "public.agent_run_trigger": {
+      "name": "agent_run_trigger",
+      "schema": "public",
+      "values": [
+        "scheduled",
+        "manual"
+      ]
+    },
     "public.client_channel": {
       "name": "client_channel",
       "schema": "public",
@@ -1226,12 +1695,26 @@
         "critical"
       ]
     },
-    "public.subtask_source": {
-      "name": "subtask_source",
+    "public.task_event_actor": {
+      "name": "task_event_actor",
       "schema": "public",
       "values": [
-        "manual",
+        "user",
+        "system",
         "agent"
+      ]
+    },
+    "public.task_event_kind": {
+      "name": "task_event_kind",
+      "schema": "public",
+      "values": [
+        "created",
+        "status_changed",
+        "assignee_changed",
+        "due_changed",
+        "moved",
+        "field_changed",
+        "archived"
       ]
     },
     "public.task_priority": {
@@ -1244,14 +1727,35 @@
         "urgent"
       ]
     },
+    "public.task_source": {
+      "name": "task_source",
+      "schema": "public",
+      "values": [
+        "manual",
+        "agent"
+      ]
+    },
     "public.task_status": {
       "name": "task_status",
       "schema": "public",
       "values": [
+        "not_started",
+        "briefing",
         "todo",
         "in_progress",
-        "review",
+        "internal_review",
+        "client_review",
+        "awaiting_client",
         "done"
+      ]
+    },
+    "public.user_role": {
+      "name": "user_role",
+      "schema": "public",
+      "values": [
+        "admin",
+        "manager",
+        "member"
       ]
     }
   },

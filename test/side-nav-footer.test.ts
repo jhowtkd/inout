@@ -13,12 +13,13 @@ const NAME = "Mariana Silva Albuquerque";
 function renderSideNav() {
   return renderToStaticMarkup(
     createElement(AppSideNav, {
-      user: { id: "user-1", email: EMAIL_45, name: NAME, avatarUrl: null },
+      user: { id: "user-1", email: EMAIL_45, name: NAME, avatarUrl: null, role: "member" },
       clients: [],
       openTaskCount: 0,
       alertCount: 0,
       navView: "tasks",
       selectedSlug: null,
+      isAdmin: false,
       onNavigate: () => undefined,
       onSelectClient: () => undefined,
       onCreateClient: () => undefined,

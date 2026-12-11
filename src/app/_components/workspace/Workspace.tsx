@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useState, useTransition, type ComponentProps } from "react";
 import { useRouter } from "next/navigation";
 import { AppShell } from "@astryxdesign/core/AppShell";
 import { BottomSheet } from "@astryxdesign/core/BottomSheet";
@@ -15,6 +15,7 @@ import { useToast } from "@astryxdesign/core/Toast";
 import { normalizeSearch, workspaceFilterQuery, type WorkspaceFilter } from "@/app/workspace-filter";
 import type { AuthUser } from "@/auth/users";
 import type {
+  ActivityType,
   AdAccountWithBudgets,
   AgentAlertListItem,
   AgentAlertSeverity,
@@ -23,6 +24,7 @@ import type {
   ClientSummary,
   CompanionSummary,
   TaskWithDetails,
+  Workstream,
 } from "@/data/types";
 import { AdAccountsDialog } from "./AdAccountsDialog";
 import { AgentAlertsView } from "./AgentAlertsView";
@@ -47,7 +49,7 @@ import { TaskGroups } from "./TaskGroups";
 import { useToday } from "./useToday";
 import { useIsCompact } from "./useViewport";
 
-const ALL_STATUSES = "all";
+const ALL_OPTION = "all";
 const SEARCH_DEBOUNCE_MS = 300;
 
 type ClientDialog = { mode: "create" } | { mode: "edit"; client: Client } | null;
@@ -62,6 +64,8 @@ export function Workspace({
   clients,
   tasks,
   summary,
+  activityTypes,
+  workstreams,
   alerts = [],
   agentRun = null,
   adAccounts = [],
@@ -73,6 +77,8 @@ export function Workspace({
   clients: ClientSummary[];
   tasks: TaskWithDetails[];
   summary: CompanionSummary;
+  activityTypes: ActivityType[];
+  workstreams: Workstream[];
   /** Every agent alert; defaulted so tests focused elsewhere omit the agent. */
   alerts?: AgentAlertListItem[];
   /** Latest Meta Ads round; defaulted so tests focused elsewhere omit the agent. */
@@ -142,19 +148,32 @@ export function Workspace({
   const selectedClient = clients.find((client) => client.slug === filter.clientSlug) ?? null;
   const openTaskCount = summary.openTaskCount;
   const openAlerts = alerts.filter((alert) => alert.state === "open");
-  const hasNarrowingFilter = Boolean(filter.status || filter.search);
+  const hasNarrowingFilter = Boolean(filter.status || filter.workstreamId || filter.search);
+  const activeWorkstreams = workstreams.filter((front) => !front.archivedAt);
 
   const showAllTasks = () => {
     setNavView("tasks");
     // Clear the field at once: our own late landing must not resurrect the search being cleared
     setSearchText("");
-    navigate({ clientSlug: null, status: null, search: "" });
+    navigate({ clientSlug: null, status: null, workstreamId: null, search: "" });
   };
 
   const openClient = (slug: string) => {
     setNavView("tasks");
     navigateFilter({ clientSlug: slug });
   };
+
+  // The front filter lists the selected client's fronts, or every client's grouped, when none is selected
+  const frontOptions: ComponentProps<typeof Selector>["options"] = selectedClient
+    ? activeWorkstreams
+        .filter((front) => front.clientId === selectedClient.id)
+        .map((front) => ({ value: front.id, label: front.name }))
+    : clients.flatMap((client) => {
+        const fronts = activeWorkstreams
+          .filter((front) => front.clientId === client.id)
+          .map((front) => ({ value: front.id, label: front.name }));
+        return fronts.length === 0 ? [] : [{ type: "section" as const, title: client.name, options: fronts }];
+      });
 
   const headerTitle =
     navView === "director"
@@ -186,11 +205,22 @@ export function Workspace({
   // until a client exists and is picked for the draft.
   const taskArea = (
     <VStack gap={5} paddingBlockEnd={6}>
-      <QuickCreateBar clients={clients} selectedClient={selectedClient} pageClientSlug={pageClientSlug} />
+      <QuickCreateBar
+        clients={clients}
+        selectedClient={selectedClient}
+        pageClientSlug={pageClientSlug}
+        workstreams={activeWorkstreams}
+      />
       {clients.length === 0 ? (
         <NoClientsState onCreateClient={() => setClientDialog({ mode: "create" })} />
       ) : tasks.length > 0 ? (
-        <TaskGroups tasks={tasks} clients={clients} today={today} />
+        <TaskGroups
+          tasks={tasks}
+          clients={clients}
+          today={today}
+          activityTypes={activityTypes}
+          workstreams={activeWorkstreams}
+        />
       ) : hasNarrowingFilter ? (
         <NoResultsState onClear={showAllTasks} />
       ) : (
@@ -213,13 +243,15 @@ export function Workspace({
           clientAlertSeverity={clientAlertSeverity}
           navView={navView}
           selectedSlug={selectedClient?.slug ?? null}
+          isAdmin={user.role === "admin"}
           onNavigate={(view) => {
             if (view === "tasks") showAllTasks();
             else setNavView(view);
           }}
           onSelectClient={(slug) => {
             setNavView("tasks");
-            navigateFilter({ clientSlug: slug });
+            // A front belongs to one client: switching clients drops a front of the previous one
+            navigateFilter({ clientSlug: slug, workstreamId: null });
           }}
           onCreateClient={() => setClientDialog({ mode: "create" })}
         />
@@ -243,6 +275,8 @@ export function Workspace({
                 {navView === "tasks" && selectedClient ? (
                   <ClientActions
                     client={selectedClient}
+                    workstreams={workstreams}
+                    isAdmin={user.role === "admin"}
                     onEdit={() => setClientDialog({ mode: "edit", client: selectedClient })}
                     onRemoved={showAllTasks}
                     onManageAccounts={() => setAccountsClient(selectedClient)}
@@ -254,11 +288,22 @@ export function Workspace({
                       label="Filtrar por status"
                       isLabelHidden
                       size="md"
-                      options={[{ value: ALL_STATUSES, label: "Todos os status" }, ...STATUS_OPTIONS]}
-                      value={filter.status ?? ALL_STATUSES}
+                      options={[{ value: ALL_OPTION, label: "Todos os status" }, ...STATUS_OPTIONS]}
+                      value={filter.status ?? ALL_OPTION}
                       onChange={(value) => navigateFilter({ status: isTaskStatus(value) ? value : null })}
                       width={170}
                     />
+                    {frontOptions.length > 0 ? (
+                      <Selector
+                        label="Filtrar por frente"
+                        isLabelHidden
+                        size="md"
+                        options={[{ value: ALL_OPTION, label: "Todas as frentes" }, ...frontOptions]}
+                        value={filter.workstreamId ?? ALL_OPTION}
+                        onChange={(value) => navigateFilter({ workstreamId: value === ALL_OPTION ? null : value })}
+                        width={170}
+                      />
+                    ) : null}
                     <TextInput
                       label="Buscar tarefa"
                       isLabelHidden
@@ -332,7 +377,7 @@ export function Workspace({
             if (isNew || client.slug !== filter.clientSlug) {
               setNavView("tasks");
               setSearchText("");
-              navigate({ clientSlug: client.slug, status: null, search: "" });
+              navigate({ clientSlug: client.slug, status: null, workstreamId: null, search: "" });
             }
           }}
         />

@@ -7,10 +7,8 @@ import { createRoot, type Root } from "react-dom/client";
 vi.mock("@/app/actions", () => ({
   updateTaskAction: () => new Promise(() => {}),
   deleteTaskAction: () => new Promise(() => {}),
-  createSubtaskAction: () => new Promise(() => {}),
-  updateSubtaskAction: () => new Promise(() => {}),
-  deleteSubtaskAction: () => new Promise(() => {}),
   createTaskAction: () => new Promise(() => {}),
+  listTaskEventsAction: () => new Promise(() => {}),
 }));
 
 import { TaskEditor } from "@/app/_components/workspace/TaskEditor";
@@ -30,16 +28,28 @@ function task(): TaskWithDetails {
     code: "IN-101",
     clientId: "client-id",
     assigneeId: null,
+    parentId: null,
+    activityTypeId: null,
+    workstreamId: null,
     title: "Título antigo",
     description: null,
     status: "todo",
     priority: "normal",
+    source: "manual",
     dueAt: null,
+    copyUrl: null,
+    kvUrl: null,
+    creativeUrl: null,
+    landingPageUrl: null,
     position: 0,
     createdAt: new Date("2027-01-10T12:00:00.000Z"),
     updatedAt: new Date("2027-01-10T12:00:00.000Z"),
     client: { id: "client-id", name: "Loja Vento Sul", slug: "loja-vento-sul", healthStatus: "ok" },
-    subtasks: [],
+    activityType: null,
+    workstream: null,
+    children: [],
+    derivedStatus: null,
+    events: [],
   };
 }
 
@@ -48,7 +58,20 @@ function openingTags(html: string, tag: "input" | "button" | "textarea"): string
 }
 
 // Same label slicing as the static field test: each visible label sits right before its control.
-const LABELS = ["Status", "Prioridade", "Prazo", "Título", "Descrição", "Adicionar subtarefa"] as const;
+const LABELS = [
+  "Status",
+  "Prioridade",
+  "Prazo",
+  "Tipo de atividade",
+  "Frente",
+  "Título",
+  "Descrição",
+  "Link do copy",
+  "Link do KV",
+  "Link do criativo",
+  "Link da LP/site",
+  "Adicionar filha",
+] as const;
 
 function controlSlice(html: string, label: (typeof LABELS)[number]): string {
   const start = html.indexOf(`>${label}<`);
@@ -77,7 +100,7 @@ describe("TaskEditor while saving (real path)", () => {
       root = createRoot(container);
       const editorRoot = root;
       await act(async () => {
-        editorRoot.render(createElement(TaskEditor, { task: task(), onClose: () => {} }));
+        editorRoot.render(createElement(TaskEditor, { task: task(), activityTypes: [], workstreams: [], clients: [], depth: 0, onClose: () => {} }));
       });
 
       // Before any edit the fields are free.
@@ -100,7 +123,7 @@ describe("TaskEditor while saving (real path)", () => {
       // The editor's own saving state now locks the real fields: changing the TaskEditor line that
       // hands the saving state to the fields (instead of a hard-coded free state) is what this catches.
       const html = container.innerHTML;
-      for (const label of ["Status", "Prioridade"] as const) {
+      for (const label of ["Status", "Prioridade", "Tipo de atividade", "Frente"] as const) {
         const buttons = openingTags(controlSlice(html, label), "button");
         expect(buttons).toHaveLength(1);
         expect(buttons[0]).toContain(DISABLED);
@@ -117,14 +140,19 @@ describe("TaskEditor while saving (real path)", () => {
       const description = openingTags(controlSlice(html, "Descrição"), "textarea");
       expect(description).toHaveLength(1);
       expect(description[0]).toContain(DISABLED);
-      const subtask = controlSlice(html, "Adicionar subtarefa");
-      const subtaskInputs = openingTags(subtask, "input");
-      expect(subtaskInputs).toHaveLength(1);
-      expect(subtaskInputs[0]).toContain(DISABLED);
-      // The slice runs to the end of the editor, so the subtask's own button is the first one in it.
-      const subtaskButtons = openingTags(subtask, "button");
-      expect(subtaskButtons.length).toBeGreaterThan(0);
-      expect(subtaskButtons[0]).toContain(DISABLED);
+      for (const label of ["Link do copy", "Link do KV", "Link do criativo", "Link da LP/site"] as const) {
+        const inputs = openingTags(controlSlice(html, label), "input");
+        expect(inputs).toHaveLength(1);
+        expect(inputs[0]).toContain(DISABLED);
+      }
+      const child = controlSlice(html, "Adicionar filha");
+      const childInputs = openingTags(child, "input");
+      expect(childInputs).toHaveLength(1);
+      expect(childInputs[0]).toContain(DISABLED);
+      // The slice runs to the end of the editor, so the child's own button is the first one in it.
+      const childButtons = openingTags(child, "button");
+      expect(childButtons.length).toBeGreaterThan(0);
+      expect(childButtons[0]).toContain(DISABLED);
     } finally {
       if (root) {
         const editorRoot = root;

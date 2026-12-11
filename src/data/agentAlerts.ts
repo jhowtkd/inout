@@ -145,7 +145,9 @@ export async function createCorrectiveTask(alertId: unknown, userId: unknown): P
         ),
         priority: CORRECTIVE_PRIORITY[alert.severity],
         assigneeId: ownerId,
+        source: "agent",
       },
+      { type: "user", userId: ownerId },
       tx,
     );
     const [claimed] = await tx

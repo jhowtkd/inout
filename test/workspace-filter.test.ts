@@ -6,7 +6,8 @@ import {
   type WorkspaceFilter,
 } from "@/app/workspace-filter";
 
-const EMPTY: WorkspaceFilter = { clientSlug: null, status: null, search: "" };
+const EMPTY: WorkspaceFilter = { clientSlug: null, status: null, workstreamId: null, search: "" };
+const FRONT_ID = "123e4567-e89b-12d3-a456-426614174000";
 
 function fromQuery(query: string) {
   return parseWorkspaceFilter(Object.fromEntries(new URLSearchParams(query)));
@@ -14,9 +15,12 @@ function fromQuery(query: string) {
 
 describe("parseWorkspaceFilter", () => {
   it("reads valid values from the Portuguese parameters", () => {
-    expect(parseWorkspaceFilter({ cliente: "demo-padaria", status: "in_progress", busca: "  pixel  " })).toEqual({
+    expect(
+      parseWorkspaceFilter({ cliente: "demo-padaria", status: "in_progress", frente: FRONT_ID, busca: "  pixel  " }),
+    ).toEqual({
       clientSlug: "demo-padaria",
       status: "in_progress",
+      workstreamId: FRONT_ID,
       search: "pixel",
     });
   });
@@ -33,6 +37,8 @@ describe("parseWorkspaceFilter", () => {
     ["an empty slug", { cliente: "" }],
     ["a status outside the enum", { status: "blocked" }],
     ["a status in another case", { status: "TODO" }],
+    ["a front that is not a uuid", { frente: "graduacao" }],
+    ["an empty front", { frente: "" }],
     ["a blank search", { busca: "   " }],
     ["parameters in English", { client: "demo", search: "x" }],
   ])("drops %s", (_case, params) => {
@@ -43,6 +49,7 @@ describe("parseWorkspaceFilter", () => {
     expect(parseWorkspaceFilter({ cliente: ["demo-a", "demo-b"], status: ["blocked", "done"], busca: ["um", "dois"] })).toEqual({
       clientSlug: "demo-a",
       status: null,
+      workstreamId: null,
       search: "um",
     });
     expect(parseWorkspaceFilter({ cliente: [], status: [] })).toEqual(EMPTY);
@@ -87,9 +94,15 @@ describe("workspaceFilterQuery", () => {
   });
 
   it("round-trips through the URL, encoding the search", () => {
-    const filter: WorkspaceFilter = { clientSlug: "demo-loja", status: "review", search: "50% & ação #1" };
+    const filter: WorkspaceFilter = {
+      clientSlug: "demo-loja",
+      status: "internal_review",
+      workstreamId: FRONT_ID,
+      search: "50% & ação #1",
+    };
     const query = workspaceFilterQuery(filter);
-    expect(query).toMatch(/^\?cliente=demo-loja&status=review&busca=/);
+    expect(query).toMatch(/^\?cliente=demo-loja&status=internal_review&frente=/);
+    expect(query).toContain(`frente=${FRONT_ID}`);
     expect(query).not.toContain(" ");
     expect(fromQuery(query.slice(1))).toEqual(filter);
   });

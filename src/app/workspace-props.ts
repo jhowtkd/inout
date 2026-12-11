@@ -1,5 +1,6 @@
-import { getCompanionSummary, getLastAgentRun, listAdAccounts, listAgentAlerts, listClients, listTasks } from "@/data";
+import { getCompanionSummary, getLastAgentRun, listActivityTypes, listAdAccounts, listAgentAlerts, listClients, listTasks, listWorkstreams } from "@/data";
 import type {
+  ActivityType,
   AdAccountWithBudgets,
   AgentAlertListItem,
   AgentAlertSeverity,
@@ -7,6 +8,7 @@ import type {
   ClientSummary,
   CompanionSummary,
   TaskWithDetails,
+  Workstream,
 } from "@/data/types";
 import { parseWorkspaceFilter, type WorkspaceFilter } from "./workspace-filter";
 
@@ -15,6 +17,9 @@ export interface WorkspaceProps {
   clients: ClientSummary[];
   tasks: TaskWithDetails[];
   summary: CompanionSummary;
+  activityTypes: ActivityType[];
+  /** Every front, including archived ones (the client menu offers to unarchive them). */
+  workstreams: Workstream[];
   /** Open agent alerts, critical first; the alerts view pages the other states on demand. */
   alerts: AgentAlertListItem[];
   /** Latest Meta Ads round, or null when the agent never ran. */
@@ -45,14 +50,17 @@ export async function getWorkspaceProps(
   const clients = await listClients();
   const selectedClient = filter.clientSlug ? (clients.find((client) => client.slug === filter.clientSlug) ?? null) : null;
 
-  const [tasks, summary, alerts, agentRun, adAccounts] = await Promise.all([
+  const [tasks, summary, activityTypes, workstreams, alerts, agentRun, adAccounts] = await Promise.all([
     listTasks({
       ...(selectedClient ? { clientId: selectedClient.id } : {}),
       ...(filter.status ? { status: filter.status } : {}),
+      ...(filter.workstreamId ? { workstreamId: filter.workstreamId } : {}),
       ...(filter.search ? { search: filter.search } : {}),
     }),
     // Only the open count and the first deadline warnings: the open tasks themselves stay on the server
     getCompanionSummary(),
+    listActivityTypes(),
+    listWorkstreams(undefined, { includeArchived: true }),
     listAgentAlerts({ state: "open" }),
     getLastAgentRun("meta_ads"),
     listAdAccounts(),
@@ -71,6 +79,8 @@ export async function getWorkspaceProps(
     clients,
     tasks,
     summary,
+    activityTypes,
+    workstreams,
     alerts,
     agentRun,
     adAccounts,

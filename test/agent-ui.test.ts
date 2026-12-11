@@ -135,7 +135,7 @@ function client(overrides: Partial<ClientSummary> = {}): ClientSummary {
   };
 }
 
-const USER: AuthUser = { id: "user-1", email: "equipe@agencia.example.test", name: "Equipe", avatarUrl: null };
+const USER: AuthUser = { id: "user-1", email: "equipe@agencia.example.test", name: "Equipe", avatarUrl: null, role: "member" };
 
 let root: Root | null = null;
 let host: HTMLElement | null = null;
@@ -626,6 +626,7 @@ describe("agent counts in the side navigation", () => {
     return renderToStaticMarkup(
       createElement(AppSideNav, {
         user: USER,
+        isAdmin: false,
         clients: [client()],
         openTaskCount: 2,
         alertCount,

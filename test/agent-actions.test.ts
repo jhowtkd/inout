@@ -116,7 +116,7 @@ describe("agent server actions", () => {
       .where(and(inArray(agentAlerts.adAccountId, [account.id]), eq(agentAlerts.kind, "overspend_month")));
 
     const { alert, task } = expectOk(await createCorrectiveTaskAction(alerts[0].id));
-    expect(task).toMatchObject({ clientId: client.id, status: "todo" });
+    expect(task).toMatchObject({ clientId: client.id, status: "not_started", source: "agent" });
     expect(task.title).toContain("Gasto acima da verba");
     expect(alert).toMatchObject({ state: "acknowledged", createdTaskId: task.id });
     expect((await getAgentAlert(alert.id)).createdTaskId).toBe(task.id);

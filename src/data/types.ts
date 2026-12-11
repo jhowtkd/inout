@@ -1,6 +1,8 @@
 // One line on purpose: the enum-sharing test rejects any other line mentioning @/db/.
-import type { adAccountBalance, adAccountBudgets, adAccountDaily, adAccounts, agentAlerts, agentRuns, clients, subtasks, tasks } from "@/db/schema";
+import type { activityTypes, adAccountBalance, adAccountBudgets, adAccountDaily, adAccounts, agentAlerts, agentRuns, clients, taskEvents, tasks, users, workstreams } from "@/db/schema";
+import { isOpenStatus } from "./transitions";
 import {
+  ACTIVITY_AREAS,
   AD_PLATFORMS,
   AGENT_ALERT_KINDS,
   AGENT_ALERT_SEVERITIES,
@@ -10,12 +12,16 @@ import {
   AGENT_RUN_TRIGGERS,
   CLIENT_CHANNELS,
   CLIENT_HEALTH_STATUSES,
-  SUBTASK_SOURCES,
+  TASK_EVENT_ACTORS,
+  TASK_EVENT_KINDS,
   TASK_PRIORITIES,
+  TASK_SOURCES,
   TASK_STATUSES,
+  USER_ROLES,
 } from "./enums";
 
 export {
+  ACTIVITY_AREAS,
   AD_PLATFORMS,
   AGENT_ALERT_KINDS,
   AGENT_ALERT_SEVERITIES,
@@ -25,16 +31,23 @@ export {
   AGENT_RUN_TRIGGERS,
   CLIENT_CHANNELS,
   CLIENT_HEALTH_STATUSES,
-  SUBTASK_SOURCES,
+  TASK_EVENT_ACTORS,
+  TASK_EVENT_KINDS,
   TASK_PRIORITIES,
+  TASK_SOURCES,
   TASK_STATUSES,
+  USER_ROLES,
 };
 
 export type ClientChannel = (typeof CLIENT_CHANNELS)[number];
 export type ClientHealthStatus = (typeof CLIENT_HEALTH_STATUSES)[number];
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 export type TaskPriority = (typeof TASK_PRIORITIES)[number];
-export type SubtaskSource = (typeof SUBTASK_SOURCES)[number];
+export type TaskSource = (typeof TASK_SOURCES)[number];
+export type UserRole = (typeof USER_ROLES)[number];
+export type ActivityArea = (typeof ACTIVITY_AREAS)[number];
+export type TaskEventActor = (typeof TASK_EVENT_ACTORS)[number];
+export type TaskEventKind = (typeof TASK_EVENT_KINDS)[number];
 export type AdPlatform = (typeof AD_PLATFORMS)[number];
 export type AgentName = (typeof AGENT_NAMES)[number];
 export type AgentRunStatus = (typeof AGENT_RUN_STATUSES)[number];
@@ -45,7 +58,10 @@ export type AgentAlertState = (typeof AGENT_ALERT_STATES)[number];
 
 export type Client = typeof clients.$inferSelect;
 export type Task = typeof tasks.$inferSelect;
-export type Subtask = typeof subtasks.$inferSelect;
+export type ActivityType = typeof activityTypes.$inferSelect;
+export type Workstream = typeof workstreams.$inferSelect;
+export type TaskEvent = typeof taskEvents.$inferSelect;
+export type User = typeof users.$inferSelect;
 export type AdAccount = typeof adAccounts.$inferSelect;
 export type AdAccountBudget = typeof adAccountBudgets.$inferSelect;
 
@@ -64,14 +80,33 @@ export interface ClientSummary extends Client {
   totalTaskCount: number;
 }
 
-/** A task as the work area shows it: its client and its subtasks in position order. */
+/**
+ * An event with its author resolved: null for system and agent actors, which carry a label instead.
+ */
+export interface TaskEventWithAuthor extends TaskEvent {
+  author: Pick<User, "name" | "email"> | null;
+}
+
+/**
+ * A task as the work area shows it: its client, type and front, its children (two levels at most) and
+ * the derived status for umbrella tasks. Reads leave `events` empty on purpose (the list would otherwise
+ * load the whole history); the editor loads one task's activity on demand with listTaskEvents.
+ */
 export interface TaskWithDetails extends Task {
   client: Pick<Client, "id" | "name" | "slug" | "healthStatus">;
-  subtasks: Subtask[];
+  activityType: Pick<ActivityType, "id" | "name" | "area" | "skipsInternalReview" | "isUmbrella"> | null;
+  workstream: Pick<Workstream, "id" | "name"> | null;
+  children: TaskWithDetails[];
+  /**
+   * The status the interface shows for an umbrella task, derived from its children at read time and never
+   * stored: done when every child is done, otherwise the least advanced child status. Null for other tasks.
+   */
+  derivedStatus: TaskStatus | null;
+  events: TaskEventWithAuthor[];
 }
 
 /** Statuses counted as open (not finished) everywhere: side navigation counters and the Companion panel. */
-export const OPEN_TASK_STATUSES: readonly TaskStatus[] = ["todo", "in_progress", "review"];
+export const OPEN_TASK_STATUSES: readonly TaskStatus[] = TASK_STATUSES.filter(isOpenStatus);
 
 /** One deadline banner of the Companion panel: an overdue open task, or an urgent one due today. */
 export interface CompanionDeadlineWarning {
@@ -89,6 +124,12 @@ export interface CompanionSummary {
   warnings: CompanionDeadlineWarning[];
   warningCount: number;
 }
+
+/** Who a task change is attributed to in the activity history. */
+export type TaskActor =
+  | { type: "user"; userId: string }
+  | { type: "system"; label?: string }
+  | { type: "agent"; label?: string };
 
 // ---- Inputs (what the data layer accepts; everything arrives as unknown and is validated) ----
 
@@ -108,13 +149,23 @@ export interface ListClientsOptions {
 }
 
 export interface CreateTaskInput {
-  clientId: string;
+  clientId?: string;
   title: string;
   description?: string | null;
+  /** Creation validates this but never honors it (always not_started); update moves the task through it. */
   status?: TaskStatus;
   priority?: TaskPriority;
+  source?: TaskSource;
   dueAt?: Date | string | null;
   assigneeId?: string | null;
+  activityTypeId?: string | null;
+  workstreamId?: string | null;
+  /** When given, the client and the front are inherited from the parent. */
+  parentId?: string | null;
+  copyUrl?: string | null;
+  kvUrl?: string | null;
+  creativeUrl?: string | null;
+  landingPageUrl?: string | null;
 }
 
 export type UpdateTaskInput = Partial<CreateTaskInput>;
@@ -125,6 +176,12 @@ export interface TaskFilter {
   status?: TaskStatus | TaskStatus[];
   /** Case-insensitive substring over title, description and code (IN-101). */
   search?: string;
+  workstreamId?: string;
+  /**
+   * Children of one parent. Omitted (and null) means top-level tasks only: the main list never shows
+   * children; each task carries its own in `children`.
+   */
+  parentId?: string | null;
   /** Tasks of archived clients are hidden unless this is true. */
   includeArchivedClients?: boolean;
 }
@@ -174,13 +231,36 @@ export interface AgentAlertFilter {
   state?: AgentAlertState | AgentAlertState[];
 }
 
-export interface CreateSubtaskInput {
-  taskId: string;
-  label: string;
-  source?: SubtaskSource;
+export interface CreateActivityTypeInput {
+  name: string;
+  area: ActivityArea;
+  skipsInternalReview?: boolean;
+  isUmbrella?: boolean;
 }
 
-export interface UpdateSubtaskInput {
-  label?: string;
-  done?: boolean;
+export interface UpdateActivityTypeInput {
+  name?: string;
+  area?: ActivityArea;
+  skipsInternalReview?: boolean;
+  isUmbrella?: boolean;
+  position?: number;
+  archived?: boolean;
+}
+
+export interface ListActivityTypesOptions {
+  includeArchived?: boolean;
+}
+
+export interface CreateWorkstreamInput {
+  clientId: string;
+  name: string;
+}
+
+export interface UpdateWorkstreamInput {
+  name?: string;
+  archived?: boolean;
+}
+
+export interface ListWorkstreamsOptions {
+  includeArchived?: boolean;
 }

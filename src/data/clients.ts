@@ -1,13 +1,13 @@
 import { asc, eq, isNull, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { getDb, type Database } from "@/db/client";
-import { clients, tasks } from "@/db/schema";
+import { activityTypes, clients, tasks } from "@/db/schema";
 import { resolveClientAlerts } from "./agentAlerts";
 import { DataError, pgErrorCode } from "./errors";
+import { taskOpenCondition } from "./tasks";
 import {
   CLIENT_CHANNELS,
   CLIENT_HEALTH_STATUSES,
-  OPEN_TASK_STATUSES,
   type Client,
   type ClientSummary,
   type ListClientsOptions,
@@ -52,15 +52,16 @@ function rethrowConflict(error: unknown): never {
 
 export async function listClients(options: ListClientsOptions = {}): Promise<ClientSummary[]> {
   const { db } = getDb();
-  const openStatuses = OPEN_TASK_STATUSES.map((status) => sql`${status}`);
+  const open = taskOpenCondition();
   const rows = await db
     .select({
       client: clients,
       totalTaskCount: sql<number>`count(${tasks.id})::int`,
-      openTaskCount: sql<number>`(count(${tasks.id}) filter (where ${tasks.status} in (${sql.join(openStatuses, sql`, `)})))::int`,
+      openTaskCount: sql<number>`(count(${tasks.id}) filter (where ${open}))::int`,
     })
     .from(clients)
     .leftJoin(tasks, eq(tasks.clientId, clients.id))
+    .leftJoin(activityTypes, eq(tasks.activityTypeId, activityTypes.id))
     .where(options.includeArchived ? undefined : isNull(clients.archivedAt))
     .groupBy(clients.id)
     .orderBy(asc(clients.name), asc(clients.slug));

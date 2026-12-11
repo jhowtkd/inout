@@ -1,11 +1,13 @@
-// Data layer: the only place that talks to the database for clients, tasks and subtasks.
+// Data layer: the only place that talks to the database for clients, tasks and their catalogue.
 // Every function validates its untrusted input and throws DataError (invalid_input | not_found | conflict).
+export * from "./activity-types";
 export * from "./adAccounts";
 export * from "./agentAlerts";
 export * from "./clients";
 export * from "./errors";
-export * from "./subtasks";
+export * from "./task-events";
 export * from "./tasks";
-export * from "./taskStatus";
+export * from "./transitions";
 export * from "./types";
+export * from "./workstreams";
 export { slugify } from "./validation";

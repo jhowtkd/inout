@@ -22,7 +22,7 @@ export function NoTasksState() {
   return (
     <EmptyState
       title="Crie a primeira tarefa"
-      description='Escreva o título e tecle Enter para criar a tarefa em "A fazer". Se a barra mostrar o campo Cliente, confira a escolha ou preencha o campo se estiver vazio. Sem esse campo, vale o cliente da página.'
+      description='Escreva o título e tecle Enter para criar a tarefa em "Não iniciado". Se a barra mostrar o campo Cliente, confira a escolha ou preencha o campo se estiver vazio. Sem esse campo, vale o cliente da página.'
     />
   );
 }

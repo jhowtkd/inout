@@ -38,6 +38,7 @@ const user: AuthUser = {
   email: "equipe@agencia.example.test",
   name: "Equipe Fictícia",
   avatarUrl: null,
+  role: "member",
 };
 
 const summary: CompanionSummary = { openTaskCount: 0, warnings: [], warningCount: 0 };
@@ -104,7 +105,9 @@ describe("Workspace filter click (real path)", () => {
             clients,
             tasks: [],
             summary,
-            filter: { clientSlug: null, status: null, search: "" },
+            activityTypes: [],
+            workstreams: [],
+            filter: { clientSlug: null, status: null, workstreamId: null, search: "" },
             pageClientSlug: null,
           }),
         );
@@ -135,7 +138,9 @@ describe("Workspace filter click (real path)", () => {
             clients,
             tasks: [],
             summary,
-            filter: { clientSlug: LOJA.slug, status: null, search: "sal" },
+            activityTypes: [],
+            workstreams: [],
+            filter: { clientSlug: LOJA.slug, status: null, workstreamId: null, search: "sal" },
             pageClientSlug: LOJA.slug,
           }),
         );
@@ -165,7 +170,9 @@ describe("Workspace filter click (real path)", () => {
             clients,
             tasks: [],
             summary,
-            filter: { clientSlug: null, status: null, search: "" },
+            activityTypes: [],
+            workstreams: [],
+            filter: { clientSlug: null, status: null, workstreamId: null, search: "" },
             pageClientSlug: null,
           }),
         );
@@ -196,6 +203,8 @@ describe("Workspace filter click (real path)", () => {
             clients,
             tasks: [],
             summary,
+            activityTypes: [],
+            workstreams: [],
             filter: landed,
             pageClientSlug: landed.clientSlug,
           }),

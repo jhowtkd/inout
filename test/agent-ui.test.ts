@@ -91,6 +91,26 @@ function alert(overrides: Partial<AgentAlertListItem> = {}): AgentAlertListItem 
   };
 }
 
+function adAccount(overrides: Partial<AdAccountWithBudgets> = {}): AdAccountWithBudgets {
+  return {
+    id: "conta-1",
+    clientId: "cliente-1",
+    platform: "meta",
+    externalAccountId: "123456789012345",
+    name: "Conta principal",
+    nektSourceSlug: "facebook-ads-AbC1",
+    monthlyBudgetCents: null,
+    paceTolerancePct: 10,
+    paceMinDiffCents: 20000,
+    isPrepaid: false,
+    active: true,
+    createdAt: new Date("2026-12-01T12:00:00.000Z"),
+    updatedAt: new Date("2026-12-01T12:00:00.000Z"),
+    budgets: [],
+    ...overrides,
+  };
+}
+
 function run(overrides: Partial<AgentRun> = {}): AgentRun {
   const startedAt = new Date(Date.now() - 10 * 60 * 1000);
   return {
@@ -155,6 +175,19 @@ afterEach(async () => {
   root = null;
   host = null;
 });
+
+/** Types into the field with this label (React listens to the native value setter and the input event). */
+async function typeInto(label: string, value: string) {
+  const field = [...host!.querySelectorAll("input")].find(
+    (input) => input.labels?.[0]?.textContent?.startsWith(label) || input.getAttribute("aria-label") === label,
+  );
+  expect(field, `campo "${label}"`).toBeDefined();
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set;
+  await act(async () => {
+    setter?.call(field, value);
+    field!.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+}
 
 function click(label: string) {
   const button = [...host!.querySelectorAll("button")].find((element) => element.textContent === label);
@@ -453,6 +486,101 @@ describe("AdAccountsDialog signup", () => {
       click("Cadastrar conta");
     });
     expect(vi.mocked(createAdAccountAction)).toHaveBeenCalledWith(expect.objectContaining({ platform: "meta" }));
+  });
+
+  it("asks for the Nekt source with a short help text and sends it, trimmed, on create", async () => {
+    await act(async () => {
+      root!.render(createElement(AdAccountsDialog, { client: client(), accounts: [], onClose: () => undefined }));
+    });
+    await act(async () => {
+      click("Nova conta");
+    });
+    const text = host!.textContent ?? "";
+    expect(text).toContain("Fonte na Nekt");
+    expect(text).toContain("Sem ele, a conta ativa não é lida.");
+    await typeInto("Fonte na Nekt", "  facebook-ads-AbC1  ");
+    await act(async () => {
+      click("Cadastrar conta");
+    });
+    expect(vi.mocked(createAdAccountAction)).toHaveBeenCalledWith(
+      expect.objectContaining({ platform: "meta", nektSourceSlug: "facebook-ads-AbC1" }),
+    );
+  });
+
+  it("sends no source (null) when the field stays blank", async () => {
+    await act(async () => {
+      root!.render(createElement(AdAccountsDialog, { client: client(), accounts: [], onClose: () => undefined }));
+    });
+    await act(async () => {
+      click("Nova conta");
+    });
+    await act(async () => {
+      click("Cadastrar conta");
+    });
+    expect(vi.mocked(createAdAccountAction)).toHaveBeenCalledWith(expect.objectContaining({ nektSourceSlug: null }));
+  });
+
+  it("shows the server's complaint about the source next to the field", async () => {
+    vi.mocked(createAdAccountAction).mockResolvedValueOnce({
+      ok: false,
+      error: "Fonte na Nekt: use só letras, números, hífen e sublinhado.",
+      fieldErrors: { nektSourceSlug: "Fonte na Nekt: use só letras, números, hífen e sublinhado." },
+    } as never);
+    await act(async () => {
+      root!.render(createElement(AdAccountsDialog, { client: client(), accounts: [], onClose: () => undefined }));
+    });
+    await act(async () => {
+      click("Nova conta");
+    });
+    await typeInto("Fonte na Nekt", "a/b");
+    await act(async () => {
+      click("Cadastrar conta");
+    });
+    expect(host!.textContent).toContain("Fonte na Nekt: use só letras, números, hífen e sublinhado.");
+  });
+
+  it("sends only the source when only the source changed, and null when it is cleared", async () => {
+    const account = adAccount();
+    await act(async () => {
+      root!.render(createElement(AdAccountsDialog, { client: client(), accounts: [account], onClose: () => undefined }));
+    });
+    await act(async () => {
+      click("Editar");
+    });
+    const field = () => [...host!.querySelectorAll("input")].find((input) => input.value === "facebook-ads-AbC1");
+    expect(field(), "campo com a fonte atual").toBeDefined();
+    await typeInto("Fonte na Nekt", "facebook-ads-XyZ9");
+    await act(async () => {
+      click("Salvar alterações");
+    });
+    expect(vi.mocked(updateAdAccountAction)).toHaveBeenLastCalledWith("conta-1", { nektSourceSlug: "facebook-ads-XyZ9" });
+
+    // Back on the list, edit again and clear the field.
+    await act(async () => {
+      click("Editar");
+    });
+    await typeInto("Fonte na Nekt", "");
+    await act(async () => {
+      click("Salvar alterações");
+    });
+    expect(vi.mocked(updateAdAccountAction)).toHaveBeenLastCalledWith("conta-1", { nektSourceSlug: null });
+  });
+
+  it("flags an active account without a source in the list, and only that one", async () => {
+    const accounts = [
+      adAccount({ id: "a", name: "Sem fonte", nektSourceSlug: null }),
+      adAccount({ id: "b", name: "Com fonte", nektSourceSlug: "facebook-ads-AbC1" }),
+      adAccount({ id: "c", name: "Parada", nektSourceSlug: null, active: false }),
+    ];
+    await act(async () => {
+      root!.render(createElement(AdAccountsDialog, { client: client(), accounts, onClose: () => undefined }));
+    });
+    const rows = [...host!.querySelectorAll("li")].map((row) => row.textContent ?? "");
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toContain("sem fonte na Nekt");
+    expect(rows[1]).not.toContain("sem fonte na Nekt");
+    expect(rows[2]).not.toContain("sem fonte na Nekt");
+    expect(rows[2]).toContain("desativada");
   });
 
   it("edits the current and next month budgets in separate fields", async () => {

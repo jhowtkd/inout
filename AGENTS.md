@@ -6,7 +6,7 @@ Hoje o repositório tem a fundação (web em Next.js com App Router, worker em N
 
 ## Pré-requisitos
 
-- Node 24 e pnpm 12 (o campo `packageManager` fixa a versão)
+- Node 24 e pnpm 12. O campo `packageManager` fixa o pnpm; o Node é exato: o `.node-version` (que o CI instala) e o `ARG NODE_IMAGE` do `Dockerfile` (versão e digest) têm a mesma versão, e o `test/node-version.test.ts` reprova se divergirem. Como subir: `docs/deploy.md`, seção 8
 - Docker com Compose v2
 
 ## Instalar e rodar

@@ -518,7 +518,17 @@ serviços no ar seguem como estavam. Se você rodou `docker compose up -d --buil
 worker aparecem como `Created`: corrija e repita o `up -d`.
 
 Limpeza ocasional de imagens antigas: `docker image prune -f`. Para pegar correções das imagens-base: `docker compose
-build --pull`.
+build --pull`, menos a do Node, que é fixada por versão e digest e só muda como descrito a seguir.
+
+**Subir a versão do Node.** O Node das imagens fica no `ARG NODE_IMAGE` do `Dockerfile` (versão exata e digest do índice
+multiarquitetura, os mesmos nos três estágios) e o do CI vem do `.node-version`. Para subir: pegue a tag nova
+(`node:24.x.y-alpine3.zz`) e o digest com `docker buildx imagetools inspect <tag>` (o `Digest:` do topo, o do índice, e
+não o de uma plataforma), troque a tag e o digest juntos no `ARG`, ponha a mesma versão no `.node-version` e rode
+`pnpm verify` e `docker compose build`. Confira com `docker compose run --rm --no-deps worker node --version`, que deve
+mostrar a versão nova: com tag e digest juntos o Docker usa só o digest, então uma tag que não é a dele passa calada. O
+`pnpm verify` reprova (`test/node-version.test.ts`) um `FROM` do Node sem versão exata e digest e um CI em versão
+diferente da do `Dockerfile`. Ao trocar de série (24 para 26, por exemplo), acompanhe também o `target` de
+`scripts/build-node.mjs` e o `@types/node`, que o teste não vê.
 
 ### Quando a migração não é aditiva (parada curta)
 

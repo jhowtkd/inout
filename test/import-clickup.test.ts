@@ -134,6 +134,20 @@ it("keeps a long imported description editable and preserves the edit on reimpor
   await expect(updateTask(row!.id, { description: "x".repeat(25001) })).rejects.toThrow();
 });
 
+it("allows same-length corrections to oversized imported fields without discarding history", async () => {
+  const input = parse(task({ "Task Name": "A".repeat(205), "Task Content": "B".repeat(26000) }));
+  await importClickUp(db(), input);
+  const [row] = (await imported()).values();
+  const title = "X" + row!.title.slice(1);
+  const description = "Y" + row!.description!.slice(1);
+  await updateTask(row!.id, { title });
+  await updateTask(row!.id, { description });
+  await expect(updateTask(row!.id, { title: title + "!" })).rejects.toMatchObject({ code: "invalid_input" });
+  await expect(updateTask(row!.id, { description: description + "!" })).rejects.toMatchObject({ code: "invalid_input" });
+  await importClickUp(db(), input);
+  expect((await imported()).get(row!.externalRef!)).toMatchObject({ title, description });
+});
+
 it("protects edits by event even at equal timestamps, and by timestamp even without an event", async () => {
   await importClickUp(db(), sample);
   const existing = await imported();

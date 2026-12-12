@@ -121,6 +121,18 @@ it("updates changed fields and parent without deleting omitted tasks", async () 
     .toMatchObject([{ createdAt: new Date(Number(day(1))) }]);
 });
 
+it("keeps a long imported description editable and preserves the edit on reimport", async () => {
+  const input = parse(task({ "Task Content": "Texto longo ".repeat(1600) }));
+  await importClickUp(db(), input);
+  const [row] = (await imported()).values();
+  const description = row!.description + "\nRevisado";
+  expect(description.length).toBeGreaterThan(19000);
+  await updateTask(row!.id, { description });
+  expect((await importClickUp(db(), input)).tasks.kept).toEqual([row!.externalRef]);
+  expect((await imported()).get(row!.externalRef!)?.description).toBe(description);
+  await expect(updateTask(row!.id, { description: "x".repeat(25001) })).rejects.toThrow();
+});
+
 it("protects edits by event even at equal timestamps, and by timestamp even without an event", async () => {
   await importClickUp(db(), sample);
   const existing = await imported();

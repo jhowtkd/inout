@@ -55,7 +55,7 @@ docker compose run --rm \
   mesmo sem mudança de conteúdo, sem duplicar o evento de criação. Não há exclusão. Tarefas
   editadas no Hub ficam intactas. Se uma mudança de pai ou frente quebraria a hierarquia de uma
   tarefa preservada ou ausente, a transação inteira é desfeita. Confira a árvore antes de repetir.
-- O importador guarda o texto completo, sem cortar pelo limite do editor manual do Hub.
+- O importador guarda o texto completo, sem cortar pelo limite de 25.000 caracteres do editor manual do Hub.
   Datas usam milissegundos, não as colunas Text. O Hub não tem coluna para Start Date.
   Para desfazer uma execução já confirmada, restaure o backup em banco novo e confira antes de trocar.
 

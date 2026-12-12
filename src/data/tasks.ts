@@ -40,7 +40,7 @@ const TASK_KEYS = [
 ] as const;
 const FILTER_KEYS = ["clientId", "status", "search", "workstreamId", "parentId", "includeArchivedClients"] as const;
 const TITLE_MAX = 200;
-const DESCRIPTION_MAX = 5_000;
+const DESCRIPTION_MAX = 25_000;
 const SEARCH_MAX = 200;
 /** How deep a task may sit: a top task (0), a delivery (1) or a step (2). */
 const MAX_TASK_DEPTH = 2;

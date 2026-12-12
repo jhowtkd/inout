@@ -138,9 +138,9 @@ describe("getAuthConfig", () => {
   });
 
   it("lowercases the allowed domain for the exact hd comparison", () => {
-    expect(testConfig({ GOOGLE_ALLOWED_DOMAIN: "Agencia.Example.Test" }).allowedDomain).toBe(
+    expect(testConfig({ GOOGLE_ALLOWED_DOMAIN: "Agencia.Example.Test" }).allowedDomains).toEqual([
       "agencia.example.test",
-    );
+    ]);
   });
 });
 
@@ -182,7 +182,7 @@ describe("buildAuthorizationUrl", () => {
     expect(url.searchParams.get("nonce")).toBe("test-nonce");
     expect(url.searchParams.get("code_challenge")).toBe(pkceChallenge(oauth.codeVerifier));
     expect(url.searchParams.get("code_challenge_method")).toBe("S256");
-    expect(url.searchParams.get("hd")).toBe(config.allowedDomain);
+    expect(url.searchParams.get("hd")).toBe(config.allowedDomains[0]);
   });
 });
 
@@ -230,6 +230,7 @@ describe("validateIdToken", () => {
       profile: {
         sub: expect.stringContaining("google-sub-"),
         email: expect.stringContaining("@example.test"),
+        emailVerified: true,
         name: "Colaboradora Fictícia",
         avatarUrl: "https://example.test/avatar.png",
         hd: TEST_AUTH_ENV.GOOGLE_ALLOWED_DOMAIN,
@@ -417,8 +418,8 @@ describe("session domain check", () => {
   it("rejects the token directly when the expected domain differs", async () => {
     const user = await fx.createUser();
     const token = await fx.createSession(user.id, "a.example.test");
-    expect(await findSessionByToken(token, new Date(), "a.example.test")).not.toBeNull();
-    expect(await findSessionByToken(token, new Date(), "b.example.test")).toBeNull();
+    expect(await findSessionByToken(token, new Date(), ["a.example.test"])).not.toBeNull();
+    expect(await findSessionByToken(token, new Date(), ["b.example.test"])).toBeNull();
   });
 });
 
@@ -480,7 +481,7 @@ describe("completeGoogleLogin", () => {
     if (!result.ok) throw new Error(`expected success, got ${JSON.stringify(result)}`);
     const rows = await getDb().db.select().from(sessions).where(eq(sessions.tokenHash, hashSessionToken(result.sessionToken)));
     expect(rows).toHaveLength(1);
-    expect(rows[0].domain).toBe(config.allowedDomain);
+    expect(rows[0].domain).toBe(config.allowedDomains[0]);
   });
 
   it("signs an existing user in again, refreshing the profile and clearing their expired sessions", async () => {
@@ -518,7 +519,7 @@ describe("completeGoogleLogin", () => {
     });
   });
 
-  it("leaves a pre-sign-in row with the same e-mail untouched instead of linking it", async () => {
+  it("leaves a pre-sign-in row untouched when its e-mail is not on an allowed domain (linking: auth-link.test.ts)", async () => {
     const config = testConfig();
     const { callbackUrl, oauthCookie, oauth } = attempt(config);
     const email = `${fx.run}-antiga@example.test`;
@@ -530,7 +531,8 @@ describe("completeGoogleLogin", () => {
       exchangeCode: async () => mintIdToken({ ...validClaims(config, oauth.nonce), email }),
     });
     if (!result.ok) throw new Error(`expected success, got ${JSON.stringify(result)}`);
-    // The legacy row keeps no Google identity and its task links; the login created its own row for them
+    // The address is on example.test, not on the allowed domain, so the row is not claimed: it keeps no
+    // Google identity and its task links, and the login created its own row
     const stored = await getDb().db.select().from(users).where(eq(users.id, legacy.id));
     expect(stored[0].googleSub).toBeNull();
     expect(await userAndSessionCounts()).toEqual({ users: 2, sessions: 1 });
@@ -681,7 +683,7 @@ describe("GET /api/auth/google/login", () => {
     expect(location.searchParams.get("redirect_uri")).toBe(config.callbackUrl);
     expect(location.searchParams.get("response_type")).toBe("code");
     expect(location.searchParams.get("scope")).toBe("openid email profile");
-    expect(location.searchParams.get("hd")).toBe(config.allowedDomain);
+    expect(location.searchParams.get("hd")).toBe(config.allowedDomains[0]);
     expect(location.searchParams.get("code_challenge_method")).toBe("S256");
     const setCookie = response.headers.getSetCookie().join("; ");
     expect(setCookie).toContain(`${config.oauthCookieName}=`);

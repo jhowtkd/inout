@@ -157,7 +157,7 @@ Troque, no mínimo:
 | `APP_DOMAIN` | o domínio do Hub, só o nome (`hub.example.com`), sem `https://` nem barra |
 | `WEB_PORT` | uma porta **livre** do loopback (`3100`). Confira com `ss -ltn`: a `3000` costuma estar ocupada |
 | `PGPASSWORD` | `openssl rand -hex 24` (hexadecimal, para não ter `$` nem aspas) |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_ALLOWED_DOMAIN` | os do cliente OAuth (seção 6) e o domínio do Workspace |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_ALLOWED_DOMAIN` | os do cliente OAuth (seção 6) e o domínio do Workspace (ou os domínios, separados por vírgula) |
 | `BACKUP_DIR`, `BACKUP_UID`, `BACKUP_GID` | a pasta de backups (3.3) e o `id -u` / `id -g` de quem é dono dela |
 | `NEKT_API_KEY` | pode ficar vazia agora; veja a seção 7 |
 | modo (b) apenas | `COMPOSE_PROFILES=proxy` (tire o `#`) e `ACME_EMAIL` |
@@ -447,6 +447,23 @@ Copie o ID e o segredo para o `.env` (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`
 ```bash
 docker compose up -d        # recria só a web, que é quem lê essas variáveis
 ```
+
+**Um Workspace com mais de um domínio** (por exemplo `example.com` e `example.org`, domínios fictícios): liste todos em
+`GOOGLE_ALLOWED_DOMAIN`, separados por vírgula, e aplique do mesmo jeito.
+
+```dotenv
+GOOGLE_ALLOWED_DOMAIN=example.com,example.org
+```
+
+Espaços e maiúsculas não importam. Cada item vale **exatamente como escrito**: `sub.example.com` e `outro-example.com` não
+entram por causa de `example.com`. Valor vazio, vírgula sobrando, curinga (`*`, `*.example.com`) ou item que não é um nome de
+domínio (`@example.com`, `https://example.com`) deixam o login desligado (`/login?error=config`), como uma variável
+faltando. Com mais de um domínio o Hub não manda a dica `hd` ao Google (ela aceita um só), e o Google oferece todas as
+contas do navegador; a conferência do `hd` no retorno é a mesma, e a conta cujo `hd` não é um dos domínios é recusada.
+
+Tirar um domínio da lista encerra, assim que a web recria, as sessões que nasceram nele (as outras seguem); as linhas não
+são apagadas, então o domínio de volta na lista devolve as sessões que ainda não venceram. Para encerrar as sessões de uma
+pessoa de vez, use `auth:revoke` (AGENTS.md, "Login com Google").
 
 Para conferir o que o Hub manda ao Google, sem seguir o redirect (nada chama o Google):
 
@@ -897,9 +914,9 @@ sabendo que o que foi gravado depois dele se perde.
   redirect_uri` e copie o valor (com `%3A`/`%2F` decodificados) para o cadastro. Erros comuns: `http` em vez de `https`,
   barra no fim, `www.` a mais, domínio diferente do `APP_DOMAIN`, `APP_DOMAIN` com `https://` dentro.
 - **Mudou o `.env`?** Só vale depois de `docker compose up -d` (recria a web).
-- **`/login?error=...`:** `config` (faltam `GOOGLE_*` ou `APP_DOMAIN`, o login falha fechado), `expired` (a tentativa passou
+- **`/login?error=...`:** `config` (faltam `GOOGLE_*` ou `APP_DOMAIN`, ou o `GOOGLE_ALLOWED_DOMAIN` é inválido: curinga, vírgula sobrando; o login falha fechado), `expired` (a tentativa passou
   de 10 minutos, ou o cookie se perdeu: abra de novo `https://hub.example.com`, não o endereço do callback), `denied`
-  (cancelado no Google), `failed`, `domain` (conta fora de `GOOGLE_ALLOWED_DOMAIN`), `email` (e-mail não verificado).
+  (cancelado no Google), `failed`, `domain` (conta fora dos domínios de `GOOGLE_ALLOWED_DOMAIN`), `email` (e-mail não verificado).
 - **Entra no Google e volta ao `/login` sem erro:** o cookie `__Host-` só vale em HTTPS e no domínio exato; entre pelo
   mesmo domínio do `APP_DOMAIN`, nunca pelo IP.
 - **As ações falham e o log da web diz `Invalid Server Actions request`:** a requisição chegou por um domínio diferente do

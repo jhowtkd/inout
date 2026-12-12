@@ -45,8 +45,10 @@ export function buildAuthorizationUrl(config: AuthConfig, oauth: OAuthState): st
   url.searchParams.set("nonce", oauth.nonce);
   url.searchParams.set("code_challenge", pkceChallenge(oauth.codeVerifier));
   url.searchParams.set("code_challenge_method", "S256");
-  // A hint so Google preselects the agency Workspace; the callback still verifies the `hd` claim itself
-  url.searchParams.set("hd", config.allowedDomain);
+  // A hint so Google preselects the agency Workspace; the callback still verifies the `hd` claim itself.
+  // The parameter takes one domain (or `*`, any Workspace, which is never wanted here), so with several
+  // allowed domains it is left out and Google offers every account; the claim check below is the same
+  if (config.allowedDomains.length === 1) url.searchParams.set("hd", config.allowedDomains[0]!);
   return url.toString();
 }
 
@@ -98,9 +100,11 @@ export async function exchangeCodeForTokens({
 export interface GoogleProfile {
   sub: string;
   email: string;
+  /** Always true: validateIdToken refuses a token whose e-mail Google did not verify, so no profile exists without it. */
+  emailVerified: true;
   name: string | null;
   avatarUrl: string | null;
-  /** Workspace domain confirmed by Google (`hd`), lowercased, exactly matching the allowed domain. */
+  /** Workspace domain confirmed by Google (`hd`), lowercased, exactly equal to one of the allowed domains. */
   hd: string;
 }
 
@@ -136,9 +140,10 @@ export function validateIdToken(
   }
   if (typeof claims.nonce !== "string" || claims.nonce !== expectedNonce) return { ok: false, code: "failed" };
   if (claims.email_verified !== true) return { ok: false, code: "email" };
-  // Exact match against the allowed Workspace domain: neither the e-mail suffix nor the `hd` request
-  // parameter is trusted for this decision
-  if (typeof claims.hd !== "string" || claims.hd.toLowerCase() !== config.allowedDomain) {
+  // Exact equality with one of the allowed Workspace domains (a subdomain or a suffix is another domain):
+  // neither the e-mail suffix nor the `hd` request parameter is trusted for this decision
+  const hd = typeof claims.hd === "string" ? claims.hd.toLowerCase() : null;
+  if (hd === null || !config.allowedDomains.includes(hd)) {
     return { ok: false, code: "domain" };
   }
   const sub = claims.sub;
@@ -147,6 +152,6 @@ export function validateIdToken(
   const name = typeof claims.name === "string" && claims.name ? claims.name : null;
   const picture = claims.picture;
   const avatarUrl = typeof picture === "string" && picture.startsWith("https://") ? picture : null;
-  // The `hd` check above already required an exact match against the allowed domain
-  return { ok: true, profile: { sub, email, name, avatarUrl, hd: (claims.hd as string).toLowerCase() } };
+  // The `hd` check above already required exact equality with an allowed domain
+  return { ok: true, profile: { sub, email, emailVerified: true, name, avatarUrl, hd } };
 }

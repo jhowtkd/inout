@@ -42,6 +42,8 @@ function task(): TaskWithDetails {
     creativeUrl: null,
     landingPageUrl: null,
     position: 0,
+    externalRef: null,
+    externalSyncedAt: null,
     createdAt: new Date("2027-01-10T12:00:00.000Z"),
     updatedAt: new Date("2027-01-10T12:00:00.000Z"),
     client: { id: "client-id", name: "Loja Vento Sul", slug: "loja-vento-sul", healthStatus: "ok" },

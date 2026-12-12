@@ -40,7 +40,7 @@ const TASK_KEYS = [
 ] as const;
 const FILTER_KEYS = ["clientId", "status", "search", "workstreamId", "parentId", "includeArchivedClients"] as const;
 const TITLE_MAX = 200;
-const DESCRIPTION_MAX = 5_000;
+const DESCRIPTION_MAX = 25_000;
 const SEARCH_MAX = 200;
 /** How deep a task may sit: a top task (0), a delivery (1) or a step (2). */
 const MAX_TASK_DEPTH = 2;
@@ -52,11 +52,6 @@ function readTaskFields(reader: InputReader, mode: "create" | "update") {
   // the "one of the two" rule after the strict read, so a missing client alone is not a reader issue here.
   const needsClient = mode === "create" && !reader.has("parentId");
   const clientId = needsClient || reader.has("clientId") ? reader.uuid("clientId", "Cliente") : undefined;
-  const title =
-    mode === "create" || reader.has("title") ? reader.string("title", { max: TITLE_MAX, label: "Título" }) : undefined;
-  const description = reader.has("description")
-    ? reader.nullableText("description", { max: DESCRIPTION_MAX, label: "Descrição" })
-    : undefined;
   const status = reader.has("status") ? reader.oneOf("status", TASK_STATUSES, "Status") : undefined;
   const priority = reader.has("priority") ? reader.oneOf("priority", TASK_PRIORITIES, "Prioridade") : undefined;
   const source = reader.has("source") ? reader.oneOf("source", TASK_SOURCES, "Origem") : undefined;
@@ -77,8 +72,6 @@ function readTaskFields(reader: InputReader, mode: "create" | "update") {
     : undefined;
   return {
     clientId,
-    title,
-    description,
     status,
     priority,
     source,
@@ -94,7 +87,20 @@ function readTaskFields(reader: InputReader, mode: "create" | "update") {
   };
 }
 
-type TaskFields = ReturnType<typeof readTaskFields>;
+// An import can exceed the editor limits. Allow corrections up to the stored length,
+// using the locked row so an edit cannot grow an oversized field or rely on stale data.
+function readTaskText(reader: InputReader, current?: TaskRow) {
+  const imported = current?.externalRef ? current : undefined;
+  const title = !current || reader.has("title")
+    ? reader.string("title", { max: Math.max(TITLE_MAX, imported?.title.length ?? 0), label: "Título" })
+    : undefined;
+  const description = reader.has("description")
+    ? reader.nullableText("description", {
+        max: Math.max(DESCRIPTION_MAX, imported?.description?.length ?? 0), label: "Descrição",
+      })
+    : undefined;
+  return { title, description };
+}
 
 function rethrowReference(error: unknown): never {
   const { code, constraint } = pgErrorCode(error);
@@ -488,7 +494,7 @@ const CREATE_TASK_MAX_ATTEMPTS = 5;
  */
 export async function createTask(input: unknown, actor?: TaskActor, outerTx?: DbTransaction): Promise<Task> {
   const reader = new InputReader(input, TASK_KEYS);
-  const fields = readTaskFields(reader, "create");
+  const fields = { ...readTaskFields(reader, "create"), ...readTaskText(reader) };
   reader.done();
 
   if (!fields.clientId && !fields.parentId) {
@@ -600,7 +606,7 @@ export async function createTask(input: unknown, actor?: TaskActor, outerTx?: Db
 export async function updateTask(id: unknown, input: unknown, actor?: TaskActor): Promise<Task> {
   const taskId = parseId(id, "Tarefa");
   const reader = new InputReader(input, TASK_KEYS);
-  const fields: TaskFields = readTaskFields(reader, "update");
+  const fields = readTaskFields(reader, "update");
   reader.done();
 
   const { db } = getDb();
@@ -640,6 +646,9 @@ export async function updateTask(id: unknown, input: unknown, actor?: TaskActor)
       const lockedDescendants = touchesPlacement ? await lockSubtree(tx, taskId) : [];
       const [current] = await tx.select().from(tasks).where(eq(tasks.id, taskId));
       if (!current) throw new DataError("not_found", "Tarefa não encontrada.");
+
+      const text = readTaskText(reader, current);
+      reader.done();
 
       // Placement, resolved on locked rows: the mother wins over the front, the front over the client.
       let clientId = current.clientId;
@@ -770,12 +779,12 @@ export async function updateTask(id: unknown, input: unknown, actor?: TaskActor)
         drafts.push({ kind: "status_changed", from: current.status, to: fields.status });
       }
 
-      if (fields.title !== undefined) changes.title = fields.title;
-      if (fields.title !== undefined && fields.title !== current.title) {
+      if (text.title !== undefined) changes.title = text.title;
+      if (text.title !== undefined && text.title !== current.title) {
         drafts.push({ kind: "field_changed", to: { field: "title" } });
       }
-      if (fields.description !== undefined) changes.description = fields.description;
-      if (fields.description !== undefined && fields.description !== current.description) {
+      if (text.description !== undefined) changes.description = text.description;
+      if (text.description !== undefined && text.description !== current.description) {
         drafts.push({ kind: "field_changed", to: { field: "description" } });
       }
       if (fields.priority !== undefined && fields.priority !== current.priority) {

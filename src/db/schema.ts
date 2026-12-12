@@ -206,6 +206,12 @@ export const tasks = pgTable(
     creativeUrl: text("creative_url"),
     landingPageUrl: text("landing_page_url"),
     position: integer("position").notNull().default(0),
+    // The id of the task in the system it was imported from (today only the ClickUp Task ID); null for a task made
+    // in the Hub. Unique when filled: it is what lets the same export be imported again without duplicates.
+    externalRef: text("external_ref"),
+    // When the import last wrote this task. updated_at later than this, or an event by anyone but the import, means
+    // the task was edited in the Hub since, and the import leaves it alone (src/import/clickup).
+    externalSyncedAt: timestamp("external_synced_at", { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -216,6 +222,9 @@ export const tasks = pgTable(
     index("tasks_parent_id_idx").on(table.parentId),
     index("tasks_workstream_id_idx").on(table.workstreamId),
     index("tasks_activity_type_id_idx").on(table.activityTypeId),
+    uniqueIndex("tasks_external_ref_unique")
+      .on(table.externalRef)
+      .where(sql`${table.externalRef} is not null`),
   ],
 );
 

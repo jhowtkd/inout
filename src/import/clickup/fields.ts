@@ -103,12 +103,10 @@ function nameKeyKeepingAccents(value: string): string {
 
 const PRIORITY_MAP: Readonly<Record<string, ImportedPriority>> = { "1": "urgent", "2": "high", "3": "normal", "4": "low" };
 
-/** 1 urgent, 2 high, 3 normal, 4 low; null (or nothing) is normal. Any other value is normal and flagged as unknown. */
-export function mapPriority(raw: string): { priority: ImportedPriority; known: boolean } {
-  const key = raw.trim().toLowerCase();
-  if (key === "" || key === "null") return { priority: "normal", known: true };
-  const priority = Object.hasOwn(PRIORITY_MAP, key) ? PRIORITY_MAP[key] : undefined;
-  return priority ? { priority, known: true } : { priority: "normal", known: false };
+/** Missing and unrecognized priorities default to normal. */
+export function mapPriority(raw: string): ImportedPriority {
+  const key = raw.trim();
+  return Object.hasOwn(PRIORITY_MAP, key) ? PRIORITY_MAP[key]! : "normal";
 }
 
 // ---- Lists and JSON ----

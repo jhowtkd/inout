@@ -49,7 +49,6 @@ export interface ClickUpTask {
   dueAt: Date | null;
   parentId: string | null;
   priority: ImportedPriority;
-  priorityKnown: boolean;
   assignees: string[];
   tags: string[];
   listName: string;
@@ -172,7 +171,6 @@ export function parseClickUpCsv(text: string): ParsedExport {
 
     const statusText = cleanText(at(row, "Status")).trim();
     const status = mapStatus(statusText);
-    const priority = mapPriority(at(row, "Priority"));
     const unreadable: UnreadableField[] = [];
     const folderPath = parseFolderPath(at(row, "Folder Name/Path"));
     if (folderPath === null) unreadable.push("folder");
@@ -196,8 +194,7 @@ export function parseClickUpCsv(text: string): ParsedExport {
       createdAt: created.date,
       dueAt: due.kind === "date" ? due.date : null,
       parentId: isNothing(rawParent) ? null : rawParent,
-      priority: priority.priority,
-      priorityKnown: priority.known,
+      priority: mapPriority(at(row, "Priority")),
       assignees: parseBracketList(at(row, "Assignees")),
       tags: parseBracketList(at(row, "Tags")),
       listName: oneLine(at(row, "List Name")),

@@ -83,12 +83,12 @@ describe("priority map", () => {
     ["", "normal"],
     [" 2 ", "high"],
   ])("maps %j to %s", (clickup, hub) => {
-    expect(mapPriority(clickup)).toEqual({ priority: hub, known: true });
+    expect(mapPriority(clickup)).toBe(hub);
   });
 
-  it("sends any other value to normal and says it was not known", () => {
+  it("sends any other value to normal", () => {
     for (const unknown of ["5", "0", "urgente", "-1", "1.5", "toString"]) {
-      expect(mapPriority(unknown), unknown).toEqual({ priority: "normal", known: false });
+      expect(mapPriority(unknown), unknown).toBe("normal");
     }
   });
 });

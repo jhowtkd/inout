@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import { updateTask } from "@/data/tasks";
@@ -202,3 +203,56 @@ it("aborts a move that would break inheritance for an edited child", async () =>
   expect(after.get(parent["Task ID"]!)).toEqual(before.get(parent["Task ID"]!));
   expect(after.get(leaf["Task ID"]!)!.title).toBe("Editada");
 });
+
+it("refuses a missing client without promoting a subfolder or moving an existing family", async () => {
+  const root = task({ "Folder Name/Path": '["Cliente Alfa","Cliente Beta"]' });
+  const leaf = child(root);
+  await importClickUp(db(), parse(root, leaf, task({ "Folder Name/Path": '["Cliente Beta"]' })));
+  const before = await imported();
+  const damaged = { "Folder Name/Path": '["  ","Cliente Beta"]' };
+  const result = await importClickUp(db(), parse({ ...root, ...damaged }, { ...leaf, ...damaged }));
+  expect(result.refused.map(row => row.id)).toEqual([root["Task ID"], leaf["Task ID"]]);
+  expect(await imported()).toEqual(before);
+});
+
+it("ignores spaces only for clients and refuses ambiguous matches", async () => {
+  const root = task();
+  await importClickUp(db(), parse(root));
+  const compact = task({ "Folder Name/Path": '["ClienteAlfa"]' });
+  const result = await importClickUp(db(), parse(compact, child(compact, { "Folder Name/Path": '["Cliente Alfa"]' })));
+  expect(result.clients).toEqual({ created: [], found: ["Cliente Alfa"] });
+  expect(result.inheritedDifferences).toEqual([]);
+  await db().insert(clients).values({ name: "ClienteAlfa", slug: "outro-alfa" });
+  expect((await importClickUp(db(), parse(task()))).refused[0]?.reason).toBe("nome de cliente ambíguo");
+});
+
+it("keeps composed emoji in both the approved copy and its comment", async () => {
+  const text = "👩‍💻 🏳️‍🌈";
+  const row = task({ "Task Content": text, Comments: JSON.stringify([{ text }]) });
+  await importClickUp(db(), parse(row));
+  expect((await imported()).get(row["Task ID"]!)?.description?.split(text)).toHaveLength(3);
+});
+
+it("refuses new children when the preserved parent belongs to an archived client", async () => {
+  const root = task();
+  await importClickUp(db(), parse(root));
+  const parent = (await imported()).get(root["Task ID"]!)!;
+  await updateTask(parent.id, { title: "Revisada" });
+  await db().update(clients).set({ archivedAt: new Date() }).where(eq(clients.id, parent.clientId));
+  const result = await importClickUp(db(), parse(root, child(root)));
+  expect(result.refused[0]?.reason).toBe("cliente do pai arquivado");
+  expect((await imported()).size).toBe(1);
+});
+
+it("passes --dry-run from the CLI to the transaction without consuming numbers", async () => {
+  const sequence = () => db().execute(sql`select last_value, is_called from tasks_number_seq`);
+  const before = await sequence();
+  const output = execFileSync(process.execPath, [
+    "--import", "tsx", "src/import/clickup-cli.ts", "test/fixtures/clickup-sample.csv",
+    "--people", "test/fixtures/clickup-people.csv", "--dry-run",
+  ], { encoding: "utf8", env: { ...process.env }, timeout: 15000 });
+  expect(output).toContain("ensaio (sem gravar)");
+  expect(output).toContain("Tarefas criadas: 18");
+  await expectEmpty();
+  expect((await sequence()).rows).toEqual(before.rows);
+}, 20000);

@@ -81,6 +81,10 @@ async function run(tx: DbTransaction, input: ParsedExport, people: PeopleFile | 
         refuse(row, "pai ausente ou recusado");
         continue;
       }
+      if (places.archivedClients.has(parent.clientId)) {
+        refuse(row, "cliente do pai arquivado");
+        continue;
+      }
       // Root = 0. If the parent already sits at depth 2, share its parent (depth 1)
       // so every deeper descendant is visible as a grandchild in the Hub.
       if (parent.parentId && nodes.get(parent.parentId)?.parentId) {

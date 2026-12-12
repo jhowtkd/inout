@@ -47,9 +47,13 @@ export const CLICKUP_COLUMNS = [
   "Other Locations",
 ] as const;
 
-/** Removes what the database cannot store (a NUL byte) and the invisible marks that make equal texts look different. */
+/** Removes what the database cannot store (a NUL byte) without changing composed emoji. */
 export function cleanText(value: string): string {
-  return value.replace(/\u0000/g, "").replace(/[​-‍﻿️]/g, "");
+  return value.replace(/\u0000/g, "");
+}
+
+export function comparisonText(value: string): string {
+  return cleanText(value).replace(/[\u200b-\u200d\ufeff\ufe0f]/g, "");
 }
 
 /**
@@ -57,7 +61,7 @@ export function cleanText(value: string): string {
  * "Alfa" are the same name; "Cliente  Alfa" and "cliente alfa" too). Used for clients, fronts and people.
  */
 export function nameKey(value: string): string {
-  return cleanText(value)
+  return comparisonText(value)
     .normalize("NFD")
     .replace(/\p{M}/gu, "")
     .toLowerCase()
@@ -94,7 +98,7 @@ export function mapStatus(raw: string): { status: ImportedStatus; known: boolean
 
 /** The same cleanup as nameKey but with the accents kept: "revisão" and "revisao" are not the same ClickUp status. */
 function nameKeyKeepingAccents(value: string): string {
-  return cleanText(value).normalize("NFC").toLowerCase().replace(/\s+/gu, " ").trim();
+  return comparisonText(value).normalize("NFC").toLowerCase().replace(/\s+/gu, " ").trim();
 }
 
 const PRIORITY_MAP: Readonly<Record<string, ImportedPriority>> = { "1": "urgent", "2": "high", "3": "normal", "4": "low" };
@@ -146,7 +150,7 @@ export function parseFolderPath(raw: string): string[] | null {
   const parsed = parseJson(raw);
   if (!parsed.ok || !Array.isArray(parsed.value)) return null;
   if (!parsed.value.every((item) => typeof item === "string")) return null;
-  return (parsed.value as string[]).map((item) => cleanText(item).trim()).filter((item) => item !== "");
+  return (parsed.value as string[]).map((item) => cleanText(item).trim());
 }
 
 /** The name of a front: the list, behind the subfolder when there is one ("Subpasta / Lista"). Null when there is neither. */

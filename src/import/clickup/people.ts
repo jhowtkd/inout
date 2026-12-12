@@ -4,7 +4,7 @@
 import { readFile, stat } from "node:fs/promises";
 import { CsvFormatError, parseCsv } from "@/ads/csv";
 import { ClickUpFileError } from "./csv";
-import { cleanText, nameKey } from "./fields";
+import { cleanText, comparisonText, nameKey } from "./fields";
 
 export interface Person {
   /** The name as written in the file, which is how it appears in ClickUp. */
@@ -64,7 +64,7 @@ export function parsePeopleCsv(text: string): PeopleFile {
       refused.push({ record: index, reason: "nome vazio" });
       continue;
     }
-    if (cleanText(email) !== email || !EMAIL_PATTERN.test(email)) {
+    if (comparisonText(email) !== email || !EMAIL_PATTERN.test(email)) {
       refused.push({ record: index, reason: "e-mail inválido" });
       continue;
     }

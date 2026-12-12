@@ -48,7 +48,8 @@ docker compose run --rm \
   (ignorando caixa, sem aliases), e um único candidato sem identidade Google. O `hd` também precisa
   estar na lista explícita de `GOOGLE_ALLOWED_DOMAIN` (por exemplo `example.com,example.org`).
   Veja a seção 6 do roteiro de deploy.
-- Clientes e frentes ativos são comparados por nome normalizado. Uma raiz precisa de cliente e
+- Clientes ativos são comparados sem acentos, caixa ou espaços. Nas frentes e pessoas, espaços internos separam palavras.
+  Uma pasta inicial vazia recusa a raiz e nunca promove uma subpasta a cliente. Filhos que herdariam um cliente arquivado são recusados. Uma raiz precisa de cliente e
   frente não ambíguos. Filhos herdam ambos. A raiz tem profundidade 0: em A → B → C → D → E,
   C, D e E ficam sob B, no máximo de dois níveis abaixo de A.
 - Cada Task ID identifica uma tarefa. Repetir sincroniza todas as linhas válidas não editadas,

@@ -106,8 +106,9 @@ describe("names", () => {
     expect(nameKey("ClienteAlfa")).not.toBe(nameKey("Cliente Alfa"));
   });
 
-  it("drops what a database cannot hold and the invisible marks", () => {
-    expect(cleanText("a\u0000b​c﻿d")).toBe("abcd");
+  it("removes NUL from text but ignores invisible marks only when comparing", () => {
+    expect(cleanText("a\u0000b​c﻿d")).toBe("ab​c﻿d");
+    expect(nameKey("ab​c﻿d")).toBe("abcd");
   });
 });
 

@@ -45,19 +45,25 @@ function indexName<T>(index: Map<string, T | null>, key: string, value: T) {
   index.set(key, index.has(key) ? null : value);
 }
 
+function clientKey(name: string) {
+  return nameKey(name).replaceAll(" ", "");
+}
+
 export async function directory(tx: DbTransaction, report: ImportReport) {
   const clientByName = new Map<string, Client | null>();
   const frontByName = new Map<string, Front | null>();
   const names = new Map<string, string>();
+  const archivedClients = new Set<string>();
   const slugs = new Set<string>();
   const next = new Map<string, number>();
   const newClients: Client[] = [];
   const newFronts: Front[] = [];
   const seen = new Set<string>();
   for (const client of await tx.select().from(clients)) {
-    names.set(client.id, nameKey(client.name));
+    names.set(client.id, clientKey(client.name));
     slugs.add(client.slug);
-    if (!client.archivedAt) indexName(clientByName, nameKey(client.name), client);
+    if (client.archivedAt) archivedClients.add(client.id);
+    else indexName(clientByName, clientKey(client.name), client);
   }
   for (const front of await tx.select().from(workstreams)) {
     names.set(front.id, nameKey(front.name));
@@ -66,7 +72,7 @@ export async function directory(tx: DbTransaction, report: ImportReport) {
   }
 
   function locate(name: string, list: string): Placement | string {
-    const key = nameKey(name);
+    const key = clientKey(name);
     if (!key || !nameKey(list)) return "cliente ou frente ausente";
     let client = clientByName.get(key);
     if (client === null) return "nome de cliente ambíguo";
@@ -109,8 +115,9 @@ export async function directory(tx: DbTransaction, report: ImportReport) {
 
   return {
     locate,
+    archivedClients,
     matches(place: Placement, name: string, list: string) {
-      return names.get(place.clientId) === nameKey(name) && names.get(place.workstreamId ?? "") === nameKey(list);
+      return names.get(place.clientId) === clientKey(name) && names.get(place.workstreamId ?? "") === nameKey(list);
     },
     async save() {
       for (let i = 0; i < newClients.length; i += 500) await tx.insert(clients).values(newClients.slice(i, i + 500));

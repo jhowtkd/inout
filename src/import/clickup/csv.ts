@@ -6,6 +6,7 @@ import { CsvFormatError, parseCsv } from "@/ads/csv";
 import {
   CLICKUP_COLUMNS,
   cleanText,
+  comparisonText,
   mapPriority,
   mapStatus,
   parseAttachments,
@@ -101,7 +102,7 @@ export function parseClickUpCsv(text: string): ParsedExport {
   const known = new Set<string>(CLICKUP_COLUMNS);
   const columnOf = new Map<string, number>();
   header.forEach((name, index) => {
-    const key = cleanText(name).trim();
+    const key = comparisonText(name).trim();
     // Columns the importer does not use may repeat or be new; one it reads may not, or the value it takes would be a guess
     if (!known.has(key)) return;
     if (columnOf.has(key)) throw new ClickUpFileError(`O cabeçalho repete a coluna "${key}".`);

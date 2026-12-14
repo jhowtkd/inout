@@ -202,10 +202,10 @@ export function Workspace({
         : `${openTaskCount} abertas · ${openAlerts.length} alerta(s) em mídia paga`;
 
   const front = activeWorkstreams.find(f => f.id === filter.workstreamId);
-  const assistant = useAssistant(initialChat, {
+  const assistant = useAssistant(initialChat, navView === "tasks" ? {
     client: selectedClient?.slug ?? clients.find(c => c.id === front?.clientId)?.slug ?? null,
     front: front?.id ?? null,
-  });
+  } : { client: null, front: null });
   const companion = (
     <CompanionPanel assistant={assistant} summary={summary} alerts={openAlerts} lastRun={agentRun} today={today} onOpenClient={openClient} />
   );

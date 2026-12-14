@@ -6,7 +6,6 @@ import { requireAuth, UnauthenticatedError } from "@/auth/session";
 import { reserve, startChat } from "@/assistant/history";
 import { generate } from "@/assistant/loop";
 import { assistantEnabled, modelSettings, responsesClient } from "@/assistant/openai";
-import { dailyOverview } from "@/assistant/overview";
 import { getDb } from "@/db/client";
 import { assistantMessages } from "@/db/schema";
 
@@ -52,15 +51,6 @@ export async function askAction(input: z.infer<typeof request>): Promise<
     }, responsesClient(key));
     await getDb().db.update(assistantMessages).set(result).where(eq(assistantMessages.id, turn.messageId));
     return { id: turn.id, answer: result.answer, error: result.error };
-  } catch (error) {
-    return failure(error);
-  }
-}
-
-export async function overviewAction(refresh = false) {
-  try {
-    const { user } = await requireAuth();
-    return await dailyOverview(user.id, user.role === "admin", refresh === true);
   } catch (error) {
     return failure(error);
   }

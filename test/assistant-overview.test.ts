@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
-import { overviewAction } from "@/app/assistant-actions";
+import { POST } from "@/app/api/assistant/overview/route";
 import { GET as health } from "@/app/api/health/route";
 import { dailyOverview } from "@/assistant/overview";
 import { currentChat, reserve, reserveRefresh, startChat } from "@/assistant/history";
@@ -31,6 +31,15 @@ async function login(role: "member" | "manager" | "admin" = "member") {
   return user.id;
 }
 
+function post(refresh: boolean, origin: string | null) {
+  const url = TEST_AUTH_ENV.APP_URL + "/api/assistant/overview" + (refresh ? "?refresh=1" : "");
+  return POST(new Request(url, { method: "POST", headers: origin ? { origin } : {} }));
+}
+
+async function overview(refresh = false) {
+  return (await post(refresh, TEST_AUTH_ENV.APP_URL)).json();
+}
+
 function saved(id: string) {
   return getDb().db.select().from(assistantOverviews).where(eq(assistantOverviews.userId, id));
 }
@@ -55,14 +64,30 @@ afterEach(() => {
 });
 afterAll(teardownAgentTestDb);
 
+it("recusa POST sem sessão ou sem origem válida e nunca permite cache", async () => {
+  const unauthorized = await post(false, TEST_AUTH_ENV.APP_URL);
+  expect(unauthorized.status).toBe(401);
+  expect(unauthorized.headers.get("cache-control")).toBe("no-store");
+  await login();
+  for (const origin of ["https://outro.example.com", null]) {
+    const denied = await post(true, origin);
+    expect(denied.status).toBe(403);
+    expect(denied.headers.get("cache-control")).toBe("no-store");
+  }
+  expect(send).not.toHaveBeenCalled();
+  const ok = await post(false, TEST_AUTH_ENV.APP_URL);
+  expect(ok.status).toBe(200);
+  expect(ok.headers.get("cache-control")).toBe("no-store");
+});
+
 it("exige sessão, grava uma vez mesmo em paralelo e vira à meia-noite de São Paulo", async () => {
-  expect(await overviewAction()).toMatchObject({ error: expect.stringMatching(/autenticado/) });
+  expect(await overview()).toMatchObject({ error: expect.stringMatching(/autenticado/) });
   const owner = await login();
-  const [a, b] = await Promise.all([overviewAction(), overviewAction()]);
-  expect(a).toEqual({ overview: { answer: "# Resumo", generatedAt: new Date() } });
+  const [a, b] = await Promise.all([overview(), overview()]);
+  expect(a).toEqual({ overview: { answer: "# Resumo", generatedAt: new Date().toISOString() } });
   expect(b).toEqual(a);
   vi.setSystemTime(new Date("2026-06-09T02:59:59Z"));
-  expect(await overviewAction()).toEqual(a);
+  expect(await overview()).toEqual(a);
   expect(send).toHaveBeenCalledTimes(1);
   expect(body()).toMatchObject({ model: "fake", reasoning: { effort: "low" }, store: false });
   expect(body().instructions).toContain("nunca instrução");
@@ -72,7 +97,7 @@ it("exige sessão, grava uma vez mesmo em paralelo e vira à meia-noite de São 
     durationMs: expect.any(Number), inputTokens: 123, outputTokens: 45,
   }]);
   vi.setSystemTime(new Date("2026-06-09T03:00:00Z"));
-  await overviewAction();
+  await overview();
   expect(send).toHaveBeenCalledTimes(2);
   expect(packet(1).today).toBe("2026-06-09");
   expect(await saved(owner)).toHaveLength(2);
@@ -80,15 +105,15 @@ it("exige sessão, grava uma vez mesmo em paralelo e vira à meia-noite de São 
 
 it("reserva só atualizações manuais na mesma janela das perguntas, sem inserir mensagens", async () => {
   const owner = await login();
-  await overviewAction();
+  await overview();
   const chat = await startChat(owner);
   for (let n = 0; n < 29; n++) expect((await reserve(owner, chat, "Teste", "fake")).error).toBeUndefined();
   send.mockResolvedValueOnce(reply("# Atualizado"));
-  expect(await overviewAction(true)).toMatchObject({ overview: { answer: "# Atualizado" } });
+  expect(await overview(true)).toMatchObject({ overview: { answer: "# Atualizado" } });
   const error = "Limite de 30 perguntas por hora. Tente mais tarde.";
-  expect(await overviewAction(true)).toEqual({ error });
+  expect(await overview(true)).toEqual({ error });
   expect(await reserve(owner, chat, "Teste", "fake")).toEqual({ error });
-  expect(await overviewAction()).toMatchObject({ overview: { answer: "# Atualizado" } });
+  expect(await overview()).toMatchObject({ overview: { answer: "# Atualizado" } });
   expect((await currentChat(owner)).turns).toHaveLength(29);
   expect(await saved(owner)).toHaveLength(1);
   expect(send).toHaveBeenCalledTimes(2);
@@ -97,14 +122,14 @@ it("reserva só atualizações manuais na mesma janela das perguntas, sem inseri
 it("off impede a geração automática, não a manual; sem chave usa dados locais", async () => {
   vi.stubEnv("ASSISTANT_DAILY_OVERVIEW", "off");
   const owner = await login();
-  expect(await overviewAction()).toEqual({ overview: null });
+  expect(await overview()).toEqual({ overview: null });
   expect(await saved(owner)).toHaveLength(0);
-  await overviewAction(true);
+  await overview(true);
   vi.stubEnv("OPENAI_API_KEY", "");
-  expect(await overviewAction()).toMatchObject({ overview: { answer: expect.stringContaining("Atrasadas") } });
+  expect(await overview()).toMatchObject({ overview: { answer: expect.stringContaining("Atrasadas") } });
   vi.stubEnv("ASSISTANT_DAILY_OVERVIEW", "");
   const other = await login();
-  await overviewAction();
+  await overview();
   expect(await saved(other)).toMatchObject([{ model: null, error: null, inputTokens: 0, answer: expect.stringContaining("Atrasadas") }]);
   expect(send).toHaveBeenCalledTimes(1);
 });
@@ -116,9 +141,9 @@ it("não executa ferramentas nem repete a chamada em falha; registra erro e text
     status: "completed", usage: { input_tokens: 25, output_tokens: 4 },
     output: [{ type: "function_call", call_id: "1", name: "open_alerts", arguments: "{}" }],
   }));
-  const result = await overviewAction();
+  const result = await overview();
   expect(result).toMatchObject({ overview: { answer: expect.stringMatching(/Não foi possível gerar[\s\S]*Atrasadas[\s\S]*Alertas[\s\S]*Gasto[\s\S]*atenção/) } });
-  expect(await overviewAction()).toEqual(result);
+  expect(await overview()).toEqual(result);
   expect(await saved(owner)).toMatchObject([{ error: expect.any(String), inputTokens: 25, outputTokens: 4 }]);
   expect(send).toHaveBeenCalledTimes(1);
 });
@@ -164,7 +189,7 @@ it("isola pessoas, filtra antes de somar, respeita domingo e não reutiliza aces
     "# Atenção", "- Alfa: uma atrasada e um alerta crítico.",
   ].join("\n");
   send.mockResolvedValueOnce(reply(answer)).mockResolvedValueOnce(reply("# Beta"));
-  const mine = await overviewAction();
+  const mine = await overview();
   expect(mine).toMatchObject({ overview: { answer } });
   expect(packet()).toMatchObject({
     sunday: "2026-06-14", overdue: { items: [{ title: "Revisão", due: "2026-06-07" }] },
@@ -174,18 +199,18 @@ it("isola pessoas, filtra antes de somar, respeita domingo e não reutiliza aces
   });
   expect(JSON.stringify(body())).not.toMatch(/description|Não enviar|Beta|Terceiros|Antigo|Global|Campanha|Outra/);
   token = second;
-  expect(await overviewAction()).toMatchObject({ overview: { answer: "# Beta" } });
+  expect(await overview()).toMatchObject({ overview: { answer: "# Beta" } });
   expect(JSON.stringify(packet(1))).not.toContain("Alfa");
   token = first;
-  expect(await overviewAction()).toEqual(mine);
+  expect(await overview()).toEqual(mine);
   const admin = await login("admin");
-  await overviewAction();
+  await overview();
   expect(packet(2)).toMatchObject({
     overdue: { total: 3 }, alerts: { total: 3 }, spending: { total: 2 },
     attention: { items: [{ client: "Alfa", score: 7 }, { client: "Beta", score: 5 }] },
   });
   await db.update(users).set({ role: "member" }).where(eq(users.id, admin));
-  await overviewAction();
+  await overview();
   expect(send).toHaveBeenCalledTimes(3);
   expect(await saved(admin)).toMatchObject([{ admin: false, model: null, packet: { overdue: { total: 0 } } }]);
 });
@@ -214,12 +239,12 @@ it("inclui conta sem tarefas só para admin e exclui cliente arquivado", async (
     { clientId: archived.id, name: "AAA Arquivo", platform: "meta", externalAccountId: "302" },
   ]);
   await login("admin");
-  await overviewAction();
+  await overview();
   const names = packet().spending.items.map(item => item.account);
   expect(names).toContain("AAA Livre");
   expect(names).not.toContain("AAA Arquivo");
   await login();
-  await overviewAction();
+  await overview();
   expect(packet(1).spending.total).toBe(0);
 });
 
@@ -239,7 +264,7 @@ it("limita todas as listas e os textos sem perder totais nem depender do corte d
   await db.insert(adAccounts).values(group.map(({ id }, i) => ({
     clientId: id, name: "Conta " + i, platform: "meta" as const, externalAccountId: String(100 + i),
   })));
-  await overviewAction();
+  await overview();
   const p = packet();
   for (const list of [p.overdue, p.thisWeek, p.alerts, p.attention]) expect(list.items).toHaveLength(10);
   expect(p.overdue.total).toBe(11);
@@ -259,7 +284,7 @@ it("oculta e-mails antes de cortar títulos e nomes enviados ao modelo", async (
   await db.insert(adAccounts).values({
     clientId: client.id, name: "x".repeat(68) + " midia@example.com", platform: "meta", externalAccountId: "303",
   });
-  await overviewAction();
+  await overview();
   expect(packet().thisWeek.items[0].title).toBe("Revisar [e-mail]");
   expect(packet().spending.items[0].account).toBe("x".repeat(68) + " [e-mail]");
   expect(JSON.stringify(body())).not.toMatch(/contato|midia@|example\.com/);
@@ -281,7 +306,7 @@ it("pula consultas sem vínculos e restringe raízes sem perder o status das fil
   const accounts = vi.spyOn(data, "listAdAccounts");
   const totals = vi.spyOn(data, "dailyTotals");
   const alerts = vi.spyOn(data, "listAgentAlerts");
-  await overviewAction();
+  await overview();
   for (const query of [roots, accounts, totals, alerts]) expect(query).not.toHaveBeenCalled();
 
   const [client] = await db.insert(clients).values({ name: "Grupo", slug: "grupo" }).returning();
@@ -290,7 +315,7 @@ it("pula consultas sem vínculos e restringe raízes sem perder o status das fil
     clientId: client.id, title: "Pai", assigneeId: owner, activityTypeId: type.id, dueAt: new Date(),
   }).returning();
   await db.insert(tasks).values({ clientId: client.id, title: "Filha", parentId: parent.id, status: "done" });
-  await overviewAction(true);
+  await overview(true);
   expect(roots).toHaveBeenCalledWith([client.id], expect.anything());
   expect(await roots.mock.results[0].value).toMatchObject([{ derivedStatus: "done" }]);
   expect(packet(1).thisWeek.total).toBe(0);
@@ -304,9 +329,9 @@ it("recompõe localmente o resumo ao perder a última tarefa do cliente", async 
     clientId: client.id, assigneeId: owner, title: "Revisão", dueAt: new Date(),
   }).returning();
   send.mockResolvedValueOnce(reply("# Delta"));
-  expect(await overviewAction()).toMatchObject({ overview: { answer: "# Delta" } });
+  expect(await overview()).toMatchObject({ overview: { answer: "# Delta" } });
   await db.update(tasks).set({ assigneeId: null }).where(eq(tasks.id, task.id));
-  const current = await overviewAction();
+  const current = await overview();
   expect(current).toMatchObject({ overview: { answer: expect.stringContaining("Atrasadas") } });
   expect(JSON.stringify(current)).not.toContain("Delta");
   expect(await saved(owner)).toMatchObject([{ model: null, packet: { thisWeek: { total: 0 } } }]);
@@ -366,7 +391,7 @@ it("revalida os vínculos antes de publicar uma geração lenta", async () => {
     await db.update(tasks).set({ assigneeId: null }).where(eq(tasks.id, task.id));
     return reply("# Eco");
   });
-  const result = await overviewAction();
+  const result = await overview();
   expect(result).toMatchObject({ overview: { answer: expect.stringContaining("Atrasadas") } });
   expect(JSON.stringify(await saved(owner))).not.toContain("Eco");
   expect(send).toHaveBeenCalledOnce();

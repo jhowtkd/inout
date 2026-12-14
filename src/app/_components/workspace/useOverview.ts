@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { overviewAction } from "@/app/assistant-actions";
 import type { Overview } from "@/assistant/overview";
 import { COMPACT_QUERY } from "./useViewport";
 
@@ -17,10 +16,15 @@ export function useOverview(today: string, compact: boolean, sheetOpen: boolean)
     setError(null);
     if (!refresh) setSnapshot(null);
     try {
-      const result = await overviewAction(refresh);
+      // A server action would queue task edits behind the model's response.
+      const response = await fetch("/api/assistant/overview" + (refresh ? "?refresh=1" : ""), {
+        method: "POST", cache: "no-store",
+      });
+      const result: { overview: { answer: string; generatedAt: string } | null } | { error: string } =
+        await response.json();
       if (sequence.current !== request) return;
       if ("error" in result) setError(result.error);
-      else setSnapshot(result.overview);
+      else setSnapshot(result.overview && { ...result.overview, generatedAt: new Date(result.overview.generatedAt) });
     } catch {
       if (sequence.current === request) setError("Não consegui carregar o resumo. Tente de novo.");
     } finally {

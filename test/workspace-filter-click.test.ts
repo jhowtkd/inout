@@ -14,7 +14,7 @@ vi.mock("next/navigation", () => ({
   }),
 }));
 
-vi.mock("@/app/assistant-actions", () => ({ askAction: vi.fn(), newChatAction: vi.fn(), overviewAction: vi.fn(async () => ({ overview: null })) }));
+vi.mock("@/app/assistant-actions", () => ({ askAction: vi.fn(), newChatAction: vi.fn() }));
 import { askAction } from "@/app/assistant-actions";
 import { Workspace } from "@/app/_components/workspace/Workspace";
 import { parseWorkspaceFilter } from "@/app/workspace-filter";
@@ -134,12 +134,14 @@ function searchValue(container: HTMLElement): string {
 
 describe("Workspace filter click (real path)", () => {
   beforeEach(() => {
+    vi.stubGlobal("fetch", async () => Response.json({ overview: null }));
     hoisted.replaced.length = 0;
     // Freeze the debounce clock: the click below must be the only thing that submits the search.
     vi.useFakeTimers();
   });
 
   afterEach(() => {
+    vi.unstubAllGlobals();
     vi.useRealTimers();
   });
 

@@ -46,8 +46,8 @@ import { AgentAlertsView } from "@/app/_components/workspace/AgentAlertsView";
 import { AppSideNav } from "@/app/_components/workspace/AppSideNav";
 import { useAssistant } from "@/app/_components/workspace/useAssistant";
 import { useOverview } from "@/app/_components/workspace/useOverview";
-import { askAction, newChatAction, overviewAction } from "@/app/assistant-actions";
-vi.mock("@/app/assistant-actions", () => ({ askAction: vi.fn(), newChatAction: vi.fn(), overviewAction: vi.fn() }));
+import { askAction, newChatAction } from "@/app/assistant-actions";
+vi.mock("@/app/assistant-actions", () => ({ askAction: vi.fn(), newChatAction: vi.fn() }));
 import { CompanionPanel } from "@/app/_components/workspace/CompanionPanel";
 import { lastSlotBefore } from "@/agent/schedule";
 import type { AuthUser } from "@/auth/users";
@@ -175,6 +175,7 @@ afterEach(async () => {
   await act(async () => {
     root?.unmount();
   });
+  vi.unstubAllGlobals();
   host?.remove();
   root = null;
   host = null;
@@ -210,27 +211,28 @@ describe("CompanionPanel", () => {
         overview, assistant, summary: SUMMARY, alerts: [], lastRun: null, today: "2026-12-14", onOpenClient: vi.fn(),
       });
     }
-    const waiting = Promise.withResolvers<Awaited<ReturnType<typeof overviewAction>>>();
-    vi.mocked(overviewAction).mockReturnValueOnce(waiting.promise)
-      .mockResolvedValueOnce({ error: "Limite de 30 perguntas por hora. Tente mais tarde." });
+    const waiting = Promise.withResolvers<Response>();
+    const post = vi.fn<typeof fetch>().mockReturnValueOnce(waiting.promise)
+      .mockResolvedValueOnce(Response.json({ error: "Limite de 30 perguntas por hora. Tente mais tarde." }, { status: 429 }));
+    vi.stubGlobal("fetch", post);
     const mount = async (open: boolean) => {
       await act(async () => root!.render(createElement(Panel, { open })));
       await act(async () => { await new Promise(resolve => setTimeout(resolve, 5)); });
     };
     await mount(false);
-    expect(overviewAction).not.toHaveBeenCalled();
+    expect(post).not.toHaveBeenCalled();
     await mount(true);
-    expect(overviewAction).toHaveBeenCalledWith(false);
+    expect(post).toHaveBeenCalledWith("/api/assistant/overview", expect.objectContaining({ method: "POST" }));
     expect(host!.textContent).toContain("Gerando…");
-    await act(async () => waiting.resolve({ overview: {
+    await act(async () => waiting.resolve(Response.json({ overview: {
       generatedAt: new Date("2026-12-14T13:02:00Z"),
       answer: "# Prazos\n[Equipe](https://example.test) ![Foto](https://example.test/photo) <iframe></iframe>",
-    } }));
+    } })));
     expect(host!.textContent).toMatch(/14\/12\/2026[\s\S]*10:02[\s\S]*Prazos[\s\S]*Equipe[\s\S]*Foto[\s\S]*Minha pergunta/);
     expect(host!.querySelector("a, img, iframe")).toBeNull();
     expect([...host!.querySelectorAll("h4")].some(h => h.textContent === "Prazos")).toBe(true);
     await act(async () => click("Atualizar"));
-    expect(overviewAction).toHaveBeenLastCalledWith(true);
+    expect(post).toHaveBeenLastCalledWith("/api/assistant/overview?refresh=1", expect.objectContaining({ method: "POST" }));
     expect(host!.textContent).toContain("Limite de 30 perguntas por hora. Tente mais tarde.");
     expect(host!.textContent).toContain("Prazos");
   });

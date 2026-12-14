@@ -14,7 +14,7 @@ vi.mock("next/navigation", () => ({
   }),
 }));
 
-vi.mock("@/app/assistant-actions", () => ({ askAction: vi.fn(), newChatAction: vi.fn() }));
+vi.mock("@/app/assistant-actions", () => ({ askAction: vi.fn(), newChatAction: vi.fn(), overviewAction: vi.fn(async () => ({ overview: null })) }));
 import { askAction } from "@/app/assistant-actions";
 import { Workspace } from "@/app/_components/workspace/Workspace";
 import { parseWorkspaceFilter } from "@/app/workspace-filter";

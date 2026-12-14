@@ -45,8 +45,9 @@ import { AdAccountsDialog } from "@/app/_components/workspace/AdAccountsDialog";
 import { AgentAlertsView } from "@/app/_components/workspace/AgentAlertsView";
 import { AppSideNav } from "@/app/_components/workspace/AppSideNav";
 import { useAssistant } from "@/app/_components/workspace/useAssistant";
-import { askAction, newChatAction } from "@/app/assistant-actions";
-vi.mock("@/app/assistant-actions", () => ({ askAction: vi.fn(), newChatAction: vi.fn() }));
+import { useOverview } from "@/app/_components/workspace/useOverview";
+import { askAction, newChatAction, overviewAction } from "@/app/assistant-actions";
+vi.mock("@/app/assistant-actions", () => ({ askAction: vi.fn(), newChatAction: vi.fn(), overviewAction: vi.fn() }));
 import { CompanionPanel } from "@/app/_components/workspace/CompanionPanel";
 import { lastSlotBefore } from "@/agent/schedule";
 import type { AuthUser } from "@/auth/users";
@@ -199,6 +200,41 @@ function click(label: string) {
 }
 
 describe("CompanionPanel", () => {
+  it("só carrega na abertura móvel e protege o Markdown acima do chat, inclusive ao atualizar", async () => {
+    function Panel({ open }: { open: boolean }) {
+      const overview = useOverview("2026-12-14", true, open);
+      const assistant = useAssistant({ id: "chat", turns: [
+        { question: "Minha pergunta", answer: "Resposta", error: null },
+      ] }, { client: null, front: null });
+      return createElement(CompanionPanel, {
+        overview, assistant, summary: SUMMARY, alerts: [], lastRun: null, today: "2026-12-14", onOpenClient: vi.fn(),
+      });
+    }
+    const waiting = Promise.withResolvers<Awaited<ReturnType<typeof overviewAction>>>();
+    vi.mocked(overviewAction).mockReturnValueOnce(waiting.promise)
+      .mockResolvedValueOnce({ error: "Limite de 30 perguntas por hora. Tente mais tarde." });
+    const mount = async (open: boolean) => {
+      await act(async () => root!.render(createElement(Panel, { open })));
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 5)); });
+    };
+    await mount(false);
+    expect(overviewAction).not.toHaveBeenCalled();
+    await mount(true);
+    expect(overviewAction).toHaveBeenCalledWith(false);
+    expect(host!.textContent).toContain("Gerando…");
+    await act(async () => waiting.resolve({ overview: {
+      generatedAt: new Date("2026-12-14T13:02:00Z"),
+      answer: "# Prazos\n[Equipe](https://example.test) ![Foto](https://example.test/photo) <iframe></iframe>",
+    } }));
+    expect(host!.textContent).toMatch(/14\/12\/2026.*10:02.*Prazos.*Equipe.*Foto.*Minha pergunta/s);
+    expect(host!.querySelector("a, img, iframe")).toBeNull();
+    expect([...host!.querySelectorAll("h4")].some(h => h.textContent === "Prazos")).toBe(true);
+    await act(async () => click("Atualizar"));
+    expect(overviewAction).toHaveBeenLastCalledWith(true);
+    expect(host!.textContent).toContain("Limite de 30 perguntas por hora. Tente mais tarde.");
+    expect(host!.textContent).toContain("Prazos");
+  });
+
   it("formats assistant history, keeps questions literal and separates alerts from the chat", async () => {
     function Panel() {
       const assistant = useAssistant({ id: "chat", turns: [{

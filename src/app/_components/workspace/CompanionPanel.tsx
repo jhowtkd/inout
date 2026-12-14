@@ -14,9 +14,10 @@ import { Text } from "@astryxdesign/core/Text";
 import { Token } from "@astryxdesign/core/Token";
 import type { AgentAlertListItem, AgentRun, CompanionSummary } from "@/data/types";
 import { AlertActions } from "./AlertActions";
-import { dueLabel } from "./dates";
+import { dueLabel, formatDateTime } from "./dates";
 import { plural, timeAgo } from "./labels";
 import { quietState } from "./quietState";
+import type { useOverview } from "./useOverview";
 import type { useAssistant } from "./useAssistant";
 
 const MAX_DEADLINE_BANNERS = 3;
@@ -29,6 +30,7 @@ const ALERT_BANNER_STATUS = { critical: "error", warning: "warning", info: "info
  * collection failure, or never ran — independently of the chat.
  */
 export function CompanionPanel({
+  overview,
   assistant,
   summary,
   alerts,
@@ -36,6 +38,7 @@ export function CompanionPanel({
   today,
   onOpenClient,
 }: {
+  overview?: ReturnType<typeof useOverview>;
   assistant?: ReturnType<typeof useAssistant>;
   summary: CompanionSummary;
   alerts: AgentAlertListItem[];
@@ -67,16 +70,17 @@ export function CompanionPanel({
         </HStack>
       </Section>
 
-      {assistant ? (
+      {assistant || overview ? (
         <Section paddingInline={5} paddingBlock={2} dividers={["bottom"]}>
           <HStack hAlign="between" vAlign="center" gap={2}>
-            <Button size="sm" label={showNotices ? "Voltar ao chat" : `Avisos (${noticeCount})`}
+            <Button size="sm" label={showNotices ? (assistant ? "Voltar ao chat" : "Voltar ao resumo") : `Avisos (${noticeCount})`}
               onClick={() => setShowNotices(open => !open)} />
-            {!showNotices && <Button size="sm" label="Nova conversa" onClick={assistant.reset} isDisabled={assistant.busy} />}
+            {assistant && !showNotices && <Button size="sm" label="Nova conversa" onClick={assistant.reset} isDisabled={assistant.busy} />}
           </HStack>
         </Section>
       ) : null}
-      {(!assistant || showNotices) && (
+      {overview && !showNotices && <DailySummary state={overview} hasChat={!!assistant} />}
+      {((!assistant && !overview) || showNotices) && (
         <VStack isScrollable style={{ minHeight: 0, flex: 1 }} paddingInline={5} paddingBlock={3} gap={3}>
           {alerts.map((alert) => (
             <Banner
@@ -153,12 +157,41 @@ const replyComponents: MarkdownProps["components"] = {
   image: ({ alt }) => <>{alt}</>,
 };
 
+function SafeMarkdown({ text }: { text: string }) {
+  return <Markdown density="compact" headingLevelStart={4} components={replyComponents}>{text}</Markdown>;
+}
+
+// Keep the summary above the auto-scrolling transcript, with room for the composer on phones.
+function DailySummary({ state, hasChat }: { state: ReturnType<typeof useOverview>; hasChat: boolean }) {
+  const [collapsed, setCollapsed] = useState(false);
+  const { snapshot, busy, error, refresh } = state;
+  return (
+    <VStack paddingInline={5} paddingBlock={2} gap={2} style={{ maxHeight: hasChat ? "40%" : undefined, minHeight: 0, overflowWrap: "anywhere" }}>
+      <HStack hAlign="between" vAlign="center" gap={2}>
+        <VStack gap={0.5}>
+          <Heading level={4}>Resumo do dia</Heading>
+          {snapshot && <Text type="supporting" color="secondary">{formatDateTime(snapshot.generatedAt)}</Text>}
+        </VStack>
+        {snapshot && hasChat && <Button size="sm" label={collapsed ? "Mostrar" : "Ocultar"} onClick={() => setCollapsed(!collapsed)} />}
+        <Button size="sm" label={busy ? "Gerando…" : "Atualizar"} isDisabled={busy}
+          onClick={() => { setCollapsed(false); void refresh(); }} />
+      </HStack>
+      {error && <Text type="supporting">{error}</Text>}
+      {snapshot && !collapsed && (
+        <VStack isScrollable style={{ minHeight: 0, minWidth: 0 }}>
+          <SafeMarkdown text={snapshot.answer} />
+        </VStack>
+      )}
+    </VStack>
+  );
+}
+
 function Exchange({ question, reply }: { question: string; reply: string }) {
   return (
     <VStack gap={3} style={{ overflowWrap: "anywhere", minWidth: 0 }}>
       <ChatMessage sender="user" style={{ whiteSpace: "pre-wrap" }}><ChatMessageBubble>{question}</ChatMessageBubble></ChatMessage>
       <ChatMessage sender="assistant">
-        <Markdown density="compact" headingLevelStart={4} components={replyComponents}>{reply}</Markdown>
+        <SafeMarkdown text={reply} />
       </ChatMessage>
     </VStack>
   );

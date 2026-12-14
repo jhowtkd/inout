@@ -95,11 +95,11 @@ it("envia filtros e resultado ao modelo falso, guarda só auditoria e isola as c
 it("reserva só 30 na janela móvel, mesmo em paralelo e trocando de conversa", async () => {
   const user = await login();
   const chat = await newChatAction();
-  if (!("id" in chat)) throw new Error();
+  if (!chat.id) throw new Error();
   const attempts = await Promise.all(Array.from({ length: 31 }, () => reserve(user, chat.id, "Teste", "fake")));
   expect(attempts.filter(t => t.error)).toHaveLength(1);
   const next = await newChatAction();
-  if (!("id" in next)) throw new Error();
+  if (!next.id) throw new Error();
   expect((await askAction({ ...input, id: next.id })).error).toMatch(/30 perguntas por hora/);
 });
 

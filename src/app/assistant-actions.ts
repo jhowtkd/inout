@@ -21,7 +21,9 @@ function failure(error: unknown) {
   return { error: "Não consegui abrir a conversa. Tente de novo." };
 }
 
-export async function newChatAction() {
+type Refusal = { error: string; id?: never };
+
+export async function newChatAction(): Promise<Refusal | { id: string }> {
   try {
     const { user } = await requireAuth();
     if (!assistantEnabled()) return { error: "Assistente não configurado" };
@@ -31,7 +33,9 @@ export async function newChatAction() {
   }
 }
 
-export async function askAction(input: z.infer<typeof request>) {
+export async function askAction(input: z.infer<typeof request>): Promise<
+  Refusal | { id: string; answer: string | null; error: string | null }
+> {
   try {
     const { user } = await requireAuth();
     const key = process.env.OPENAI_API_KEY?.trim();
@@ -42,7 +46,7 @@ export async function askAction(input: z.infer<typeof request>) {
     const model = process.env.OPENAI_MODEL?.trim() || "gpt-6-luna";
     const effort = process.env.OPENAI_REASONING_EFFORT?.trim() || "medium";
     const turn = await reserve(user.id, id, question, model);
-    if ("error" in turn) return { error: turn.error };
+    if (turn.error) return { error: turn.error };
     const result = await generate({
       userId: user.id, history: turn.history, question, model, effort, screen,
     }, responsesClient(key));

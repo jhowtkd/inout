@@ -2,7 +2,7 @@ import { and, count, desc, eq, sql } from "drizzle-orm";
 import { getDb, type DbTransaction } from "@/db/client";
 import { assistantConversations as conversations, assistantMessages as messages, users } from "@/db/schema";
 
-async function latest(userId: string, db: Pick<DbTransaction, "select">) {
+async function latest(userId: string, db: Pick<DbTransaction, "select">): Promise<string | null> {
   const [row] = await db.select({ id: conversations.id }).from(conversations)
     .where(eq(conversations.userId, userId)).orderBy(desc(conversations.createdAt), desc(conversations.id)).limit(1);
   return row?.id ?? null;

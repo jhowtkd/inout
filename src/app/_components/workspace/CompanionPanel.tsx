@@ -2,9 +2,9 @@
 
 import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
-import { ChatComposer, ChatLayout, ChatMessageList } from "@astryxdesign/core/Chat";
+import { ChatComposer, ChatLayout, ChatMessageList, ChatMessage, ChatMessageBubble } from "@astryxdesign/core/Chat";
 import { Divider } from "@astryxdesign/core/Divider";
-import { EmptyState } from "@astryxdesign/core/EmptyState";
+import { Button } from "@astryxdesign/core/Button";
 import { Heading } from "@astryxdesign/core/Heading";
 import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { Section } from "@astryxdesign/core/Section";
@@ -16,6 +16,7 @@ import { AlertActions } from "./AlertActions";
 import { dueLabel } from "./dates";
 import { plural, timeAgo } from "./labels";
 import { quietState } from "./quietState";
+import type { useAssistant } from "./useAssistant";
 
 const MAX_DEADLINE_BANNERS = 3;
 
@@ -24,15 +25,17 @@ const ALERT_BANNER_STATUS = { critical: "error", warning: "warning", info: "info
 /**
  * Right panel: agent header, the queue of preventive banners (open agent alerts first, then the
  * deadline warnings) and the chat. The status mirrors the latest round — online with its age, a
- * collection failure, or never ran — and the chat stays disabled until it arrives.
+ * collection failure, or never ran — independently of the chat.
  */
 export function CompanionPanel({
+  assistant,
   summary,
   alerts,
   lastRun,
   today,
   onOpenClient,
 }: {
+  assistant?: ReturnType<typeof useAssistant>;
   summary: CompanionSummary;
   alerts: AgentAlertListItem[];
   lastRun: AgentRun | null;
@@ -61,7 +64,7 @@ export function CompanionPanel({
         </HStack>
       </Section>
 
-      <VStack paddingInline={5} paddingBlock={3} gap={3}>
+      <VStack isScrollable style={{ maxHeight: "33%" }} paddingInline={5} paddingBlock={3} gap={3}>
         {alerts.map((alert) => (
           <Banner
             key={alert.id}
@@ -94,14 +97,12 @@ export function CompanionPanel({
         <Divider label="Conversar com o agente" />
       </Section>
 
-      <HStack paddingInline={5} paddingBlock={2} gap={2} wrap="wrap">
-        <Token size="sm" color="purple" label="Priorizar dia" isDisabled />
-        <Token size="sm" color="purple" label="Msg p/ cliente" isDisabled />
-        <Token size="sm" color="purple" label="Resumo diretoria" isDisabled />
-      </HStack>
-
-      <StackItem size="fill">
-        <VStack height="100%" gap={0}>
+      {assistant ? (
+        <HStack paddingInline={5} paddingBlock={2} hAlign="end">
+          <Button size="sm" label="Nova conversa" onClick={assistant.reset} isDisabled={assistant.busy} />
+        </HStack>
+      ) : null}
+      <StackItem size="fill" style={{ minHeight: 0, display: "flex", flexDirection: "column" }}>
         <ChatLayout
           density="compact"
           scrollButton={null}
@@ -110,30 +111,40 @@ export function CompanionPanel({
               density="compact"
               elevation="none"
               placeholder="Perguntar ao seu agente..."
-              value=""
-              onChange={() => undefined}
-              onSubmit={() => undefined}
-              isDisabled
+              value={assistant?.draft ?? ""}
+              onChange={value => assistant?.setDraft(value)}
+              onSubmit={value => assistant?.submit(value)}
+              isDisabled={!assistant || assistant.busy}
+              status={assistant?.error ? { type: "error", message: assistant.error } : undefined}
             />
           }
         >
-          <ChatMessageList
-            density="compact"
-            align="top"
-            gap={2}
-            emptyState={
-              <EmptyState
-                isCompact
-                title="Conversa com o agente em breve"
-                description="Em breve você conversa com o seu agente sobre as tarefas e as campanhas."
-              />
-            }
-          >
-            {[]}
+          <ChatMessageList density="compact" align="top" gap={2}>
+            {!assistant ? (
+              <Text color="secondary">Assistente não configurado</Text>
+            ) : !assistant.turns.length && !assistant.pending ? (
+              <VStack gap={2} hAlign="start">
+                {["O que vence esta semana?", "Quais tarefas minhas estão atrasadas?", "Tem algum alerta aberto?"].map(q => (
+                  <Token key={q} color="purple" size="sm" label={q} onClick={() => assistant.submit(q)} />
+                ))}
+              </VStack>
+            ) : null}
+            {assistant?.turns.map((turn, i) => (
+              <Exchange key={i} question={turn.question} reply={turn.answer ?? turn.error ?? "Resposta indisponível."} />
+            ))}
+            {assistant?.pending ? <Exchange question={assistant.pending} reply="Pensando…" /> : null}
           </ChatMessageList>
         </ChatLayout>
-        </VStack>
       </StackItem>
+    </VStack>
+  );
+}
+
+function Exchange({ question, reply }: { question: string; reply: string }) {
+  return (
+    <VStack gap={2} style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+      <ChatMessage sender="user"><ChatMessageBubble>{question}</ChatMessageBubble></ChatMessage>
+      <ChatMessage sender="assistant"><ChatMessageBubble>{reply}</ChatMessageBubble></ChatMessage>
     </VStack>
   );
 }

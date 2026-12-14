@@ -51,7 +51,7 @@ async function prepare(tx: DbTransaction, userId: string, day: string, refresh: 
 }
 
 export async function dailyOverview(userId: string, refresh: boolean, signal?: AbortSignal): Promise<
-  { overview: Overview | null } | { error: string; status: 429 | 499 | 503 }
+  { overview: Overview | null } | { error: string; status: 409 | 429 | 499 | 503 }
 > {
   const day = toAgentDayKey(new Date());
   if (refresh) {
@@ -89,8 +89,8 @@ export async function dailyOverview(userId: string, refresh: boolean, signal?: A
       // Only the current owner can publish; a late response must not replace its successor.
       const [claimed] = await tx.delete(leases).where(and(
         eq(leases.userId, userId), eq(leases.day, day), eq(leases.token, lease.token),
-      )).returning();
-      if (!claimed) return null;
+      )).returning({ valid: sql<boolean>`${leases.expiresAt} > clock_timestamp()` });
+      if (!claimed || (refresh && !claimed.valid)) return null;
 
       const { admin, scope, scopeHash } = await readScope(tx, userId);
       const changed = admin !== job.admin || scopeHash !== job.scopeHash;
@@ -108,7 +108,7 @@ export async function dailyOverview(userId: string, refresh: boolean, signal?: A
       return { answer, generatedAt };
     });
     if (overview) return { overview };
-    refresh = false;
+    if (refresh) return { error: "Não foi possível confirmar a atualização. Tente de novo.", status: 409 };
   }
   return { error: "Pedido cancelado.", status: 499 };
 }

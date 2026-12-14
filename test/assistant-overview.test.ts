@@ -111,7 +111,9 @@ it("reserva só atualizações manuais na mesma janela das perguntas, sem inseri
   send.mockResolvedValueOnce(reply("# Atualizado"));
   expect(await overview(true)).toMatchObject({ overview: { answer: "# Atualizado" } });
   const error = "Limite de 30 perguntas por hora. Tente mais tarde.";
-  expect(await overview(true)).toEqual({ error });
+  const denied = await post(true, TEST_AUTH_ENV.APP_URL);
+  expect(denied.status).toBe(429);
+  expect(await denied.json()).toEqual({ error });
   expect(await reserve(owner, chat, "Teste", "fake")).toEqual({ error });
   expect(await overview()).toMatchObject({ overview: { answer: "# Atualizado" } });
   expect((await currentChat(owner)).turns).toHaveLength(29);
@@ -492,4 +494,25 @@ it("conclui a geração já assumida mesmo ao fechar a aba", async () => {
   }
   expect((await pending).status).toBe(200);
   expect(await saved(owner)).toMatchObject([{ answer: "# Concluído" }]);
+});
+
+it.each([false, true])("não confirma atualização manual com reserva vencida (outra aba: %s)", async otherTab => {
+  const owner = await login();
+  const original = await overview();
+  const gate = Promise.withResolvers<Response>();
+  send.mockReturnValueOnce(gate.promise);
+  const pending = post(true, TEST_AUTH_ENV.APP_URL);
+  try {
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    await getDb().db.update(assistantOverviewLeases).set({ expiresAt: new Date(0) })
+      .where(eq(assistantOverviewLeases.userId, owner));
+    if (otherTab) expect(await overview()).toEqual(original);
+  } finally {
+    gate.resolve(reply("# Tardio"));
+  }
+  const response = await pending;
+  expect(response.status).toBe(409);
+  expect(await response.json()).toEqual({ error: "Não foi possível confirmar a atualização. Tente de novo." });
+  expect(await saved(owner)).toMatchObject([{ answer: original.overview.answer }]);
+  expect(send).toHaveBeenCalledTimes(2);
 });

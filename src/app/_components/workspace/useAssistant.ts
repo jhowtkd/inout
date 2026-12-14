@@ -19,7 +19,9 @@ export function useAssistant(initial: Chat | null, screen: { client: string | nu
     const question = value.trim();
     if (!chat || busy || !question) return;
     if (question.length > 2000) {
-      setError("Use até 2.000 caracteres.");
+      // ChatComposer clears immediately after onSubmit, even on validation failure.
+      await Promise.resolve();
+      setDraft(question);
       return;
     }
     setPending(question);
@@ -58,5 +60,13 @@ export function useAssistant(initial: Chat | null, screen: { client: string | nu
     }
   }
 
-  return chat && { turns: chat.turns, draft, setDraft, pending, error, busy, submit, reset };
+  function edit(value: string) {
+    setDraft(value);
+    setError(null);
+  }
+
+  return chat && {
+    turns: chat.turns, draft, edit, pending, busy, submit, reset,
+    error: draft.length > 2000 ? "Use até 2.000 caracteres." : error,
+  };
 }

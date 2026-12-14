@@ -112,7 +112,7 @@ export function CompanionPanel({
               elevation="none"
               placeholder="Perguntar ao seu agente..."
               value={assistant?.draft ?? ""}
-              onChange={value => assistant?.setDraft(value)}
+              onChange={value => assistant?.edit(value)}
               onSubmit={value => assistant?.submit(value)}
               isDisabled={!assistant || assistant.busy}
               status={assistant?.error ? { type: "error", message: assistant.error } : undefined}

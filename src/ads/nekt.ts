@@ -400,8 +400,8 @@ export class NektAdsClient implements AdsPlatformClient {
       if (currency === "") throw invalid("moeda");
       currencies.add(currency);
     }
-    if (currencies.size === 0) throw new AdsApiError("Conta não encontrada na fonte da Nekt.");
-    if (currencies.size > 1) throw new AdsApiError("Moeda da conta ambígua na fonte da Nekt.");
+    if (currencies.size === 0) throw new AdsApiError("Conta não encontrada na fonte da Nekt.", { reason: "account_not_found" });
+    if (currencies.size > 1) throw new AdsApiError("Moeda da conta ambígua na fonte da Nekt.", { reason: "ambiguous_currency" });
     return { code: [...currencies][0]!, assumed: false };
   }
 
@@ -462,7 +462,9 @@ export class NektAdsClient implements AdsPlatformClient {
     }
     const names = await listing;
     const insights = streamTable(names, prefix, "adsinsights");
-    if (!insights) throw new AdsApiError("A fonte da Nekt não tem a tabela de gasto (adsinsights).");
+    if (!insights) {
+      throw new AdsApiError("A fonte da Nekt não tem a tabela de gasto (adsinsights).", { reason: "adsinsights_missing" });
+    }
     return { dataset, insights, accounts: streamTable(names, prefix, "adaccounts") };
   }
 
@@ -533,9 +535,9 @@ export class NektAdsClient implements AdsPlatformClient {
     const state = typeof body.state === "string" ? body.state.toUpperCase() : "";
     // The platform has no endpoint to follow a query that is still running, so it counts as a failure of
     // this round that the next one may not have. `state_change_reason` can quote the query: never passed on.
-    if (state === "RUNNING") throw new AdsApiError("A consulta à Nekt ainda estava em andamento.", { retryable: true });
-    if (state === "FAILED") throw new AdsApiError("A consulta à Nekt falhou.");
-    if (state === "CANCELLED") throw new AdsApiError("A consulta à Nekt foi cancelada.");
+    if (state === "RUNNING") throw new AdsApiError("A consulta à Nekt ainda estava em andamento.", { retryable: true, reason: "query_running" });
+    if (state === "FAILED") throw new AdsApiError("A consulta à Nekt falhou.", { reason: "query_failed" });
+    if (state === "CANCELLED") throw new AdsApiError("A consulta à Nekt foi cancelada.", { reason: "query_cancelled" });
     if (state !== "SUCCEEDED") throw invalid("state");
 
     const links = body.presigned_urls;
@@ -599,7 +601,7 @@ export class NektAdsClient implements AdsPlatformClient {
         signal: AbortSignal.timeout(this.#timeoutMs),
       });
     } catch {
-      throw new AdsApiError("Não foi possível falar com a Nekt.", { retryable: true });
+      throw new AdsApiError("Não foi possível falar com a Nekt.", { retryable: true, reason: "network_error" });
     }
   }
 
@@ -610,12 +612,12 @@ export class NektAdsClient implements AdsPlatformClient {
       if (status === 429 || status >= 500) return new AdsApiError(`A Nekt está indisponível (HTTP ${status}).`, { retryable: true });
       return new AdsApiError("Resultado da consulta da Nekt indisponível.", { retryable: true });
     }
-    if (status === 401 || status === 403) return new AdsApiError("Chave da Nekt inválida ou sem acesso.");
+    if (status === 401 || status === 403) return new AdsApiError("Chave da Nekt inválida ou sem acesso.", { reason: "access_denied" });
     if (status === 404) {
-      if (route === "tables") return new AdsApiError("Pasta de tabelas da Nekt não encontrada.");
+      if (route === "tables") return new AdsApiError("Pasta de tabelas da Nekt não encontrada.", { reason: "folder_not_found" });
       return new AdsApiError(route === "source" ? "Fonte da Nekt não encontrada." : "Rota de consulta da Nekt não encontrada.");
     }
-    if (status === 429) return new AdsApiError("Limite de requisições da Nekt atingido, tente mais tarde.", { retryable: true });
+    if (status === 429) return new AdsApiError("Limite de requisições da Nekt atingido, tente mais tarde.", { retryable: true, reason: "rate_limited" });
     if (status >= 500) return new AdsApiError(`A Nekt está indisponível (HTTP ${status}).`, { retryable: true });
     return new AdsApiError(`A Nekt recusou a requisição (HTTP ${status}).`);
   }
@@ -653,7 +655,7 @@ export class NektAdsClient implements AdsPlatformClient {
       }
     } catch (error) {
       if (error instanceof AdsApiError) throw error;
-      throw new AdsApiError("Não foi possível falar com a Nekt.", { retryable: true });
+      throw new AdsApiError("Não foi possível falar com a Nekt.", { retryable: true, reason: "network_error" });
     }
     const bytes = new Uint8Array(total);
     let offset = 0;

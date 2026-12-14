@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { AdsApiError, type AdsPlatformClient } from "@/ads";
 import { getDb } from "@/db/client";
-import { agentRuns } from "@/db/schema";
+import { agentRuns, type AgentAlertMetrics } from "@/db/schema";
 import { getLastAgentRun, resolveAccountAlerts } from "@/data/agentAlerts";
 import { DataError, pgErrorCode } from "@/data/errors";
 import {
@@ -493,7 +493,7 @@ async function collectAccount(
         `(${shortError(error)}). Os avisos dela podem estar desatualizados — nada foi concluído sobre o mês. ` +
         `Fonte: tentativa de coleta de ${formatDayKey(todayKey)}.${currencyNote(currencyAssumed)} ` +
         `Confira se a fonte da conta segue acessível na Nekt e avise o responsável se a falha repetir.`,
-      metrics: {},
+      metrics: { currencyAssumed, ...failureMetrics(error) },
       dataAsOf: null,
       dedupeKey: `${account.id}:collection_failed:${monthKey}`,
     };
@@ -648,7 +648,7 @@ async function raiseBalanceUnknown(
         `(${cause}). Os avisos de gasto seguem normais, mas uma recarga pode ser necessária sem aviso. ` +
         `Fonte: tentativa de leitura de saldo de ${formatDayKey(todayKey)}.${currencyNote(currencyAssumed)} ` +
         `Confira o saldo no Meta Ads e programe a recarga antes que a entrega pare.`,
-      metrics: {},
+      metrics: { currencyAssumed, ...(error === null ? { failureReason: "balance_unavailable" } : failureMetrics(error)) },
       dataAsOf: null,
       dedupeKey: `${account.id}:balance_unknown`,
     },
@@ -719,6 +719,15 @@ async function evaluateStoredAccount(
   }
   await resolveStaleAccountAlerts(account.id, fresh, [...evaluated]);
   return opened;
+}
+
+/** Keep uncoded failures distinguishable too, using only the safe cause already shown in the alert. */
+function failureMetrics(error: unknown): AgentAlertMetrics {
+  if (error instanceof AdsApiError) {
+    return error.reason ? { failureReason: error.reason } : { failureReason: "platform_error", failureDetail: error.message };
+  }
+  if (error instanceof DataError) return { failureReason: error.code, failureDetail: error.message };
+  return { failureReason: "unexpected" };
 }
 
 /** Short failure note for the run row: safe data-layer and platform messages pass, nothing else. */

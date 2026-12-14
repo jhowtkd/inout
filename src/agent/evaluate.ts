@@ -58,6 +58,10 @@ export function currencyNote(assumed: boolean | undefined): string {
   return assumed ? " Moeda presumida: BRL, porque a fonte não sincroniza a tabela de contas (adaccounts)." : "";
 }
 
+function sourceMetrics(source: EvaluateSourceInput | null): AgentAlertMetrics {
+  return source ? { syncedAt: source.syncedAt.toISOString(), currencyAssumed: source.currencyAssumed ?? false } : {};
+}
+
 const PARTIAL_SYNC_NOTE =
   "Observação: a última sincronização da Nekt foi parcial, então os números podem estar incompletos.";
 
@@ -114,7 +118,7 @@ export function evaluateAccount(
     severity: KIND_SEVERITY[kind]!,
     title,
     detail,
-    metrics: source ? { ...metrics, syncedAt: source.syncedAt.toISOString() } : metrics,
+    metrics: { ...metrics, ...sourceMetrics(source) },
     dataAsOf,
     dedupeKey: `${account.id}:${kind}:${monthKey}`,
   });
@@ -283,7 +287,7 @@ export function evaluateClosedMonth(
         monthlyBudgetCents: budget,
         overCents: over,
         daysElapsed: daysInMonth(Number(monthKey.slice(0, 4)), Number(monthKey.slice(5, 7))),
-        ...(source ? { syncedAt: source.syncedAt.toISOString() } : {}),
+        ...sourceMetrics(source),
       },
       dataAsOf,
       dedupeKey: `${account.id}:overspend_month:${monthKey}`,

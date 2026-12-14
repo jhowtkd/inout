@@ -90,11 +90,13 @@ export interface AdsPlatformClient {
  */
 export class AdsApiError extends Error {
   readonly retryable: boolean;
+  readonly reason?: string;
 
-  constructor(message: string, options: { retryable?: boolean } = {}) {
+  constructor(message: string, options: { retryable?: boolean; reason?: string } = {}) {
     super(message);
     this.name = "AdsApiError";
     this.retryable = options.retryable ?? false;
+    this.reason = options.reason;
   }
 }
 

@@ -337,6 +337,7 @@ async function sharedClient(role: "member" | "manager" | "admin", incoming = fal
   }).returning();
   return {
     owner,
+    parentId: parent.id,
     transfer: () => db.update(tasks).set({ assigneeId: incoming ? owner : other }).where(eq(tasks.id, child.id)),
   };
 }
@@ -369,6 +370,20 @@ it.each(["member", "admin"] as const)("reusa o resumo de %s sem nova coleta se o
   expect(await overview()).toEqual(first);
   expect(roots).not.toHaveBeenCalled();
   expect((await saved(owner))[0].scopeHash).toBe(before.scopeHash);
+  expect(send).toHaveBeenCalledOnce();
+});
+
+it("mantém o resumo da IA quando concluir a tarefa pai muda a ordem das tarefas sem trocar o responsável", async () => {
+  const { owner, parentId } = await sharedClient("member");
+  const first = await overview();
+  const before = await saved(owner);
+  expect(before).toMatchObject([{ answer: "# Resumo", model: "fake" }]);
+
+  await getDb().db.update(tasks).set({ status: "done", dueAt: null }).where(eq(tasks.id, parentId));
+  const roots = vi.spyOn(data, "listTasksForSearch");
+  expect(await overview()).toEqual(first);
+  expect(roots).not.toHaveBeenCalled();
+  expect(await saved(owner)).toEqual(before);
   expect(send).toHaveBeenCalledOnce();
 });
 

@@ -51,6 +51,10 @@ services:
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
       GOOGLE_ALLOWED_DOMAIN: ${GOOGLE_ALLOWED_DOMAIN}
+      # A web passa a receber a chave opcional da OpenAI só no servidor; a da Nekt continua só no worker.
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-6-luna}
+      OPENAI_REASONING_EFFORT: ${OPENAI_REASONING_EFFORT:-medium}
     ports:
       # Em desenvolvimento só o host alcança a web (127.0.0.1). A web exige o login com Google, mas para publicá-la
       # use a sobreposição de produção (docker-compose.prod.yml, roteiro em docs/deploy.md): proxy com TLS na

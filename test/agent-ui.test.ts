@@ -226,7 +226,7 @@ describe("CompanionPanel", () => {
       generatedAt: new Date("2026-12-14T13:02:00Z"),
       answer: "# Prazos\n[Equipe](https://example.test) ![Foto](https://example.test/photo) <iframe></iframe>",
     } }));
-    expect(host!.textContent).toMatch(/14\/12\/2026.*10:02.*Prazos.*Equipe.*Foto.*Minha pergunta/s);
+    expect(host!.textContent).toMatch(/14\/12\/2026[\s\S]*10:02[\s\S]*Prazos[\s\S]*Equipe[\s\S]*Foto[\s\S]*Minha pergunta/);
     expect(host!.querySelector("a, img, iframe")).toBeNull();
     expect([...host!.querySelectorAll("h4")].some(h => h.textContent === "Prazos")).toBe(true);
     await act(async () => click("Atualizar"));

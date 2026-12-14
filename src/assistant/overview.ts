@@ -22,7 +22,7 @@ export async function dailyOverview(userId: string, admin: boolean, refresh: boo
     // Separate from the quota lock. All reads use this connection; waiting tabs
     // see the committed snapshot at READ COMMITTED. Rollback also frees the lock.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${"overview:" + userId + ":" + day}, 0))`);
-    const key = process.env.OPENAI_API_KEY?.trim();
+    let key = process.env.OPENAI_API_KEY?.trim();
     if (!refresh) {
       const [saved] = await tx.select().from(overviews)
         .where(and(eq(overviews.userId, userId), eq(overviews.day, day)));
@@ -30,6 +30,8 @@ export async function dailyOverview(userId: string, admin: boolean, refresh: boo
         const answer = !key && saved.model ? simpleOverview(saved.packet as OverviewPacket) : saved.answer;
         return { overview: { answer, generatedAt: saved.generatedAt } };
       }
+      // A changed role invalidates the snapshot, not the daily call limit.
+      if (saved) key = undefined;
       if (process.env.ASSISTANT_DAILY_OVERVIEW === "off") return { overview: null };
     }
 

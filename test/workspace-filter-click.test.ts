@@ -298,6 +298,9 @@ describe("Workspace filter click (real path)", () => {
       });
 
       await act(async () => {
+        buttonByLabel(container, "Avisos (1)").dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+      });
+      await act(async () => {
         buttonByLabel(container, "Abrir conta").dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
       });
       await act(async () => {});

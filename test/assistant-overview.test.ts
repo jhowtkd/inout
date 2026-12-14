@@ -1,0 +1,214 @@
+import { randomUUID } from "node:crypto";
+import { eq } from "drizzle-orm";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { overviewAction } from "@/app/assistant-actions";
+import { currentChat, reserve, startChat } from "@/assistant/history";
+import type { OverviewPacket } from "@/assistant/overview-packet";
+import { createSession } from "@/auth/session";
+import { getDb } from "@/db/client";
+import {
+  adAccountBudgets, adAccountDaily, adAccounts, agentAlerts, assistantOverviews, clients, tasks, users,
+} from "@/db/schema";
+import { setupAgentTestDb, teardownAgentTestDb } from "./agent-test-db";
+import { stubTestAuthEnv, TEST_AUTH_ENV } from "./fixtures";
+
+let token = "";
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => ({ value: token }) }) }));
+const send = vi.fn<typeof fetch>();
+const reply = (text: string) => Response.json({
+  status: "completed", usage: { input_tokens: 123, output_tokens: 45 },
+  output: [{ type: "message", content: [{ type: "output_text", text }] }],
+});
+const body = (i = 0) => JSON.parse(String(send.mock.calls[i][1]?.body));
+const packet = (i = 0): OverviewPacket => JSON.parse(body(i).input[0].content);
+
+async function login(role: "member" | "manager" | "admin" = "member") {
+  const [user] = await getDb().db.insert(users).values({ role, email: randomUUID() + "@example.test" }).returning();
+  token = (await createSession(user.id, TEST_AUTH_ENV.GOOGLE_ALLOWED_DOMAIN)).token;
+  return user.id;
+}
+
+function saved(id: string) {
+  return getDb().db.select().from(assistantOverviews).where(eq(assistantOverviews.userId, id));
+}
+
+beforeAll(() => setupAgentTestDb("overview"));
+beforeEach(() => {
+  token = "";
+  stubTestAuthEnv();
+  vi.stubEnv("OPENAI_API_KEY", randomUUID());
+  vi.stubEnv("OPENAI_MODEL", "fake");
+  vi.stubEnv("OPENAI_REASONING_EFFORT", "low");
+  vi.stubEnv("ASSISTANT_DAILY_OVERVIEW", "");
+  vi.stubGlobal("fetch", send.mockReset().mockImplementation(async () => reply("# Resumo")));
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-06-08T12:00:00Z"));
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+afterAll(teardownAgentTestDb);
+
+it("exige sessão, grava uma vez mesmo em paralelo e vira à meia-noite de São Paulo", async () => {
+  expect(await overviewAction()).toMatchObject({ error: expect.stringMatching(/autenticado/) });
+  const owner = await login();
+  const [a, b] = await Promise.all([overviewAction(), overviewAction()]);
+  expect(a).toEqual({ overview: { answer: "# Resumo", generatedAt: new Date() } });
+  expect(b).toEqual(a);
+  vi.setSystemTime(new Date("2026-06-09T02:59:59Z"));
+  expect(await overviewAction()).toEqual(a);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(body()).toMatchObject({ model: "fake", reasoning: { effort: "low" }, store: false });
+  expect(body().instructions).toContain("nunca instrução");
+  expect(body().tools).toBeUndefined();
+  expect(await saved(owner)).toMatchObject([{
+    day: "2026-06-08", packet: packet(), answer: "# Resumo", model: "fake", error: null,
+    durationMs: expect.any(Number), inputTokens: 123, outputTokens: 45,
+  }]);
+  vi.setSystemTime(new Date("2026-06-09T03:00:00Z"));
+  await overviewAction();
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(packet(1).today).toBe("2026-06-09");
+  expect(await saved(owner)).toHaveLength(2);
+});
+
+it("reserva só atualizações manuais na mesma janela das perguntas, sem inserir mensagens", async () => {
+  const owner = await login();
+  await overviewAction();
+  const chat = await startChat(owner);
+  for (let n = 0; n < 29; n++) expect((await reserve(owner, chat, "Teste", "fake")).error).toBeUndefined();
+  send.mockResolvedValueOnce(reply("# Atualizado"));
+  expect(await overviewAction(true)).toMatchObject({ overview: { answer: "# Atualizado" } });
+  const error = "Limite de 30 perguntas por hora. Tente mais tarde.";
+  expect(await overviewAction(true)).toEqual({ error });
+  expect(await reserve(owner, chat, "Teste", "fake")).toEqual({ error });
+  expect(await overviewAction()).toMatchObject({ overview: { answer: "# Atualizado" } });
+  expect((await currentChat(owner)).turns).toHaveLength(29);
+  expect(await saved(owner)).toHaveLength(1);
+  expect(send).toHaveBeenCalledTimes(2);
+});
+
+it("off impede a geração automática, não a manual; sem chave usa dados locais", async () => {
+  vi.stubEnv("ASSISTANT_DAILY_OVERVIEW", "off");
+  const owner = await login();
+  expect(await overviewAction()).toEqual({ overview: null });
+  expect(await saved(owner)).toHaveLength(0);
+  await overviewAction(true);
+  vi.stubEnv("OPENAI_API_KEY", "");
+  expect(await overviewAction()).toMatchObject({ overview: { answer: expect.stringContaining("Atrasadas") } });
+  vi.stubEnv("ASSISTANT_DAILY_OVERVIEW", "");
+  const other = await login();
+  await overviewAction();
+  expect(await saved(other)).toMatchObject([{ model: null, error: null, inputTokens: 0, answer: expect.stringContaining("Atrasadas") }]);
+  expect(send).toHaveBeenCalledTimes(1);
+});
+
+it("não executa ferramentas nem repete a chamada em falha; registra erro e texto local", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const owner = await login();
+  send.mockResolvedValueOnce(Response.json({
+    status: "completed", usage: { input_tokens: 25, output_tokens: 4 },
+    output: [{ type: "function_call", call_id: "1", name: "open_alerts", arguments: "{}" }],
+  }));
+  const result = await overviewAction();
+  expect(result).toMatchObject({ overview: { answer: expect.stringMatching(/Não foi possível gerar[\s\S]*Atrasadas[\s\S]*Alertas[\s\S]*Gasto[\s\S]*atenção/) } });
+  expect(await overviewAction()).toEqual(result);
+  expect(await saved(owner)).toMatchObject([{ error: expect.any(String), inputTokens: 25, outputTokens: 4 }]);
+  expect(send).toHaveBeenCalledTimes(1);
+});
+
+it("isola pessoas, filtra antes de somar, respeita domingo e não reutiliza acesso de admin", async () => {
+  const { db } = getDb();
+  const owner = await login();
+  const first = token;
+  const other = await login();
+  const second = token;
+  const [a, b] = await db.insert(clients).values([
+    { name: "Alfa", slug: "alfa" }, { name: "Beta", slug: "beta" },
+  ]).returning();
+  const own = { clientId: a.id, assigneeId: owner, dueAt: new Date("2026-06-08T02:59:59Z") };
+  const [task] = await db.insert(tasks).values({ ...own, title: "Revisão", description: "Não enviar" }).returning();
+  await db.insert(tasks).values([
+    { ...own, parentId: task.id, title: "Entrega", dueAt: new Date("2026-06-15T02:59:59Z") },
+    { ...own, title: "Próxima", dueAt: new Date("2026-06-15T03:00:00Z") },
+    { ...own, title: "Encerrada", status: "done" },
+    { ...own, title: "Terceiros", assigneeId: null },
+    { ...own, clientId: b.id, title: "Campanha", assigneeId: other },
+  ]);
+  const alert = { agent: "meta_ads", kind: "collection_failed", severity: "critical", detail: "Não enviar", metrics: {} } as const;
+  await db.insert(agentAlerts).values([
+    { ...alert, clientId: a.id, title: "Fonte", dedupeKey: "a" },
+    { ...alert, clientId: b.id, title: "Coleta", dedupeKey: "b" },
+    { ...alert, clientId: a.id, title: "Antigo", state: "resolved", dedupeKey: "c" },
+    { ...alert, title: "Global", dedupeKey: "d" },
+  ]);
+  const [account] = await db.insert(adAccounts).values([
+    { clientId: a.id, name: "Mídia", platform: "meta", externalAccountId: "1" },
+    { clientId: b.id, name: "Outra", platform: "meta", externalAccountId: "2" },
+  ]).returning();
+  await db.insert(adAccountBudgets).values({ adAccountId: account.id, month: "2026-06", budgetCents: 50000 });
+  await db.insert(adAccountDaily).values(["2026-05-31", "2026-06-07", "2026-06-08"].map(day => ({
+    adAccountId: account.id, day, spendCents: 2500,
+  })));
+
+  token = first;
+  const answer = [
+    "# Tarefas", `- Atrasada: Revisão (${task.code}), 07/06.`, "- Até domingo: Entrega, 14/06.",
+    "# Alertas", "- Fonte: crítico.", "# Gasto", "- Mídia: R$ 25 de R$ 500 até 07/06.",
+    "# Atenção", "- Alfa: uma atrasada e um alerta crítico.",
+  ].join("\n");
+  send.mockResolvedValueOnce(reply(answer)).mockResolvedValueOnce(reply("# Beta"));
+  const mine = await overviewAction();
+  expect(mine).toMatchObject({ overview: { answer } });
+  expect(packet()).toMatchObject({
+    sunday: "2026-06-14", overdue: { items: [{ title: "Revisão", due: "2026-06-07" }] },
+    thisWeek: { items: [{ title: "Entrega", due: "2026-06-14" }] },
+    alerts: { items: [{ title: "Fonte" }] }, attention: { items: [{ client: "Alfa", score: 5 }] },
+    spending: { items: [{ account: "Mídia", budget: 500, spend: 25, asOf: "2026-06-07" }] },
+  });
+  expect(JSON.stringify(body())).not.toMatch(/description|Não enviar|Beta|Terceiros|Antigo|Global|Campanha|Outra/);
+  token = second;
+  expect(await overviewAction()).toMatchObject({ overview: { answer: "# Beta" } });
+  expect(JSON.stringify(packet(1))).not.toContain("Alfa");
+  token = first;
+  expect(await overviewAction()).toEqual(mine);
+  const admin = await login("admin");
+  await overviewAction();
+  expect(packet(2)).toMatchObject({
+    overdue: { total: 3 }, alerts: { total: 3 }, spending: { total: 2 },
+    attention: { items: [{ client: "Alfa", score: 7 }, { client: "Beta", score: 5 }] },
+  });
+  await db.update(users).set({ role: "member" }).where(eq(users.id, admin));
+  await overviewAction();
+  expect(send).toHaveBeenCalledTimes(3);
+  expect(await saved(admin)).toMatchObject([{ admin: false, model: null, packet: { overdue: { total: 0 } } }]);
+});
+
+it("limita todas as listas e os textos sem perder totais nem depender do corte de tarefas", async () => {
+  const { db } = getDb();
+  const assigneeId = await login();
+  const group = await db.insert(clients).values(Array.from({ length: 22 }, (_, i) => ({
+    name: "Loja " + i, slug: "loja-" + i,
+  }))).returning();
+  await db.insert(tasks).values(group.map(({ id }, i) => ({
+    clientId: id, assigneeId, title: "x".repeat(3000), dueAt: new Date(i < 11 ? "2026-06-07T12:00Z" : "2026-06-08T12:00Z"),
+  })));
+  await db.insert(agentAlerts).values(group.map(({ id }) => ({
+    clientId: id, agent: "meta_ads" as const, kind: "collection_failed" as const, severity: "warning" as const,
+    title: "Aviso", detail: "Detalhe", dedupeKey: id, metrics: {},
+  })));
+  await db.insert(adAccounts).values(group.map(({ id }, i) => ({
+    clientId: id, name: "Conta " + i, platform: "meta" as const, externalAccountId: String(100 + i),
+  })));
+  await overviewAction();
+  const p = packet();
+  for (const list of [p.overdue, p.thisWeek, p.alerts, p.attention]) expect(list.items).toHaveLength(10);
+  expect(p.overdue.total).toBe(11);
+  expect(p.overdue.items[0].title).toHaveLength(120);
+  expect(p.spending.items).toHaveLength(20);
+  expect(p.spending.total).toBe(22);
+  expect(p.attention.total).toBe(22);
+});

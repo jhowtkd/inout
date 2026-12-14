@@ -22,6 +22,9 @@ const MAX_RESULT_PARTS = 20;
 
 const SOURCE_PATH = /^\/api\/v1\/sources\/[-a-zA-Z0-9_]+\/$/;
 const SOURCE_QUERY = "?expand[]=output_layer&expand[]=last_run";
+const TABLES_PATH = "/api/v1/tables/";
+const TABLES_QUERY = /^\?folder=[-a-zA-Z0-9_]+&page_size=100(?:&page=[1-9]\d*)?$/;
+const MAX_TABLE_PAGES = 100;
 const QUERY_PATH = "/api/v1/sql-query/";
 
 const IDENTIFIER_PATTERN = /^[a-z0-9_]+$/;
@@ -47,6 +50,7 @@ function refused(): AdsApiError {
  * trailing dot, a look-alike host or an encoded slash cannot slip by):
  *
  * - `GET https://api.nekt.ai/api/v1/sources/{slug}/?expand[]=output_layer&expand[]=last_run`
+ * - `GET https://api.nekt.ai/api/v1/tables/?folder={id}&page_size=100` (plus `&page=N` after the first page)
  * - `POST https://api.nekt.ai/api/v1/sql-query/`
  * - `GET` of a result link, whose host is exactly `storage.googleapis.com`
  *
@@ -65,6 +69,7 @@ export function allowedRequestUrl(method: string, rawUrl: string): URL {
   if (!plain) throw refused();
   if (url.hostname === NEKT_API_HOST) {
     if (method === "GET" && SOURCE_PATH.test(url.pathname) && url.search === SOURCE_QUERY) return url;
+    if (method === "GET" && url.pathname === TABLES_PATH && TABLES_QUERY.test(url.search)) return url;
     if (method === "POST" && url.pathname === QUERY_PATH && url.search === "") return url;
   }
   if (url.hostname === NEKT_STORAGE_HOST && method === "GET") return url;
@@ -197,6 +202,7 @@ export interface NektSource extends SourceSnapshot {
   slug: string;
   /** The `table_prefix` field, as the platform wrote it (the trailing underscore may be missing). */
   tablePrefix: string;
+  outputFolder: string;
   /** The BigQuery dataset the source writes to (`output_layer.database_name`). */
   datasetName: string;
 }
@@ -261,12 +267,16 @@ export function parseNektSource(slug: string, body: unknown): NektSource {
   if (!isRecord(body)) throw invalid();
   const tablePrefix = body.table_prefix;
   if (typeof tablePrefix !== "string" || tablePrefix === "") throw invalid("table_prefix");
+  const folder = isRecord(body.output_folder) ? body.output_folder.id : body.output_folder;
+  const outputFolder = typeof folder === "number" && Number.isSafeInteger(folder) && folder > 0 ? String(folder) : folder;
+  if (typeof outputFolder !== "string" || !SOURCE_SLUG_PATTERN.test(outputFolder)) throw invalid("output_folder");
   const outputLayer = body.output_layer;
   const datasetName = isRecord(outputLayer) ? outputLayer.database_name : undefined;
   if (typeof datasetName !== "string" || datasetName === "") throw invalid("output_layer");
   return {
     slug,
     tablePrefix,
+    outputFolder,
     datasetName,
     status: typeof body.status === "string" ? body.status.trim().toLowerCase() : "",
     // Only an explicit false switches the source off; a missing flag is not evidence.
@@ -275,10 +285,12 @@ export function parseNektSource(slug: string, body: unknown): NektSource {
   };
 }
 
-/** `{table_prefix}{stream}`, adding the underscore the prefix may lack. */
-function streamTable(source: NektSource, stream: "adsinsights" | "adaccounts"): string {
-  const prefix = source.tablePrefix.endsWith("_") ? source.tablePrefix : `${source.tablePrefix}_`;
-  return assertIdentifier(`${prefix}${stream}`);
+/** Prefer the literal name, even when the version with an extra underscore also exists. */
+function streamTable(names: ReadonlySet<string>, prefix: string, stream: "adsinsights" | "adaccounts"): string | null {
+  const literal = prefix + stream;
+  if (names.has(literal)) return literal;
+  const fallback = `${prefix}_${stream}`;
+  return names.has(fallback) ? fallback : null;
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -302,7 +314,7 @@ function scanLimitError(limit: number): AdsApiError {
  * the accounts into a BigQuery lakehouse once a day, and this client asks two things of Nekt.
  *
  * - The Platform API says where a source keeps its tables and how its last sync went
- *   (`GET /api/v1/sources/{slug}/`, once per slug per client — one client lives for one round).
+ *   (`GET /api/v1/sources/{slug}/`) and lists its folder (`GET /api/v1/tables/`, paginated).
  * - The Data API runs a read-only query and answers with links to CSV files (`POST /api/v1/sql-query/`,
  *   then a `GET` of each link, which needs no key and gets none).
  *
@@ -323,6 +335,7 @@ export class NektAdsClient implements AdsPlatformClient {
   readonly #timeoutMs: number;
   readonly #log: (line: string) => void;
   readonly #sources = new Map<string, Promise<NektSource>>();
+  readonly #tables = new Map<string, Promise<ReadonlySet<string>>>();
   #scanLimitHit = false;
 
   constructor(options: {
@@ -369,9 +382,10 @@ export class NektAdsClient implements AdsPlatformClient {
 
   async fetchCurrency(externalAccountId: string, sourceSlug?: string | null): Promise<string> {
     const accountId = assertAccountId(externalAccountId);
-    const source = await this.#sourceOf(sourceSlug);
+    const { dataset, accounts } = await this.#tablesOf(sourceSlug);
+    if (!accounts) throw new AdsApiError("A fonte da Nekt não tem a tabela de contas (adaccounts).");
     const table = await this.#query(
-      buildCurrencySql({ dataset: source.datasetName, table: streamTable(source, "adaccounts"), accountId }),
+      buildCurrencySql({ dataset, table: accounts, accountId }),
       CURRENCY_COLUMNS,
     );
     // The table lists accounts of other clients too: only this account's rows count.
@@ -397,9 +411,9 @@ export class NektAdsClient implements AdsPlatformClient {
     assertIsoDate(from);
     assertIsoDate(to);
     if (from > to) return [];
-    const source = await this.#sourceOf(sourceSlug);
+    const { dataset, insights } = await this.#tablesOf(sourceSlug);
     const table = await this.#query(
-      buildInsightsSql({ dataset: source.datasetName, table: streamTable(source, "adsinsights"), accountId, from, to }),
+      buildInsightsSql({ dataset, table: insights, accountId, from, to }),
       INSIGHTS_COLUMNS,
     );
     const days = new Set<string>();
@@ -429,11 +443,46 @@ export class NektAdsClient implements AdsPlatformClient {
 
   // -------------------------------------------------------------------------------------------------------
 
-  async #sourceOf(sourceSlug: string | null | undefined): Promise<NektSource> {
+  async #tablesOf(sourceSlug: string | null | undefined) {
     if (sourceSlug === null || sourceSlug === undefined || sourceSlug === "") {
       throw new AdsApiError("Conta sem fonte da Nekt cadastrada.");
     }
-    return this.fetchSource(sourceSlug);
+    const source = await this.fetchSource(sourceSlug);
+    const dataset = assertIdentifier(source.datasetName);
+    const prefix = assertIdentifier(source.tablePrefix);
+    // Keep even a failed listing for the round, just like the source itself.
+    let listing = this.#tables.get(source.slug);
+    if (!listing) {
+      listing = this.#loadTables(source.outputFolder);
+      this.#tables.set(source.slug, listing);
+    }
+    const names = await listing;
+    const insights = streamTable(names, prefix, "adsinsights");
+    if (!insights) throw new AdsApiError("A fonte da Nekt não tem a tabela de gasto (adsinsights).");
+    return { dataset, insights, accounts: streamTable(names, prefix, "adaccounts") };
+  }
+
+  async #loadTables(folder: string): Promise<ReadonlySet<string>> {
+    const base = `https://${NEKT_API_HOST}${TABLES_PATH}?folder=${folder}&page_size=100`;
+    const names = new Set<string>();
+    for (let page = 1; page <= MAX_TABLE_PAGES; page++) {
+      // Treat next only as a signal. Never send the key to a URL supplied by the response.
+      const url = page === 1 ? base : `${base}&page=${page}`;
+      const response = await this.#send("GET", url, { auth: true });
+      if (!response.ok) {
+        await discard(response);
+        throw this.#httpFailure(response.status, "tables");
+      }
+      const body = await this.#readJson(response);
+      if (!isRecord(body) || !Array.isArray(body.results)) throw invalid("tables");
+      for (const item of body.results) {
+        if (!isRecord(item) || typeof item.name !== "string" || !item.name.trim()) throw invalid("tables");
+        names.add(item.name);
+      }
+      if (body.next === null) return names;
+      if (typeof body.next !== "string" || !body.next.trim() || !body.results.length) throw invalid("tables");
+    }
+    throw invalid("paginação de tabelas");
   }
 
   async #loadSource(slug: string): Promise<NektSource> {
@@ -550,7 +599,7 @@ export class NektAdsClient implements AdsPlatformClient {
     }
   }
 
-  #httpFailure(status: number, route: "source" | "query" | "result"): AdsApiError {
+  #httpFailure(status: number, route: "source" | "tables" | "query" | "result"): AdsApiError {
     if (route === "result") {
       // The link carries its own signature and is valid for an hour: a refusal means it expired or was
       // revoked, and the next round asks for a fresh one.
@@ -559,6 +608,7 @@ export class NektAdsClient implements AdsPlatformClient {
     }
     if (status === 401 || status === 403) return new AdsApiError("Chave da Nekt inválida ou sem acesso.");
     if (status === 404) {
+      if (route === "tables") return new AdsApiError("Pasta de tabelas da Nekt não encontrada.");
       return new AdsApiError(route === "source" ? "Fonte da Nekt não encontrada." : "Rota de consulta da Nekt não encontrada.");
     }
     if (status === 429) return new AdsApiError("Limite de requisições da Nekt atingido, tente mais tarde.", { retryable: true });

@@ -17,7 +17,7 @@ import {
 import { row, source, stubClient, type SlugSeen } from "./agent-helpers";
 import { setupAgentTestDb, teardownAgentTestDb } from "./agent-test-db";
 import { createFixtures } from "./fixtures";
-import { ACCOUNT, fakeNekt, INSIGHTS_HEADER, insightsCsv, json, KEY, OTHER_ACCOUNT, SLUG, sourceBody } from "./nekt-fake";
+import { ACCOUNT, fakeNekt, INSIGHTS_HEADER, insightsCsv, json, KEY, OTHER_ACCOUNT, SLUG, sourceBody, TABLES_URL } from "./nekt-fake";
 
 const fx = createFixtures();
 
@@ -683,6 +683,19 @@ describe("a source that cannot be read", () => {
 });
 
 describe("the round through the real NektAdsClient (fetch simulated)", () => {
+  it("fails the account before querying when the spend stream is missing", async () => {
+    const { account } = await newAccount(ACCOUNT);
+    const fake = fakeNekt({ tables: ["facebook_ads_abc1_adaccounts", "escola_x_adsinsights"] });
+    const nekt = new NektAdsClient({ apiKey: KEY, fetchImpl: fake.fetchImpl });
+    const result = await runMetaAdsRound(nekt, NOW, { sleep: instantSleep() });
+    if (result.status !== "ran") throw new Error("round did not run");
+    expect(result.run).toMatchObject({ status: "failed", accountsRead: 0 });
+    expect(fake.sqls).toEqual([]);
+    const [alert] = await alertsOf(account.id);
+    expect(alert!.kind).toBe("collection_failed");
+    expect(alert!.detail).toContain("A fonte da Nekt não tem a tabela de gasto (adsinsights).");
+  });
+
   it("reads two accounts that share a source and one table, without mixing their rows", async () => {
     const first = await newAccount(ACCOUNT, { monthlyBudgetCents: 50000 });
     const second = await newAccount(OTHER_ACCOUNT, { monthlyBudgetCents: 1_000_000 });
@@ -695,6 +708,9 @@ describe("the round through the real NektAdsClient (fetch simulated)", () => {
     ];
     const fake = fakeNekt({
       source: sourceBody(),
+      tables: (_, page) => page === 1
+        ? json({ results: [{ name: "facebook_ads_abc1_adsinsights" }], next: "https://example.test/untrusted" })
+        : json({ results: [{ name: "facebook_ads_abc1_adaccounts" }], next: null }),
       currencyFor: () => `account_id,currency\n${ACCOUNT},BRL\n${OTHER_ACCOUNT},BRL\n1000000000009,USD\n`,
       insightsFor: () => insightsCsv(...table),
     });
@@ -712,6 +728,8 @@ describe("the round through the real NektAdsClient (fetch simulated)", () => {
 
     // The source was read once for the two accounts, and every query carried the filter of its account.
     expect(fake.calls.filter((call) => call.url.includes("/sources/"))).toHaveLength(1);
+    expect(fake.calls.filter((call) => call.url.includes("/tables/")).map((call) => call.url)).toEqual([TABLES_URL, `${TABLES_URL}&page=2`]);
+    expect(fake.sqls).toHaveLength(4);
     for (const sql of fake.sqls) expect(sql).toMatch(/WHERE a\.account_id = '(1000000000001|1000000000002)'/);
     const [alert] = (await alertsOf(first.account.id)).filter((item) => item.kind === "overspend_month");
     expect(alert!.detail).toContain("Fonte: Nekt, sincronizado em 11/12 às 06:05");
@@ -932,8 +950,11 @@ describe("changing the source of an account", () => {
   const prefixOf = (slug: string) => (slug === "fonte-a" ? "facebook_ads_aaaa_" : "facebook_ads_bbbb_");
   const LATER = new Date("2026-12-11T10:00:00-03:00");
 
+  const tables = ["fonte-a", "fonte-b"].flatMap((slug) => [`${prefixOf(slug)}adsinsights`, `${prefixOf(slug)}adaccounts`]);
+
   function twoSources() {
     return fakeNekt({
+      tables,
       source: (slug) => json(sourceBody({ table_prefix: prefixOf(slug) })),
       currencyFor: () => `account_id,currency\n${ACCOUNT},BRL\n`,
       insightsFor: (_accountId, sql) => fromSource(sql),
@@ -1012,6 +1033,7 @@ describe("changing the source of an account", () => {
     // (R$ 1 a day: R$ 30). Each answers for the days it is asked, and every round finds the sync of its own day.
     const sync = { endedAt: "2026-12-01T06:05:28-03:00" };
     const fake = fakeNekt({
+      tables,
       source: (slug) =>
         json(sourceBody({ table_prefix: prefixOf(slug), last_run: { status: "success", started_at: sync.endedAt, ended_at: sync.endedAt } })),
       currencyFor: () => `account_id,currency\n${ACCOUNT},BRL\n`,

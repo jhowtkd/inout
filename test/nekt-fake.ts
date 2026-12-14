@@ -9,6 +9,7 @@ export const ACCOUNT = "1000000000001";
 export const OTHER_ACCOUNT = "1000000000002";
 export const DATASET = "agencia_cliente_exemplo";
 export const SOURCE_URL = `https://api.nekt.ai/api/v1/sources/${SLUG}/?expand[]=output_layer&expand[]=last_run`;
+export const TABLES_URL = "https://api.nekt.ai/api/v1/tables/?folder=42&page_size=100";
 export const QUERY_URL = "https://api.nekt.ai/api/v1/sql-query/";
 export const RESULT_BASE = "https://storage.googleapis.com/bucket-exemplo/resultados";
 export const CONNECTOR_SECRET = "segredo-do-conector-que-nunca-sai";
@@ -37,6 +38,7 @@ export function sourceBody(overrides: Record<string, unknown> = {}): Record<stri
     table_prefix: "facebook_ads_abc1_",
     status: "idle",
     active: true,
+    output_folder: 42,
     output_layer: { database_name: DATASET, id: 7 },
     last_run: {
       status: "success",
@@ -62,12 +64,13 @@ export interface Fake {
 }
 
 /**
- * A Nekt that answers the three routes: the source, the query (which hands back a link per result) and the
+ * A Nekt that answers the four routes: the source, its tables, the query (which hands back a link per result) and the
  * result files. `insights` and `currency` are the CSV texts the two queries produce.
  */
 export function fakeNekt(
   options: {
     source?: Record<string, unknown> | ((slug: string) => Response);
+    tables?: string[] | ((folder: string, page: number) => Response);
     insights?: string | Uint8Array | (string | Uint8Array)[];
     currency?: string;
     /**
@@ -106,12 +109,18 @@ export function fakeNekt(
       if (typeof options.source === "function") return options.source(slug);
       return json(options.source ?? sourceBody());
     }
+    if (call.method === "GET" && call.url.startsWith("https://api.nekt.ai/api/v1/tables/?")) {
+      const params = new URL(call.url).searchParams;
+      if (typeof options.tables === "function") return options.tables(params.get("folder")!, Number(params.get("page") ?? 1));
+      const names = options.tables ?? ["facebook_ads_abc1_adsinsights", "facebook_ads_abc1_adaccounts"];
+      return json({ results: names.map((name) => ({ name })), next: null });
+    }
     if (call.method === "POST" && call.url === QUERY_URL) {
       const { sql, mode } = JSON.parse(call.body ?? "{}") as { sql: string; mode: string };
       expect(mode).toBe("csv");
       sqls.push(sql);
       const accountId = /a\.account_id = '(\d+)'/.exec(sql)?.[1] ?? "";
-      const wanted = sql.includes("_adaccounts")
+      const wanted = sql.includes("adaccounts a")
         ? [options.currencyFor ? options.currencyFor(accountId, sql) : (options.currency ?? "account_id,currency\n")]
         : [options.insightsFor ? options.insightsFor(accountId, sql) : (options.insights ?? insightsCsv())].flat();
       const urls = wanted.map((content) => {

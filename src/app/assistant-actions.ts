@@ -5,7 +5,8 @@ import { z } from "zod";
 import { requireAuth, UnauthenticatedError } from "@/auth/session";
 import { reserve, startChat } from "@/assistant/history";
 import { generate } from "@/assistant/loop";
-import { assistantEnabled, responsesClient } from "@/assistant/openai";
+import { assistantEnabled, modelSettings, responsesClient } from "@/assistant/openai";
+import { dailyOverview } from "@/assistant/overview";
 import { getDb } from "@/db/client";
 import { assistantMessages } from "@/db/schema";
 
@@ -43,8 +44,7 @@ export async function askAction(input: z.infer<typeof request>): Promise<
     const parsed = request.safeParse(input);
     if (!parsed.success) return { error: "Confira a pergunta (até 2.000 caracteres) e os filtros." };
     const { id, question, screen } = parsed.data;
-    const model = process.env.OPENAI_MODEL?.trim() || "gpt-6-luna";
-    const effort = process.env.OPENAI_REASONING_EFFORT?.trim() || "medium";
+    const { model, effort } = modelSettings();
     const turn = await reserve(user.id, id, question, model);
     if (turn.error) return { error: turn.error };
     const result = await generate({
@@ -52,6 +52,15 @@ export async function askAction(input: z.infer<typeof request>): Promise<
     }, responsesClient(key));
     await getDb().db.update(assistantMessages).set(result).where(eq(assistantMessages.id, turn.messageId));
     return { id: turn.id, answer: result.answer, error: result.error };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+export async function overviewAction(refresh = false) {
+  try {
+    const { user } = await requireAuth();
+    return await dailyOverview(user.id, user.role === "admin", refresh === true);
   } catch (error) {
     return failure(error);
   }

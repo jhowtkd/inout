@@ -2,12 +2,12 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { overviewAction } from "@/app/assistant-actions";
-import { currentChat, reserve, startChat } from "@/assistant/history";
+import { currentChat, reserve, reserveRefresh, startChat } from "@/assistant/history";
 import type { OverviewPacket } from "@/assistant/overview-packet";
 import { createSession } from "@/auth/session";
 import { getDb } from "@/db/client";
 import {
-  adAccountBudgets, adAccountDaily, adAccounts, agentAlerts, assistantOverviews, clients, tasks, users,
+  adAccountBudgets, adAccountDaily, adAccounts, agentAlerts, assistantOverviews, assistantRefreshes, clients, tasks, users,
 } from "@/db/schema";
 import { setupAgentTestDb, teardownAgentTestDb } from "./agent-test-db";
 import { stubTestAuthEnv, TEST_AUTH_ENV } from "./fixtures";
@@ -23,7 +23,7 @@ const body = (i = 0) => JSON.parse(String(send.mock.calls[i][1]?.body));
 const packet = (i = 0): OverviewPacket => JSON.parse(body(i).input[0].content);
 
 async function login(role: "member" | "manager" | "admin" = "member") {
-  const [user] = await getDb().db.insert(users).values({ role, email: randomUUID() + "@example.test" }).returning();
+  const [user] = await getDb().db.insert(users).values({ role, email: randomUUID() + "@example.com" }).returning();
   token = (await createSession(user.id, TEST_AUTH_ENV.GOOGLE_ALLOWED_DOMAIN)).token;
   return user.id;
 }
@@ -185,6 +185,39 @@ it("isola pessoas, filtra antes de somar, respeita domingo e não reutiliza aces
   await overviewAction();
   expect(send).toHaveBeenCalledTimes(3);
   expect(await saved(admin)).toMatchObject([{ admin: false, model: null, packet: { overdue: { total: 0 } } }]);
+});
+
+it("disputa a última vaga entre pergunta e atualizações paralelas", async () => {
+  const owner = await login();
+  const chat = await startChat(owner);
+  for (let n = 0; n < 29; n++) expect((await reserve(owner, chat, "Teste", "fake")).error).toBeUndefined();
+  const errors = await Promise.all([
+    reserve(owner, chat, "Teste", "fake").then(result => result.error),
+    ...Array.from({ length: 5 }, () => reserveRefresh(owner)),
+  ]);
+  expect(errors.filter(error => !error)).toHaveLength(1);
+  const updates = await getDb().db.select().from(assistantRefreshes).where(eq(assistantRefreshes.userId, owner));
+  expect((await currentChat(owner)).turns.length + updates.length).toBe(30);
+});
+
+it("inclui conta sem tarefas só para admin e exclui cliente arquivado", async () => {
+  const { db } = getDb();
+  const [active, archived] = await db.insert(clients).values([
+    { name: "Ativo", slug: "ativo" },
+    { name: "Arquivado", slug: "arquivado", archivedAt: new Date() },
+  ]).returning();
+  await db.insert(adAccounts).values([
+    { clientId: active.id, name: "AAA Livre", platform: "meta", externalAccountId: "301" },
+    { clientId: archived.id, name: "AAA Arquivo", platform: "meta", externalAccountId: "302" },
+  ]);
+  await login("admin");
+  await overviewAction();
+  const names = packet().spending.items.map(item => item.account);
+  expect(names).toContain("AAA Livre");
+  expect(names).not.toContain("AAA Arquivo");
+  await login();
+  await overviewAction();
+  expect(packet(1).spending.total).toBe(0);
 });
 
 it("limita todas as listas e os textos sem perder totais nem depender do corte de tarefas", async () => {

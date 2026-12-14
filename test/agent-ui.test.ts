@@ -176,6 +176,7 @@ afterEach(async () => {
     root?.unmount();
   });
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   host?.remove();
   root = null;
   host = null;
@@ -201,6 +202,45 @@ function click(label: string) {
 }
 
 describe("CompanionPanel", () => {
+  it("adia a virada do dia na aba oculta, cancela esperas antigas e não repete ao voltar", async () => {
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    const post = vi.fn(async () => Response.json({ overview: null }));
+    vi.stubGlobal("fetch", post);
+    function Panel({ day, open }: { day: string; open: boolean }) {
+      useOverview(day, true, open);
+      return null;
+    }
+    const tick = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 5)); });
+    async function mount(day: string, open = true) {
+      await act(async () => root!.render(createElement(Panel, { day, open })));
+      await tick();
+    }
+    async function visibility(value: boolean) {
+      hidden.mockReturnValue(value);
+      document.dispatchEvent(new window.Event("visibilitychange"));
+      await tick();
+    }
+
+    await mount("2026-12-14");
+    expect(post).toHaveBeenCalledOnce();
+    await visibility(true);
+    await mount("2026-12-15");
+    await mount("2026-12-16");
+    expect(post).toHaveBeenCalledOnce();
+    await visibility(false);
+    expect(post).toHaveBeenCalledTimes(2);
+    await visibility(true);
+    await visibility(false);
+    expect(post).toHaveBeenCalledTimes(2);
+    await visibility(true);
+    await mount("2026-12-17");
+    await mount("2026-12-17", false);
+    await visibility(false);
+    expect(post).toHaveBeenCalledTimes(2);
+    await mount("2026-12-17");
+    expect(post).toHaveBeenCalledTimes(3);
+  });
+
   it("só carrega na abertura móvel e protege o Markdown acima do chat, inclusive ao atualizar", async () => {
     function Panel({ open }: { open: boolean }) {
       const overview = useOverview("2026-12-14", true, open);

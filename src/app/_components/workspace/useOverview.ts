@@ -35,8 +35,21 @@ export function useOverview(today: string, compact: boolean, sheetOpen: boolean)
   useEffect(() => {
     // The first hydrated layout is wide even on a phone. Wait for a real opening.
     if (!sheetOpen && (compact || window.matchMedia(COMPACT_QUERY).matches)) return;
-    const timer = setTimeout(() => void load(false), 0);
-    return () => clearTimeout(timer);
+    let timer: ReturnType<typeof setTimeout>;
+    function schedule() {
+      timer = setTimeout(() => {
+        if (document.hidden) {
+          document.addEventListener("visibilitychange", schedule, { once: true });
+          return;
+        }
+        void load(false);
+      }, 0);
+    }
+    schedule();
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", schedule);
+    };
   }, [compact, sheetOpen, today, load]);
 
   return { snapshot, busy, error, refresh: () => load(true) };

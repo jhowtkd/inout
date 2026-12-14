@@ -454,3 +454,32 @@ export const assistantMessages = pgTable(
   },
   (table) => [index("assistant_history_idx").on(table.conversationId, table.createdAt)],
 );
+
+export const assistantOverviews = pgTable(
+  "assistant_overviews",
+  {
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    day: date("day").notNull(),
+    admin: boolean("admin").notNull(),
+    packet: jsonb("packet").notNull(),
+    answer: text("answer").notNull(),
+    inputTokens: integer("input_tokens").notNull(),
+    outputTokens: integer("output_tokens").notNull(),
+    model: text("model"),
+    durationMs: integer("duration_ms").notNull(),
+    error: text("error"),
+    generatedAt: timestamp("generated_at", { withTimezone: true }).notNull(),
+  },
+  table => [primaryKey({ columns: [table.userId, table.day] })],
+);
+
+// Refreshes replace the daily snapshot but each reservation counts independently.
+export const assistantRefreshes = pgTable(
+  "assistant_refreshes",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  table => [index("assistant_refresh_owner_idx").on(table.userId, table.createdAt)],
+);

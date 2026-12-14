@@ -1,6 +1,6 @@
 import { and, count, desc, eq, sql } from "drizzle-orm";
 import { getDb, type DbTransaction } from "@/db/client";
-import { assistantConversations as conversations, assistantMessages as messages, users } from "@/db/schema";
+import { assistantConversations as conversations, assistantMessages as messages, assistantRefreshes as refreshes, users } from "@/db/schema";
 
 async function latest(userId: string, db: Pick<DbTransaction, "select">): Promise<string | null> {
   const [row] = await db.select({ id: conversations.id }).from(conversations)
@@ -25,14 +25,29 @@ export async function startChat(userId: string) {
   return row.id;
 }
 
+async function quotaError(userId: string, tx: DbTransaction) {
+  // Serialize the check and reservation across tabs and web replicas, not HTTP.
+  await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("update");
+  const [usage] = await tx.select({ n: count() }).from(messages)
+    .innerJoin(conversations, eq(messages.conversationId, conversations.id))
+    .where(and(eq(conversations.userId, userId), sql`${messages.createdAt} > now() - interval '1 hour'`));
+  const [updates] = await tx.select({ n: count() }).from(refreshes)
+    .where(and(eq(refreshes.userId, userId), sql`${refreshes.createdAt} > now() - interval '1 hour'`));
+  return usage.n + updates.n >= 30 ? "Limite de 30 perguntas por hora. Tente mais tarde." : null;
+}
+
+export function reserveRefresh(userId: string) {
+  return getDb().db.transaction(async tx => {
+    const error = await quotaError(userId, tx);
+    if (!error) await tx.insert(refreshes).values({ userId });
+    return error;
+  });
+}
+
 export function reserve(userId: string, requested: string | null, question: string, model: string) {
   return getDb().db.transaction(async tx => {
-    // Serialize the check and reservation across tabs and web replicas, not HTTP.
-    await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("update");
-    const [usage] = await tx.select({ n: count() }).from(messages)
-      .innerJoin(conversations, eq(messages.conversationId, conversations.id))
-      .where(and(eq(conversations.userId, userId), sql`${messages.createdAt} > now() - interval '1 hour'`));
-    if (usage.n >= 30) return { error: "Limite de 30 perguntas por hora. Tente mais tarde." } as const;
+    const error = await quotaError(userId, tx);
+    if (error) return { error };
 
     let id = await latest(userId, tx);
     if (requested !== id) return { error: "Conversa indisponível. Atualize a página." } as const;

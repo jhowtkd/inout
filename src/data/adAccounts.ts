@@ -623,3 +623,16 @@ export async function monthSpendTotal(accountId: string, monthStart: string, asO
     .where(and(eq(adAccountDaily.adAccountId, accountId), between(adAccountDaily.day, monthStart, asOf)));
   return row.total;
 }
+
+/** One aggregate per account with observations, never a guess about missing days. */
+export async function dailyTotals(ids: string[], from: string, to: string) {
+  const d = adAccountDaily;
+  return getDb().db.select({
+    id: d.adAccountId,
+    asOf: sql<string>`max(${d.day})::text`,
+    cents: sql`sum(${d.spendCents})`.mapWith(Number),
+    impressions: sql`sum(${d.impressions})`.mapWith(Number),
+    clicks: sql`sum(${d.clicks})`.mapWith(Number),
+    leads: sql<number | null>`case when count(*) = count(${d.leads}) then sum(${d.leads}) end`.mapWith(Number),
+  }).from(d).where(and(inArray(d.adAccountId, ids), between(d.day, from, to))).groupBy(d.adAccountId);
+}

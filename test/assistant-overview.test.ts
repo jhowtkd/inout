@@ -3,11 +3,12 @@ import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { overviewAction } from "@/app/assistant-actions";
 import { currentChat, reserve, reserveRefresh, startChat } from "@/assistant/history";
-import type { OverviewPacket } from "@/assistant/overview-packet";
+import * as data from "@/data";
+import { collectOverview, type OverviewPacket } from "@/assistant/overview-packet";
 import { createSession } from "@/auth/session";
 import { getDb } from "@/db/client";
 import {
-  adAccountBudgets, adAccountDaily, adAccounts, agentAlerts, assistantOverviews, assistantRefreshes, clients, tasks, users,
+  activityTypes, adAccountBudgets, adAccountDaily, adAccounts, agentAlerts, assistantOverviews, assistantRefreshes, clients, tasks, users,
 } from "@/db/schema";
 import { setupAgentTestDb, teardownAgentTestDb } from "./agent-test-db";
 import { stubTestAuthEnv, TEST_AUTH_ENV } from "./fixtures";
@@ -260,4 +261,35 @@ it("oculta e-mails antes de cortar títulos e nomes enviados ao modelo", async (
   expect(packet().thisWeek.items[0].title).toBe("Revisar [e-mail]");
   expect(packet().spending.items[0].account).toBe("x".repeat(68) + " [e-mail]");
   expect(JSON.stringify(body())).not.toMatch(/contato|midia@|example\.com/);
+});
+
+it("descarta prazos de clientes fora do escopo durante a coleta", async () => {
+  const { db } = getDb();
+  const owner = await login("admin");
+  const [client] = await db.insert(clients).values({ name: "Fora", slug: "fora" }).returning();
+  await db.insert(tasks).values({ clientId: client.id, title: "Prazo", dueAt: new Date() });
+  const result = await db.transaction(tx => collectOverview(tx, owner, true, "2026-06-08", []));
+  expect(result.thisWeek.total).toBe(0);
+});
+
+it("pula consultas sem vínculos e restringe raízes sem perder o status das filhas", async () => {
+  const { db } = getDb();
+  const owner = await login();
+  const roots = vi.spyOn(data, "listTasksForSearch");
+  const accounts = vi.spyOn(data, "listAdAccounts");
+  const totals = vi.spyOn(data, "dailyTotals");
+  const alerts = vi.spyOn(data, "listAgentAlerts");
+  await overviewAction();
+  for (const query of [roots, accounts, totals, alerts]) expect(query).not.toHaveBeenCalled();
+
+  const [client] = await db.insert(clients).values({ name: "Grupo", slug: "grupo" }).returning();
+  const [type] = await db.insert(activityTypes).values({ name: "Grupo", area: "service", isUmbrella: true }).returning();
+  const [parent] = await db.insert(tasks).values({
+    clientId: client.id, title: "Pai", assigneeId: owner, activityTypeId: type.id, dueAt: new Date(),
+  }).returning();
+  await db.insert(tasks).values({ clientId: client.id, title: "Filha", parentId: parent.id, status: "done" });
+  await overviewAction(true);
+  expect(roots).toHaveBeenCalledWith([client.id], expect.anything());
+  expect(await roots.mock.results[0].value).toMatchObject([{ derivedStatus: "done" }]);
+  expect(packet(1).thisWeek.total).toBe(0);
 });

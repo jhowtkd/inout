@@ -1,8 +1,8 @@
-import { isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { addDaysKey, monthKeyOf, previousDayKey } from "@/agent/calendar";
 import { dailyTotals, isOpenStatus, listAdAccounts, listAgentAlerts, listTasksForSearch } from "@/data";
 import type { DbTransaction } from "@/db/client";
-import { clients } from "@/db/schema";
+import { clients, tasks as assignments } from "@/db/schema";
 import { accountTotals, flatten, page, taskDeadline } from "./tools";
 
 function short(value: string, limit = 80) {
@@ -11,14 +11,22 @@ function short(value: string, limit = 80) {
   return clean.length <= limit ? clean : clean.slice(0, limit - 1).replace(/[\uD800-\uDBFF]$/, "") + "…";
 }
 
-export async function collectOverview(db: DbTransaction, userId: string, admin: boolean, today: string) {
+// All assignments confer client scope, even without a deadline or outside the displayed sample.
+export function overviewScope(db: DbTransaction, userId: string, admin: boolean) {
+  return db.select({ id: clients.id, name: clients.name }).from(clients).where(and(
+    isNull(clients.archivedAt),
+    admin ? undefined : inArray(clients.id, db.select({ id: assignments.clientId }).from(assignments)
+      .where(eq(assignments.assigneeId, userId))),
+  )).orderBy(clients.id);
+}
+
+export async function collectOverview(
+  db: DbTransaction, userId: string, admin: boolean, today: string, scope: Awaited<ReturnType<typeof overviewScope>>,
+) {
   const sunday = addDaysKey(today, (7 - new Date(today).getUTCDay()) % 7);
-  const tasks = (await listTasksForSearch(undefined, db)).flatMap(flatten)
-    .filter(t => admin || t.assigneeId === userId);
-  // All assignments confer client scope, even without a deadline or outside the displayed sample.
-  const scope = admin
-    ? await db.select({ id: clients.id, name: clients.name }).from(clients).where(isNull(clients.archivedAt))
-    : tasks.map(t => t.client);
+  const empty = !admin && !scope.length;
+  const roots = empty ? [] : await listTasksForSearch(admin ? undefined : scope.map(c => c.id), db);
+  const tasks = roots.flatMap(flatten).filter(t => admin || t.assigneeId === userId);
   const byClient = new Map(scope.map(c => [c.id, {
     client: short(c.name), overdue: 0, critical: 0, otherAlerts: 0,
   }]));
@@ -26,12 +34,13 @@ export async function collectOverview(db: DbTransaction, userId: string, admin: 
   const deadlines = tasks.flatMap(t => {
     const { due, status } = taskDeadline(t);
     if (!due || due > sunday || !isOpenStatus(status)) return [];
-    const owner = byClient.get(t.client.id)!;
+    const owner = byClient.get(t.client.id);
+    if (!owner) return [];
     if (due < today) owner.overdue++;
     return [{ client: owner.client, code: short(t.code, 32), title: short(t.title, 120), due }];
   }).sort((a, b) => a.due.localeCompare(b.due) || a.code.localeCompare(b.code));
 
-  const alerts = (await listAgentAlerts({ state: "open" }, {}, db)).flatMap(a => {
+  const alerts = empty ? [] : (await listAgentAlerts({ state: "open" }, {}, db)).flatMap(a => {
     const owner = a.clientId ? byClient.get(a.clientId) : undefined;
     if (!owner && !(admin && !a.clientId)) return [];
     if (owner) {
@@ -44,8 +53,8 @@ export async function collectOverview(db: DbTransaction, userId: string, admin: 
 
   const month = monthKeyOf(today);
   const through = previousDayKey(today);
-  const accounts = (await listAdAccounts(undefined, db)).filter(a => byClient.has(a.clientId));
-  const rows = await dailyTotals(accounts.map(a => a.id), month + "-01", through, db);
+  const accounts = empty ? [] : (await listAdAccounts(undefined, db)).filter(a => byClient.has(a.clientId));
+  const rows = !accounts.length ? [] : await dailyTotals(accounts.map(a => a.id), month + "-01", through, db);
   const spending = accountTotals(accounts, rows, month).map(({ name, budget, spend, asOf }, i) => ({
     client: byClient.get(accounts[i].clientId)!.client, platform: accounts[i].platform,
     account: short(name), budget, spend, asOf,

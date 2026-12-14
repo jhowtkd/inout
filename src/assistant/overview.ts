@@ -5,7 +5,7 @@ import { assistantOverviews as overviews } from "@/db/schema";
 import { reserveRefresh } from "./history";
 import { generate } from "./loop";
 import { modelSettings, responsesClient } from "./openai";
-import { collectOverview, simpleOverview, type OverviewPacket } from "./overview-packet";
+import { collectOverview, overviewScope, simpleOverview, type OverviewPacket } from "./overview-packet";
 
 export type Overview = { answer: string; generatedAt: Date };
 
@@ -36,7 +36,8 @@ export async function dailyOverview(userId: string, admin: boolean, refresh: boo
     }
 
     const start = Date.now();
-    const packet = await collectOverview(tx, userId, admin, day);
+    const scope = await overviewScope(tx, userId, admin);
+    const packet = await collectOverview(tx, userId, admin, day, scope);
     const settings = modelSettings();
     const result = key ? await generate({ ...settings, packet }, responsesClient(key)) : null;
     const error = result?.error ?? null;

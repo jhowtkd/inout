@@ -32,6 +32,7 @@ export interface EvaluateSourceInput {
   syncedAt: Date;
   /** The sync ended as a partial success: some tables may be incomplete, and the alert says so. */
   partial: boolean;
+  currencyAssumed?: boolean;
 }
 
 export interface AlertDraft {
@@ -53,6 +54,14 @@ const KIND_SEVERITY: Record<string, AgentAlertSeverity> = {
   no_spend_active: "info",
 };
 
+export function currencyNote(assumed: boolean | undefined): string {
+  return assumed ? " Moeda presumida: BRL, porque a fonte não sincroniza a tabela de contas (adaccounts)." : "";
+}
+
+function sourceMetrics(source: EvaluateSourceInput | null): AgentAlertMetrics {
+  return source ? { syncedAt: source.syncedAt.toISOString(), currencyAssumed: source.currencyAssumed ?? false } : {};
+}
+
 const PARTIAL_SYNC_NOTE =
   "Observação: a última sincronização da Nekt foi parcial, então os números podem estar incompletos.";
 
@@ -64,7 +73,7 @@ function sourceLine(dataLabel: string, source: EvaluateSourceInput | null, close
   const covered = closedMonth ? "mês fechado com dados até" : "dados até";
   if (!source) return `Fonte: Meta Ads, ${covered} ${dataLabel} (1 dia de atraso).`;
   const note = source.partial ? ` ${PARTIAL_SYNC_NOTE}` : "";
-  return `Fonte: Nekt, sincronizado em ${formatSyncStamp(source.syncedAt)}; ${closedMonth ? "mês fechado do" : "dados do"} Meta Ads até ${dataLabel} (1 dia de atraso).${note}`;
+  return `Fonte: Nekt, sincronizado em ${formatSyncStamp(source.syncedAt)}; ${closedMonth ? "mês fechado do" : "dados do"} Meta Ads até ${dataLabel} (1 dia de atraso).${note}${currencyNote(source.currencyAssumed)}`;
 }
 
 /**
@@ -109,7 +118,7 @@ export function evaluateAccount(
     severity: KIND_SEVERITY[kind]!,
     title,
     detail,
-    metrics: source ? { ...metrics, syncedAt: source.syncedAt.toISOString() } : metrics,
+    metrics: { ...metrics, ...sourceMetrics(source) },
     dataAsOf,
     dedupeKey: `${account.id}:${kind}:${monthKey}`,
   });
@@ -199,7 +208,7 @@ export function evaluateAccount(
           `O saldo da conta ${account.name} é ${formatCentsBRL(balance.balanceCents)}, abaixo dos ` +
             `${formatCentsBRL(needed)} estimados para os ${remaining} dias restantes de ${monthLabel} no ritmo ` +
             `planejado (verba ${formatCentsBRL(budget)}). ` +
-            `Fonte: Meta Ads, saldo de ${formatDayKey(balance.collectedDay)}. ` +
+            `Fonte: Meta Ads, saldo de ${formatDayKey(balance.collectedDay)}.${currencyNote(source?.currencyAssumed)} ` +
             `Confira o saldo no Meta Ads e programe a recarga antes que a entrega pare.`,
           {
             balanceCents: balance.balanceCents,
@@ -278,7 +287,7 @@ export function evaluateClosedMonth(
         monthlyBudgetCents: budget,
         overCents: over,
         daysElapsed: daysInMonth(Number(monthKey.slice(0, 4)), Number(monthKey.slice(5, 7))),
-        ...(source ? { syncedAt: source.syncedAt.toISOString() } : {}),
+        ...sourceMetrics(source),
       },
       dataAsOf,
       dedupeKey: `${account.id}:overspend_month:${monthKey}`,

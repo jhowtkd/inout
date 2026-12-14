@@ -44,11 +44,11 @@ describe("FakeAdsClient and the data pipeline", () => {
   it("has no source to read and ignores the source slug, so a round without a pipeline treats its data as current", async () => {
     const fake = new FakeAdsClient();
     expect((fake as { fetchSource?: unknown }).fetchSource).toBeUndefined();
-    expect(await fake.fetchCurrency()).toBe("BRL");
+    expect(await fake.fetchCurrency()).toEqual({ code: "BRL", assumed: false });
     expect(await fake.fetchDailyInsights("100000000000001", "2026-12-08", "2026-12-08")).toHaveLength(1);
   });
 
   it("reports BRL accounts", async () => {
-    expect(await new FakeAdsClient().fetchCurrency()).toBe("BRL");
+    expect(await new FakeAdsClient().fetchCurrency()).toEqual({ code: "BRL", assumed: false });
   });
 });

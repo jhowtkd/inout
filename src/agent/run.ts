@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { AdsApiError, type AdsPlatformClient } from "@/ads";
 import { getDb } from "@/db/client";
-import { agentRuns } from "@/db/schema";
+import { agentRuns, type AgentAlertMetrics } from "@/db/schema";
 import { getLastAgentRun, resolveAccountAlerts } from "@/data/agentAlerts";
 import { DataError, pgErrorCode } from "@/data/errors";
 import {
@@ -23,6 +23,7 @@ import {
   toAgentDayKey,
 } from "./calendar";
 import {
+  currencyNote,
   evaluateAccount,
   evaluateClosedMonth,
   type AlertDraft,
@@ -433,6 +434,7 @@ async function collectAccount(
   // answers: a new source that fails must not leave "sem fonte" open beside its own, true, failure. Only that
   // warning closes; every other one of the account stays until its own condition clears.
   await resolveAccountMissingSource(account.id);
+  let currencyAssumed = false;
   try {
     const gate = await checkSource(client, sourceSlug, now, secondLook);
     if (gate.kind === "pending") return { ...NOT_COLLECTED, sourcePending: true };
@@ -453,7 +455,9 @@ async function collectAccount(
 
     // Spend arrives in the account currency: only BRL is ever compared against the planned
     // budget (in reais) or stored as cents. Any other currency warns and stops here.
-    const currency = (await client.fetchCurrency(account.externalAccountId, sourceSlug)).toUpperCase();
+    const reading = await client.fetchCurrency(account.externalAccountId, sourceSlug);
+    const currency = reading.code.toUpperCase();
+    currencyAssumed = reading.assumed;
     if (currency !== "BRL") {
       await raiseUnsupportedCurrency(account, currency, todayKey, now);
       return { ...NOT_COLLECTED, collected: true, unsupportedCurrency: true };
@@ -471,13 +475,13 @@ async function collectAccount(
       now,
       { from, to },
     );
-    const balance = await collectBalance(client, account, sourceSlug, todayKey, now);
+    const balance = await collectBalance(client, account, sourceSlug, todayKey, now, currencyAssumed);
     return {
       ...NOT_COLLECTED,
       collected: true,
       collectedMonths: monthsInRange(from, to),
       balance,
-      source: gate.source,
+      source: gate.source && { ...gate.source, currencyAssumed },
     };
   } catch (error) {
     const draft: AlertDraft = {
@@ -487,9 +491,9 @@ async function collectAccount(
       detail:
         `Não foi possível ler a conta ${account.name} pela Nekt na rodada de ${formatDayKey(todayKey)} ` +
         `(${shortError(error)}). Os avisos dela podem estar desatualizados — nada foi concluído sobre o mês. ` +
-        `Fonte: tentativa de coleta de ${formatDayKey(todayKey)}. ` +
+        `Fonte: tentativa de coleta de ${formatDayKey(todayKey)}.${currencyNote(currencyAssumed)} ` +
         `Confira se a fonte da conta segue acessível na Nekt e avise o responsável se a falha repetir.`,
-      metrics: {},
+      metrics: { currencyAssumed, ...failureMetrics(error) },
       dataAsOf: null,
       dedupeKey: `${account.id}:collection_failed:${monthKey}`,
     };
@@ -580,6 +584,7 @@ async function collectBalance(
   sourceSlug: string,
   todayKey: string,
   now: Date,
+  currencyAssumed: boolean,
 ): Promise<EvaluateBalanceInput | null> {
   if (!account.isPrepaid) {
     await resolveAccountBalanceUnknown(account.id);
@@ -588,14 +593,14 @@ async function collectBalance(
   try {
     const funds = await client.fetchBalance(account.externalAccountId, sourceSlug);
     if (!funds) {
-      await raiseBalanceUnknown(account, todayKey, now, null);
+      await raiseBalanceUnknown(account, todayKey, now, null, currencyAssumed);
       return null;
     }
     await storeBalance(account.id, funds.balanceCents, now);
     await resolveAccountBalanceUnknown(account.id);
     return { balanceCents: funds.balanceCents, collectedDay: todayKey };
   } catch (error) {
-    await raiseBalanceUnknown(account, todayKey, now, error);
+    await raiseBalanceUnknown(account, todayKey, now, error, currencyAssumed);
     return null;
   }
 }
@@ -630,6 +635,7 @@ async function raiseBalanceUnknown(
   todayKey: string,
   now: Date,
   error: unknown,
+  currencyAssumed: boolean,
 ): Promise<void> {
   const cause = error === null ? "o saldo pré-pago não está disponível pela Nekt" : shortError(error);
   await applyDraft(
@@ -640,9 +646,9 @@ async function raiseBalanceUnknown(
       detail:
         `Não foi possível conferir o saldo da conta ${account.name} na rodada de ${formatDayKey(todayKey)} ` +
         `(${cause}). Os avisos de gasto seguem normais, mas uma recarga pode ser necessária sem aviso. ` +
-        `Fonte: tentativa de leitura de saldo de ${formatDayKey(todayKey)}. ` +
+        `Fonte: tentativa de leitura de saldo de ${formatDayKey(todayKey)}.${currencyNote(currencyAssumed)} ` +
         `Confira o saldo no Meta Ads e programe a recarga antes que a entrega pare.`,
-      metrics: {},
+      metrics: { currencyAssumed, ...(error === null ? { failureReason: "balance_unavailable" } : failureMetrics(error)) },
       dataAsOf: null,
       dedupeKey: `${account.id}:balance_unknown`,
     },
@@ -713,6 +719,15 @@ async function evaluateStoredAccount(
   }
   await resolveStaleAccountAlerts(account.id, fresh, [...evaluated]);
   return opened;
+}
+
+/** Keep uncoded failures distinguishable too, using only the safe cause already shown in the alert. */
+function failureMetrics(error: unknown): AgentAlertMetrics {
+  if (error instanceof AdsApiError) {
+    return error.reason ? { failureReason: error.reason } : { failureReason: "platform_error", failureDetail: error.message };
+  }
+  if (error instanceof DataError) return { failureReason: error.code, failureDetail: error.message };
+  return { failureReason: "unexpected" };
 }
 
 /** Short failure note for the run row: safe data-layer and platform messages pass, nothing else. */

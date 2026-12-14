@@ -4,6 +4,7 @@ export {
   isSyncInProgress,
   spendToCents,
   type AccountBalance,
+  type AccountCurrency,
   type AdsPlatformClient,
   type DailyInsight,
   type SourceRun,

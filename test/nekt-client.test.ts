@@ -33,12 +33,15 @@ import {
   RESULT_BASE,
   SLUG,
   SOURCE_URL,
+  TABLES_URL,
   sourceBody,
   type Fake,
 } from "./nekt-fake";
 
 describe("the closed list of requests", () => {
-  it("allows the source read, the query post and a result link on the storage host", () => {
+  it("allows the source and table reads, the query post and a result link on the storage host", () => {
+    expect(allowedRequestUrl("GET", TABLES_URL).href).toBe(TABLES_URL);
+    expect(allowedRequestUrl("GET", `${TABLES_URL}&page=2`).href).toBe(`${TABLES_URL}&page=2`);
     expect(allowedRequestUrl("GET", SOURCE_URL).href).toBe(SOURCE_URL);
     expect(allowedRequestUrl("POST", QUERY_URL).href).toBe(QUERY_URL);
     expect(allowedRequestUrl("GET", `${RESULT_BASE}/a.csv?X-Goog-Signature=abc&X-Goog-Expires=3600`).hostname).toBe(
@@ -89,6 +92,20 @@ describe("the closed list of requests", () => {
       ["POST", "https://api.nekt.ai/api/v1/sql-query/?x=1"],
       ["POST", "https://api.nekt.ai/api/v1/sql-query/extra/"],
       ["GET", QUERY_URL],
+      ["POST", TABLES_URL],
+      ["DELETE", TABLES_URL],
+      ["HEAD", TABLES_URL],
+      ["GET", "https://api.nekt.ai/api/v1/tables/"],
+      ["GET", TABLES_URL.replace("folder=42&", "")],
+      ["GET", TABLES_URL.replace("42", "")],
+      ["GET", TABLES_URL.replace("42", "42%26extra")],
+      ["GET", TABLES_URL.replace("&page_size=100", "")],
+      ["GET", TABLES_URL.replace("100", "1000")],
+      ["GET", TABLES_URL.replace("tables/", "tables/42/")],
+      ["GET", `${TABLES_URL}&folder=43`],
+      ["GET", `${TABLES_URL}&expand[]=folder`],
+      ["GET", `${TABLES_URL}&page=0`],
+      ["GET", `${TABLES_URL}&page=2&page=3`],
       // methods that write or delete, on the routes that exist
       ["PUT", QUERY_URL],
       ["PATCH", SOURCE_URL],
@@ -119,6 +136,7 @@ describe("the closed list of requests", () => {
     await client(fake).fetchDailyInsights(ACCOUNT, "2026-12-09", "2026-12-09", SLUG);
     expect(fake.calls.map((call) => `${call.method} ${new URL(call.url).hostname}`)).toEqual([
       "GET api.nekt.ai",
+      "GET api.nekt.ai",
       "POST api.nekt.ai",
       "GET storage.googleapis.com",
     ]);
@@ -128,9 +146,11 @@ describe("the closed list of requests", () => {
       // Each request is one the list lets through, byte for byte.
       expect(() => allowedRequestUrl(call.method, call.url)).not.toThrow();
     }
-    const [source, query, result] = fake.calls;
+    const [source, tables, query, result] = fake.calls;
     expect(source!.headers.get("x-api-key")).toBe(KEY);
     expect(source!.url).toBe(SOURCE_URL);
+    expect(tables!.url).toBe(TABLES_URL);
+    expect(tables!.headers.get("x-api-key")).toBe(KEY);
     expect(query!.headers.get("x-api-key")).toBe(KEY);
     expect(query!.headers.get("content-type")).toBe("application/json");
     // The result link is signed on its own: the key never goes to the storage host.
@@ -145,6 +165,7 @@ describe("the closed list of requests", () => {
       "https://storage.googleapis.com.evil.example.test/bucket/resultado.csv",
       "https://storage.googleapis.com@evil.example.test/resultado.csv",
       SOURCE_URL,
+      TABLES_URL,
       "https://api.nekt.ai/api/v1/sources/outra-fonte/run/",
       "file:///etc/passwd",
       "isso não é um link",
@@ -159,9 +180,9 @@ describe("the closed list of requests", () => {
       const failure = await failureOf(client(fake).fetchDailyInsights(ACCOUNT, "2026-12-09", "2026-12-09", SLUG));
       expect(failure.message, link).toBe("Requisição à Nekt fora da lista permitida.");
       expect(failure.retryable).toBe(false);
-      // Exactly the source and the query were asked: a third request, the hostile link, never left.
-      expect(fake.calls.map((call) => call.method)).toEqual(["GET", "POST"]);
-      expect(fake.calls.map((call) => call.url)).toEqual([SOURCE_URL, QUERY_URL]);
+      // The hostile link never left.
+      expect(fake.calls.map((call) => call.method)).toEqual(["GET", "GET", "POST"]);
+      expect(fake.calls.map((call) => call.url)).toEqual([SOURCE_URL, TABLES_URL, QUERY_URL]);
     }
   });
 });
@@ -343,6 +364,7 @@ describe("the source", () => {
       expect(source).toEqual({
         slug: SLUG,
         tablePrefix: "facebook_ads_abc1_",
+        outputFolder: "42",
         datasetName: DATASET,
         status: "idle",
         active: true,
@@ -544,6 +566,8 @@ describe("the source", () => {
       {},
       sourceBody({ table_prefix: undefined }),
       sourceBody({ table_prefix: "" }),
+      sourceBody({ output_folder: undefined }),
+      sourceBody({ output_folder: "42&extra=1" }),
       sourceBody({ output_layer: undefined }),
       sourceBody({ output_layer: 7 }),
       sourceBody({ output_layer: { database_name: "" } }),
@@ -556,9 +580,17 @@ describe("the source", () => {
 });
 
 describe("fetchCurrency", () => {
+  it("reports assumed BRL without a query only when the accounts table is absent", async () => {
+    const fake = fakeNekt({ tables: ["facebook_ads_abc1_adsinsights", "escola_x_adaccounts"] });
+    const log: string[] = [];
+    expect(await client(fake, { log }).fetchCurrency(ACCOUNT, SLUG)).toEqual({ code: "BRL", assumed: true });
+    expect(fake.sqls).toEqual([]);
+    expect(log).toEqual(["nekt adaccounts ausente: moeda presumida BRL"]);
+  });
+
   it("reads the currency of the account from the accounts table of its source, filtered by the account", async () => {
     const fake = fakeNekt({ currency: `account_id,currency\n${ACCOUNT},BRL\n` });
-    expect(await client(fake).fetchCurrency(ACCOUNT, SLUG)).toBe("BRL");
+    expect(await client(fake).fetchCurrency(ACCOUNT, SLUG)).toEqual({ code: "BRL", assumed: false });
     expect(fake.sqls).toHaveLength(1);
     expect(fake.sqls[0]).toContain(`\`${DATASET}\`.facebook_ads_abc1_adaccounts`);
     expect(fake.sqls[0]).toContain(`a.account_id = '${ACCOUNT}'`);
@@ -567,7 +599,7 @@ describe("fetchCurrency", () => {
 
   it("ignores the other accounts the Meta login sees", async () => {
     const fake = fakeNekt({ currency: `account_id,currency\n${OTHER_ACCOUNT},USD\n${ACCOUNT},brl\n1000000000003,EUR\n` });
-    expect(await client(fake).fetchCurrency(ACCOUNT, SLUG)).toBe("BRL");
+    expect(await client(fake).fetchCurrency(ACCOUNT, SLUG)).toEqual({ code: "BRL", assumed: false });
     // A table with only other accounts' rows says nothing about this one.
     const strangers = fakeNekt({ currency: `account_id,currency\n${OTHER_ACCOUNT},USD\n` });
     expect((await failureOf(client(strangers).fetchCurrency(ACCOUNT, SLUG))).message).toBe("Conta não encontrada na fonte da Nekt.");
@@ -581,14 +613,61 @@ describe("fetchCurrency", () => {
     const blank = fakeNekt({ currency: `account_id,currency\n${ACCOUNT},\n` });
     expect((await failureOf(client(blank).fetchCurrency(ACCOUNT, SLUG))).message).toBe("Resposta da Nekt inválida (moeda).");
   });
+});
 
-  it("adds the underscore a table prefix lacks, and only then", async () => {
-    for (const prefix of ["facebook_ads_abc1", "facebook_ads_abc1_"]) {
-      const fake = fakeNekt({ source: sourceBody({ table_prefix: prefix }), currency: `account_id,currency\n${ACCOUNT},BRL\n` });
-      await client(fake).fetchCurrency(ACCOUNT, SLUG);
-      expect(fake.sqls[0]).toContain(`\`${DATASET}\`.facebook_ads_abc1_adaccounts a`);
-      expect(fake.sqls[0]).not.toContain("abc1__adaccounts");
-      expect(fake.sqls[0]).not.toContain("abc1adaccounts");
+describe("the tables of a source", () => {
+  it.each(["facebook_ads_abc1", "facebook_ads_abc1_"])("prefers literal names for prefix %s", async (prefix) => {
+    const fake = fakeNekt({
+      source: sourceBody({ table_prefix: prefix }),
+      tables: [`${prefix}_adaccounts`, `${prefix}_adsinsights`, `${prefix}adaccounts`, `${prefix}adsinsights`],
+      currency: `account_id,currency\n${ACCOUNT},BRL\n`,
+    });
+    const nekt = client(fake);
+    await nekt.fetchCurrency(ACCOUNT, SLUG);
+    await nekt.fetchDailyInsights(ACCOUNT, "2026-12-09", "2026-12-09", SLUG);
+    expect(fake.sqls[0]).toContain(`\`${DATASET}\`.${prefix}adaccounts a`);
+    expect(fake.sqls[1]).toContain(`\`${DATASET}\`.${prefix}adsinsights a`);
+  });
+
+  it("uses an extra underscore only when the literal table is absent", async () => {
+    const fake = fakeNekt({
+      source: sourceBody({ table_prefix: "facebook_ads_abc1", output_folder: { id: 53 } }),
+      currency: `account_id,currency\n${ACCOUNT},BRL\n`,
+    });
+    const nekt = client(fake);
+    await nekt.fetchCurrency(ACCOUNT, SLUG);
+    await nekt.fetchDailyInsights(ACCOUNT, "2026-12-09", "2026-12-09", SLUG);
+    expect(fake.calls[1]!.url).toBe(TABLES_URL.replace("42", "53"));
+    expect(fake.sqls[0]).toContain(".facebook_ads_abc1_adaccounts a");
+    expect(fake.sqls[1]).toContain(".facebook_ads_abc1_adsinsights a");
+  });
+
+  it("caches separately by source and starts a new listing next round", async () => {
+    const fake = fakeNekt({
+      source: (slug) => json(sourceBody({ output_folder: slug === SLUG ? 42 : 53 })),
+      tables: (folder) => json({ results: [{ name: folder === "42" ? "facebook_ads_abc1_adsinsights" : "facebook_ads_abc1__adsinsights" }], next: null }),
+    });
+    const first = client(fake);
+    await first.fetchDailyInsights(ACCOUNT, "2026-12-09", "2026-12-09", SLUG);
+    await first.fetchDailyInsights(OTHER_ACCOUNT, "2026-12-09", "2026-12-09", "escola_x");
+    await client(fake).fetchDailyInsights(ACCOUNT, "2026-12-09", "2026-12-09", SLUG);
+    expect(fake.calls.filter((call) => call.url.includes("/tables/")).map((call) => call.url)).toEqual([
+      TABLES_URL, TABLES_URL.replace("42", "53"), TABLES_URL,
+    ]);
+    expect(fake.sqls[1]).toContain(".facebook_ads_abc1__adsinsights a");
+  });
+
+  it("keeps a failed listing and never interprets an incomplete page as an absent stream", async () => {
+    for (const fail of [
+      () => json({}, { status: 429 }),
+      () => json({ results: [{ name: "facebook_ads_abc1_adsinsights" }] }),
+      () => json({ results: [{ name: "facebook_ads_abc1_adsinsights" }, {}], next: null }),
+    ]) {
+      const fake = fakeNekt({ tables: fail });
+      const nekt = client(fake);
+      const error = await failureOf(nekt.fetchCurrency(ACCOUNT, SLUG));
+      expect(await failureOf(nekt.fetchCurrency(OTHER_ACCOUNT, SLUG))).toBe(error);
+      expect(fake.calls.map((call) => call.url)).toEqual([SOURCE_URL, TABLES_URL]);
     }
   });
 });

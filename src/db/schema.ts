@@ -379,6 +379,11 @@ export interface AgentAlertMetrics {
   /** ISO instant the Nekt source finished the sync the alert was drafted from (display only). */
   syncedAt?: string;
   currency?: string;
+  currencyAssumed?: boolean;
+  failureReason?: string;
+  failureDetail?: string;
+  /** Only when a silent correction shows a better reading than the last notification. */
+  lastNotifiedMetrics?: AgentAlertMetrics;
   [key: string]: unknown;
 }
 

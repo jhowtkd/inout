@@ -3,12 +3,14 @@ import { eq } from "drizzle-orm";
 import { AdsApiError, NektAdsClient, type AdsPlatformClient } from "@/ads";
 import { runMetaAdsRound, SOURCE_RETRY_DELAY_MS } from "@/agent";
 import { addDaysKey } from "@/agent/calendar";
+import * as notify from "@/agent/notify";
 import { applyDraft } from "@/agent/notify";
 import { getDb } from "@/db/client";
 import { adAccountBalance, adAccountCollectedDays, adAccountDaily, adAccounts, agentAlerts, agentRuns } from "@/db/schema";
 import {
   createAdAccount,
   createClient,
+  createCorrectiveTask,
   listAgentAlerts,
   setAccountBudgetForMonth,
   updateAdAccount,
@@ -17,7 +19,7 @@ import {
 import { row, source, stubClient, type SlugSeen } from "./agent-helpers";
 import { setupAgentTestDb, teardownAgentTestDb } from "./agent-test-db";
 import { createFixtures } from "./fixtures";
-import { ACCOUNT, fakeNekt, INSIGHTS_HEADER, insightsCsv, json, KEY, OTHER_ACCOUNT, SLUG, sourceBody } from "./nekt-fake";
+import { ACCOUNT, client as nektClient, fakeNekt, INSIGHTS_HEADER, insightsCsv, json, KEY, OTHER_ACCOUNT, SLUG, sourceBody, TABLES_URL } from "./nekt-fake";
 
 const fx = createFixtures();
 
@@ -682,7 +684,177 @@ describe("a source that cannot be read", () => {
   });
 });
 
+describe("silent corrections to live Nekt alerts", () => {
+  const later = new Date("2026-12-11T10:00:00-03:00");
+  const insights = insightsCsv(`${ACCOUNT},2026-12-10,600.00,100,10,`);
+  const currency = `account_id,currency\n${ACCOUNT},BRL\n`;
+  const spendOnly = ["facebook_ads_abc1_adsinsights"];
+
+  async function silentRound(fake: ReturnType<typeof fakeNekt>, now: Date, count: number) {
+    const apply = vi.spyOn(notify, "applyDraft");
+    try {
+      const result = await runMetaAdsRound(nektClient(fake), now, { trigger: "manual", sleep: instantSleep() });
+      expect(result).toMatchObject({ status: "ran", run: { alertsOpened: 0 } });
+      expect(apply).toHaveBeenCalledTimes(count);
+      for (const outcome of apply.mock.results) await expect(outcome.value).resolves.toBe("silent");
+    } finally {
+      apply.mockRestore();
+    }
+  }
+
+  it("adds and removes the BRL note on both spend and balance without losing acknowledgement", async () => {
+    const { account } = await newAccount(ACCOUNT, { isPrepaid: true });
+    const owner = await fx.createUser();
+    await runMetaAdsRound(nektClient(fakeNekt({ currency, insights })), NOW);
+    const initial = await alertsOf(account.id);
+    expect(initial.map((alert) => alert.kind).sort()).toEqual(["balance_unknown", "overspend_month"]);
+    const preserved = [];
+    for (const alert of initial) {
+      expect(alert.metrics.currencyAssumed).toBe(false);
+      expect(alert.detail).not.toContain("Moeda presumida");
+      const { task } = await createCorrectiveTask(alert.id, owner.id);
+      preserved.push({ id: alert.id, state: "acknowledged", acknowledgedBy: owner.id, createdTaskId: task.id, lastNotifiedAt: NOW });
+    }
+
+    await updateAdAccount(account.id, { nektSourceSlug: "sem-contas" });
+    await silentRound(fakeNekt({ tables: spendOnly, insights }), later, 2);
+    const assumed = await alertsOf(account.id);
+    expect(assumed).toHaveLength(2);
+    for (const alert of assumed) {
+      expect(alert).toMatchObject(preserved.find((row) => row.id === alert.id)!);
+      expect(alert.metrics.currencyAssumed).toBe(true);
+      expect(alert.detail).toContain("Moeda presumida: BRL");
+    }
+
+    // A newer sync alone does not even touch updatedAt.
+    const resynced = sourceBody({ last_run: { status: "success", ended_at: "2026-12-11T10:30:00-03:00" } });
+    await silentRound(fakeNekt({ source: resynced, tables: spendOnly, insights }), new Date("2026-12-11T11:00:00-03:00"), 2);
+    expect(await alertsOf(account.id)).toEqual(expect.arrayContaining(assumed));
+
+    await updateAdAccount(account.id, { nektSourceSlug: SLUG });
+    const tomorrow = new Date("2026-12-12T08:30:00-03:00");
+    const endedAt = "2026-12-12T06:05:28-03:00";
+    const source = sourceBody({ last_run: { status: "success", ended_at: endedAt } });
+    await silentRound(fakeNekt({ source, currency, insights }), tomorrow, 2);
+    const confirmed = await alertsOf(account.id);
+    expect(confirmed).toHaveLength(2);
+    for (const alert of confirmed) {
+      expect(alert).toMatchObject(preserved.find((row) => row.id === alert.id)!);
+      expect(alert.metrics.currencyAssumed).toBe(false);
+      expect(alert.detail).not.toContain("Moeda presumida");
+      if (alert.kind === "overspend_month") {
+        expect(alert.dataAsOf).toBe("2026-12-11");
+        expect(alert.metrics).toMatchObject({ monthTotalCents: 60000, syncedAt: new Date(endedAt).toISOString() });
+      }
+    }
+  });
+
+  it("still compares against the last notified excess after a silent improvement", async () => {
+    const { account } = await newAccount(ACCOUNT);
+    await runMetaAdsRound(nektClient(fakeNekt({ currency, insights })), NOW);
+    const assumed = (spend: number) => fakeNekt({
+      tables: spendOnly,
+      insights: insightsCsv(`${ACCOUNT},2026-12-10,${spend}.00,100,10,`),
+    });
+
+    await silentRound(assumed(550), later, 1);
+    expect(await alertsOf(account.id)).toMatchObject([{
+      state: "open", lastNotifiedAt: NOW, metrics: { overCents: 5000, currencyAssumed: true },
+    }]);
+    // Above 550, but still below the 600 notified at 08:30.
+    await silentRound(assumed(580), new Date("2026-12-11T11:00:00-03:00"), 1);
+    const noon = new Date("2026-12-11T12:00:00-03:00");
+    await runMetaAdsRound(nektClient(assumed(610)), noon, { trigger: "manual" });
+    expect(await alertsOf(account.id)).toMatchObject([{ lastNotifiedAt: noon, metrics: { overCents: 11000 } }]);
+  });
+
+  it("replaces a failed query with missing insights, then a missing account, on the same linked alert", async () => {
+    const { account } = await newAccount(ACCOUNT);
+    await runMetaAdsRound(nektClient(fakeNekt({ state: "FAILED" })), NOW);
+    const [first] = await alertsOf(account.id);
+    expect(first).toMatchObject({ kind: "collection_failed", metrics: { failureReason: "query_failed" } });
+    expect(first.detail).toContain("A consulta à Nekt falhou.");
+    const owner = await fx.createUser();
+    const { task } = await createCorrectiveTask(first.id, owner.id);
+    const preserved = { id: first.id, state: "acknowledged", acknowledgedBy: owner.id, createdTaskId: task.id, lastNotifiedAt: NOW };
+
+    const missing = fakeNekt({ tables: ["facebook_ads_abc1_adaccounts"] });
+    await silentRound(missing, later, 1);
+    expect(missing.sqls).toEqual([]);
+    expect(await alertsOf(account.id)).toMatchObject([{
+      ...preserved,
+      metrics: { failureReason: "adsinsights_missing" },
+      detail: expect.stringContaining("A fonte da Nekt não tem a tabela de gasto (adsinsights)."),
+    }]);
+
+    await silentRound(fakeNekt({ currency: `account_id,currency\n${OTHER_ACCOUNT},BRL\n` }), new Date("2026-12-11T11:00:00-03:00"), 1);
+    expect(await alertsOf(account.id)).toMatchObject([{
+      ...preserved,
+      metrics: { failureReason: "account_not_found" },
+      detail: expect.stringContaining("Conta não encontrada na fonte da Nekt."),
+    }]);
+  });
+});
+
 describe("the round through the real NektAdsClient (fetch simulated)", () => {
+  it("stores spend and notes assumed BRL on the alerts when the source has no accounts stream", async () => {
+    const { account } = await newAccount(ACCOUNT, { isPrepaid: true });
+    const fake = fakeNekt({
+      source: sourceBody({ table_prefix: "escola_x" }),
+      tables: ["ads", "adsets", "adsinsights", "campaigns", "creatives"].map((stream) => `escola_x${stream}`),
+      insights: insightsCsv(`${ACCOUNT},2026-12-09,200.00,100,10,`, `${ACCOUNT},2026-12-10,400.00,100,10,0`),
+    });
+    const log: string[] = [];
+    const nekt = new NektAdsClient({ apiKey: KEY, fetchImpl: fake.fetchImpl, log: (line) => log.push(line) });
+    const result = await runMetaAdsRound(nekt, NOW, { sleep: instantSleep() });
+    if (result.status !== "ran") throw new Error("round did not run");
+    expect(result.run).toMatchObject({ status: "ok", accountsRead: 1, error: null });
+    expect(fake.sqls).toHaveLength(1);
+    expect(fake.sqls[0]).toContain(".escola_xadsinsights a");
+    expect(fake.sqls[0]).not.toMatch(/currency|adaccounts/);
+    expect(log).toEqual(["nekt adaccounts ausente: moeda presumida BRL", "nekt sql-query data_scanned_in_bytes=4096"]);
+
+    const days = await getDb().db.select().from(adAccountDaily).where(eq(adAccountDaily.adAccountId, account.id)).orderBy(adAccountDaily.day);
+    expect(days.map((day) => [day.day, day.spendCents])).toEqual([["2026-12-09", 20000], ["2026-12-10", 40000]]);
+    const alerts = await alertsOf(account.id);
+    expect(alerts.map((alert) => alert.kind)).toEqual(expect.arrayContaining(["overspend_month", "balance_unknown"]));
+    expect(alerts.some((alert) => alert.kind === "collection_failed")).toBe(false);
+    for (const alert of alerts) {
+      expect(alert.detail).toContain("Moeda presumida: BRL, porque a fonte não sincroniza a tabela de contas (adaccounts).");
+    }
+  });
+
+  it.each([
+    [OTHER_ACCOUNT, "BRL", "collection_failed", "Conta não encontrada na fonte da Nekt."],
+    [ACCOUNT, "USD", "unsupported_currency", "USD"],
+  ])("never assumes BRL for an existing accounts table returning %s in %s", async (id, currency, kind, message) => {
+    const { account } = await newAccount(ACCOUNT);
+    const fake = fakeNekt({ currency: `account_id,currency\n${id},${currency}\n` });
+    const nekt = new NektAdsClient({ apiKey: KEY, fetchImpl: fake.fetchImpl, log: () => undefined });
+    const result = await runMetaAdsRound(nekt, NOW, { sleep: instantSleep() });
+    if (result.status !== "ran") throw new Error("round did not run");
+    expect(result.run.status).toBe("failed");
+    expect(await storedDays(account.id)).toBe(0);
+    expect(fake.sqls).toHaveLength(1);
+    const [alert] = await alertsOf(account.id);
+    expect(alert!.kind).toBe(kind);
+    expect(alert!.detail).toContain(message);
+    expect(alert!.detail).not.toContain("presumida");
+  });
+
+  it("fails the account before querying when the spend stream is missing", async () => {
+    const { account } = await newAccount(ACCOUNT);
+    const fake = fakeNekt({ tables: ["facebook_ads_abc1_adaccounts", "escola_x_adsinsights"] });
+    const nekt = new NektAdsClient({ apiKey: KEY, fetchImpl: fake.fetchImpl });
+    const result = await runMetaAdsRound(nekt, NOW, { sleep: instantSleep() });
+    if (result.status !== "ran") throw new Error("round did not run");
+    expect(result.run).toMatchObject({ status: "failed", accountsRead: 0 });
+    expect(fake.sqls).toEqual([]);
+    const [alert] = await alertsOf(account.id);
+    expect(alert!.kind).toBe("collection_failed");
+    expect(alert!.detail).toContain("A fonte da Nekt não tem a tabela de gasto (adsinsights).");
+  });
+
   it("reads two accounts that share a source and one table, without mixing their rows", async () => {
     const first = await newAccount(ACCOUNT, { monthlyBudgetCents: 50000 });
     const second = await newAccount(OTHER_ACCOUNT, { monthlyBudgetCents: 1_000_000 });
@@ -695,6 +867,9 @@ describe("the round through the real NektAdsClient (fetch simulated)", () => {
     ];
     const fake = fakeNekt({
       source: sourceBody(),
+      tables: (_, page) => page === 1
+        ? json({ results: [{ name: "facebook_ads_abc1_adsinsights" }], next: "https://example.test/untrusted" })
+        : json({ results: [{ name: "facebook_ads_abc1_adaccounts" }], next: null }),
       currencyFor: () => `account_id,currency\n${ACCOUNT},BRL\n${OTHER_ACCOUNT},BRL\n1000000000009,USD\n`,
       insightsFor: () => insightsCsv(...table),
     });
@@ -712,6 +887,8 @@ describe("the round through the real NektAdsClient (fetch simulated)", () => {
 
     // The source was read once for the two accounts, and every query carried the filter of its account.
     expect(fake.calls.filter((call) => call.url.includes("/sources/"))).toHaveLength(1);
+    expect(fake.calls.filter((call) => call.url.includes("/tables/")).map((call) => call.url)).toEqual([TABLES_URL, `${TABLES_URL}&page=2`]);
+    expect(fake.sqls).toHaveLength(4);
     for (const sql of fake.sqls) expect(sql).toMatch(/WHERE a\.account_id = '(1000000000001|1000000000002)'/);
     const [alert] = (await alertsOf(first.account.id)).filter((item) => item.kind === "overspend_month");
     expect(alert!.detail).toContain("Fonte: Nekt, sincronizado em 11/12 às 06:05");
@@ -932,8 +1109,11 @@ describe("changing the source of an account", () => {
   const prefixOf = (slug: string) => (slug === "fonte-a" ? "facebook_ads_aaaa_" : "facebook_ads_bbbb_");
   const LATER = new Date("2026-12-11T10:00:00-03:00");
 
+  const tables = ["fonte-a", "fonte-b"].flatMap((slug) => [`${prefixOf(slug)}adsinsights`, `${prefixOf(slug)}adaccounts`]);
+
   function twoSources() {
     return fakeNekt({
+      tables,
       source: (slug) => json(sourceBody({ table_prefix: prefixOf(slug) })),
       currencyFor: () => `account_id,currency\n${ACCOUNT},BRL\n`,
       insightsFor: (_accountId, sql) => fromSource(sql),
@@ -1012,6 +1192,7 @@ describe("changing the source of an account", () => {
     // (R$ 1 a day: R$ 30). Each answers for the days it is asked, and every round finds the sync of its own day.
     const sync = { endedAt: "2026-12-01T06:05:28-03:00" };
     const fake = fakeNekt({
+      tables,
       source: (slug) =>
         json(sourceBody({ table_prefix: prefixOf(slug), last_run: { status: "success", started_at: sync.endedAt, ended_at: sync.endedAt } })),
       currencyFor: () => `account_id,currency\n${ACCOUNT},BRL\n`,

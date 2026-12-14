@@ -163,7 +163,7 @@ describe("runMetaAdsRound", () => {
     const slow = {
       platform: "meta" as const,
       fetchDailyInsights: async () => gate,
-      fetchCurrency: async () => "BRL",
+      fetchCurrency: async () => ({ code: "BRL", assumed: false }),
       fetchBalance: async () => null,
     };
     const pending = runMetaAdsRound(slow, now);
@@ -312,7 +312,7 @@ describe("mid-round changes", () => {
           (row) => row.day >= from && row.day <= to,
         );
       },
-      fetchCurrency: async () => "BRL",
+      fetchCurrency: async () => ({ code: "BRL", assumed: false }),
       fetchBalance: async () => null,
     };
     await runMetaAdsRound(deactivating, new Date("2026-12-10T12:00:00-03:00"));
@@ -327,7 +327,7 @@ describe("mid-round changes", () => {
         await updateAdAccount(account.id, { active: false });
         throw new AdsApiError("Falha simulada.");
       },
-      fetchCurrency: async () => "BRL",
+      fetchCurrency: async () => ({ code: "BRL", assumed: false }),
       fetchBalance: async () => null,
     };
     await runMetaAdsRound(failing, new Date("2026-12-10T12:00:00-03:00"));
@@ -342,7 +342,7 @@ describe("mid-round changes", () => {
         await updateClient(client.id, { archived: true });
         throw new AdsApiError("Falha simulada.");
       },
-      fetchCurrency: async () => "BRL",
+      fetchCurrency: async () => ({ code: "BRL", assumed: false }),
       fetchBalance: async () => null,
     };
     await runMetaAdsRound(failing, new Date("2026-12-10T12:00:00-03:00"));
@@ -623,7 +623,7 @@ describe("watchdog", () => {
     const slow = {
       platform: "meta" as const,
       fetchDailyInsights: async () => gate,
-      fetchCurrency: async () => "BRL",
+      fetchCurrency: async () => ({ code: "BRL", assumed: false }),
       fetchBalance: async () => null,
     };
     const pending = runMetaAdsRound(slow, start);

@@ -11,6 +11,12 @@ export interface DailyInsight {
   leads: number | null;
 }
 
+/** ISO currency of the account and whether it was assumed rather than read. */
+export interface AccountCurrency {
+  code: string;
+  assumed: boolean;
+}
+
 /** Prepaid funds available to spend, in cents. Never the invoice amount due. */
 export interface AccountBalance {
   balanceCents: number;
@@ -59,7 +65,7 @@ export function isSyncInProgress(source: SourceSnapshot): boolean {
 export interface AdsPlatformClient {
   readonly platform: AdPlatform;
   /** ISO currency code of the account (for example "BRL"): spend is reported in this currency. */
-  fetchCurrency(externalAccountId: string, sourceSlug?: string | null): Promise<string>;
+  fetchCurrency(externalAccountId: string, sourceSlug?: string | null): Promise<AccountCurrency>;
   /** Daily rows from `from` to `to` (both YYYY-MM-DD, inclusive). Days without spend may be absent. */
   fetchDailyInsights(
     externalAccountId: string,
@@ -84,11 +90,13 @@ export interface AdsPlatformClient {
  */
 export class AdsApiError extends Error {
   readonly retryable: boolean;
+  readonly reason?: string;
 
-  constructor(message: string, options: { retryable?: boolean } = {}) {
+  constructor(message: string, options: { retryable?: boolean; reason?: string } = {}) {
     super(message);
     this.name = "AdsApiError";
     this.retryable = options.retryable ?? false;
+    this.reason = options.reason;
   }
 }
 

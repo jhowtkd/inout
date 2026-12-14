@@ -6,7 +6,8 @@ import { clients } from "@/db/schema";
 import { accountTotals, flatten, page, taskDeadline } from "./tools";
 
 function short(value: string, limit = 80) {
-  const clean = value.replace(/\s+/gu, " ").trim();
+  const clean = value.replace(/\S+/gu, word => word.includes("@") ? "[e-mail]" : word)
+    .replace(/\s+/gu, " ").trim();
   return clean.length <= limit ? clean : clean.slice(0, limit - 1).replace(/[\uD800-\uDBFF]$/, "") + "…";
 }
 

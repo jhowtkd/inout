@@ -245,3 +245,19 @@ it("limita todas as listas e os textos sem perder totais nem depender do corte d
   expect(p.spending.total).toBe(22);
   expect(p.attention.total).toBe(22);
 });
+
+it("oculta e-mails antes de cortar títulos e nomes enviados ao modelo", async () => {
+  const { db } = getDb();
+  const assigneeId = await login();
+  const [client] = await db.insert(clients).values({ name: "Teste", slug: "teste-email" }).returning();
+  await db.insert(tasks).values({
+    clientId: client.id, assigneeId, dueAt: new Date(), title: "Revisar contato+teste@example.com",
+  });
+  await db.insert(adAccounts).values({
+    clientId: client.id, name: "x".repeat(68) + " midia@example.com", platform: "meta", externalAccountId: "303",
+  });
+  await overviewAction();
+  expect(packet().thisWeek.items[0].title).toBe("Revisar [e-mail]");
+  expect(packet().spending.items[0].account).toBe("x".repeat(68) + " [e-mail]");
+  expect(JSON.stringify(body())).not.toMatch(/contato|midia@|example\.com/);
+});

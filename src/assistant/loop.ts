@@ -47,6 +47,7 @@ export async function generate(query: Query, respond: Respond, timeoutMs = 60_00
       signal.throwIfAborted();
       stats.inputTokens += response.usage.input_tokens;
       stats.outputTokens += response.usage.output_tokens;
+      if (response.status === "incomplete") throw new Error();
       const calls = response.output.filter(item => item.type === "function_call");
       if (!calls.length) {
         const answer = response.output.flatMap(item =>

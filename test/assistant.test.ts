@@ -100,6 +100,29 @@ it("envia filtros e resultado ao modelo falso, guarda só auditoria e isola as c
   expect((await currentChat(owner)).turns).toEqual([]);
 });
 
+it("soma no banco o consumo da rodada incompleta sem aproveitar a saída parcial", async () => {
+  await login();
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  const send = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(reply(call("today")))
+    .mockResolvedValueOnce(Response.json({
+      status: "incomplete", output: [message("Texto parcial"), call("open_alerts")],
+      usage: { input_tokens: 17, output_tokens: 4096 },
+    }));
+  vi.stubGlobal("fetch", send);
+  const result = await askAction(input);
+  if (!result.id) throw new Error("sem conversa");
+  expect(result.error).toMatch(/Não consegui responder/);
+  const [row] = await getDb().db.select().from(assistantMessages)
+    .where(eq(assistantMessages.conversationId, result.id));
+  expect(row).toMatchObject({
+    inputTokens: 27, outputTokens: 4099, error: result.error, answer: null,
+    tools: [{ name: "today", arguments: "{}" }],
+  });
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(JSON.stringify([row, result, log.mock.calls])).not.toContain("Texto parcial");
+});
+
 it("reserva só 30 na janela móvel, mesmo em paralelo e trocando de conversa", async () => {
   const user = await login();
   const chat = await newChatAction();

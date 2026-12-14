@@ -6,7 +6,8 @@ export function assistantEnabled() {
   return !!process.env.OPENAI_API_KEY?.trim();
 }
 
-const responseSchema = z.object({
+const usage = z.object({ input_tokens: z.int().nonnegative(), output_tokens: z.int().nonnegative() });
+const completed = z.object({
   status: z.literal("completed"),
   output: z.array(z.discriminatedUnion("type", [
     z.looseObject({ type: z.literal("reasoning") }),
@@ -18,8 +19,12 @@ const responseSchema = z.object({
       content: z.array(z.looseObject({ type: z.literal("output_text"), text: z.string() })),
     }),
   ])),
-  usage: z.object({ input_tokens: z.int().nonnegative(), output_tokens: z.int().nonnegative() }),
+  usage,
 });
+const responseSchema = z.discriminatedUnion("status", [
+  completed,
+  z.object({ status: z.literal("incomplete"), usage }),
+]);
 
 export type Respond = (body: object, signal: AbortSignal) => Promise<z.infer<typeof responseSchema>>;
 

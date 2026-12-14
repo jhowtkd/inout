@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/assistant/overview/route";
 import { GET as health } from "@/app/api/health/route";
@@ -31,9 +31,9 @@ async function login(role: "member" | "manager" | "admin" = "member") {
   return user.id;
 }
 
-function post(refresh: boolean, origin: string | null) {
+function post(refresh: boolean, origin: string | null, signal?: AbortSignal) {
   const url = TEST_AUTH_ENV.APP_URL + "/api/assistant/overview" + (refresh ? "?refresh=1" : "");
-  return POST(new Request(url, { method: "POST", headers: origin ? { origin } : {} }));
+  return POST(new Request(url, { method: "POST", signal, headers: origin ? { origin } : {} }));
 }
 
 async function overview(refresh = false) {
@@ -345,12 +345,12 @@ it("mantém o health disponível com dez gerações lentas e abas à espera", as
     await gate.promise;
     return reply("# Pronto");
   });
-  const first = owners.map(id => dailyOverview(id, false, false));
+  const first = owners.map(id => dailyOverview(id, false));
   let others = Promise.resolve<Awaited<typeof first[number]>[]>([]);
   try {
     await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(10), { timeout: 2000 });
     const probe = health();
-    others = Promise.all(owners.map(id => dailyOverview(id, false, false)));
+    others = Promise.all(owners.map(id => dailyOverview(id, false)));
     expect((await probe).status).toBe(200);
   } finally {
     gate.resolve();
@@ -364,13 +364,13 @@ it("retoma a reserva vencida e impede que o gerador antigo sobrescreva o novo", 
   const owner = await login();
   const gate = Promise.withResolvers<Response>();
   send.mockReturnValueOnce(gate.promise).mockResolvedValueOnce(reply("# Novo"));
-  const old = dailyOverview(owner, false, false);
+  const old = dailyOverview(owner, false);
   try {
     await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
     const expired = await getDb().db.update(assistantOverviewLeases).set({ expiresAt: new Date(0) })
       .where(eq(assistantOverviewLeases.userId, owner)).returning();
     expect(expired).toHaveLength(1);
-    expect(await dailyOverview(owner, false, false)).toMatchObject({ overview: { answer: "# Novo" } });
+    expect(await dailyOverview(owner, false)).toMatchObject({ overview: { answer: "# Novo" } });
   } finally {
     gate.resolve(reply("# Antigo"));
     await old;
@@ -395,4 +395,63 @@ it("revalida os vínculos antes de publicar uma geração lenta", async () => {
   expect(result).toMatchObject({ overview: { answer: expect.stringContaining("Atrasadas") } });
   expect(JSON.stringify(await saved(owner))).not.toContain("Eco");
   expect(send).toHaveBeenCalledOnce();
+});
+
+it.each([false, true])("descarta a resposta de admin ao virar membro durante a geração (novo cliente: %s)", async newClient => {
+  const { db } = getDb();
+  const owner = await login("admin");
+  // In the first case only the role changes, not the client IDs.
+  const [shared] = await db.insert(clients).values({ name: "Comum", slug: randomUUID() }).returning();
+  if (!newClient) {
+    const all = await db.select({ clientId: clients.id }).from(clients);
+    await db.insert(tasks).values(all.map(row => ({ ...row, assigneeId: owner, title: "Vínculo" })));
+  }
+  await db.insert(tasks).values({ clientId: shared.id, title: "Só admin", dueAt: new Date() });
+
+  const gate = Promise.withResolvers<Response>();
+  send.mockReturnValueOnce(gate.promise);
+  const pending = overview();
+  try {
+    await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
+    await db.update(users).set({ role: "member" }).where(eq(users.id, owner));
+    if (newClient) {
+      const [client] = await db.insert(clients).values({ name: "Restrito", slug: "restrito" }).returning();
+      await db.insert(tasks).values({ clientId: client.id, title: "Interna", dueAt: new Date() });
+    }
+  } finally {
+    gate.resolve(reply("# Texto de admin"));
+  }
+  const result = await pending;
+  const rows = await saved(owner);
+  expect(rows).toMatchObject([{ admin: false, answer: expect.stringContaining("Atrasadas"), packet: { thisWeek: { total: 0 } } }]);
+  expect(result.overview.answer).toBe(rows[0].answer);
+  expect(JSON.stringify([result, rows])).not.toMatch(/Texto de admin|Só admin|Restrito|Interna/);
+  expect(send).toHaveBeenCalledOnce();
+});
+
+async function waitBehindLease(userId: string, signal?: AbortSignal) {
+  const { db } = getDb();
+  await db.insert(assistantOverviewLeases).values({
+    userId, day: "2026-06-08", expiresAt: sql`now() + interval '2 minutes'`,
+  });
+  const transaction = vi.spyOn(db, "transaction");
+  const pending = post(false, TEST_AUTH_ENV.APP_URL, signal);
+  await vi.waitFor(() => expect(transaction).toHaveResolvedWith(null));
+  return {
+    pending,
+    release: () => db.delete(assistantOverviewLeases).where(eq(assistantOverviewLeases.userId, userId)),
+  };
+}
+
+it("consulta o papel após a espera antes de enviar o pacote", async () => {
+  const owner = await login("admin");
+  const { db } = getDb();
+  const [client] = await db.insert(clients).values({ name: "Privado", slug: "privado" }).returning();
+  await db.insert(tasks).values({ clientId: client.id, title: "Privada", dueAt: new Date() });
+  const { pending, release } = await waitBehindLease(owner);
+  await db.update(users).set({ role: "member" }).where(eq(users.id, owner));
+  await release();
+  expect((await pending).status).toBe(200);
+  expect(packet().thisWeek.total).toBe(0);
+  expect(await saved(owner)).toMatchObject([{ admin: false }]);
 });

@@ -3,7 +3,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { and, eq, sql } from "drizzle-orm";
 import { toAgentDayKey } from "@/agent/calendar";
 import { getDb, type DbTransaction } from "@/db/client";
-import { assistantOverviewLeases as leases, assistantOverviews as overviews } from "@/db/schema";
+import { assistantOverviewLeases as leases, assistantOverviews as overviews, users } from "@/db/schema";
 import { reserveRefresh } from "./history";
 import { generate } from "./loop";
 import { modelSettings, responsesClient } from "./openai";
@@ -11,13 +11,15 @@ import { collectOverview, overviewScope, simpleOverview, type OverviewPacket } f
 
 export type Overview = { answer: string; generatedAt: Date };
 
-async function readScope(tx: DbTransaction, userId: string, admin: boolean) {
+async function readScope(tx: DbTransaction, userId: string) {
+  const [user] = await tx.select({ role: users.role }).from(users).where(eq(users.id, userId)).for("share");
+  const admin = user.role === "admin";
   const scope = await overviewScope(tx, userId, admin);
   const scopeHash = createHash("sha256").update(scope.map(c => c.id).join(",")).digest("hex");
-  return { scope, scopeHash };
+  return { admin, scope, scopeHash };
 }
 
-async function prepare(tx: DbTransaction, userId: string, day: string, admin: boolean, refresh: boolean) {
+async function prepare(tx: DbTransaction, userId: string, day: string, refresh: boolean) {
   // Don't queue connections behind another tab collecting the packet.
   const lock = await tx.execute(sql`select pg_try_advisory_xact_lock(hashtextextended(${"overview:" + userId + ":" + day}, 0)) as acquired`);
   if (!lock.rows[0].acquired) return null;
@@ -27,7 +29,7 @@ async function prepare(tx: DbTransaction, userId: string, day: string, admin: bo
   if (active) return null;
 
   const start = Date.now();
-  const { scope, scopeHash } = await readScope(tx, userId, admin);
+  const { admin, scope, scopeHash } = await readScope(tx, userId);
   let key = process.env.OPENAI_API_KEY?.trim();
   if (!refresh) {
     const [saved] = await tx.select().from(overviews)
@@ -45,10 +47,10 @@ async function prepare(tx: DbTransaction, userId: string, day: string, admin: bo
   const [lease] = await tx.insert(leases).values({
     userId, day, expiresAt: sql`clock_timestamp() + interval '2 minutes'`,
   }).returning();
-  return { lease, packet, scopeHash, key, start };
+  return { lease, admin, packet, scopeHash, key, start };
 }
 
-export async function dailyOverview(userId: string, admin: boolean, refresh: boolean): Promise<
+export async function dailyOverview(userId: string, refresh: boolean): Promise<
   { overview: Overview | null } | { error: string }
 > {
   const day = toAgentDayKey(new Date());
@@ -60,7 +62,7 @@ export async function dailyOverview(userId: string, admin: boolean, refresh: boo
   const { db } = getDb();
   let delay = 100;
   for (;;) {
-    const job = await db.transaction(tx => prepare(tx, userId, day, admin, refresh));
+    const job = await db.transaction(tx => prepare(tx, userId, day, refresh));
     if (!job) {
       await wait(delay + Math.random() * 100);
       delay = Math.min(delay * 2, 1000);
@@ -78,8 +80,8 @@ export async function dailyOverview(userId: string, admin: boolean, refresh: boo
       )).returning();
       if (!claimed) return null;
 
-      const { scope, scopeHash } = await readScope(tx, userId, admin);
-      const changed = scopeHash !== job.scopeHash;
+      const { admin, scope, scopeHash } = await readScope(tx, userId);
+      const changed = admin !== job.admin || scopeHash !== job.scopeHash;
       const packet = changed ? await collectOverview(tx, userId, admin, day, scope) : job.packet;
       const error = result?.error ?? null;
       const answer = changed ? simpleOverview(packet) : result?.answer ??

@@ -14,7 +14,7 @@ export async function POST(request: Request) {
       return json({ error: "Origem inválida." }, 403);
     }
     const refresh = new URL(request.url).searchParams.get("refresh") === "1";
-    const result = await dailyOverview(user.id, user.role === "admin", refresh);
+    const result = await dailyOverview(user.id, refresh);
     return json(result, "error" in result ? 429 : 200);
   } catch (error) {
     if (error instanceof UnauthenticatedError) return json({ error: error.message }, 401);

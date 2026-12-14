@@ -293,3 +293,20 @@ it("pula consultas sem vínculos e restringe raízes sem perder o status das fil
   expect(await roots.mock.results[0].value).toMatchObject([{ derivedStatus: "done" }]);
   expect(packet(1).thisWeek.total).toBe(0);
 });
+
+it("recompõe localmente o resumo ao perder a última tarefa do cliente", async () => {
+  const { db } = getDb();
+  const owner = await login();
+  const [client] = await db.insert(clients).values({ name: "Delta", slug: "delta" }).returning();
+  const [task] = await db.insert(tasks).values({
+    clientId: client.id, assigneeId: owner, title: "Revisão", dueAt: new Date(),
+  }).returning();
+  send.mockResolvedValueOnce(reply("# Delta"));
+  expect(await overviewAction()).toMatchObject({ overview: { answer: "# Delta" } });
+  await db.update(tasks).set({ assigneeId: null }).where(eq(tasks.id, task.id));
+  const current = await overviewAction();
+  expect(current).toMatchObject({ overview: { answer: expect.stringContaining("Atrasadas") } });
+  expect(JSON.stringify(current)).not.toContain("Delta");
+  expect(await saved(owner)).toMatchObject([{ model: null, packet: { thisWeek: { total: 0 } } }]);
+  expect(send).toHaveBeenCalledOnce();
+});

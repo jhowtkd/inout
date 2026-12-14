@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { toAgentDayKey } from "@/agent/calendar";
 import { getDb } from "@/db/client";
@@ -22,21 +23,22 @@ export async function dailyOverview(userId: string, admin: boolean, refresh: boo
     // Separate from the quota lock. All reads use this connection; waiting tabs
     // see the committed snapshot at READ COMMITTED. Rollback also frees the lock.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${"overview:" + userId + ":" + day}, 0))`);
+    const scope = await overviewScope(tx, userId, admin);
+    const scopeHash = createHash("sha256").update(scope.map(c => c.id).join(",")).digest("hex");
     let key = process.env.OPENAI_API_KEY?.trim();
     if (!refresh) {
       const [saved] = await tx.select().from(overviews)
         .where(and(eq(overviews.userId, userId), eq(overviews.day, day)));
-      if (saved && saved.admin === admin) {
+      if (saved && saved.admin === admin && saved.scopeHash === scopeHash) {
         const answer = !key && saved.model ? simpleOverview(saved.packet as OverviewPacket) : saved.answer;
         return { overview: { answer, generatedAt: saved.generatedAt } };
       }
-      // A changed role invalidates the snapshot, not the daily call limit.
+      // A changed scope invalidates the snapshot, not the daily call limit.
       if (saved) key = undefined;
       if (process.env.ASSISTANT_DAILY_OVERVIEW === "off") return { overview: null };
     }
 
     const start = Date.now();
-    const scope = await overviewScope(tx, userId, admin);
     const packet = await collectOverview(tx, userId, admin, day, scope);
     const settings = modelSettings();
     const result = key ? await generate({ ...settings, packet }, responsesClient(key)) : null;
@@ -44,7 +46,7 @@ export async function dailyOverview(userId: string, admin: boolean, refresh: boo
     const answer = result?.answer ?? ((error ? "Não foi possível gerar o texto com IA.\n\n" : "") + simpleOverview(packet));
     const generatedAt = new Date();
     const snapshot = {
-      admin, packet, answer, error, generatedAt, durationMs: generatedAt.getTime() - start,
+      admin, scopeHash, packet, answer, error, generatedAt, durationMs: generatedAt.getTime() - start,
       model: key ? settings.model : null, inputTokens: result?.inputTokens ?? 0, outputTokens: result?.outputTokens ?? 0,
     };
     await tx.insert(overviews).values({ userId, day, ...snapshot })

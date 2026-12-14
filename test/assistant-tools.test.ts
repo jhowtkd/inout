@@ -1,8 +1,8 @@
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { toolOutput } from "@/assistant/tools";
 import { getDb } from "@/db/client";
 import {
-  adAccountBudgets, adAccountDaily, adAccounts, agentAlerts, clients, taskEvents, tasks, users, workstreams,
+  activityTypes, adAccountBudgets, adAccountDaily, adAccounts, agentAlerts, clients, taskEvents, tasks, users, workstreams,
 } from "@/db/schema";
 import { setupAgentTestDb, teardownAgentTestDb } from "./agent-test-db";
 
@@ -29,14 +29,24 @@ beforeAll(async () => {
     assigneeId: user.id, status: "todo", dueAt: new Date("2026-06-08T02:59:00Z"),
   }).returning();
   taskId = task.id;
+  const [type] = await db.insert(activityTypes).values({
+    name: "Grupo fictício", area: "creative", isUmbrella: true,
+  }).returning();
+  const [group] = await db.insert(tasks).values({
+    clientId, title: "Grupo", activityTypeId: type.id, status: "done",
+  }).returning();
+  const [delivery] = await db.insert(tasks).values({
+    clientId, parentId: group.id, title: "Entrega", activityTypeId: type.id, status: "done",
+  }).returning();
   await db.insert(tasks).values([
+    { clientId, parentId: delivery.id, title: "Etapa", status: "briefing" },
     { clientId, parentId: taskId, title: "Filha", dueAt: new Date("2026-06-08T03:00:00Z") },
     { clientId, title: "Feita", status: "done", dueAt: task.dueAt, assigneeId: user.id },
     { clientId, title: "Sem responsável", dueAt: task.dueAt },
     { clientId, title: "Texto", assigneeId: ana.id },
     { clientId, title: "Vídeo", assigneeId: mariana.id },
     { clientId, title: "Foto", assigneeId: anaLuz.id },
-    ...Array.from({ length: 48 }, (_, i) => ({ clientId, title: "Item " + i })),
+    ...Array.from({ length: 45 }, (_, i) => ({ clientId, title: "Item " + i })),
   ]);
   await db.insert(taskEvents).values({
     taskId, actorType: "user", actorUserId: user.id, kind: "status_changed", from: "briefing", to: "todo",
@@ -93,6 +103,22 @@ it.each([
 it("does not match fragments of names or addresses", async () => {
   for (const assignee of ["riana", "ana@exam", "example"]) {
     expect((await call("search_tasks", { assignee })).total).toBe(0);
+  }
+});
+
+it("derives group status without selecting descriptions at any level", async () => {
+  const query = vi.spyOn(getDb().pool, "query");
+  try {
+    expect(await call("search_tasks", { title: "Grupo", status: "briefing" })).toMatchObject({
+      total: 1, items: [{ title: "Grupo", hasChildren: true, status: "briefing" }],
+    });
+    const sqlText = (q: string | { text: string }) => typeof q === "string" ? q : q.text;
+    const statements = query.mock.calls.map(([q]) => sqlText(q));
+    const reads = statements.filter(s => s.includes('from "tasks"'));
+    expect(reads.length).toBeGreaterThan(0);
+    for (const statement of reads) expect(statement).not.toMatch(/description|\*/i);
+  } finally {
+    query.mockRestore();
   }
 });
 

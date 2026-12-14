@@ -2,8 +2,8 @@ import { z } from "zod";
 import { addDaysKey, AGENT_TIME_ZONE, monthKeyOf, previousDayKey, toAgentDayKey } from "@/agent/calendar";
 import {
   authorsFor, dailyTotals, getTask, isDataError, isOpenStatus, listAdAccounts, listAgentAlerts,
-  listClients, listTaskEvents, listTasks, listWorkstreams, TASK_PRIORITIES, TASK_STATUSES,
-  type TaskWithDetails,
+  listClients, listTaskEvents, listTasksForSearch, listWorkstreams, TASK_PRIORITIES, TASK_STATUSES,
+  type TaskForSearch,
 } from "@/data";
 
 type Context = { userId: string; today: string };
@@ -47,11 +47,11 @@ async function resolveClient(name: string) {
   return matches[0];
 }
 
-function flatten(task: TaskWithDetails): TaskWithDetails[] {
+function flatten(task: TaskForSearch): TaskForSearch[] {
   return [task, ...task.children.flatMap(flatten)];
 }
 
-async function taskRows(tasks: TaskWithDetails[]) {
+async function taskRows(tasks: TaskForSearch[]) {
   const people = await authorsFor(tasks.flatMap(t => t.assigneeId ? [t.assigneeId] : []));
   return tasks.map(t => {
     const person = t.assigneeId ? people.get(t.assigneeId) : null;
@@ -98,7 +98,7 @@ function byAssignee(rows: Row[], value: string | undefined, userId: string) {
 async function findTasks(a: z.infer<typeof search>, { userId, today }: Context) {
   const owner = a.client && await resolveClient(a.client);
   if (owner && "error" in owner) return owner;
-  const roots = await listTasks(owner ? { clientId: owner.id } : {});
+  const roots = await listTasksForSearch(owner ? owner.id : undefined);
   const tasks = roots.flatMap(flatten).filter(t =>
     !a.front || a.front === t.workstreamId || fold(t.workstream?.name ?? "") === fold(a.front));
   const rows = byAssignee(await taskRows(tasks), a.assignee, userId);
@@ -140,7 +140,7 @@ async function alerts(clientId?: string) {
 async function summary(a: { client: string }, { today }: Context) {
   const c = await resolveClient(a.client);
   if ("error" in c) return c;
-  const rows = await taskRows((await listTasks({ clientId: c.id })).flatMap(flatten));
+  const rows = await taskRows((await listTasksForSearch(c.id)).flatMap(flatten));
   const due = rows.filter(t => isOpenStatus(t.status) && t.due);
   const end = addDaysKey(today, 6);
   return {

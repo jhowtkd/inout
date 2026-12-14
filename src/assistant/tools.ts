@@ -36,7 +36,9 @@ function fold(value: string) {
 async function resolveClient(name: string) {
   const key = fold(name);
   const clients = await listClients();
-  const exact = clients.filter(c => fold(c.slug) === key || fold(c.name) === key);
+  const bySlug = clients.find(c => fold(c.slug) === key);
+  if (bySlug) return bySlug;
+  const exact = clients.filter(c => fold(c.name) === key);
   const matches = exact.length ? exact : clients.filter(c => fold(c.name).includes(key));
   if (matches.length !== 1) return {
     error: matches.length ? "Cliente ambíguo, peça o slug" : "Cliente não encontrado",
@@ -67,7 +69,11 @@ type Row = Awaited<ReturnType<typeof taskRows>>[number];
 
 function present(row: Row) {
   const { id, code, title, client, front, status, priority, assignee, due, hasChildren } = row;
-  return { id, code, title, client, front, status, priority, assignee, due, hasChildren };
+  // Imported titles can exceed the editor limit. Keep the ID and count usable.
+  return {
+    id, code, title: title.length > 250 ? title.slice(0, 249) + "…" : title,
+    client, front, status, priority, assignee: assignee?.slice(0, 120) ?? null, due, hasChildren,
+  };
 }
 
 function page<T>(items: T[], max = 50) {
@@ -81,10 +87,13 @@ async function findTasks(a: z.infer<typeof search>, { userId, today }: Context) 
   const tasks = roots.flatMap(flatten).filter(t =>
     !a.front || a.front === t.workstreamId || fold(t.workstream?.name ?? "") === fold(a.front));
   const rows = await taskRows(tasks);
+  const assignee = a.assignee && fold(a.assignee);
   const matches = rows.filter(t => {
-    if (a.assignee && (fold(a.assignee) === "eu"
-      ? t.assigneeId !== userId
-      : ![t.assignee, t.email].some(s => s && fold(s).includes(fold(a.assignee!))))) return false;
+    if (assignee === "eu") {
+      if (t.assigneeId !== userId) return false;
+    } else if (assignee && ![t.assignee, t.email].some(s => s && fold(s).includes(assignee))) {
+      return false;
+    }
     if (a.title && !fold(t.title).includes(fold(a.title)) && fold(t.code) !== fold(a.title)) return false;
     if (a.status && t.status !== a.status) return false;
     if (a.priority && t.priority !== a.priority) return false;
@@ -94,7 +103,7 @@ async function findTasks(a: z.infer<typeof search>, { userId, today }: Context) 
     if (a.to && (!t.due || t.due > a.to)) return false;
     return true;
   });
-  return page(matches.map(present));
+  return { total: matches.length, items: matches.slice(0, 50).map(present) };
 }
 
 async function detail({ id }: { id: string }) {
@@ -174,6 +183,7 @@ async function adSpend(a: z.infer<typeof spend>, { today }: Context) {
 function tool<T extends z.ZodObject>(name: string, description: string, schema: T,
   read: (args: z.infer<T>, ctx: Context) => Promise<unknown>) {
   const parameters = z.toJSONSchema(schema, { target: "draft-7", io: "input" });
+  delete parameters.$schema;
   return {
     definition: { type: "function", name, description, parameters, strict: false },
     async run(value: unknown, ctx: Context) {

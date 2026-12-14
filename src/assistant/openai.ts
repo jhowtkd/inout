@@ -34,7 +34,10 @@ export function responsesClient(key: string, send = fetch, url = endpoint): Resp
         headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-      if (!response.ok) throw new Error();
+      if (!response.ok) {
+        await response.body?.cancel();
+        throw new Error();
+      }
       const result = responseSchema.parse(await response.json());
       if (JSON.stringify(result).includes(key)) throw new Error();
       return result;

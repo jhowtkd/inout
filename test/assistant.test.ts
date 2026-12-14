@@ -88,6 +88,13 @@ it("envia filtros e resultado ao modelo falso, guarda só auditoria e isola as c
   expect((await askAction({ ...input, id: result.id })).error).toMatch(/indisponível/);
   expect(send).toHaveBeenCalledTimes(2);
   token = previous;
+  send.mockResolvedValueOnce(reply(message("Não há alertas para listar.")));
+  await askAction({ ...input, question: "Quais?", id: result.id });
+  const followup = JSON.parse(String(send.mock.calls[2][1]?.body));
+  expect(followup.input.slice(0, 2)).toEqual([
+    { role: "user", content: input.question }, { role: "assistant", content: result.answer },
+  ]);
+  expect(followup.input).toHaveLength(3);
   expect(await newChatAction()).toHaveProperty("id");
   expect((await currentChat(owner)).turns).toEqual([]);
 });

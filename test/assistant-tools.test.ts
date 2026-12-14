@@ -60,6 +60,11 @@ it("uses the local day, filters children too, and caps without losing the total"
   expect((await call("search_tasks", { assignee: "eu", overdue: true })).total).toBe(1);
   expect((await call("search_tasks", { assignee: "Pessoa Um" })).total).toBe(2);
   expect((await call("search_tasks", { from: ctx.today })).items[0].title).toBe("Filha");
+  for (const filter of [
+    { client: "alfa", front: "Outra" }, { status: "done" }, { priority: "low" }, { assignee: "Pessoa Dois" },
+  ]) {
+    expect((await call("search_tasks", { title: "Revisão", ...filter })).total).toBe(0);
+  }
   expect((await call("search_tasks", { to: "2026-06-06" })).total).toBe(0);
   expect((await call("search_tasks", { openOnly: true })).total).toBe(54);
   const all = await call("search_tasks", { client: "ALFA" });

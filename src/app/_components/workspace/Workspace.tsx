@@ -48,6 +48,7 @@ import { initialSearchSync, markSearchSubmitted, resolveSearchSync } from "./sea
 import { TaskGroups } from "./TaskGroups";
 import type { Chat } from "@/assistant/history";
 import { useAssistant } from "./useAssistant";
+import { useOverview } from "./useOverview";
 import { useToday } from "./useToday";
 import { useIsCompact } from "./useViewport";
 
@@ -206,8 +207,9 @@ export function Workspace({
     client: selectedClient?.slug ?? clients.find(c => c.id === front?.clientId)?.slug ?? null,
     front: front?.id ?? null,
   } : { client: null, front: null });
+  const overview = useOverview(today, isCompact, isCompanionSheetOpen);
   const companion = (
-    <CompanionPanel assistant={assistant} summary={summary} alerts={openAlerts} lastRun={agentRun} today={today} onOpenClient={openClient} />
+    <CompanionPanel overview={overview} assistant={assistant} summary={summary} alerts={openAlerts} lastRun={agentRun} today={today} onOpenClient={openClient} />
   );
 
   // The bar stays mounted even with no active client: unmounting it would drop the typed title when the

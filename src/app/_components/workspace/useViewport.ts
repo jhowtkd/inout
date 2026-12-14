@@ -7,8 +7,10 @@ import { useMediaQuery } from "@astryxdesign/core/hooks";
 //   <  1024  Companion leaves the layout and opens in a BottomSheet from the header button (prototype breakpoint)
 //   <  768   SideNav becomes AppShell's mobile drawer (mobileNav breakpoint "md"), form dialogs rise as BottomSheets
 // useMediaQuery is false on the server and on the first client render, so the wide layout renders first.
+export const COMPACT_QUERY = "(max-width: 1023px)";
+
 export function useIsCompact(): boolean {
-  return useMediaQuery("(max-width: 1023px)");
+  return useMediaQuery(COMPACT_QUERY);
 }
 
 export function useIsPhone(): boolean {

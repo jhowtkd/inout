@@ -347,13 +347,12 @@ function attachDetails(rows: JoinedTaskRow[]): Promise<TaskWithDetails[]> {
 }
 
 /** Read-only search projection: descriptions and editor fields stay out of every level. */
-export async function listTasksForSearch(clientId?: string) {
-  const { db } = getDb();
+export async function listTasksForSearch(clientId?: string | string[], db: Pick<Database, "select"> = getDb().db) {
   const select = () => db.select({
     id: tasks.id, parentId: tasks.parentId, code: tasks.code, title: tasks.title,
     status: tasks.status, priority: tasks.priority, dueAt: tasks.dueAt,
     assigneeId: tasks.assigneeId, workstreamId: tasks.workstreamId,
-    client: { name: clients.name },
+    client: { id: clients.id, name: clients.name },
     activityType: { isUmbrella: activityTypes.isUmbrella },
     workstream: { name: workstreams.name },
   }).from(tasks)
@@ -363,7 +362,7 @@ export async function listTasksForSearch(clientId?: string) {
 
   const roots = await select().where(and(
     isNull(tasks.parentId), isNull(clients.archivedAt),
-    clientId ? eq(tasks.clientId, clientId) : undefined,
+    Array.isArray(clientId) ? inArray(tasks.clientId, clientId) : clientId ? eq(tasks.clientId, clientId) : undefined,
   )).orderBy(...ROOT_ORDER);
   return attachChildren(roots, async ids => select().where(inArray(tasks.parentId, ids)).orderBy(...CHILD_ORDER));
 }

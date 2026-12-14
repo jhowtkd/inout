@@ -3,7 +3,8 @@
 import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
 import { ChatComposer, ChatLayout, ChatMessageList, ChatMessage, ChatMessageBubble } from "@astryxdesign/core/Chat";
-import { Divider } from "@astryxdesign/core/Divider";
+import { Markdown, type MarkdownProps } from "@astryxdesign/core/Markdown";
+import { useState } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { Heading } from "@astryxdesign/core/Heading";
 import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
@@ -13,9 +14,10 @@ import { Text } from "@astryxdesign/core/Text";
 import { Token } from "@astryxdesign/core/Token";
 import type { AgentAlertListItem, AgentRun, CompanionSummary } from "@/data/types";
 import { AlertActions } from "./AlertActions";
-import { dueLabel } from "./dates";
+import { dueLabel, formatDateTime } from "./dates";
 import { plural, timeAgo } from "./labels";
 import { quietState } from "./quietState";
+import type { useOverview } from "./useOverview";
 import type { useAssistant } from "./useAssistant";
 
 const MAX_DEADLINE_BANNERS = 3;
@@ -28,6 +30,7 @@ const ALERT_BANNER_STATUS = { critical: "error", warning: "warning", info: "info
  * collection failure, or never ran — independently of the chat.
  */
 export function CompanionPanel({
+  overview,
   assistant,
   summary,
   alerts,
@@ -35,6 +38,7 @@ export function CompanionPanel({
   today,
   onOpenClient,
 }: {
+  overview?: ReturnType<typeof useOverview>;
   assistant?: ReturnType<typeof useAssistant>;
   summary: CompanionSummary;
   alerts: AgentAlertListItem[];
@@ -42,6 +46,8 @@ export function CompanionPanel({
   today: string;
   onOpenClient: (slug: string) => void;
 }) {
+  const [showNotices, setShowNotices] = useState(false);
+  const noticeCount = alerts.length + summary.warningCount;
   const shown = summary.warnings.slice(0, MAX_DEADLINE_BANNERS);
   const hidden = summary.warningCount - shown.length;
   // Like useToday: each side renders with its own clock (they agree except at a minute boundary).
@@ -64,87 +70,129 @@ export function CompanionPanel({
         </HStack>
       </Section>
 
-      <VStack isScrollable style={{ maxHeight: "33%" }} paddingInline={5} paddingBlock={3} gap={3}>
-        {alerts.map((alert) => (
-          <Banner
-            key={alert.id}
-            status={ALERT_BANNER_STATUS[alert.severity]}
-            title={alert.title}
-            description={`${alert.clientName ?? "Todas as contas"}${alert.accountName ? ` · ${alert.accountName}` : ""} — ${alert.detail}`}
-            collapsible={false}
-          >
-            <AlertActions alert={alert} onOpenClient={onOpenClient} />
-          </Banner>
-        ))}
-        {shown.map((warning) => (
-          <Banner
-            key={warning.id}
-            status={warning.state === "overdue" ? "error" : "warning"}
-            title={`${warning.clientName} · ${warning.code}`}
-            description={`${warning.title} · ${warning.state === "overdue" ? dueLabel(warning.dueAt, today) : "Urgente, vence hoje"}`}
-            collapsible={false}
-          />
-        ))}
-        {hidden > 0 ? (
-          <Text type="supporting" color="secondary">
-            {`+ ${plural(hidden, "tarefa com prazo apertado", "tarefas com prazo apertado")}`}
-          </Text>
-        ) : null}
-        {alerts.length === 0 && shown.length === 0 ? <QuietBanner lastRun={lastRun} now={now} /> : null}
-      </VStack>
-
-      <Section paddingInline={5} paddingBlock={0} variant="transparent">
-        <Divider label="Conversar com o agente" />
-      </Section>
-
-      {assistant ? (
-        <HStack paddingInline={5} paddingBlock={2} hAlign="end">
-          <Button size="sm" label="Nova conversa" onClick={assistant.reset} isDisabled={assistant.busy} />
-        </HStack>
+      {assistant || overview ? (
+        <Section paddingInline={5} paddingBlock={2} dividers={["bottom"]}>
+          <HStack hAlign="between" vAlign="center" gap={2}>
+            <Button size="sm" label={showNotices ? (assistant ? "Voltar ao chat" : "Voltar ao resumo") : `Avisos (${noticeCount})`}
+              onClick={() => setShowNotices(open => !open)} />
+            {assistant && !showNotices && <Button size="sm" label="Nova conversa" onClick={assistant.reset} isDisabled={assistant.busy} />}
+          </HStack>
+        </Section>
       ) : null}
-      <StackItem size="fill" style={{ minHeight: 0, display: "flex", flexDirection: "column" }}>
-        <ChatLayout
-          density="compact"
-          scrollButton={null}
-          composer={
-            <ChatComposer
-              density="compact"
-              elevation="none"
-              placeholder="Perguntar ao seu agente..."
-              value={assistant?.draft ?? ""}
-              onChange={value => assistant?.edit(value)}
-              onSubmit={value => assistant?.submit(value)}
-              isDisabled={!assistant || assistant.busy}
-              status={assistant?.error ? { type: "error", message: assistant.error } : undefined}
+      {overview && !showNotices && <DailySummary state={overview} hasChat={!!assistant} />}
+      {((!assistant && !overview) || showNotices) && (
+        <VStack isScrollable style={{ minHeight: 0, flex: 1 }} paddingInline={5} paddingBlock={3} gap={3}>
+          {alerts.map((alert) => (
+            <Banner
+              key={alert.id}
+              status={ALERT_BANNER_STATUS[alert.severity]}
+              title={alert.title}
+              description={`${alert.clientName ?? "Todas as contas"}${alert.accountName ? ` · ${alert.accountName}` : ""} — ${alert.detail}`}
+              collapsible={false}
+            >
+              <AlertActions alert={alert} onOpenClient={onOpenClient} />
+            </Banner>
+          ))}
+          {shown.map((warning) => (
+            <Banner
+              key={warning.id}
+              status={warning.state === "overdue" ? "error" : "warning"}
+              title={`${warning.clientName} · ${warning.code}`}
+              description={`${warning.title} · ${warning.state === "overdue" ? dueLabel(warning.dueAt, today) : "Urgente, vence hoje"}`}
+              collapsible={false}
             />
-          }
-        >
-          <ChatMessageList density="compact" align="top" gap={2}>
-            {!assistant ? (
-              <Text color="secondary">Assistente não configurado</Text>
-            ) : !assistant.turns.length && !assistant.pending ? (
-              <VStack gap={2} hAlign="start">
-                {["O que vence esta semana?", "Quais tarefas minhas estão atrasadas?", "Tem algum alerta aberto?"].map(q => (
-                  <Token key={q} color="purple" size="sm" label={q} onClick={() => assistant.submit(q)} />
-                ))}
-              </VStack>
-            ) : null}
-            {assistant?.turns.map((turn, i) => (
-              <Exchange key={i} question={turn.question} reply={turn.answer ?? turn.error ?? "Resposta indisponível."} />
-            ))}
-            {assistant?.pending ? <Exchange question={assistant.pending} reply="Pensando…" /> : null}
-          </ChatMessageList>
-        </ChatLayout>
-      </StackItem>
+          ))}
+          {hidden > 0 ? (
+            <Text type="supporting" color="secondary">
+              {`+ ${plural(hidden, "tarefa com prazo apertado", "tarefas com prazo apertado")}`}
+            </Text>
+          ) : null}
+          {alerts.length === 0 && shown.length === 0 ? <QuietBanner lastRun={lastRun} now={now} /> : null}
+        </VStack>
+      )}
+      {!assistant ? (
+        <Section paddingInline={5} paddingBlock={3}>
+          <Text color="secondary">Assistente não configurado</Text>
+        </Section>
+      ) : !showNotices ? (
+        <StackItem size="fill" style={{ minHeight: 0, display: "flex", flexDirection: "column" }}>
+          <ChatLayout
+            density="compact"
+            composer={
+              <ChatComposer
+                density="compact"
+                elevation="none"
+                placeholder="Perguntar ao seu agente..."
+                value={assistant.draft}
+                onChange={value => assistant.edit(value)}
+                onSubmit={value => assistant.submit(value)}
+                isDisabled={assistant.busy}
+                status={assistant.error ? { type: "error", message: assistant.error } : undefined}
+              />
+            }
+          >
+            <ChatMessageList density="compact" align="top" gap={5}>
+              {!assistant.turns.length && !assistant.pending ? (
+                <VStack gap={2} hAlign="start">
+                  {["O que vence esta semana?", "Quais tarefas minhas estão atrasadas?", "Tem algum alerta aberto?"].map(q => (
+                    <Token key={q} color="purple" size="sm" label={q} onClick={() => assistant.submit(q)} />
+                  ))}
+                </VStack>
+              ) : null}
+              {assistant.turns.map((turn, i) => (
+                <Exchange key={i} question={turn.question} reply={turn.answer ?? turn.error ?? "Resposta indisponível."} />
+              ))}
+              {assistant.pending ? <Exchange question={assistant.pending} reply="Pensando…" /> : null}
+            </ChatMessageList>
+          </ChatLayout>
+        </StackItem>
+      ) : null}
+    </VStack>
+  );
+}
+
+// Replies may quote imported text. Keep destinations inert and never fetch remote images.
+const replyComponents: MarkdownProps["components"] = {
+  link: ({ children }) => <>{children}</>,
+  image: ({ alt }) => <>{alt}</>,
+};
+
+function SafeMarkdown({ text }: { text: string }) {
+  return <Markdown density="compact" headingLevelStart={4} components={replyComponents}>{text}</Markdown>;
+}
+
+// Keep the summary above the auto-scrolling transcript, with room for the composer on phones.
+function DailySummary({ state, hasChat }: { state: ReturnType<typeof useOverview>; hasChat: boolean }) {
+  const [collapsed, setCollapsed] = useState(false);
+  const { snapshot, busy, error, refresh } = state;
+  return (
+    <VStack paddingInline={5} paddingBlock={2} gap={2} style={{ maxHeight: hasChat ? "40%" : undefined, minHeight: 0, overflowWrap: "anywhere" }}>
+      <HStack hAlign="between" vAlign="center" gap={2}>
+        <VStack gap={0.5}>
+          <Heading level={4}>Resumo do dia</Heading>
+          {snapshot && <Text type="supporting" color="secondary">{formatDateTime(snapshot.generatedAt)}</Text>}
+        </VStack>
+        {snapshot && hasChat && <Button size="sm" label={collapsed ? "Mostrar" : "Ocultar"} onClick={() => setCollapsed(!collapsed)} />}
+        <Button size="sm" label={busy ? "Gerando…" : "Atualizar"} isDisabled={busy}
+          onClick={() => { setCollapsed(false); void refresh(); }} />
+      </HStack>
+      {error && <Text type="supporting">{error}</Text>}
+      {snapshot && !collapsed && (
+        <VStack isScrollable style={{ minHeight: 0, minWidth: 0 }}>
+          <SafeMarkdown text={snapshot.answer} />
+        </VStack>
+      )}
     </VStack>
   );
 }
 
 function Exchange({ question, reply }: { question: string; reply: string }) {
   return (
-    <VStack gap={2} style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
-      <ChatMessage sender="user"><ChatMessageBubble>{question}</ChatMessageBubble></ChatMessage>
-      <ChatMessage sender="assistant"><ChatMessageBubble>{reply}</ChatMessageBubble></ChatMessage>
+    <VStack gap={3} style={{ overflowWrap: "anywhere", minWidth: 0 }}>
+      <ChatMessage sender="user" style={{ whiteSpace: "pre-wrap" }}><ChatMessageBubble>{question}</ChatMessageBubble></ChatMessage>
+      <ChatMessage sender="assistant">
+        <SafeMarkdown text={reply} />
+      </ChatMessage>
     </VStack>
   );
 }

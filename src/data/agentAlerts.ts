@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
-import { getDb } from "@/db/client";
+import { getDb, type Database } from "@/db/client";
 import { adAccounts, agentAlerts, agentRuns, clients, tasks, users } from "@/db/schema";
 import { DataError } from "./errors";
 import { createTask } from "./tasks";
@@ -49,10 +49,11 @@ function parseAlertPage(page: unknown): { limit?: number; offset?: number } {
  * Alerts with their client and account names, critical first, then most recently notified. The
  * optional page (limit/offset) slices in the database, so the history view never loads everything.
  */
-export async function listAgentAlerts(filter: unknown = {}, page: unknown = {}): Promise<AgentAlertListItem[]> {
+export async function listAgentAlerts(
+  filter: unknown = {}, page: unknown = {}, db: Pick<Database, "select"> = getDb().db,
+): Promise<AgentAlertListItem[]> {
   const { states } = parseAlertFilter(filter);
   const { limit, offset } = parseAlertPage(page);
-  const { db } = getDb();
   const query = db
     .select({
       alert: agentAlerts,

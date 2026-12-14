@@ -51,3 +51,10 @@ export function responsesClient(key: string, send = fetch, url = endpoint): Resp
     }
   };
 }
+
+export function modelSettings() {
+  return {
+    model: process.env.OPENAI_MODEL?.trim() || "gpt-6-luna",
+    effort: process.env.OPENAI_REASONING_EFFORT?.trim() || "medium",
+  };
+}

@@ -94,7 +94,7 @@ docker compose run --rm migrate node dist/auth/revoke-cli.js <google_sub_ou_emai
 
 O chat de "Seu Agente Pessoal" roda só na web, independente do status do worker. Configure no `.env` do servidor:
 `OPENAI_API_KEY` (opcional), `OPENAI_MODEL` (padrão `gpt-6-luna`) e `OPENAI_REASONING_EFFORT` (padrão `medium`).
-Para desligar, esvazie a chave e recrie a web. O painel indica "Assistente não configurado" e as ações recusam a chamada.
+Para desligar o chat, esvazie a chave e recrie a web. O painel indica "Assistente não configurado" e o resumo continua disponível sem IA.
 
 - As ações em `src/app/assistant-actions.ts` exigem sessão. Os dados operacionais têm a mesma visibilidade da área de trabalho; "eu" é o ID da sessão. Histórico privado por usuário, não por e-mail.
 - `src/assistant/tools.ts`: somente leitura de tarefas, filhas, eventos e responsáveis, clientes e frentes, alertas abertos, contas e verbas. Gasto Meta Ads só de `ad_account_daily`, até ontem, com o último dia observado; sem Nekt. Datas em America/Sao_Paulo.
@@ -102,6 +102,15 @@ Para desligar, esvazie a chave e recrie a web. O painel indica "Assistente não 
 - 2.000 caracteres por pergunta, 30 perguntas por pessoa em uma hora móvel (inclusive falhas e em andamento), 60 s para o laço, até 6 rodadas de ferramentas. Até 50 tarefas por busca, descrição de até 4.000 caracteres, 20 eventos recentes e teto de 48.000 caracteres por resultado.
 - `assistant_conversations` guarda o dono; `assistant_messages`, um par pergunta/resposta por linha, datas de criação, ferramentas (nomes e argumentos, não os resultados), tokens de entrada/saída, modelo, duração e erro amigável. O painel carrega até 50 pares da conversa atual. "Nova conversa" troca o contexto sem apagar o anterior. Sem expurgo automático; o histórico entra nos backups. Excluir o usuário apaga suas conversas em cascata.
 - Testes: use apenas transporte falso e banco descartável, como em `test/assistant*.test.ts`. Nunca use uma chave real nos testes.
+
+### Resumo diário do Companion
+
+- Na primeira abertura do painel visível (no celular, ao abrir a folha), a web gera um resumo por usuário e dia de America/Sao_Paulo. A aba oculta espera voltar ao primeiro plano. O pedido usa `POST /api/assistant/overview` (com `?refresh=1` para atualizar), fora da fila de ações, com sessão, origem igual à de `APP_URL` e resposta `no-store`. Aberturas seguintes leem o retrato salvo. `ASSISTANT_DAILY_OVERVIEW=off` na web desliga a geração automática, não a leitura nem o botão **Atualizar**. Recrie a web após alterar o ambiente.
+- A geração automática não consome a cota. **Atualizar** refaz a coleta e substitui o resumo, reservando uma das 30 perguntas por hora, inclusive sem chave ou em caso de falha. As reservas ficam em `assistant_refreshes`, fora da conversa.
+- Escopo do resumo no momento da coleta: admin vê todos os clientes não arquivados e alertas globais. Os demais veem só suas tarefas (inclusive filhas) e os alertas e contas dos clientes em que têm alguma tarefa, mesmo concluída ou sem prazo. Mudar de papel entre admin e não admin ou alterar o conjunto de clientes acessíveis invalida o retrato; a recomposição automática usa só dados locais para não chamar a IA duas vezes no dia.
+- `src/assistant/overview-packet.ts`: até 10 tarefas abertas atrasadas, 10 de hoje até domingo, 10 alertas abertos, 20 contas (gasto do mês até ontem, último dado observado, verba mensal se houver; sem dado não é zero) e 10 clientes que precisam de atenção. Mantém os totais. Antes dos cortes, cada alerta crítico soma 3 pontos, cada tarefa atrasada 2 e cada outro alerta 1. Só entram pontuações positivas, em ordem decrescente, com desempate por nome. Ritmo e falta de gasto já geram alertas; não somam de novo.
+- Com chave, a web envia só esse pacote (sem descrições, com termos contendo `@` ocultos antes dos cortes) em uma chamada sem ferramentas, mesmo modelo e esforço do chat, `store: false`. Sem chave usa texto determinístico; se a IA falhar, salva essa versão com aviso e erro amigável. O Markdown segue as mesmas proteções do chat.
+- A migração aditiva `0008` cria também `assistant_overviews`: pacote, texto, horário, tokens, modelo, duração e erro, por usuário e data. A `0009` acrescenta a assinatura dos IDs de clientes e cria `assistant_overview_leases`. Uma trava curta protege a coleta e a reserva por pessoa/dia. A IA (limite de 60 s) e a espera das outras abas não ocupam conexão. A reserva vence em dois minutos; uma nova transação confere o token da reserva e o escopo antes de gravar. As tabelas entram nos backups e são apagadas em cascata ao excluir o usuário.
 
 ## Agente de Meta Ads
 

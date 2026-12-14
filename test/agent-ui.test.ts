@@ -45,6 +45,7 @@ import { AdAccountsDialog } from "@/app/_components/workspace/AdAccountsDialog";
 import { AgentAlertsView } from "@/app/_components/workspace/AgentAlertsView";
 import { AppSideNav } from "@/app/_components/workspace/AppSideNav";
 import { useAssistant } from "@/app/_components/workspace/useAssistant";
+import { useOverview } from "@/app/_components/workspace/useOverview";
 import { askAction, newChatAction } from "@/app/assistant-actions";
 vi.mock("@/app/assistant-actions", () => ({ askAction: vi.fn(), newChatAction: vi.fn() }));
 import { CompanionPanel } from "@/app/_components/workspace/CompanionPanel";
@@ -174,6 +175,8 @@ afterEach(async () => {
   await act(async () => {
     root?.unmount();
   });
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   host?.remove();
   root = null;
   host = null;
@@ -199,6 +202,105 @@ function click(label: string) {
 }
 
 describe("CompanionPanel", () => {
+  it("adia a virada do dia na aba oculta, cancela esperas antigas e não repete ao voltar", async () => {
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    const post = vi.fn(async () => Response.json({ overview: null }));
+    vi.stubGlobal("fetch", post);
+    function Panel({ day, open }: { day: string; open: boolean }) {
+      useOverview(day, true, open);
+      return null;
+    }
+    const tick = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 5)); });
+    async function mount(day: string, open = true) {
+      await act(async () => root!.render(createElement(Panel, { day, open })));
+      await tick();
+    }
+    async function visibility(value: boolean) {
+      hidden.mockReturnValue(value);
+      document.dispatchEvent(new window.Event("visibilitychange"));
+      await tick();
+    }
+
+    await mount("2026-12-14");
+    expect(post).toHaveBeenCalledOnce();
+    await visibility(true);
+    await mount("2026-12-15");
+    await mount("2026-12-16");
+    expect(post).toHaveBeenCalledOnce();
+    await visibility(false);
+    expect(post).toHaveBeenCalledTimes(2);
+    await visibility(true);
+    await visibility(false);
+    expect(post).toHaveBeenCalledTimes(2);
+    await visibility(true);
+    await mount("2026-12-17");
+    await mount("2026-12-17", false);
+    await visibility(false);
+    expect(post).toHaveBeenCalledTimes(2);
+    await mount("2026-12-17");
+    expect(post).toHaveBeenCalledTimes(3);
+  });
+
+  it("só carrega na abertura móvel e protege o Markdown acima do chat, inclusive ao atualizar", async () => {
+    function Panel({ open }: { open: boolean }) {
+      const overview = useOverview("2026-12-14", true, open);
+      const assistant = useAssistant({ id: "chat", turns: [
+        { question: "Minha pergunta", answer: "Resposta", error: null },
+      ] }, { client: null, front: null });
+      return createElement(CompanionPanel, {
+        overview, assistant, summary: SUMMARY, alerts: [], lastRun: null, today: "2026-12-14", onOpenClient: vi.fn(),
+      });
+    }
+    const waiting = Promise.withResolvers<Response>();
+    const post = vi.fn<typeof fetch>().mockReturnValueOnce(waiting.promise)
+      .mockResolvedValueOnce(Response.json({ error: "Limite de 30 perguntas por hora. Tente mais tarde." }, { status: 429 }));
+    vi.stubGlobal("fetch", post);
+    const mount = async (open: boolean) => {
+      await act(async () => root!.render(createElement(Panel, { open })));
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 5)); });
+    };
+    await mount(false);
+    expect(post).not.toHaveBeenCalled();
+    await mount(true);
+    expect(post).toHaveBeenCalledWith("/api/assistant/overview", expect.objectContaining({ method: "POST" }));
+    expect(host!.textContent).toContain("Gerando…");
+    await act(async () => waiting.resolve(Response.json({ overview: {
+      generatedAt: new Date("2026-12-14T13:02:00Z"),
+      answer: "# Prazos\n[Equipe](https://example.test) ![Foto](https://example.test/photo) <iframe></iframe>",
+    } })));
+    expect(host!.textContent).toMatch(/14\/12\/2026[\s\S]*10:02[\s\S]*Prazos[\s\S]*Equipe[\s\S]*Foto[\s\S]*Minha pergunta/);
+    expect(host!.querySelector("a, img, iframe")).toBeNull();
+    expect([...host!.querySelectorAll("h4")].some(h => h.textContent === "Prazos")).toBe(true);
+    await act(async () => click("Atualizar"));
+    expect(post).toHaveBeenLastCalledWith("/api/assistant/overview?refresh=1", expect.objectContaining({ method: "POST" }));
+    expect(host!.textContent).toContain("Limite de 30 perguntas por hora. Tente mais tarde.");
+    expect(host!.textContent).toContain("Prazos");
+  });
+
+  it("formats assistant history, keeps questions literal and separates alerts from the chat", async () => {
+    function Panel() {
+      const assistant = useAssistant({ id: "chat", turns: [{
+        question: "**minha pergunta**",
+        answer: "**Hoje, 14/12 (2)**\n- [Equipe] Criativos — IN-5045\n- Revisão — IN-5337\n\n![Exemplo](https://example.test/image)",
+        error: null,
+      }] }, { client: null, front: null });
+      return createElement(CompanionPanel, {
+        assistant, summary: SUMMARY, alerts: [alert()], lastRun: run(), today: "2026-12-14", onOpenClient: () => undefined,
+      });
+    }
+    await act(async () => root!.render(createElement(Panel)));
+    expect(host!.textContent).toContain("**minha pergunta**");
+    expect(host!.textContent).not.toContain("14/12 (2)**");
+    expect(host!.querySelector("strong")?.textContent).toContain("Hoje, 14/12");
+    expect(host!.querySelectorAll("li")).toHaveLength(2);
+    expect(host!.querySelector("img")).toBeNull();
+    expect(host!.textContent).not.toContain("Gasto de dezembro acima da verba");
+    await act(async () => click("Avisos (1)"));
+    expect(host!.textContent).toContain("Gasto de dezembro acima da verba");
+    await act(async () => click("Voltar ao chat"));
+    expect(host!.textContent).toContain("IN-5337");
+  });
+
   it("can ask before the first run, shows progress and starts over", async () => {
     const screen = { client: "alfa", front: null };
     function Panel() {

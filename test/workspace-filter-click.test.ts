@@ -134,12 +134,14 @@ function searchValue(container: HTMLElement): string {
 
 describe("Workspace filter click (real path)", () => {
   beforeEach(() => {
+    vi.stubGlobal("fetch", async () => Response.json({ overview: null }));
     hoisted.replaced.length = 0;
     // Freeze the debounce clock: the click below must be the only thing that submits the search.
     vi.useFakeTimers();
   });
 
   afterEach(() => {
+    vi.unstubAllGlobals();
     vi.useRealTimers();
   });
 
@@ -297,6 +299,9 @@ describe("Workspace filter click (real path)", () => {
         );
       });
 
+      await act(async () => {
+        buttonByLabel(container, "Avisos (1)").dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+      });
       await act(async () => {
         buttonByLabel(container, "Abrir conta").dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
       });

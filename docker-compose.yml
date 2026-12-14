@@ -55,6 +55,7 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_MODEL: ${OPENAI_MODEL:-gpt-6-luna}
       OPENAI_REASONING_EFFORT: ${OPENAI_REASONING_EFFORT:-medium}
+      ASSISTANT_DAILY_OVERVIEW: ${ASSISTANT_DAILY_OVERVIEW:-on}
     ports:
       # Em desenvolvimento só o host alcança a web (127.0.0.1). A web exige o login com Google, mas para publicá-la
       # use a sobreposição de produção (docker-compose.prod.yml, roteiro em docs/deploy.md): proxy com TLS na

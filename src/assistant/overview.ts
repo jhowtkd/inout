@@ -14,8 +14,9 @@ export type Overview = { answer: string; generatedAt: Date };
 async function readScope(tx: DbTransaction, userId: string) {
   const [user] = await tx.select({ role: users.role }).from(users).where(eq(users.id, userId)).for("share");
   const admin = user.role === "admin";
-  const scope = await overviewScope(tx, userId, admin);
-  const scopeHash = createHash("sha256").update(scope.map(c => c.id).join(",")).digest("hex");
+  const { scope, taskIds } = await overviewScope(tx, userId, admin);
+  const clientIds = scope.map(c => c.id).join(",");
+  const scopeHash = createHash("sha256").update(admin ? clientIds : clientIds + "|" + taskIds.join(",")).digest("hex");
   return { admin, scope, scopeHash };
 }
 

@@ -46,6 +46,8 @@ import {
 import { QuickCreateBar } from "./QuickCreateBar";
 import { initialSearchSync, markSearchSubmitted, resolveSearchSync } from "./searchSync";
 import { TaskGroups } from "./TaskGroups";
+import type { Chat } from "@/assistant/history";
+import { useAssistant } from "./useAssistant";
 import { useToday } from "./useToday";
 import { useIsCompact } from "./useViewport";
 
@@ -61,6 +63,7 @@ type ClientDialog = { mode: "create" } | { mode: "edit"; client: Client } | null
  */
 export function Workspace({
   user,
+  initialChat = null,
   clients,
   tasks,
   summary,
@@ -74,6 +77,7 @@ export function Workspace({
   pageClientSlug,
 }: {
   user: AuthUser;
+  initialChat?: Chat | null;
   clients: ClientSummary[];
   tasks: TaskWithDetails[];
   summary: CompanionSummary;
@@ -197,8 +201,13 @@ export function Workspace({
             .join(" · ")
         : `${openTaskCount} abertas · ${openAlerts.length} alerta(s) em mídia paga`;
 
+  const front = activeWorkstreams.find(f => f.id === filter.workstreamId);
+  const assistant = useAssistant(initialChat, navView === "tasks" ? {
+    client: selectedClient?.slug ?? clients.find(c => c.id === front?.clientId)?.slug ?? null,
+    front: front?.id ?? null,
+  } : { client: null, front: null });
   const companion = (
-    <CompanionPanel summary={summary} alerts={openAlerts} lastRun={agentRun} today={today} onOpenClient={openClient} />
+    <CompanionPanel assistant={assistant} summary={summary} alerts={openAlerts} lastRun={agentRun} today={today} onOpenClient={openClient} />
   );
 
   // The bar stays mounted even with no active client: unmounting it would drop the typed title when the

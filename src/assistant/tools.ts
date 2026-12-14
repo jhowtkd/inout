@@ -1,0 +1,237 @@
+import { z } from "zod";
+import { addDaysKey, AGENT_TIME_ZONE, monthKeyOf, previousDayKey, toAgentDayKey } from "@/agent/calendar";
+import {
+  authorsFor, dailyTotals, getTask, isDataError, isOpenStatus, listAdAccounts, listAgentAlerts,
+  listClients, listTaskEvents, listTasksForSearch, listWorkstreams, TASK_PRIORITIES, TASK_STATUSES,
+  type TaskForSearch,
+} from "@/data";
+
+type Context = { userId: string; today: string };
+const text = z.string().trim().min(1).max(200).refine(s => !s.includes("\0"));
+const client = text.describe("Nome ou slug do cliente");
+const day = z.iso.date().refine(value => !value.startsWith("0000"));
+const search = z.strictObject({
+  client: client.optional(),
+  front: text.describe("Nome ou id da frente").optional(),
+  assignee: text.describe("eu, nome ou email").optional(),
+  status: z.enum(TASK_STATUSES).optional(),
+  priority: z.enum(TASK_PRIORITIES).optional(),
+  from: day.optional(),
+  to: day.optional(),
+  overdue: z.boolean().optional(),
+  openOnly: z.boolean().optional(),
+  title: text.optional(),
+});
+const spend = z.strictObject({
+  client: client.optional(),
+  account: text.describe("Nome ou ID da conta").optional(),
+  from: day,
+  to: day,
+}).refine(a => !!(a.client || a.account));
+
+function fold(value: string) {
+  return value.trim().normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+}
+
+async function resolveClient(name: string) {
+  const key = fold(name);
+  const clients = await listClients();
+  const bySlug = clients.find(c => fold(c.slug) === key);
+  if (bySlug) return bySlug;
+  const exact = clients.filter(c => fold(c.name) === key);
+  const matches = exact.length ? exact : clients.filter(c => fold(c.name).includes(key));
+  if (matches.length !== 1) return {
+    error: matches.length ? "Cliente ambíguo, peça o slug" : "Cliente não encontrado",
+    slugs: matches.slice(0, 10).map(c => c.slug),
+  };
+  return matches[0];
+}
+
+function flatten(task: TaskForSearch): TaskForSearch[] {
+  return [task, ...task.children.flatMap(flatten)];
+}
+
+async function taskRows(tasks: TaskForSearch[]) {
+  const people = await authorsFor(tasks.flatMap(t => t.assigneeId ? [t.assigneeId] : []));
+  return tasks.map(t => {
+    const person = t.assigneeId ? people.get(t.assigneeId) : null;
+    return {
+      id: t.id, code: t.code, title: t.title, client: t.client.name, front: t.workstream?.name ?? null,
+      status: t.derivedStatus ?? t.status, priority: t.priority,
+      assignee: person?.name ?? person?.email ?? null,
+      due: t.dueAt ? toAgentDayKey(t.dueAt) : null, hasChildren: !!t.children.length,
+      assigneeId: t.assigneeId, email: person?.email, name: person?.name,
+    };
+  });
+}
+
+type Row = Awaited<ReturnType<typeof taskRows>>[number];
+
+function present(row: Row) {
+  const { id, code, title, client, front, status, priority, assignee, due, hasChildren } = row;
+  // Imported titles can exceed the editor limit. Keep the ID and count usable.
+  return {
+    id, code, title: title.length > 250 ? title.slice(0, 249) + "…" : title,
+    client, front, status, priority, assignee: assignee?.slice(0, 120) ?? null, due, hasChildren,
+  };
+}
+
+function page<T>(items: T[], max = 50) {
+  return { total: items.length, items: items.slice(0, max) };
+}
+
+function byAssignee(rows: Row[], value: string | undefined, userId: string) {
+  if (!value) return rows;
+  if (value.includes("@")) {
+    const email = value.toLowerCase();
+    return rows.filter(t => t.email?.toLowerCase() === email);
+  }
+  const name = fold(value);
+  if (name === "eu") return rows.filter(t => t.assigneeId === userId);
+  const exact = rows.filter(t => t.name && fold(t.name) === name);
+  if (exact.length) return exact;
+  const words = (s: string) => fold(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(" ");
+  const phrase = words(name);
+  return rows.filter(t => t.name && phrase && ` ${words(t.name)} `.includes(` ${phrase} `));
+}
+
+async function findTasks(a: z.infer<typeof search>, { userId, today }: Context) {
+  const owner = a.client && await resolveClient(a.client);
+  if (owner && "error" in owner) return owner;
+  const roots = await listTasksForSearch(owner ? owner.id : undefined);
+  const tasks = roots.flatMap(flatten).filter(t =>
+    !a.front || a.front === t.workstreamId || fold(t.workstream?.name ?? "") === fold(a.front));
+  const rows = byAssignee(await taskRows(tasks), a.assignee, userId);
+  const matches = rows.filter(t => {
+    if (a.title && !fold(t.title).includes(fold(a.title)) && fold(t.code) !== fold(a.title)) return false;
+    if (a.status && t.status !== a.status) return false;
+    if (a.priority && t.priority !== a.priority) return false;
+    if ((a.openOnly || a.overdue) && !isOpenStatus(t.status)) return false;
+    if (a.overdue && (!t.due || t.due >= today)) return false;
+    if (a.from && (!t.due || t.due < a.from)) return false;
+    if (a.to && (!t.due || t.due > a.to)) return false;
+    return true;
+  });
+  return { total: matches.length, items: matches.slice(0, 50).map(present) };
+}
+
+async function detail({ id }: { id: string }) {
+  const t = await getTask(id);
+  const [row, ...children] = await taskRows([t, ...t.children]);
+  const events = await listTaskEvents(id, { limit: 20 });
+  return {
+    ...present(row), description: t.description?.slice(0, 4000) ?? null,
+    children: page(children.map(present)),
+    events: events.map(e => ({
+      kind: e.kind, at: e.createdAt, actor: e.author?.name ?? e.author?.email ?? e.actorLabel ?? e.actorType,
+      ...(e.kind === "status_changed" ? { from: e.from, to: e.to } : {}),
+    })),
+  };
+}
+
+async function alerts(clientId?: string) {
+  const open = await listAgentAlerts({ state: "open" });
+  return page(open.filter(a => !clientId || clientId === a.clientId).map(a => ({
+    title: a.title, detail: a.detail.slice(0, 500), severity: a.severity, client: a.clientName,
+    account: a.accountName, asOf: a.dataAsOf,
+  })), 20);
+}
+
+async function summary(a: { client: string }, { today }: Context) {
+  const c = await resolveClient(a.client);
+  if ("error" in c) return c;
+  const rows = await taskRows((await listTasksForSearch(c.id)).flatMap(flatten));
+  const due = rows.filter(t => isOpenStatus(t.status) && t.due);
+  const end = addDaysKey(today, 6);
+  return {
+    client: c.name,
+    counts: Object.fromEntries(TASK_STATUSES.map(s => [s, rows.filter(t => t.status === s).length])),
+    overdue: page(due.filter(t => t.due! < today).map(present), 10),
+    nextSevenDays: page(due.filter(t => t.due! >= today && t.due! <= end).map(present), 10),
+    fronts: page((await listWorkstreams(c.id)).map(f => f.name)),
+    alerts: await alerts(c.id),
+    accounts: page((await listAdAccounts(c.id)).map(({ name, id, platform, active }) => ({ name, id, platform, active }))),
+  };
+}
+
+async function adSpend(a: z.infer<typeof spend>, { today }: Context) {
+  const c = a.client && await resolveClient(a.client);
+  if (c && "error" in c) return c;
+  const accounts = (await listAdAccounts(c ? c.id : undefined)).filter(t =>
+    t.platform === "meta" && (!a.account || [t.id, t.externalAccountId, fold(t.name)].includes(fold(a.account))));
+  if (!accounts.length) return { error: "Conta não encontrada" };
+  if (a.account && accounts.length > 1) return { error: "Conta ambígua, peça o ID" };
+  const through = a.to >= today ? previousDayKey(today) : a.to;
+  const rows = await dailyTotals(accounts.map(t => t.id), a.from, through);
+  const month = monthKeyOf(a.to);
+  const byId = new Map(rows.map(r => [r.id, r]));
+  const result = accounts.map(t => {
+    const row = byId.get(t.id);
+    const budget = t.budgets.find(b => b.month === month);
+    return {
+      name: t.name, id: t.id, budget: budget ? budget.budgetCents / 100 : null,
+      spend: row ? row.cents / 100 : null, asOf: row?.asOf ?? null,
+      impressions: row?.impressions ?? null, clicks: row?.clicks ?? null, leads: row?.leads ?? null,
+    };
+  });
+  return {
+    currency: "BRL", budgetMonth: month, through, accounts: page(result),
+    asOf: rows.map(r => r.asOf).sort().at(-1) ?? null,
+    withoutData: accounts.length - rows.length,
+    total: rows.length ? {
+      spend: rows.reduce((sum, r) => sum + r.cents, 0) / 100,
+      impressions: rows.reduce((sum, r) => sum + r.impressions, 0),
+      clicks: rows.reduce((sum, r) => sum + r.clicks, 0),
+      leads: rows.some(r => r.leads === null) ? null : rows.reduce((sum, r) => sum + r.leads!, 0),
+    } : null,
+  };
+}
+
+// A single schema supplies both the wire contract and the server-side parser.
+// strict:false on Responses preserves optional filters; strictObject rejects extras here.
+function tool<T extends z.ZodObject>(name: string, description: string, schema: T,
+  read: (args: z.infer<T>, ctx: Context) => Promise<unknown>) {
+  const parameters = z.toJSONSchema(schema, { target: "draft-7", io: "input" });
+  delete parameters.$schema;
+  return {
+    definition: { type: "function", name, description, parameters, strict: false },
+    async run(value: unknown, ctx: Context) {
+      const parsed = schema.safeParse(value);
+      if (!parsed.success) return { error: "Argumentos inválidos. Confira o esquema.", fields: parsed.error.issues.map(i => i.path) };
+      const { from, to } = parsed.data;
+      if (from && to && from > to) return { error: "Intervalo invertido" };
+      return read(parsed.data, ctx);
+    },
+  };
+}
+
+const registry = [
+  tool("search_tasks", "Tarefas e filhas. Vencimentos inclusivos. Todas por padrão; overdue só abertas. title aceita código IN-.", search, findTasks),
+  tool("task_detail", "Descrição, filhas e eventos recentes pelo UUID.", z.strictObject({ id: z.uuid() }), detail),
+  tool("client_summary", "Status, prazos, frentes, alertas e contas.", z.strictObject({ client }), summary),
+  tool("open_alerts", "Alertas abertos.", z.strictObject({ client: client.optional() }), async a => {
+    if (!a.client) return alerts();
+    const c = await resolveClient(a.client);
+    return "error" in c ? c : alerts(c.id);
+  }),
+  tool("ad_spend", "Meta Ads em reais por cliente ou conta (informe ao menos um). Datas inclusivas. Verba do mês final. Até ontem.", spend, adSpend),
+  tool("today", "Hoje e fuso do Hub.", z.strictObject({}), async (_, ctx) => ({
+    today: ctx.today, timeZone: AGENT_TIME_ZONE,
+    weekday: new Date(ctx.today).toLocaleDateString("pt-BR", { weekday: "long", timeZone: "UTC" }),
+  })),
+];
+
+export const definitions = registry.map(t => t.definition);
+
+export async function toolOutput(name: string, args: string, ctx: Context): Promise<string> {
+  const entry = registry.find(t => t.definition.name === name);
+  if (!entry || args.length > 4096) return JSON.stringify({ error: "Ferramenta ou argumentos inválidos" });
+  try {
+    const output = JSON.stringify(await entry.run(JSON.parse(args), ctx));
+    return output.length <= 48000 ? output : JSON.stringify({ error: "Resultado muito grande, refine os filtros" });
+  } catch (error) {
+    if (error instanceof SyntaxError) return JSON.stringify({ error: "JSON inválido" });
+    if (isDataError(error)) return JSON.stringify({ error: "Registro não encontrado ou inválido" });
+    throw error;
+  }
+}

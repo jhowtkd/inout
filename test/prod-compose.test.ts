@@ -212,6 +212,13 @@ describeIfCompose("production Compose overlay", { timeout: 30_000 }, () => {
       expect(Object.keys(config.services)).not.toContain("proxy");
     });
 
+    it("only gives OpenAI configuration to the web", () => {
+      for (const [name, service] of Object.entries(config.services)) {
+        const keys = Object.keys(service.environment ?? {}).filter(k => k.startsWith("OPENAI_"));
+        expect(keys.sort()).toEqual(name === "web" ? ["OPENAI_API_KEY", "OPENAI_MODEL", "OPENAI_REASONING_EFFORT"] : []);
+      }
+    });
+
     it("publishes only the web, on the loopback, on the port of WEB_PORT", () => {
       expect(config.services.web?.ports).toEqual([
         { mode: "ingress", host_ip: "127.0.0.1", target: 3000, published: "3100", protocol: "tcp" },

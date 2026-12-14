@@ -90,6 +90,19 @@ Na imagem de produção (sem tsx nem fonte), o CLI vai empacotado junto com a mi
 docker compose run --rm migrate node dist/auth/revoke-cli.js <google_sub_ou_email>
 ```
 
+## Assistente
+
+O chat de "Seu Agente Pessoal" roda só na web, independente do status do worker. Configure no `.env` do servidor:
+`OPENAI_API_KEY` (opcional), `OPENAI_MODEL` (padrão `gpt-6-luna`) e `OPENAI_REASONING_EFFORT` (padrão `medium`).
+Para desligar, esvazie a chave e recrie a web. O painel indica "Assistente não configurado" e as ações recusam a chamada.
+
+- As ações em `src/app/assistant-actions.ts` exigem sessão. Os dados operacionais têm a mesma visibilidade da área de trabalho; "eu" é o ID da sessão. Histórico privado por usuário, não por e-mail.
+- `src/assistant/tools.ts`: somente leitura de tarefas, filhas, eventos e responsáveis, clientes e frentes, alertas abertos, contas e verbas. Gasto Meta Ads só de `ad_account_daily`, até ontem, com o último dia observado; sem Nekt. Datas em America/Sao_Paulo.
+- Ao habilitar, a web envia à OpenAI (Responses, `store: false`) pergunta, cliente/frente em tela, até 10 mensagens anteriores e resultados das ferramentas, inclusive trechos de descrições. Não inclua segredos nas perguntas nem nas tarefas. Sem links individuais de tarefa: o assistente cita título e código.
+- 2.000 caracteres por pergunta, 30 perguntas por pessoa em uma hora móvel (inclusive falhas e em andamento), 60 s para o laço, até 6 rodadas de ferramentas. Até 50 tarefas por busca, descrição de até 4.000 caracteres, 20 eventos recentes e teto de 48.000 caracteres por resultado.
+- `assistant_conversations` guarda o dono; `assistant_messages`, um par pergunta/resposta por linha, datas de criação, ferramentas (nomes e argumentos, não os resultados), tokens de entrada/saída, modelo, duração e erro amigável. O painel carrega até 50 pares da conversa atual. "Nova conversa" troca o contexto sem apagar o anterior. Sem expurgo automático; o histórico entra nos backups. Excluir o usuário apaga suas conversas em cascata.
+- Testes: use apenas transporte falso e banco descartável, como em `test/assistant*.test.ts`. Nunca use uma chave real nos testes.
+
 ## Agente de Meta Ads
 
 O agente roda no worker em dias úteis às 8h30 (São Paulo), confere as contas de anúncio contra a verba planejada e abre avisos no painel do agente (Companion e "Alertas do Agente"). **Toda leitura passa pela Nekt**, a plataforma de dados da agência, que sincroniza as contas do Meta todo dia de madrugada num lakehouse. Não existe chamada direta ao Meta: não há token do Meta em lugar nenhum.

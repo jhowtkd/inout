@@ -1,6 +1,8 @@
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
 import { getCurrentSession } from "@/auth/session";
+import { currentChat } from "@/assistant/history";
+import { assistantEnabled } from "@/assistant/openai";
 import { Workspace } from "./_components/workspace/Workspace";
 import { getWorkspaceProps } from "./workspace-props";
 
@@ -16,5 +18,6 @@ export default async function Home({
 
   const props = await getWorkspaceProps(await searchParams);
 
-  return <Workspace user={session.user} {...props} />;
+  const chat = assistantEnabled() ? await currentChat(session.user.id) : null;
+  return <Workspace key={session.user.id} initialChat={chat} user={session.user} {...props} />;
 }

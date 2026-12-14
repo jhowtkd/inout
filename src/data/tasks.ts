@@ -282,64 +282,93 @@ function joinedTaskQuery(db: Database) {
 /** Children read in checklist order: position first, so advancing one never reorders the others. */
 const CHILD_ORDER = [asc(tasks.position), asc(tasks.createdAt)] as const;
 
-async function attachDetails(rows: JoinedTaskRow[]): Promise<TaskWithDetails[]> {
-  if (rows.length === 0) return [];
-  const { db } = getDb();
-  const ids = rows.map((row) => row.task.id);
-  const childRows = (await joinedTaskQuery(db)
-    .where(inArray(tasks.parentId, ids))
-    .orderBy(...CHILD_ORDER)) as JoinedTaskRow[];
-  const childIds = childRows.map((row) => row.task.id);
-  const grandchildRows = (
-    childIds.length > 0
-      ? await joinedTaskQuery(db)
-          .where(inArray(tasks.parentId, childIds))
-          .orderBy(...CHILD_ORDER)
-      : []
-  ) as JoinedTaskRow[];
+const ROOT_ORDER = [asc(tasks.status), ...CHILD_ORDER] as const;
 
-  // No events here on purpose: the list would otherwise load the whole history on every visit.
-  // The editor loads one task's activity on demand (listTaskEvents, paginated).
-  const childrenByParent = new Map<string, JoinedTaskRow[]>();
-  for (const row of [...childRows, ...grandchildRows]) {
-    const list = childrenByParent.get(row.task.parentId!) ?? [];
+type TreeFields = Pick<Task, "id" | "parentId" | "status"> & {
+  activityType: Pick<ActivityType, "isUmbrella"> | null;
+};
+type TaskTree<T> = T & { children: TaskTree<T>[]; derivedStatus: TaskStatus | null };
+
+/** Both projections load the same two levels and derive display status bottom up. */
+async function attachChildren<T extends TreeFields>(
+  roots: T[], load: (parentIds: string[]) => Promise<T[]>,
+): Promise<TaskTree<T>[]> {
+  if (!roots.length) return [];
+  const children = await load(roots.map(t => t.id));
+  const grandchildren = children.length ? await load(children.map(t => t.id)) : [];
+  const byParent = new Map<string, T[]>();
+  for (const row of [...children, ...grandchildren]) {
+    const list = byParent.get(row.parentId!) ?? [];
     list.push(row);
-    childrenByParent.set(row.task.parentId!, list);
+    byParent.set(row.parentId!, list);
   }
 
-  const toDetails = (row: JoinedTaskRow): TaskWithDetails => {
-    const children = (childrenByParent.get(row.task.id) ?? []).map(toDetails);
-    const isUmbrella = row.activityType?.isUmbrella ?? false;
-    return {
-      ...row.task,
-      client: {
-        id: row.client.id,
-        name: row.client.name,
-        slug: row.client.slug,
-        healthStatus: row.client.healthStatus,
-      },
-      activityType: row.activityType
-        ? {
-            id: row.activityType.id,
-            name: row.activityType.name,
-            area: row.activityType.area,
-            skipsInternalReview: row.activityType.skipsInternalReview,
-            isUmbrella: row.activityType.isUmbrella,
-          }
-        : null,
-      workstream: row.workstream ? { id: row.workstream.id, name: row.workstream.name } : null,
-      children,
-      derivedStatus: isUmbrella
-        ? deriveUmbrellaStatus(
-            row.task.status,
-            children.map((child) => child.derivedStatus ?? child.status),
-          )
-        : null,
-      events: [],
-    };
-  };
-  return rows.map(toDetails);
+  function build(task: T): TaskTree<T> {
+    const children = (byParent.get(task.id) ?? []).map(build);
+    const derivedStatus = task.activityType?.isUmbrella
+      ? deriveUmbrellaStatus(task.status, children.map(child => child.derivedStatus ?? child.status))
+      : null;
+    return { ...task, children, derivedStatus };
+  }
+  return roots.map(build);
 }
+
+function detailFields(row: JoinedTaskRow) {
+  return {
+    ...row.task,
+    client: {
+      id: row.client.id,
+      name: row.client.name,
+      slug: row.client.slug,
+      healthStatus: row.client.healthStatus,
+    },
+    activityType: row.activityType
+      ? {
+          id: row.activityType.id,
+          name: row.activityType.name,
+          area: row.activityType.area,
+          skipsInternalReview: row.activityType.skipsInternalReview,
+          isUmbrella: row.activityType.isUmbrella,
+        }
+      : null,
+    workstream: row.workstream ? { id: row.workstream.id, name: row.workstream.name } : null,
+    // The editor loads events on demand (listTaskEvents, paginated).
+    events: [],
+  };
+}
+
+function attachDetails(rows: JoinedTaskRow[]): Promise<TaskWithDetails[]> {
+  return attachChildren(rows.map(detailFields), async ids => {
+    const children = await joinedTaskQuery(getDb().db)
+      .where(inArray(tasks.parentId, ids))
+      .orderBy(...CHILD_ORDER);
+    return children.map(detailFields);
+  });
+}
+
+/** Read-only search projection: descriptions and editor fields stay out of every level. */
+export async function listTasksForSearch(clientId?: string) {
+  const { db } = getDb();
+  const select = () => db.select({
+    id: tasks.id, parentId: tasks.parentId, code: tasks.code, title: tasks.title,
+    status: tasks.status, priority: tasks.priority, dueAt: tasks.dueAt,
+    assigneeId: tasks.assigneeId, workstreamId: tasks.workstreamId,
+    client: { name: clients.name },
+    activityType: { isUmbrella: activityTypes.isUmbrella },
+    workstream: { name: workstreams.name },
+  }).from(tasks)
+    .innerJoin(clients, eq(tasks.clientId, clients.id))
+    .leftJoin(activityTypes, eq(tasks.activityTypeId, activityTypes.id))
+    .leftJoin(workstreams, eq(tasks.workstreamId, workstreams.id));
+
+  const roots = await select().where(and(
+    isNull(tasks.parentId), isNull(clients.archivedAt),
+    clientId ? eq(tasks.clientId, clientId) : undefined,
+  )).orderBy(...ROOT_ORDER);
+  return attachChildren(roots, async ids => select().where(inArray(tasks.parentId, ids)).orderBy(...CHILD_ORDER));
+}
+
+export type TaskForSearch = Awaited<ReturnType<typeof listTasksForSearch>>[number];
 
 /**
  * Top-level tasks with their client, type, front and children (no events: the editor loads those per
@@ -361,9 +390,9 @@ export async function listTasks(filter: unknown = {}): Promise<TaskWithDetails[]
   }
 
   const { db } = getDb();
-  const rows = (await joinedTaskQuery(db)
+  const rows = await joinedTaskQuery(db)
     .where(conditions.length > 0 ? and(...conditions) : undefined)
-    .orderBy(asc(tasks.status), asc(tasks.position), asc(tasks.createdAt))) as JoinedTaskRow[];
+    .orderBy(...ROOT_ORDER);
   const detailed = await attachDetails(rows);
   if (!statuses) return detailed;
   const wanted = new Set<TaskStatus>(statuses);
@@ -373,7 +402,7 @@ export async function listTasks(filter: unknown = {}): Promise<TaskWithDetails[]
 export async function getTask(id: unknown): Promise<TaskWithDetails> {
   const taskId = parseId(id, "Tarefa");
   const { db } = getDb();
-  const rows = (await joinedTaskQuery(db).where(eq(tasks.id, taskId))) as JoinedTaskRow[];
+  const rows = await joinedTaskQuery(db).where(eq(tasks.id, taskId));
   if (rows.length === 0) throw new DataError("not_found", "Tarefa não encontrada.");
   const [task] = await attachDetails(rows);
   return task;

@@ -424,3 +424,33 @@ export const agentAlerts = pgTable(
     index("agent_alerts_state_notified_idx").on(table.state, table.lastNotifiedAt),
   ],
 );
+
+export const assistantConversations = pgTable(
+  "assistant_conversations",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (table) => [index("assistant_owner_idx").on(table.userId, table.createdAt)],
+);
+
+// One user message and its reply per row. Reserving the question before HTTP also
+// counts in-flight and failed requests toward the owner's hourly allowance.
+export const assistantMessages = pgTable(
+  "assistant_messages",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    conversationId: uuid("conversation_id").notNull().references(() => assistantConversations.id, { onDelete: "cascade" }),
+    question: text("question").notNull(),
+    answer: text("answer"),
+    tools: jsonb("tools").$type<{ name: string; arguments: string }[]>().notNull().default([]),
+    inputTokens: integer("input_tokens").notNull().default(0),
+    outputTokens: integer("output_tokens").notNull().default(0),
+    model: text("model").notNull(),
+    durationMs: integer("duration_ms"),
+    error: text("error"),
+    createdAt: createdAt(),
+  },
+  (table) => [index("assistant_history_idx").on(table.conversationId, table.createdAt)],
+);

@@ -44,6 +44,9 @@ import { createAdAccountAction, updateAdAccountAction } from "@/app/actions";
 import { AdAccountsDialog } from "@/app/_components/workspace/AdAccountsDialog";
 import { AgentAlertsView } from "@/app/_components/workspace/AgentAlertsView";
 import { AppSideNav } from "@/app/_components/workspace/AppSideNav";
+import { useAssistant } from "@/app/_components/workspace/useAssistant";
+import { askAction, newChatAction } from "@/app/assistant-actions";
+vi.mock("@/app/assistant-actions", () => ({ askAction: vi.fn(), newChatAction: vi.fn() }));
 import { CompanionPanel } from "@/app/_components/workspace/CompanionPanel";
 import { lastSlotBefore } from "@/agent/schedule";
 import type { AuthUser } from "@/auth/users";
@@ -196,6 +199,30 @@ function click(label: string) {
 }
 
 describe("CompanionPanel", () => {
+  it("can ask before the first run, shows progress and starts over", async () => {
+    const screen = { client: "alfa", front: null };
+    function Panel() {
+      const assistant = useAssistant({ id: null, turns: [] }, screen);
+      return createElement(CompanionPanel, {
+        assistant, summary: SUMMARY, alerts: [], lastRun: null, today: "2026-06-08", onOpenClient: () => undefined,
+      });
+    }
+    const waiting = Promise.withResolvers<Awaited<ReturnType<typeof askAction>>>();
+    vi.mocked(askAction).mockReturnValueOnce(waiting.promise);
+    vi.mocked(newChatAction).mockResolvedValueOnce({ id: "nova" });
+    await act(async () => root!.render(createElement(Panel)));
+    expect(host!.textContent).toContain("Nunca rodou");
+    const question = "Tem algum alerta aberto?";
+    await act(async () => click(question));
+    expect(askAction).toHaveBeenCalledWith({ question, screen, id: null });
+    expect(host!.textContent).toContain("Pensando…");
+    await act(async () => waiting.resolve({ id: "chat", answer: "Não encontrei alertas.", error: null }));
+    expect(host!.textContent).toContain("Não encontrei alertas.");
+    await act(async () => click("Nova conversa"));
+    expect(host!.textContent).not.toContain("Não encontrei alertas.");
+    expect(host!.textContent).toContain("O que vence esta semana?");
+  });
+
   it("shows open alerts with one row of actions each, and the online round age", async () => {
     await act(async () => {
       root!.render(
@@ -213,7 +240,7 @@ describe("CompanionPanel", () => {
     expect(text).toContain("Conta ativa sem gasto recente");
     expect(text).toContain("Fonte: Meta Ads, dados até 9 de dez.");
     expect(text).toContain("Online · rodada há");
-    expect(text).toContain("Conversa com o agente em breve");
+    expect(text).toContain("Assistente não configurado");
     expect(text).not.toContain("Desconectado");
     expect(text).not.toContain("Conecte Meta Ads no próximo passo");
     expect(host!.querySelectorAll("button").length).toBeGreaterThan(0);

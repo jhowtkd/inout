@@ -478,6 +478,18 @@ O cookie de sessão só ganha `Secure` e o prefixo `__Host-` com `APP_URL` em `h
 ser a URL pública (o Compose de produção cuida disso a partir do `APP_DOMAIN`). Não há nenhum cabeçalho `X-Forwarded-*`
 a configurar no código: os redirecionamentos do login são relativos e o `redirect_uri` sai do `APP_URL`.
 
+### 6.1 Assistente do Hub (opcional)
+
+Na primeira atualização, siga a seção 8 para aplicar a migração aditiva das conversas antes de trocar a web.
+Antes de ativar, confirme que a equipe pode enviar à OpenAI perguntas, histórico recente e dados do Hub
+(inclusive descrições de tarefas e valores de campanhas). O histórico local entra no backup do banco.
+
+Ponha `OPENAI_API_KEY` no `.env` privado do servidor, nunca no repositório, e reconstrua a web com
+`docker compose up -d --build web`. Só o serviço web recebe essa chave. O modelo e esforço padrão são
+`OPENAI_MODEL=gpt-6-luna` e `OPENAI_REASONING_EFFORT=medium`; ajuste conforme o acesso da conta.
+Não imprima o Compose resolvido com segredos. Para desligar, esvazie a chave e recrie a web com o mesmo comando.
+O painel mostrará "Assistente não configurado"; a rodada do worker continua independente.
+
 ## 7. Nekt
 
 A rodada do agente de Meta Ads lê tudo pela Nekt, uma vez por dia útil às 8h30 de São Paulo. Use **a chave de API de uma

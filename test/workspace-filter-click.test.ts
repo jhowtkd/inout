@@ -14,6 +14,8 @@ vi.mock("next/navigation", () => ({
   }),
 }));
 
+vi.mock("@/app/assistant-actions", () => ({ askAction: vi.fn(), newChatAction: vi.fn() }));
+import { askAction } from "@/app/assistant-actions";
 import { Workspace } from "@/app/_components/workspace/Workspace";
 import { parseWorkspaceFilter } from "@/app/workspace-filter";
 import type { AuthUser } from "@/auth/users";
@@ -310,6 +312,36 @@ describe("Workspace filter click (real path)", () => {
         const workspaceRoot = root;
         await act(async () => workspaceRoot.unmount());
       }
+      container.remove();
+    }
+  });
+
+  it.each([
+    [null, { client: LOJA.slug, front: FRONT_LOJA_ID }],
+    ["Alertas do Agente", { client: null, front: null }],
+    ["Resumo Diretoria", { client: null, front: null }],
+  ] as const)("sends only visible task filters to the chat after menu selection %s", async (menu, screen) => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      vi.mocked(askAction).mockClear().mockResolvedValueOnce({ id: "chat", answer: "OK", error: null });
+      await act(async () => root.render(createElement(Workspace, {
+        user, clients: [LOJA], tasks: [], summary, activityTypes: [], workstreams: [FRONT_LOJA],
+        initialChat: { id: null, turns: [] },
+        filter: { clientSlug: LOJA.slug, status: null, workstreamId: FRONT_LOJA_ID, search: "" },
+        pageClientSlug: LOJA.slug,
+      })));
+      if (menu) {
+        const item = [...container.querySelectorAll("button")].find(b => b.textContent.includes(menu));
+        if (!item) throw new Error("menu item not found");
+        await act(async () => item.click());
+      }
+      const question = "Tem algum alerta aberto?";
+      await act(async () => buttonByLabel(container, question).click());
+      expect(askAction).toHaveBeenLastCalledWith({ id: null, question, screen });
+    } finally {
+      await act(async () => root.unmount());
       container.remove();
     }
   });

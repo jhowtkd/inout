@@ -325,6 +325,65 @@ it("pula consultas sem vínculos e restringe raízes sem perder o status das fil
   expect(packet(1).thisWeek.total).toBe(0);
 });
 
+async function sharedClient(role: "member" | "manager" | "admin", incoming = false) {
+  const { db } = getDb();
+  const other = await login();
+  const owner = await login(role);
+  const [client] = await db.insert(clients).values({ name: "Dupla", slug: randomUUID() }).returning();
+  const own = { clientId: client.id, assigneeId: owner, dueAt: new Date() };
+  const [parent] = await db.insert(tasks).values({ ...own, title: "Revisão" }).returning();
+  const [child] = await db.insert(tasks).values({
+    ...own, parentId: parent.id, title: "Entrega", assigneeId: incoming ? other : owner,
+  }).returning();
+  return {
+    owner,
+    transfer: () => db.update(tasks).set({ assigneeId: incoming ? owner : other }).where(eq(tasks.id, child.id)),
+  };
+}
+
+it.each(["sai", "entra"])("recompõe sem IA nem cota quando uma filha %s no mesmo cliente", async direction => {
+  const incoming = direction === "entra";
+  const { owner, transfer } = await sharedClient("member", incoming);
+  const answer = incoming ? "# Revisão" : "# Revisão e Entrega";
+  send.mockResolvedValueOnce(reply(answer));
+  expect(await overview()).toMatchObject({ overview: { answer } });
+  expect(packet().thisWeek.total).toBe(incoming ? 1 : 2);
+
+  await transfer();
+  const current = await overview();
+  expect(current.overview.answer).toContain("Revisão");
+  expect(current.overview.answer.includes("Entrega")).toBe(incoming);
+  expect(await saved(owner)).toMatchObject([{
+    answer: current.overview.answer, model: null, packet: { thisWeek: { total: incoming ? 2 : 1 } },
+  }]);
+  expect(send).toHaveBeenCalledOnce();
+  expect(await getDb().db.select().from(assistantRefreshes).where(eq(assistantRefreshes.userId, owner))).toHaveLength(0);
+});
+
+it.each(["member", "admin"] as const)("reusa o resumo de %s sem nova coleta se o escopo não muda", async role => {
+  const { owner, transfer } = await sharedClient(role);
+  const first = await overview();
+  const [before] = await saved(owner);
+  if (role === "admin") await transfer();
+  const roots = vi.spyOn(data, "listTasksForSearch");
+  expect(await overview()).toEqual(first);
+  expect(roots).not.toHaveBeenCalled();
+  expect((await saved(owner))[0].scopeHash).toBe(before.scopeHash);
+  expect(send).toHaveBeenCalledOnce();
+});
+
+it("revalida a troca de responsável no mesmo cliente antes de publicar o resumo de manager", async () => {
+  const { transfer } = await sharedClient("manager");
+  send.mockImplementationOnce(async () => {
+    await transfer();
+    return reply("# Revisão e Entrega");
+  });
+  const result = await overview();
+  expect(result.overview.answer).toContain("Revisão");
+  expect(result.overview.answer).not.toContain("Entrega");
+  expect(send).toHaveBeenCalledOnce();
+});
+
 it("recompõe localmente o resumo ao perder a última tarefa do cliente", async () => {
   const { db } = getDb();
   const owner = await login();

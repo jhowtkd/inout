@@ -64,6 +64,13 @@
       "when": 1797270454727,
       "tag": "0008_resumo_diario",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797273417582,
+      "tag": "0009_reserva_resumo",
+      "breakpoints": true
     }
   ]
 }

@@ -461,6 +461,7 @@ export const assistantOverviews = pgTable(
     userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
     day: date("day").notNull(),
     admin: boolean("admin").notNull(),
+    scopeHash: text("scope_hash"),
     packet: jsonb("packet").notNull(),
     answer: text("answer").notNull(),
     inputTokens: integer("input_tokens").notNull(),
@@ -482,4 +483,15 @@ export const assistantRefreshes = pgTable(
     createdAt: createdAt(),
   },
   table => [index("assistant_refresh_owner_idx").on(table.userId, table.createdAt)],
+);
+
+export const assistantOverviewLeases = pgTable(
+  "assistant_overview_leases",
+  {
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    day: date("day").notNull(),
+    token: uuid("token").defaultRandom().notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  table => [primaryKey({ columns: [table.userId, table.day] })],
 );

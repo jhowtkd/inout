@@ -21,7 +21,13 @@ it("adiciona o histórico sobre o Hub populado sem mudar as linhas antigas", asy
     await pool.query(await readFile("drizzle/0008_resumo_diario.sql", "utf8"));
     expect((await pool.query("select question from assistant_messages")).rows).toEqual([{ question: "Há alertas?" }]);
     expect((await pool.query("select name from clients")).rows).toEqual([{ name: "Cliente Alfa" }]);
-    expect((await pool.query("select * from assistant_overviews")).rows).toEqual([]);
+    await pool.query(`insert into assistant_overviews
+      (user_id, day, admin, packet, answer, input_tokens, output_tokens, duration_ms, generated_at)
+      select id, current_date, false, '{}', 'Anterior', 0, 0, 0, now() from users`);
+    await pool.query(await readFile("drizzle/0009_reserva_resumo.sql", "utf8"));
+    expect((await pool.query("select answer, scope_hash from assistant_overviews")).rows)
+      .toEqual([{ answer: "Anterior", scope_hash: null }]);
+    expect((await pool.query("select * from assistant_overview_leases")).rows).toEqual([]);
   } finally {
     await scratch.drop();
   }

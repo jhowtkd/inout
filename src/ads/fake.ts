@@ -1,4 +1,4 @@
-import type { AccountBalance, AdsPlatformClient, DailyInsight } from "./client";
+import type { AccountBalance, AccountCurrency, AdsPlatformClient, DailyInsight } from "./client";
 
 /**
  * Deterministic stand-in for the platform client: the same account and day always yield the same
@@ -9,8 +9,8 @@ import type { AccountBalance, AdsPlatformClient, DailyInsight } from "./client";
 export class FakeAdsClient implements AdsPlatformClient {
   readonly platform = "meta" as const;
 
-  async fetchCurrency(): Promise<string> {
-    return "BRL";
+  async fetchCurrency(): Promise<AccountCurrency> {
+    return { code: "BRL", assumed: false };
   }
 
   async fetchDailyInsights(externalAccountId: string, from: string, to: string): Promise<DailyInsight[]> {

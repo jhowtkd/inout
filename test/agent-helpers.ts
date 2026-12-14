@@ -34,7 +34,7 @@ export function stubClient(options: {
     fetchCurrency: async (accountId, slug) => {
       options.slugsSeen?.push({ method: "currency", accountId, slug });
       if (options.failAll || options.failures?.has(accountId)) throw new AdsApiError("Falha simulada.");
-      return options.currencies?.[accountId] ?? "BRL";
+      return { code: options.currencies?.[accountId] ?? "BRL", assumed: false };
     },
     fetchDailyInsights: async (accountId, from, to, slug) => {
       options.slugsSeen?.push({ method: "insights", accountId, slug });

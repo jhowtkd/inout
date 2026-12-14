@@ -4,6 +4,7 @@ import {
   isSyncInProgress,
   spendToCents,
   type AccountBalance,
+  type AccountCurrency,
   type AdsPlatformClient,
   type DailyInsight,
   type SourceRun,
@@ -345,7 +346,7 @@ export class NektAdsClient implements AdsPlatformClient {
     fetchImpl?: FetchImpl;
     /** Per-request deadline (the body included); a request past it fails retryable instead of hanging the round. */
     timeoutMs?: number;
-    /** Where the per-query volume line goes; defaults to the console. */
+    /** Where scan volume and currency assumptions go; defaults to the console. */
     log?: (line: string) => void;
   }) {
     if (typeof options.apiKey !== "string" || options.apiKey.trim() === "") throw new AdsApiError("Chave da Nekt ausente.");
@@ -380,10 +381,13 @@ export class NektAdsClient implements AdsPlatformClient {
     return loading;
   }
 
-  async fetchCurrency(externalAccountId: string, sourceSlug?: string | null): Promise<string> {
+  async fetchCurrency(externalAccountId: string, sourceSlug?: string | null): Promise<AccountCurrency> {
     const accountId = assertAccountId(externalAccountId);
     const { dataset, accounts } = await this.#tablesOf(sourceSlug);
-    if (!accounts) throw new AdsApiError("A fonte da Nekt não tem a tabela de contas (adaccounts).");
+    if (!accounts) {
+      this.#log("nekt adaccounts ausente: moeda presumida BRL");
+      return { code: "BRL", assumed: true };
+    }
     const table = await this.#query(
       buildCurrencySql({ dataset, table: accounts, accountId }),
       CURRENCY_COLUMNS,
@@ -398,7 +402,7 @@ export class NektAdsClient implements AdsPlatformClient {
     }
     if (currencies.size === 0) throw new AdsApiError("Conta não encontrada na fonte da Nekt.");
     if (currencies.size > 1) throw new AdsApiError("Moeda da conta ambígua na fonte da Nekt.");
-    return [...currencies][0]!;
+    return { code: [...currencies][0]!, assumed: false };
   }
 
   async fetchDailyInsights(

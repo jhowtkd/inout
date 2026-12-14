@@ -683,6 +683,51 @@ describe("a source that cannot be read", () => {
 });
 
 describe("the round through the real NektAdsClient (fetch simulated)", () => {
+  it("stores spend and notes assumed BRL on the alerts when the source has no accounts stream", async () => {
+    const { account } = await newAccount(ACCOUNT, { isPrepaid: true });
+    const fake = fakeNekt({
+      source: sourceBody({ table_prefix: "escola_x" }),
+      tables: ["ads", "adsets", "adsinsights", "campaigns", "creatives"].map((stream) => `escola_x${stream}`),
+      insights: insightsCsv(`${ACCOUNT},2026-12-09,200.00,100,10,`, `${ACCOUNT},2026-12-10,400.00,100,10,0`),
+    });
+    const log: string[] = [];
+    const nekt = new NektAdsClient({ apiKey: KEY, fetchImpl: fake.fetchImpl, log: (line) => log.push(line) });
+    const result = await runMetaAdsRound(nekt, NOW, { sleep: instantSleep() });
+    if (result.status !== "ran") throw new Error("round did not run");
+    expect(result.run).toMatchObject({ status: "ok", accountsRead: 1, error: null });
+    expect(fake.sqls).toHaveLength(1);
+    expect(fake.sqls[0]).toContain(".escola_xadsinsights a");
+    expect(fake.sqls[0]).not.toMatch(/currency|adaccounts/);
+    expect(log).toEqual(["nekt adaccounts ausente: moeda presumida BRL", "nekt sql-query data_scanned_in_bytes=4096"]);
+
+    const days = await getDb().db.select().from(adAccountDaily).where(eq(adAccountDaily.adAccountId, account.id)).orderBy(adAccountDaily.day);
+    expect(days.map((day) => [day.day, day.spendCents])).toEqual([["2026-12-09", 20000], ["2026-12-10", 40000]]);
+    const alerts = await alertsOf(account.id);
+    expect(alerts.map((alert) => alert.kind)).toEqual(expect.arrayContaining(["overspend_month", "balance_unknown"]));
+    expect(alerts.some((alert) => alert.kind === "collection_failed")).toBe(false);
+    for (const alert of alerts) {
+      expect(alert.detail).toContain("Moeda presumida: BRL, porque a fonte não sincroniza a tabela de contas (adaccounts).");
+    }
+  });
+
+  it.each([
+    [OTHER_ACCOUNT, "BRL", "collection_failed", "Conta não encontrada na fonte da Nekt."],
+    [ACCOUNT, "USD", "unsupported_currency", "USD"],
+  ])("never assumes BRL for an existing accounts table returning %s in %s", async (id, currency, kind, message) => {
+    const { account } = await newAccount(ACCOUNT);
+    const fake = fakeNekt({ currency: `account_id,currency\n${id},${currency}\n` });
+    const nekt = new NektAdsClient({ apiKey: KEY, fetchImpl: fake.fetchImpl, log: () => undefined });
+    const result = await runMetaAdsRound(nekt, NOW, { sleep: instantSleep() });
+    if (result.status !== "ran") throw new Error("round did not run");
+    expect(result.run.status).toBe("failed");
+    expect(await storedDays(account.id)).toBe(0);
+    expect(fake.sqls).toHaveLength(1);
+    const [alert] = await alertsOf(account.id);
+    expect(alert!.kind).toBe(kind);
+    expect(alert!.detail).toContain(message);
+    expect(alert!.detail).not.toContain("presumida");
+  });
+
   it("fails the account before querying when the spend stream is missing", async () => {
     const { account } = await newAccount(ACCOUNT);
     const fake = fakeNekt({ tables: ["facebook_ads_abc1_adaccounts", "escola_x_adsinsights"] });

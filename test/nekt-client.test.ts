@@ -580,9 +580,17 @@ describe("the source", () => {
 });
 
 describe("fetchCurrency", () => {
+  it("reports assumed BRL without a query only when the accounts table is absent", async () => {
+    const fake = fakeNekt({ tables: ["facebook_ads_abc1_adsinsights", "escola_x_adaccounts"] });
+    const log: string[] = [];
+    expect(await client(fake, { log }).fetchCurrency(ACCOUNT, SLUG)).toEqual({ code: "BRL", assumed: true });
+    expect(fake.sqls).toEqual([]);
+    expect(log).toEqual(["nekt adaccounts ausente: moeda presumida BRL"]);
+  });
+
   it("reads the currency of the account from the accounts table of its source, filtered by the account", async () => {
     const fake = fakeNekt({ currency: `account_id,currency\n${ACCOUNT},BRL\n` });
-    expect(await client(fake).fetchCurrency(ACCOUNT, SLUG)).toBe("BRL");
+    expect(await client(fake).fetchCurrency(ACCOUNT, SLUG)).toEqual({ code: "BRL", assumed: false });
     expect(fake.sqls).toHaveLength(1);
     expect(fake.sqls[0]).toContain(`\`${DATASET}\`.facebook_ads_abc1_adaccounts`);
     expect(fake.sqls[0]).toContain(`a.account_id = '${ACCOUNT}'`);
@@ -591,7 +599,7 @@ describe("fetchCurrency", () => {
 
   it("ignores the other accounts the Meta login sees", async () => {
     const fake = fakeNekt({ currency: `account_id,currency\n${OTHER_ACCOUNT},USD\n${ACCOUNT},brl\n1000000000003,EUR\n` });
-    expect(await client(fake).fetchCurrency(ACCOUNT, SLUG)).toBe("BRL");
+    expect(await client(fake).fetchCurrency(ACCOUNT, SLUG)).toEqual({ code: "BRL", assumed: false });
     // A table with only other accounts' rows says nothing about this one.
     const strangers = fakeNekt({ currency: `account_id,currency\n${OTHER_ACCOUNT},USD\n` });
     expect((await failureOf(client(strangers).fetchCurrency(ACCOUNT, SLUG))).message).toBe("Conta não encontrada na fonte da Nekt.");

@@ -50,26 +50,38 @@ async function prepare(tx: DbTransaction, userId: string, day: string, refresh: 
   return { lease, admin, packet, scopeHash, key, start };
 }
 
-export async function dailyOverview(userId: string, refresh: boolean): Promise<
-  { overview: Overview | null } | { error: string }
+export async function dailyOverview(userId: string, refresh: boolean, signal?: AbortSignal): Promise<
+  { overview: Overview | null } | { error: string; status: 429 | 499 | 503 }
 > {
   const day = toAgentDayKey(new Date());
   if (refresh) {
     const error = await reserveRefresh(userId);
-    if (error) return { error };
+    if (error) return { error, status: 429 };
   }
 
   const { db } = getDb();
+  const deadline = Date.now() + 90_000;
   let delay = 100;
-  for (;;) {
+  while (!signal?.aborted) {
+    if (Date.now() >= deadline) {
+      return { error: "O resumo ainda está sendo gerado. Tente de novo em instantes.", status: 503 };
+    }
     const job = await db.transaction(tx => prepare(tx, userId, day, refresh));
     if (!job) {
-      await wait(delay + Math.random() * 100);
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) continue;
+      try {
+        await wait(Math.min(delay + Math.random() * 100, remaining), undefined, { signal });
+      } catch (error) {
+        if (!signal?.aborted) throw error;
+        break;
+      }
       delay = Math.min(delay * 2, 1000);
       continue;
     }
     if (!job.lease) return { overview: job.overview };
 
+    // Once we own the lease, finish publishing even if the tab closes.
     const { lease, key, start } = job;
     const settings = modelSettings();
     const result = key ? await generate({ ...settings, packet: job.packet }, responsesClient(key)) : null;
@@ -98,4 +110,5 @@ export async function dailyOverview(userId: string, refresh: boolean): Promise<
     if (overview) return { overview };
     refresh = false;
   }
+  return { error: "Pedido cancelado.", status: 499 };
 }

@@ -455,3 +455,41 @@ it("consulta o papel após a espera antes de enviar o pacote", async () => {
   expect(packet().thisWeek.total).toBe(0);
   expect(await saved(owner)).toMatchObject([{ admin: false }]);
 });
+
+it("encerra a espera ao fechar a aba sem assumir a reserva liberada", async () => {
+  const owner = await login();
+  const controller = new AbortController();
+  const { pending, release } = await waitBehindLease(owner, controller.signal);
+  controller.abort();
+  await release();
+  expect((await pending).status).toBe(499);
+  expect(send).not.toHaveBeenCalled();
+  expect(await saved(owner)).toHaveLength(0);
+});
+
+it("encerra a espera após 90 segundos sem iniciar outra geração", async () => {
+  const owner = await login();
+  const { pending, release } = await waitBehindLease(owner);
+  vi.setSystemTime(Date.now() + 90_000);
+  await release();
+  const response = await pending;
+  expect(response.status).toBe(503);
+  expect(await response.json()).toEqual({ error: "O resumo ainda está sendo gerado. Tente de novo em instantes." });
+  expect(send).not.toHaveBeenCalled();
+});
+
+it("conclui a geração já assumida mesmo ao fechar a aba", async () => {
+  const owner = await login();
+  const controller = new AbortController();
+  const gate = Promise.withResolvers<Response>();
+  send.mockReturnValueOnce(gate.promise);
+  const pending = post(false, TEST_AUTH_ENV.APP_URL, controller.signal);
+  try {
+    await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
+    controller.abort();
+  } finally {
+    gate.resolve(reply("# Concluído"));
+  }
+  expect((await pending).status).toBe(200);
+  expect(await saved(owner)).toMatchObject([{ answer: "# Concluído" }]);
+});

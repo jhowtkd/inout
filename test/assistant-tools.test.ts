@@ -95,6 +95,7 @@ it("sums cents across accounts through yesterday, with the last observed day and
     asOf: "2026-06-07", currency: "BRL", total: { spend: 4.51, impressions: 30, clicks: 9, leads: 3 },
   });
   expect(await call("ad_spend", { account: "1", ...range })).toMatchObject({
+    total: { spend: 2.51 }, asOf: "2026-06-06", withoutData: 0,
     accounts: { items: [{ spend: 2.51, budget: 500, asOf: "2026-06-06" }] },
   });
   expect((await call("ad_spend", { account: "1", from: ctx.today, to: ctx.today })).total).toBeNull();

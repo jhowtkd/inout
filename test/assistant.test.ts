@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { askAction, newChatAction } from "@/app/assistant-actions";
 import { currentChat, reserve } from "@/assistant/history";
@@ -107,7 +108,22 @@ it("reserva só 30 na janela móvel, mesmo em paralelo e trocando de conversa", 
   expect(attempts.filter(t => t.error)).toHaveLength(1);
   const next = await newChatAction();
   if (!next.id) throw new Error();
-  expect((await askAction({ ...input, id: next.id })).error).toMatch(/30 perguntas por hora/);
+  const send = vi.fn<typeof fetch>().mockResolvedValueOnce(reply(message("OK")));
+  vi.stubGlobal("fetch", send);
+  const ask = () => askAction({ ...input, id: next.id });
+  expect((await ask()).error).toMatch(/30 perguntas por hora/);
+
+  const id = attempts.find(t => t.messageId)?.messageId;
+  if (!id) throw new Error("sem reserva");
+  const ageReservation = (minutes: number) => getDb().db.update(assistantMessages)
+    .set({ createdAt: sql`now() - make_interval(mins => ${minutes})` })
+    .where(eq(assistantMessages.id, id));
+  await ageReservation(59);
+  expect((await ask()).error).toMatch(/30 perguntas por hora/);
+  await ageReservation(61);
+  expect(await ask()).toMatchObject({ answer: "OK", error: null });
+  expect((await ask()).error).toMatch(/30 perguntas por hora/);
+  expect(send).toHaveBeenCalledTimes(1);
 });
 
 it("devolve argumento inválido ao modelo, só com os últimos cinco pares anteriores", async () => {

@@ -199,6 +199,30 @@ function click(label: string) {
 }
 
 describe("CompanionPanel", () => {
+  it("formats assistant history, keeps questions literal and separates alerts from the chat", async () => {
+    function Panel() {
+      const assistant = useAssistant({ id: "chat", turns: [{
+        question: "**minha pergunta**",
+        answer: "**Hoje, 14/12 (2)**\n- [Equipe] Criativos — IN-5045\n- Revisão — IN-5337\n\n![Exemplo](https://example.test/image)",
+        error: null,
+      }] }, { client: null, front: null });
+      return createElement(CompanionPanel, {
+        assistant, summary: SUMMARY, alerts: [alert()], lastRun: run(), today: "2026-12-14", onOpenClient: () => undefined,
+      });
+    }
+    await act(async () => root!.render(createElement(Panel)));
+    expect(host!.textContent).toContain("**minha pergunta**");
+    expect(host!.textContent).not.toContain("14/12 (2)**");
+    expect(host!.querySelector("strong")?.textContent).toContain("Hoje, 14/12");
+    expect(host!.querySelectorAll("li")).toHaveLength(2);
+    expect(host!.querySelector("img")).toBeNull();
+    expect(host!.textContent).not.toContain("Gasto de dezembro acima da verba");
+    await act(async () => click("Avisos (1)"));
+    expect(host!.textContent).toContain("Gasto de dezembro acima da verba");
+    await act(async () => click("Voltar ao chat"));
+    expect(host!.textContent).toContain("IN-5337");
+  });
+
   it("can ask before the first run, shows progress and starts over", async () => {
     const screen = { client: "alfa", front: null };
     function Panel() {

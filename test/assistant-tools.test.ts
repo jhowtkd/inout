@@ -17,6 +17,11 @@ beforeAll(async () => {
   const { db } = getDb();
   const [user] = await db.insert(users).values({ name: "Pessoa Um", email: "um@example.com" }).returning();
   ctx.userId = user.id;
+  const [ana, mariana, anaLuz] = await db.insert(users).values([
+    { name: "Ana", email: "ana@example.com" },
+    { name: "Mariana Rosa", email: "mariana@example.com" },
+    { name: "Ana Luz", email: "luz@example.com" },
+  ]).returning();
   const [{ id: clientId }] = await db.insert(clients).values({ name: "Cliente Álfa", slug: "alfa" }).returning();
   const [front] = await db.insert(workstreams).values({ name: "Criação", clientId }).returning();
   const [task] = await db.insert(tasks).values({
@@ -28,7 +33,10 @@ beforeAll(async () => {
     { clientId, parentId: taskId, title: "Filha", dueAt: new Date("2026-06-08T03:00:00Z") },
     { clientId, title: "Feita", status: "done", dueAt: task.dueAt, assigneeId: user.id },
     { clientId, title: "Sem responsável", dueAt: task.dueAt },
-    ...Array.from({ length: 51 }, (_, i) => ({ clientId, title: "Item " + i })),
+    { clientId, title: "Texto", assigneeId: ana.id },
+    { clientId, title: "Vídeo", assigneeId: mariana.id },
+    { clientId, title: "Foto", assigneeId: anaLuz.id },
+    ...Array.from({ length: 48 }, (_, i) => ({ clientId, title: "Item " + i })),
   ]);
   await db.insert(taskEvents).values({
     taskId, actorType: "user", actorUserId: user.id, kind: "status_changed", from: "briefing", to: "todo",
@@ -70,6 +78,22 @@ it("uses the local day, filters children too, and caps without losing the total"
   const all = await call("search_tasks", { client: "ALFA" });
   expect(all.total).toBe(55);
   expect(all.items).toHaveLength(50);
+});
+
+it.each([
+  ["ANA@example.com", "Ana"],
+  ["mariana@example.com", "Mariana Rosa"],
+  ["Ana", "Ana"],
+  ["Mariana", "Mariana Rosa"],
+  ["Luz", "Ana Luz"],
+])("matches only the intended assignee for %s", async (assignee, name) => {
+  expect(await call("search_tasks", { assignee })).toMatchObject({ total: 1, items: [{ assignee: name }] });
+});
+
+it("does not match fragments of names or addresses", async () => {
+  for (const assignee of ["riana", "ana@exam", "example"]) {
+    expect((await call("search_tasks", { assignee })).total).toBe(0);
+  }
 });
 
 it("limits description and shows status events with author", async () => {

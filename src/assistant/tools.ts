@@ -60,7 +60,7 @@ async function taskRows(tasks: TaskWithDetails[]) {
       status: t.derivedStatus ?? t.status, priority: t.priority,
       assignee: person?.name ?? person?.email ?? null,
       due: t.dueAt ? toAgentDayKey(t.dueAt) : null, hasChildren: !!t.children.length,
-      assigneeId: t.assigneeId, email: person?.email,
+      assigneeId: t.assigneeId, email: person?.email, name: person?.name,
     };
   });
 }
@@ -80,20 +80,29 @@ function page<T>(items: T[], max = 50) {
   return { total: items.length, items: items.slice(0, max) };
 }
 
+function byAssignee(rows: Row[], value: string | undefined, userId: string) {
+  if (!value) return rows;
+  if (value.includes("@")) {
+    const email = value.toLowerCase();
+    return rows.filter(t => t.email?.toLowerCase() === email);
+  }
+  const name = fold(value);
+  if (name === "eu") return rows.filter(t => t.assigneeId === userId);
+  const exact = rows.filter(t => t.name && fold(t.name) === name);
+  if (exact.length) return exact;
+  const words = (s: string) => fold(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(" ");
+  const phrase = words(name);
+  return rows.filter(t => t.name && phrase && ` ${words(t.name)} `.includes(` ${phrase} `));
+}
+
 async function findTasks(a: z.infer<typeof search>, { userId, today }: Context) {
   const owner = a.client && await resolveClient(a.client);
   if (owner && "error" in owner) return owner;
   const roots = await listTasks(owner ? { clientId: owner.id } : {});
   const tasks = roots.flatMap(flatten).filter(t =>
     !a.front || a.front === t.workstreamId || fold(t.workstream?.name ?? "") === fold(a.front));
-  const rows = await taskRows(tasks);
-  const assignee = a.assignee && fold(a.assignee);
+  const rows = byAssignee(await taskRows(tasks), a.assignee, userId);
   const matches = rows.filter(t => {
-    if (assignee === "eu") {
-      if (t.assigneeId !== userId) return false;
-    } else if (assignee && ![t.assignee, t.email].some(s => s && fold(s).includes(assignee))) {
-      return false;
-    }
     if (a.title && !fold(t.title).includes(fold(a.title)) && fold(t.code) !== fold(a.title)) return false;
     if (a.status && t.status !== a.status) return false;
     if (a.priority && t.priority !== a.priority) return false;

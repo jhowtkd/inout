@@ -382,6 +382,8 @@ export interface AgentAlertMetrics {
   currencyAssumed?: boolean;
   failureReason?: string;
   failureDetail?: string;
+  /** Only when a silent correction shows a better reading than the last notification. */
+  lastNotifiedMetrics?: AgentAlertMetrics;
   [key: string]: unknown;
 }
 

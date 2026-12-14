@@ -47,7 +47,8 @@ export function isWorse(kind: AgentAlertKind, previous: AgentAlertMetrics, curre
 
 /**
  * The anti-noise rule: notify once, then again only when the reading worsens or after 3 business
- * days without change; otherwise leave the row untouched. Re-notifying an acknowledged alert puts
+ * days without change. A change of currency certainty or failure cause alone refreshes the data
+ * silently; otherwise leave the row untouched. Re-notifying an acknowledged alert puts
  * it back open (there is news again); a resolved alert never blocks a fresh one, since only open
  * rows are unique per dedupe key. A concurrent insert winning the race reads as silent, never as
  * an error.
@@ -89,7 +90,24 @@ export async function applyDraft(
   }
 
   const daysQuiet = businessDaysAfter(toAgentDayKey(existing.lastNotifiedAt), toAgentDayKey(now));
-  if (!isWorse(draft.kind, existing.metrics, draft.metrics) && daysQuiet < RENOTIFY_BUSINESS_DAYS) return "silent";
+  const notified = existing.metrics.lastNotifiedMetrics ?? existing.metrics;
+  if (!isWorse(draft.kind, notified, draft.metrics) && daysQuiet < RENOTIFY_BUSINESS_DAYS) {
+    if (
+      existing.metrics.currencyAssumed !== draft.metrics.currencyAssumed ||
+      existing.metrics.failureReason !== draft.metrics.failureReason ||
+      existing.metrics.failureDetail !== draft.metrics.failureDetail
+    ) {
+      // A simultaneous improvement must not lower the threshold for the next notification.
+      const metrics = isWorse(draft.kind, draft.metrics, notified)
+        ? { ...draft.metrics, lastNotifiedMetrics: notified }
+        : draft.metrics;
+      await db
+        .update(agentAlerts)
+        .set({ detail: draft.detail, metrics, dataAsOf: draft.dataAsOf })
+        .where(eq(agentAlerts.id, existing.id));
+    }
+    return "silent";
+  }
 
   await db
     .update(agentAlerts)

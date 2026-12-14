@@ -99,10 +99,11 @@ async function syncBudget(
     .onConflictDoUpdate({ target: [adAccountBudgets.adAccountId, adAccountBudgets.month], set: { budgetCents } });
 }
 
+type Reader = Pick<Database, "select">;
+
 /** Attaches each account's budgets by month (oldest first) in one extra query. */
-async function withBudgets<T extends AdAccount>(accounts: T[]): Promise<(T & { budgets: AdAccountBudget[] })[]> {
+async function withBudgets<T extends AdAccount>(accounts: T[], db: Reader = getDb().db): Promise<(T & { budgets: AdAccountBudget[] })[]> {
   if (accounts.length === 0) return [];
-  const { db } = getDb();
   const rows = await db
     .select()
     .from(adAccountBudgets)
@@ -194,15 +195,9 @@ function rethrowConflict(error: unknown): never {
 }
 
 /** Accounts of a client (or every account when no client is given), ordered by name, with budgets. */
-export async function listAdAccounts(clientId?: unknown): Promise<AdAccountWithBudgets[]> {
-  const { db } = getDb();
-  if (clientId === undefined) {
-    return withBudgets(await db.select().from(adAccounts).orderBy(asc(adAccounts.name), asc(adAccounts.id)));
-  }
-  const id = parseId(clientId, "Cliente");
-  return withBudgets(
-    await db.select().from(adAccounts).where(eq(adAccounts.clientId, id)).orderBy(asc(adAccounts.name), asc(adAccounts.id)),
-  );
+export async function listAdAccounts(clientId?: unknown, db: Reader = getDb().db): Promise<AdAccountWithBudgets[]> {
+  const filter = clientId === undefined ? undefined : eq(adAccounts.clientId, parseId(clientId, "Cliente"));
+  return withBudgets(await db.select().from(adAccounts).where(filter).orderBy(asc(adAccounts.name), asc(adAccounts.id)), db);
 }
 
 /** Active accounts of a platform with live clients, for the collection round, in stable order, with budgets. */
@@ -625,9 +620,9 @@ export async function monthSpendTotal(accountId: string, monthStart: string, asO
 }
 
 /** One aggregate per account with observations, never a guess about missing days. */
-export async function dailyTotals(ids: string[], from: string, to: string) {
+export async function dailyTotals(ids: string[], from: string, to: string, db: Reader = getDb().db) {
   const d = adAccountDaily;
-  return getDb().db.select({
+  return db.select({
     id: d.adAccountId,
     asOf: sql<string>`max(${d.day})::text`,
     cents: sql`sum(${d.spendCents})`.mapWith(Number),

@@ -3,7 +3,7 @@ import { addDaysKey, AGENT_TIME_ZONE, monthKeyOf, previousDayKey, toAgentDayKey 
 import {
   authorsFor, dailyTotals, getTask, isDataError, isOpenStatus, listAdAccounts, listAgentAlerts,
   listClients, listTaskEvents, listTasksForSearch, listWorkstreams, TASK_PRIORITIES, TASK_STATUSES,
-  type TaskForSearch,
+  type TaskForSearch, type AdAccountWithBudgets,
 } from "@/data";
 
 type Context = { userId: string; today: string };
@@ -47,8 +47,12 @@ async function resolveClient(name: string) {
   return matches[0];
 }
 
-function flatten(task: TaskForSearch): TaskForSearch[] {
+export function flatten(task: TaskForSearch): TaskForSearch[] {
   return [task, ...task.children.flatMap(flatten)];
+}
+
+export function taskDeadline(t: TaskForSearch) {
+  return { status: t.derivedStatus ?? t.status, due: t.dueAt ? toAgentDayKey(t.dueAt) : null };
 }
 
 async function taskRows(tasks: TaskForSearch[]) {
@@ -57,9 +61,9 @@ async function taskRows(tasks: TaskForSearch[]) {
     const person = t.assigneeId ? people.get(t.assigneeId) : null;
     return {
       id: t.id, code: t.code, title: t.title, client: t.client.name, front: t.workstream?.name ?? null,
-      status: t.derivedStatus ?? t.status, priority: t.priority,
+      ...taskDeadline(t), priority: t.priority,
       assignee: person?.name ?? person?.email ?? null,
-      due: t.dueAt ? toAgentDayKey(t.dueAt) : null, hasChildren: !!t.children.length,
+      hasChildren: !!t.children.length,
       assigneeId: t.assigneeId, email: person?.email, name: person?.name,
     };
   });
@@ -76,7 +80,7 @@ function present(row: Row) {
   };
 }
 
-function page<T>(items: T[], max = 50) {
+export function page<T>(items: T[], max = 50) {
   return { total: items.length, items: items.slice(0, max) };
 }
 
@@ -154,6 +158,21 @@ async function summary(a: { client: string }, { today }: Context) {
   };
 }
 
+export function accountTotals(
+  accounts: AdAccountWithBudgets[], rows: Awaited<ReturnType<typeof dailyTotals>>, month: string,
+) {
+  const byId = new Map(rows.map(r => [r.id, r]));
+  return accounts.map(t => {
+    const row = byId.get(t.id);
+    const budget = t.budgets.find(b => b.month === month);
+    return {
+      name: t.name, id: t.id, budget: budget ? budget.budgetCents / 100 : null,
+      spend: row ? row.cents / 100 : null, asOf: row?.asOf ?? null,
+      impressions: row?.impressions ?? null, clicks: row?.clicks ?? null, leads: row?.leads ?? null,
+    };
+  });
+}
+
 async function adSpend(a: z.infer<typeof spend>, { today }: Context) {
   const c = a.client && await resolveClient(a.client);
   if (c && "error" in c) return c;
@@ -164,16 +183,7 @@ async function adSpend(a: z.infer<typeof spend>, { today }: Context) {
   const through = a.to >= today ? previousDayKey(today) : a.to;
   const rows = await dailyTotals(accounts.map(t => t.id), a.from, through);
   const month = monthKeyOf(a.to);
-  const byId = new Map(rows.map(r => [r.id, r]));
-  const result = accounts.map(t => {
-    const row = byId.get(t.id);
-    const budget = t.budgets.find(b => b.month === month);
-    return {
-      name: t.name, id: t.id, budget: budget ? budget.budgetCents / 100 : null,
-      spend: row ? row.cents / 100 : null, asOf: row?.asOf ?? null,
-      impressions: row?.impressions ?? null, clicks: row?.clicks ?? null, leads: row?.leads ?? null,
-    };
-  });
+  const result = accountTotals(accounts, rows, month);
   return {
     currency: "BRL", budgetMonth: month, through, accounts: page(result),
     asOf: rows.map(r => r.asOf).sort().at(-1) ?? null,

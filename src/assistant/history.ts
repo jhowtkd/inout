@@ -47,7 +47,7 @@ export function reserveRefresh(userId: string) {
 export function reserve(userId: string, requested: string | null, question: string, model: string) {
   return getDb().db.transaction(async tx => {
     const error = await quotaError(userId, tx);
-    if (error) return { error };
+    if (error) return { error } as const;
 
     let id = await latest(userId, tx);
     if (requested !== id) return { error: "Conversa indisponível. Atualize a página." } as const;

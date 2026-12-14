@@ -221,6 +221,8 @@ it("disputa a última vaga entre pergunta e atualizações paralelas", async () 
   const owner = await login();
   const chat = await startChat(owner);
   for (let n = 0; n < 29; n++) expect((await reserve(owner, chat, "Teste", "fake")).error).toBeUndefined();
+  const connections = await Promise.all(Array.from({ length: 6 }, () => getDb().pool.connect()));
+  for (const connection of connections) connection.release();
   const errors = await Promise.all([
     reserve(owner, chat, "Teste", "fake").then(result => result.error),
     ...Array.from({ length: 5 }, () => reserveRefresh(owner)),

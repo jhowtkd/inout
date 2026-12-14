@@ -2,13 +2,15 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { overviewAction } from "@/app/assistant-actions";
+import { GET as health } from "@/app/api/health/route";
+import { dailyOverview } from "@/assistant/overview";
 import { currentChat, reserve, reserveRefresh, startChat } from "@/assistant/history";
 import * as data from "@/data";
 import { collectOverview, type OverviewPacket } from "@/assistant/overview-packet";
 import { createSession } from "@/auth/session";
 import { getDb } from "@/db/client";
 import {
-  activityTypes, adAccountBudgets, adAccountDaily, adAccounts, agentAlerts, assistantOverviews, assistantRefreshes, clients, tasks, users,
+  activityTypes, adAccountBudgets, adAccountDaily, adAccounts, agentAlerts, assistantOverviewLeases, assistantOverviews, assistantRefreshes, clients, tasks, users,
 } from "@/db/schema";
 import { setupAgentTestDb, teardownAgentTestDb } from "./agent-test-db";
 import { stubTestAuthEnv, TEST_AUTH_ENV } from "./fixtures";
@@ -308,5 +310,64 @@ it("recompõe localmente o resumo ao perder a última tarefa do cliente", async 
   expect(current).toMatchObject({ overview: { answer: expect.stringContaining("Atrasadas") } });
   expect(JSON.stringify(current)).not.toContain("Delta");
   expect(await saved(owner)).toMatchObject([{ model: null, packet: { thisWeek: { total: 0 } } }]);
+  expect(send).toHaveBeenCalledOnce();
+});
+
+it("mantém o health disponível com dez gerações lentas e abas à espera", async () => {
+  const owners = await Promise.all(Array.from({ length: 10 }, () => login()));
+  const gate = Promise.withResolvers<void>();
+  send.mockImplementation(async () => {
+    await gate.promise;
+    return reply("# Pronto");
+  });
+  const first = owners.map(id => dailyOverview(id, false, false));
+  let others = Promise.resolve<Awaited<typeof first[number]>[]>([]);
+  try {
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(10), { timeout: 2000 });
+    const probe = health();
+    others = Promise.all(owners.map(id => dailyOverview(id, false, false)));
+    expect((await probe).status).toBe(200);
+  } finally {
+    gate.resolve();
+    await Promise.all([...first, others]);
+  }
+  expect(await others).toEqual(await Promise.all(first));
+  expect(send).toHaveBeenCalledTimes(10);
+}, 10000);
+
+it("retoma a reserva vencida e impede que o gerador antigo sobrescreva o novo", async () => {
+  const owner = await login();
+  const gate = Promise.withResolvers<Response>();
+  send.mockReturnValueOnce(gate.promise).mockResolvedValueOnce(reply("# Novo"));
+  const old = dailyOverview(owner, false, false);
+  try {
+    await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
+    const expired = await getDb().db.update(assistantOverviewLeases).set({ expiresAt: new Date(0) })
+      .where(eq(assistantOverviewLeases.userId, owner)).returning();
+    expect(expired).toHaveLength(1);
+    expect(await dailyOverview(owner, false, false)).toMatchObject({ overview: { answer: "# Novo" } });
+  } finally {
+    gate.resolve(reply("# Antigo"));
+    await old;
+  }
+  expect(await old).toMatchObject({ overview: { answer: "# Novo" } });
+  expect(await saved(owner)).toMatchObject([{ answer: "# Novo" }]);
+  expect(send).toHaveBeenCalledTimes(2);
+});
+
+it("revalida os vínculos antes de publicar uma geração lenta", async () => {
+  const { db } = getDb();
+  const owner = await login();
+  const [client] = await db.insert(clients).values({ name: "Eco", slug: "eco" }).returning();
+  const [task] = await db.insert(tasks).values({
+    clientId: client.id, assigneeId: owner, title: "Revisão", dueAt: new Date(),
+  }).returning();
+  send.mockImplementationOnce(async () => {
+    await db.update(tasks).set({ assigneeId: null }).where(eq(tasks.id, task.id));
+    return reply("# Eco");
+  });
+  const result = await overviewAction();
+  expect(result).toMatchObject({ overview: { answer: expect.stringContaining("Atrasadas") } });
+  expect(JSON.stringify(await saved(owner))).not.toContain("Eco");
   expect(send).toHaveBeenCalledOnce();
 });

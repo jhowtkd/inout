@@ -1,14 +1,52 @@
 import { createHash } from "node:crypto";
+import { setTimeout as wait } from "node:timers/promises";
 import { and, eq, sql } from "drizzle-orm";
 import { toAgentDayKey } from "@/agent/calendar";
-import { getDb } from "@/db/client";
-import { assistantOverviews as overviews } from "@/db/schema";
+import { getDb, type DbTransaction } from "@/db/client";
+import { assistantOverviewLeases as leases, assistantOverviews as overviews } from "@/db/schema";
 import { reserveRefresh } from "./history";
 import { generate } from "./loop";
 import { modelSettings, responsesClient } from "./openai";
 import { collectOverview, overviewScope, simpleOverview, type OverviewPacket } from "./overview-packet";
 
 export type Overview = { answer: string; generatedAt: Date };
+
+async function readScope(tx: DbTransaction, userId: string, admin: boolean) {
+  const scope = await overviewScope(tx, userId, admin);
+  const scopeHash = createHash("sha256").update(scope.map(c => c.id).join(",")).digest("hex");
+  return { scope, scopeHash };
+}
+
+async function prepare(tx: DbTransaction, userId: string, day: string, admin: boolean, refresh: boolean) {
+  // Don't queue connections behind another tab collecting the packet.
+  const lock = await tx.execute(sql`select pg_try_advisory_xact_lock(hashtextextended(${"overview:" + userId + ":" + day}, 0)) as acquired`);
+  if (!lock.rows[0].acquired) return null;
+  const owner = and(eq(leases.userId, userId), eq(leases.day, day));
+  await tx.delete(leases).where(and(owner, sql`${leases.expiresAt} <= now()`));
+  const [active] = await tx.select({ token: leases.token }).from(leases).where(owner);
+  if (active) return null;
+
+  const start = Date.now();
+  const { scope, scopeHash } = await readScope(tx, userId, admin);
+  let key = process.env.OPENAI_API_KEY?.trim();
+  if (!refresh) {
+    const [saved] = await tx.select().from(overviews)
+      .where(and(eq(overviews.userId, userId), eq(overviews.day, day)));
+    if (saved && saved.admin === admin && saved.scopeHash === scopeHash) {
+      const answer = !key && saved.model ? simpleOverview(saved.packet as OverviewPacket) : saved.answer;
+      return { overview: { answer, generatedAt: saved.generatedAt } };
+    }
+    // A changed scope invalidates the snapshot, not the daily call limit.
+    if (saved) key = undefined;
+    if (process.env.ASSISTANT_DAILY_OVERVIEW === "off") return { overview: null };
+  }
+
+  const packet = await collectOverview(tx, userId, admin, day, scope);
+  const [lease] = await tx.insert(leases).values({
+    userId, day, expiresAt: sql`clock_timestamp() + interval '2 minutes'`,
+  }).returning();
+  return { lease, packet, scopeHash, key, start };
+}
 
 export async function dailyOverview(userId: string, admin: boolean, refresh: boolean): Promise<
   { overview: Overview | null } | { error: string }
@@ -19,38 +57,43 @@ export async function dailyOverview(userId: string, admin: boolean, refresh: boo
     if (error) return { error };
   }
 
-  return getDb().db.transaction(async tx => {
-    // Separate from the quota lock. All reads use this connection; waiting tabs
-    // see the committed snapshot at READ COMMITTED. Rollback also frees the lock.
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${"overview:" + userId + ":" + day}, 0))`);
-    const scope = await overviewScope(tx, userId, admin);
-    const scopeHash = createHash("sha256").update(scope.map(c => c.id).join(",")).digest("hex");
-    let key = process.env.OPENAI_API_KEY?.trim();
-    if (!refresh) {
-      const [saved] = await tx.select().from(overviews)
-        .where(and(eq(overviews.userId, userId), eq(overviews.day, day)));
-      if (saved && saved.admin === admin && saved.scopeHash === scopeHash) {
-        const answer = !key && saved.model ? simpleOverview(saved.packet as OverviewPacket) : saved.answer;
-        return { overview: { answer, generatedAt: saved.generatedAt } };
-      }
-      // A changed scope invalidates the snapshot, not the daily call limit.
-      if (saved) key = undefined;
-      if (process.env.ASSISTANT_DAILY_OVERVIEW === "off") return { overview: null };
+  const { db } = getDb();
+  let delay = 100;
+  for (;;) {
+    const job = await db.transaction(tx => prepare(tx, userId, day, admin, refresh));
+    if (!job) {
+      await wait(delay + Math.random() * 100);
+      delay = Math.min(delay * 2, 1000);
+      continue;
     }
+    if (!job.lease) return { overview: job.overview };
 
-    const start = Date.now();
-    const packet = await collectOverview(tx, userId, admin, day, scope);
+    const { lease, key, start } = job;
     const settings = modelSettings();
-    const result = key ? await generate({ ...settings, packet }, responsesClient(key)) : null;
-    const error = result?.error ?? null;
-    const answer = result?.answer ?? ((error ? "Não foi possível gerar o texto com IA.\n\n" : "") + simpleOverview(packet));
-    const generatedAt = new Date();
-    const snapshot = {
-      admin, scopeHash, packet, answer, error, generatedAt, durationMs: generatedAt.getTime() - start,
-      model: key ? settings.model : null, inputTokens: result?.inputTokens ?? 0, outputTokens: result?.outputTokens ?? 0,
-    };
-    await tx.insert(overviews).values({ userId, day, ...snapshot })
-      .onConflictDoUpdate({ target: [overviews.userId, overviews.day], set: snapshot });
-    return { overview: { answer, generatedAt } };
-  });
+    const result = key ? await generate({ ...settings, packet: job.packet }, responsesClient(key)) : null;
+    const overview = await db.transaction(async tx => {
+      // Only the current owner can publish; a late response must not replace its successor.
+      const [claimed] = await tx.delete(leases).where(and(
+        eq(leases.userId, userId), eq(leases.day, day), eq(leases.token, lease.token),
+      )).returning();
+      if (!claimed) return null;
+
+      const { scope, scopeHash } = await readScope(tx, userId, admin);
+      const changed = scopeHash !== job.scopeHash;
+      const packet = changed ? await collectOverview(tx, userId, admin, day, scope) : job.packet;
+      const error = result?.error ?? null;
+      const answer = changed ? simpleOverview(packet) : result?.answer ??
+        ((error ? "Não foi possível gerar o texto com IA.\n\n" : "") + simpleOverview(packet));
+      const generatedAt = new Date();
+      const snapshot = {
+        admin, scopeHash, packet, answer, error, generatedAt, durationMs: generatedAt.getTime() - start,
+        model: key ? settings.model : null, inputTokens: result?.inputTokens ?? 0, outputTokens: result?.outputTokens ?? 0,
+      };
+      await tx.insert(overviews).values({ userId, day, ...snapshot })
+        .onConflictDoUpdate({ target: [overviews.userId, overviews.day], set: snapshot });
+      return { answer, generatedAt };
+    });
+    if (overview) return { overview };
+    refresh = false;
+  }
 }

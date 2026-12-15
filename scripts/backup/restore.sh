@@ -122,12 +122,19 @@ restore_new() {
   log "restore: concluído. O banco em uso ($PGDATABASE) não foi tocado; o restaurado está em $target"
 }
 
+open_sessions() {
+  admin_sql "select count(*) from pg_stat_activity
+             where datname = '$target' and pid <> pg_backend_pid()
+               and backend_type is distinct from 'autovacuum worker'
+            "
+}
+
 restore_over_live() {
   [[ $target == "$PGDATABASE" ]] || die "--overwrite-live só vale para o banco em uso ($PGDATABASE), não para '$target'; nada foi alterado"
   db_exists "$target" || die "o banco em uso ($target) não existe neste servidor; restaure num banco novo (sem --overwrite-live)"
 
   local sessions stamp previous temp counts answer
-  sessions=$(admin_sql "select count(*) from pg_stat_activity where datname = '$target' and pid <> pg_backend_pid()")
+  sessions=$(open_sessions) || die "não consegui conferir as conexões abertas no banco $target"
   ((sessions == 0)) \
     || die "há $sessions conexão(ões) abertas no banco $target. Pare a web e o worker antes (docker compose stop web worker) e tente de novo; nada foi alterado"
   stamp=$(date +%Y%m%d%H%M%S)

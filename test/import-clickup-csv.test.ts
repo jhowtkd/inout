@@ -178,6 +178,52 @@ describe("a row that cannot be used", () => {
     ]);
   });
 
+  it("refuses titles made only of invisible characters and spaces", () => {
+    const { tasks, refused } = refusals([
+      task({ "Task ID": "zero", "Task Name": "\u200b" }),
+      task({ "Task ID": "misto", "Task Name": "\u200c \u200d \ufeff \u2060" }),
+    ]);
+    expect(refused).toEqual([
+      { record: 1, id: "zero", reason: "título vazio" },
+      { record: 2, id: "misto", reason: "título vazio" },
+    ]);
+    expect(tasks).toEqual([]);
+  });
+
+  it.each(["200E", "200F", "00AD", "2066", "2067", "2068", "2069", "2800"])("refuses U+%s as the entire title", (hex) => {
+    const title = String.fromCodePoint(parseInt(hex, 16));
+    const { tasks, refused } = refusals([task({ "Task ID": hex, "Task Name": title })]);
+    expect(refused).toEqual([{ record: 1, id: hex, reason: "título vazio" }]);
+    expect(tasks).toEqual([]);
+  });
+
+  it("refuses every default-ignorable or whitespace code point as the entire title", () => {
+    const rows = [];
+    for (let code = 0; code <= 0x10ffff; code += 1) {
+      const title = String.fromCodePoint(code);
+      if (/[\p{Default_Ignorable_Code_Point}\p{White_Space}]/u.test(title)) {
+        rows.push(task({ "Task ID": code.toString(16), "Task Name": title }));
+      }
+    }
+    const { tasks, refused } = refusals(rows);
+    expect(tasks).toHaveLength(0);
+    expect(refused).toEqual(rows.map((row, index) => ({ record: index + 1, id: row["Task ID"], reason: "título vazio" })));
+  });
+
+  it.each([
+    ["a ZWJ emoji", "👩‍💻"],
+    ["U+2060 before a ZWJ emoji", "\u2060👩‍💻"],
+  ])("preserves the UTF-8 bytes of a title with %s", (_, title) => {
+    const { tasks } = parseClickUpCsv(csvText([task({ "Task ID": "emoji", "Task Name": title })]));
+    expect(Buffer.from(tasks[0]!.title)).toEqual(Buffer.from(title));
+  });
+
+  it("keeps a zero-width space inside a visible title", () => {
+    const title = "Revisar\u200b texto";
+    const { tasks } = parseClickUpCsv(csvText([task({ "Task ID": "texto", "Task Name": title })]));
+    expect(tasks[0]!.title).toBe(title);
+  });
+
   it("is refused when the Task ID repeats, keeping the first", () => {
     const { tasks, refused } = refusals([
       task({ "Task ID": "dup", "Task Name": "Primeira" }),

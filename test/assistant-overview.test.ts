@@ -556,6 +556,38 @@ it("encerra a espera após 90 segundos sem iniciar outra geração", async () =>
   expect(send).not.toHaveBeenCalled();
 });
 
+it.each([
+  { reason: "cancelamento", status: 499 },
+  { reason: "prazo vencido", status: 503 },
+])("não assume a reserva em caso de $reason na fila de leitura do papel", async ({ reason, status }) => {
+  const { db } = getDb();
+  const owner = await login();
+  const controller = new AbortController();
+  const { pending, release } = await waitBehindLease(owner, controller.signal);
+
+  await db.transaction(async tx => {
+    await tx.update(users).set({ role: "manager" }).where(eq(users.id, owner));
+    await release();
+    // Wait for the retry to block inside prepare, not just between attempts.
+    await vi.waitFor(async () => {
+      const waiting = await db.execute(sql`
+        select 1 from pg_stat_activity
+        where datname = current_database() and wait_event_type = 'Lock'
+          and query ilike '%users%for share%'
+      `);
+      expect(waiting.rows).toHaveLength(1);
+    }, { timeout: 2000 });
+
+    if (reason === "cancelamento") controller.abort();
+    else vi.setSystemTime(Date.now() + 90_001);
+  });
+
+  expect((await pending).status).toBe(status);
+  expect(send).not.toHaveBeenCalled();
+  expect(await db.select().from(assistantOverviewLeases).where(eq(assistantOverviewLeases.userId, owner))).toHaveLength(0);
+  expect(await saved(owner)).toHaveLength(0);
+});
+
 it("conclui a geração já assumida mesmo ao fechar a aba", async () => {
   const owner = await login();
   const controller = new AbortController();

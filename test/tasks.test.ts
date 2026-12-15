@@ -13,6 +13,7 @@ import {
   getCompanionSummary,
   getTask,
   listTasks,
+  pgErrorCode,
   setTaskPriority,
   setTaskStatus,
   updateClient,
@@ -246,6 +247,20 @@ describe("positions under concurrent writes", () => {
     const moved = await Promise.all(created.map((task) => setTaskStatus(task.id, "in_progress")));
     const positions = moved.map((task) => task.position);
     expect(new Set(positions).size).toBe(positions.length);
+  });
+
+  it("serializes top-level positions across different clients until the first commit", async () => {
+    const a = await newClient();
+    const b = await newClient();
+    const { db } = getDb();
+    await db.transaction(async (txA) => {
+      await createTask({ clientId: a.id, title: "Principal A" }, undefined, txA);
+      const second = db.transaction(async (txB) => {
+        await txB.execute(sql`set local lock_timeout = '500ms'`);
+        await createTask({ clientId: b.id, title: "Principal B" }, undefined, txB);
+      });
+      await expect(second).rejects.toSatisfy((error) => pgErrorCode(error).code === "55P03");
+    });
   });
 
   it("creates children for different clients without waiting for the other commit", async () => {

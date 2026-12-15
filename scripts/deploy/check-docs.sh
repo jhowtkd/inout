@@ -8,7 +8,7 @@
 #   2. the steps of "Mudar de servidor" are in the order that loses no write (stop the old server, take the final backup,
 #      restore it on the new one, and only then switch the DNS);
 #   3. the file that "Mudar de servidor" carries and restores is the one the FINAL backup reported (backup.sh once
-#      --print-name), taken from the BACKUP_DIR configured on each server and never from a directory written in the guide or
+#      --print-name), taken from the directory mounted on each server and never from a directory written in the guide or
 #      from "the newest file by date": the three blocks (old server, notebook, new server) are run one after the other, the
 #      way a person pastes them, with an older dump whose modification time is newer sitting in the old server's directory.
 #   4. what "Mudar de servidor" says about the domain: the APP_DOMAIN of the new server is the domain the Hub serves AFTER the
@@ -43,6 +43,14 @@ if [ -n "${FAIL_CALL:-}" ] && echo "$call" | grep -Eq -- "$FAIL_CALL"; then
   echo "(falha simulada: $call)" >&2
   exit 1
 fi
+# Run the remote lookup in a separate shell, still with the stand-in docker.
+case "$call" in
+  "ssh deploy@servidor"*'docker inspect '*) SERVER=${1#*@} exec sh -c "$2" ;;
+  "docker compose ps -q backup")
+    [ "$PWD" = "$HOME/hub" ] || exit 1
+    echo "id-${SERVER:-servidor-antigo}"
+    exit 0 ;;
+esac
 if [ -n "${REPLIES:-}" ] && [ -f "$REPLIES" ]; then
   while IFS="$(printf '\t')" read -r pattern output; do
     if echo "$call" | grep -Eq -- "$pattern"; then
@@ -140,8 +148,14 @@ check_blocks "teste do remote do rclone" 'rclone mkdir' \
   '^rclone mkdir' '^rclone copyto t\.txt' '^rclone ls' '^rclone deletefile'
 check_blocks "cópia do rclone.conf para o servidor" 'install -d -m 700 ~/hub-secrets' \
   '^ssh .*install -d' '^scp hub-rclone\.conf' '^ssh .*chmod 600'
+inspect='^docker inspect -f .*\.Mounts.*\.Destination "/backups".*\.Source.* id-'
+printf '%s\t%s\n' "${inspect}servidor$" '/dados/externa' >"$REPLIES"
 check_blocks "baixar, decifrar e enviar o backup da cópia externa" 'age --decrypt' \
-  '^rclone copyto' '^age --decrypt' '^scp recuperado\.dump' '^ssh .*chmod 600'
+  '^rclone copyto' '^age --decrypt' '^ssh deploy@servidor cd ' "${inspect}servidor$" \
+  '^scp recuperado\.dump deploy@servidor:/dados/externa/$' "^ssh deploy@servidor chmod 600 '/dados/externa/recuperado.dump'$"
+: >"$REPLIES"
+run_block "$(blocks_with 'age --decrypt')" ""
+if [[ $STATUS -eq 0 ]] || ran '^scp '; then fail "cópia externa: sem montagem, o bloco devia parar antes do scp"; fi
 
 # The comparison of the live database with the restored one prints "idênticos" only when both lists were made: two failed
 # listings are two empty files, and `diff` of two empty files is a false proof. The block writes in /tmp: point it at the sandbox
@@ -171,10 +185,10 @@ done
 [[ $section11 != *'baixe o backup mais recente'* ]] || fail "\"Mudar de servidor\": o roteiro volta a mandar baixar \"o backup mais recente\" como caminho normal, e ele não é o final"
 echo "ok: \"Mudar de servidor\": parar o antigo, backup final, levar, restaurar na nova e só então o DNS"
 # No command of the section may write the directory of the backups or look for the file by date: the directory is the
-# BACKUP_DIR of each server (in its .env) and the file is the one the final backup reported. A listing by date picks an older
+# mount of each server and the file is the one the final backup reported. A listing by date picks an older
 # dump with a newer modification time, and /srv/hub-backups is only the example value of BACKUP_DIR
 section11_commands=$(awk '/^```(bash|sh)[[:space:]]*$/ { inside = 1; next } /^```/ { inside = 0; next } inside' <<<"$section11")
-[[ $section11_commands != *'/srv/hub-backups'* ]] || fail "\"Mudar de servidor\": um comando escreve /srv/hub-backups em vez de usar o BACKUP_DIR do .env de cada servidor"
+[[ $section11_commands != *'/srv/hub-backups'* ]] || fail "\"Mudar de servidor\": um comando escreve /srv/hub-backups em vez de usar a pasta montada em cada servidor"
 ! grep -Eq '(^|[^a-z])ls +(-[a-zA-Z]*t|--sort)|head -n 1 *$|find .*-newer' <<<"$section11_commands" \
   || fail "\"Mudar de servidor\": um comando escolhe o arquivo pela data de modificação (ls -t, head -n 1, find -newer), e o mais novo por data pode ser um dump mais velho"
 echo "ok: \"Mudar de servidor\": nenhum comando escreve a pasta de backups nem procura o arquivo pela data"
@@ -203,7 +217,7 @@ echo "ok: \"Mudar de servidor\": o APP_DOMAIN do novo é o domínio de depois da
 # ---- "Mudar de servidor": the file that is carried and restored is the one the final backup reported ----------------------
 # The three blocks (step 1 on the old server, step 2 on the notebook, step 3 on the new server) run one after the other, the
 # way a person pastes them: the name that step 1 prints is what goes into the first line of steps 2 and 3. The old server's
-# BACKUP_DIR (in its .env) is not /srv/hub-backups, and its directory also holds an OLDER dump whose modification time is
+# mount is not /srv/hub-backups, and its directory also holds an OLDER dump whose modification time is
 # NEWER than the final backup, which is the file that "the latest backup" of a listing by date would pick.
 FINAL=hub-20261211-181500.dump
 OLDER=hub-20261210-030000.dump
@@ -213,22 +227,23 @@ mkdir -p "$OLD_DIR" "$NEW_DIR"
 printf 'dump final\n' >"$OLD_DIR/$FINAL"
 printf 'dump de ontem\n' >"$OLD_DIR/$OLDER"
 touch -d '1 hour' "$OLD_DIR/$OLDER"
-printf 'PGUSER=hub\nBACKUP_DIR=%s\nAPP_DOMAIN=hub.example.com\n' "$OLD_DIR" >"$SANDBOX/hub/.env"
+printf 'PGUSER=hub\nBACKUP_DIR=%s   # pasta\nAPP_DOMAIN=hub.example.com\n' "$OLD_DIR" >"$SANDBOX/hub/.env"
 newest=$(find "$OLD_DIR" -type f -name 'hub-*.dump' -printf '%T@ %f\n' | sort -rn | head -n 1 | cut -d' ' -f2-)
 [[ $newest == "$OLDER" ]] || fail "\"Mudar de servidor\": a armadilha da prova não está armada (o mais novo por data devia ser $OLDER, e é $newest)"
-swap_replies() { # what the commands of the two servers print: the file the final backup reported and the BACKUP_DIR of each .env
+swap_replies() { # what the commands of the two servers print: the file the final backup reported and the source of each mount
   printf '%s\t%s\n' \
     'docker compose exec -T backup backup\.sh once --print-name' "$FINAL" \
-    'ssh deploy@servidor-antigo sed .*BACKUP_DIR' "$OLD_DIR" \
-    'ssh deploy@servidor-novo sed .*BACKUP_DIR' "$NEW_DIR" >"$REPLIES"
+    "${inspect}servidor-antigo$" "$OLD_DIR" \
+    "${inspect}servidor-novo$" "$NEW_DIR" >"$REPLIES"
 }
 swap_replies
 
 check_blocks "troca de servidor, no antigo: parar antes do backup final" 'stop web worker;once --print-name' \
-  '^docker compose stop web worker' '^docker compose exec -T backup backup\.sh once --print-name'
+  '^docker compose stop web worker' '^docker compose exec -T backup backup\.sh once --print-name' \
+  '^docker compose ps -q backup' "${inspect}servidor-antigo$"
 check_blocks "troca de servidor, no notebook: levar o backup final" 'shred -u;ARQUIVO=' \
-  '^ssh deploy@servidor-antigo sed' '^ssh deploy@servidor-novo sed' '^scp deploy@servidor-antigo' '^scp hub-' \
-  '^ssh deploy@servidor-novo chmod' '^shred -u'
+  '^ssh deploy@servidor-antigo cd ' "${inspect}servidor-antigo$" '^ssh deploy@servidor-novo cd ' "${inspect}servidor-novo$" \
+  '^scp deploy@servidor-antigo' '^scp hub-' '^ssh deploy@servidor-novo chmod' '^shred -u'
 
 step1=$(blocks_with 'stop web worker' 'once --print-name' | head -n 1)
 step2=$(blocks_with 'shred -u' 'ARQUIVO=' | head -n 1)
@@ -246,7 +261,7 @@ run_block "$step1" ""
 ran '^docker compose exec -T backup backup\.sh once --print-name' || fail "\"Mudar de servidor\", passo 1: não chamou o backup final com --print-name"
 pasted=$(grep -E '^ARQUIVO=' <<<"$OUT" | head -n 1)
 [[ $pasted == "ARQUIVO=$FINAL" ]] || fail "\"Mudar de servidor\", passo 1: devia imprimir ARQUIVO=$FINAL (o nome que o backup final informou), e imprimiu '$pasted'"
-[[ $OUT == *"$OLD_DIR/$FINAL"* ]] || fail "\"Mudar de servidor\", passo 1: devia mostrar o arquivo na pasta BACKUP_DIR do .env do antigo ($OLD_DIR/$FINAL; saída: $OUT)"
+[[ $OUT == *"$OLD_DIR/$FINAL"* ]] || fail "\"Mudar de servidor\", passo 1: devia mostrar o arquivo na pasta montada no antigo ($OLD_DIR/$FINAL; saída: $OUT)"
 [[ $OUT != *"$OLDER"* ]] || fail "\"Mudar de servidor\", passo 1: mostrou o dump mais velho ($OLDER), que só parece o mais recente pela data de modificação"
 echo "ok: \"Mudar de servidor\", passo 1: guarda o nome que o backup final informou ($FINAL), e não o do dump que parece mais recente pela data ($OLDER)"
 
@@ -272,6 +287,11 @@ for reason in "falha:docker compose exec -T backup backup\.sh once --print-name"
   run_block "$step1" "${reason#*:}"
   [[ $STATUS -ne 0 && $OUT != *ARQUIVO=* ]] || fail "\"Mudar de servidor\", passo 1 (${reason%%:*}): sem o nome do arquivo o bloco devia parar sem imprimir ARQUIVO= (status $STATUS; saída: $OUT)"
 done
+# A missing mount on the destination must stop even the download to the notebook.
+swap_replies
+sed -i '/servidor-novo/d' "$REPLIES"
+run_block "$step2" ""
+if [[ $STATUS -eq 0 ]] || ran '^scp '; then fail "troca de servidor: sem a montagem do novo, o bloco devia parar antes do scp"; fi
 swap_replies # the two servers answer; what stops the blocks below is only the empty ARQUIVO
 run_block "$(paste_into "$step2" "ARQUIVO=")" ""
 [[ $OUT == *'ARQUIVO: parameter null or not set'* ]] || fail "\"Mudar de servidor\", passo 2: com ARQUIVO vazio o bloco devia parar por causa do ARQUIVO (saída: $OUT)"

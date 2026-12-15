@@ -62,15 +62,18 @@ describe("disposable test database", () => {
       await queryOne(dev63, "INSERT INTO sentinel VALUES (1, 'sobreviva')");
 
       process.env.PGDATABASE = dev63;
-      await setupAgentTestDb("sentinela");
-      const disposable = process.env.PGDATABASE!;
+      let disposable: string;
+      try {
+        await setupAgentTestDb("sentinela");
+        disposable = process.env.PGDATABASE!;
 
-      // The setup created a database of its own and left the configured one alone.
-      expect(await queryOne(dev63, "SELECT note FROM sentinel WHERE id = 1")).toEqual([{ note: "sobreviva" }]);
-      expect(disposable).not.toBe(dev63);
-      expect(disposable.length).toBeLessThan(63);
-
-      await teardownAgentTestDb();
+        // The setup created a database of its own and left the configured one alone.
+        expect(await queryOne(dev63, "SELECT note FROM sentinel WHERE id = 1")).toEqual([{ note: "sobreviva" }]);
+        expect(disposable).not.toBe(dev63);
+        expect(disposable.length).toBeLessThan(63);
+      } finally {
+        await teardownAgentTestDb();
+      }
       expect(process.env.PGDATABASE).toBe(dev63);
 
       // The teardown dropped only the database this run created.

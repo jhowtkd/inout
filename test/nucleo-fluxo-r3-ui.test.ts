@@ -231,6 +231,23 @@ describe("r3 item 3: the activity reloads after a save", () => {
   });
 });
 
+it("locks status for a saved archived umbrella without offering it as a choice", async () => {
+  const archived = activityType({ id: "archived", name: "Campanha", isUmbrella: true, archivedAt: new Date() });
+  const current = task({ activityTypeId: archived.id, activityType: archived, derivedStatus: "in_progress" });
+  const { container, cleanup } = await mounted(editorElement(current, [activityType()]));
+  try {
+    const statusBox = () => fieldOf(container, "Status").querySelector('[role="combobox"]');
+    expect(statusBox()?.getAttribute("aria-disabled")).toBe("true");
+    expect(selectorText(container, "Status")).toBe("Calculado das filhas");
+    expect(selectorOptions(container, "Tipo de atividade")).not.toContain(archived.name);
+    await clickOption(container, "Tipo de atividade", "Design");
+    expect(statusBox()?.getAttribute("aria-disabled")).not.toBe("true");
+    expect(selectorText(container, "Status")).toBe("A fazer");
+  } finally {
+    await cleanup();
+  }
+});
+
 describe("r3 item 4: clearing the type reverts an A fazer draft", () => {
   it("does not offer A fazer for a briefing draft left at todo without a type", async () => {
     const { container, cleanup } = await mounted(

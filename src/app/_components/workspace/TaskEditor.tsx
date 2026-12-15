@@ -140,6 +140,15 @@ function validEditorStatus(
   return savedStatus === "briefing" && status === "todo" && activityTypeId === null ? savedStatus : status;
 }
 
+// The catalogue only offers active types. An archived type still governs its saved task.
+function typeForStatus(
+  id: string | null,
+  choices: ActivityType[],
+  saved: TaskWithDetails["activityType"] = null,
+) {
+  return choices.find((type) => type.id === id) ?? (saved?.id === id ? saved : null);
+}
+
 /**
  * The editor fields on their own: status, priority, due date, type, front, title, description, links and the
  * child line. The disabled state arrives as a prop so tests can render both states and read every control.
@@ -153,6 +162,7 @@ export function TaskEditorFields({
   title,
   description,
   activityTypeId,
+  savedActivityType,
   workstreamId,
   links,
   activityTypes,
@@ -183,6 +193,7 @@ export function TaskEditorFields({
   title: string;
   description: string;
   activityTypeId: string | null;
+  savedActivityType?: TaskWithDetails["activityType"];
   workstreamId: string | null;
   links: Record<LinkFieldKey, string>;
   activityTypes: ActivityType[];
@@ -206,7 +217,7 @@ export function TaskEditorFields({
   onLinkChange: (key: LinkFieldKey, value: string) => void;
   onSave: () => void;
 }) {
-  const selectedType = activityTypes.find((type) => type.id === activityTypeId) ?? null;
+  const selectedType = typeForStatus(activityTypeId, activityTypes, savedActivityType);
   const isUmbrella = selectedType?.isUmbrella ?? false;
   const offered = isUmbrella
     ? [{ value: status, label: `Calculado das filhas` }]
@@ -523,6 +534,7 @@ export function TaskEditor({
         title={title}
         description={description}
         activityTypeId={activityTypeId}
+        savedActivityType={task.activityType}
         workstreamId={workstreamId}
         links={links}
         activityTypes={activityTypes}
@@ -561,7 +573,7 @@ export function TaskEditor({
           setFieldErrors((errors) => withoutError(errors, "activityTypeId"));
           // The new type may withdraw the chosen next step (clearing it withdraws Briefing -> A fazer,
           // an umbrella withdraws every step): revert the form status to the saved one, which always saves.
-          const nextType = activityTypes.find((type) => type.id === value) ?? null;
+          const nextType = typeForStatus(value, activityTypes, task.activityType);
           const stillOffered =
             !nextType?.isUmbrella &&
             statusOptionsFor(original.status, nextType?.skipsInternalReview ?? false, value !== null).some(

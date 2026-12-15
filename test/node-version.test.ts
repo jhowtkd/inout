@@ -127,7 +127,7 @@ const hasUsesKey = (text: string) => /(^\s*(-\s+)?|[{,]\s*)["']?uses["']?\s*:/.t
 /**
  * The `with:` inputs of every actions/setup-node step. A reading by lines of the shape these workflows use: `uses:` and
  * `with:` are keys of the same step, in the same column, `with:` comes after `uses:`, and the value of `uses:` may be
- * quoted. A line with the key `uses` that names setup-node without being such a `uses:` is kept with null inputs and
+ * quoted or on the next indented line. A line with the key `uses` that names setup-node in any other form gets null inputs;
  * workflowProblems reports it: a step this reading cannot see must not pass for a step that is fine. A line that names
  * setup-node without that key (the title of a step, a `run:`) calls nothing, so it is not a step.
  */
@@ -135,6 +135,12 @@ function setupNodeSteps(workflow: string): SetupNodeStep[] {
   const lines = workflow.split(/\r?\n/).map(withoutComment);
   const steps: SetupNodeStep[] = [];
   lines.forEach((text, index) => {
+    const emptyUses = /^(\s*(?:-\s+)?)["']?uses["']?\s*:\s*$/.exec(text);
+    if (emptyUses) {
+      const next = lines[index + 1] ?? "";
+      const column = emptyUses[1]?.length ?? 0;
+      if (next.search(/\S/) > column) text += " " + next.trim();
+    }
     if (!/setup-node/i.test(text) || !hasUsesKey(text)) return;
     const uses = /^(\s*)(- )?uses:\s*(.*?)\s*$/.exec(text);
     if (!uses || !/^actions\/setup-node@/i.test(unquote(uses[3] ?? ""))) {
@@ -261,6 +267,7 @@ describe("the Node version checks on a workflow", () => {
     ["an exact version that differs from the Dockerfile", workflow(job("verify", "node-version: 24.23.0")), "installs Node 24.23.0"],
     ["another version file", workflow(job("verify", "node-version-file: .nvmrc")), "use .node-version"],
     ["both inputs at once", workflow(job("verify", "node-version: 24.24.0", "node-version-file: .node-version")), "keep one"],
+    ["a uses value on the next indented line without a version", lines("- uses:", "    actions/setup-node@v5"), "has no node-version"],
     ["no version at all", workflow(job("verify", "cache: pnpm")), "has no node-version"],
     ["a step in flow style, which this reading does not understand", workflow("  verify: { steps: [{ uses: actions/setup-node@v7 }] }"), "cannot read"],
     ["a step whose key uses is quoted, which it does not understand either", workflow(job("verify", "node-version: 24.24.0")).replace("- uses:", '- "uses":'), "cannot read"],
@@ -279,6 +286,8 @@ describe("the Node version checks on a workflow", () => {
     ["an exact version, quoted, with a comment", workflow(job("verify", 'node-version: "24.24.0" # igual ao Dockerfile', "cache: pnpm")), 1],
     ["the .node-version file in every job", workflow(job("verify", "node-version-file: .node-version"), job("backup", "node-version-file: .node-version")), 2],
     ["a uses quoted with single quotes, in a step whose title names the action", quoted(named(workflow(job("verify", "node-version: 24.24.0"))), "'"), 1],
+    ["a uses value on the next indented line with a version file", lines("- uses:", "    actions/setup-node@v5", "  with:", "    node-version-file: .node-version"), 1],
+    ["a sibling key after an empty uses", lines("- uses:", "  name: actions/setup-node"), 0],
     ["a workflow that installs no Node", lines("jobs:", "  lint:", "    steps:", "      - run: echo oi"), 0],
   ])("accepts %s", (_what, text, steps) => {
     expect(setupNodeSteps(text), "setup-node steps read").toHaveLength(steps);

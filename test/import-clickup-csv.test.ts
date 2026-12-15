@@ -178,6 +178,18 @@ describe("a row that cannot be used", () => {
     ]);
   });
 
+  it("preserves the UTF-8 bytes of a title with a ZWJ emoji", () => {
+    const title = "👩‍💻";
+    const { tasks } = parseClickUpCsv(csvText([task({ "Task ID": "emoji", "Task Name": title })]));
+    expect(Buffer.from(tasks[0]!.title)).toEqual(Buffer.from(title));
+  });
+
+  it("keeps a zero-width space inside a visible title", () => {
+    const title = "Revisar\u200b texto";
+    const { tasks } = parseClickUpCsv(csvText([task({ "Task ID": "texto", "Task Name": title })]));
+    expect(tasks[0]!.title).toBe(title);
+  });
+
   it("is refused when the Task ID repeats, keeping the first", () => {
     const { tasks, refused } = refusals([
       task({ "Task ID": "dup", "Task Name": "Primeira" }),

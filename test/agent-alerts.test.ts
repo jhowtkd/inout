@@ -1,5 +1,7 @@
-import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { and, eq, inArray, like, sql } from "drizzle-orm";
+import { runMetaAdsRound } from "@/agent/run";
+import * as notify from "@/agent/notify";
 import { applyDraft } from "@/agent/notify";
 import type { AlertDraft } from "@/agent/evaluate";
 import { closeSharedDb, getDb } from "@/db/client";
@@ -13,7 +15,10 @@ import {
   deleteClient,
   getAgentAlert,
   listAgentAlerts,
+  setAccountBudgetForMonth,
 } from "@/data";
+import { row, stubClient } from "./agent-helpers";
+import { setupAgentTestDb, teardownAgentTestDb } from "./agent-test-db";
 import { createFixtures } from "./fixtures";
 
 const fx = createFixtures();
@@ -132,6 +137,65 @@ describe("applyDraft", () => {
 
     await expect(pending).resolves.toBe("silent");
     expect(await db.select().from(agentAlerts).where(sameKey)).toEqual([resolved]);
+  });
+});
+
+describe("applyDraft in a round", () => {
+  // A round visits every active account, so give it a database of its own.
+  beforeAll(() => setupAgentTestDb("renotify"), 60_000);
+  afterAll(teardownAgentTestDb);
+
+  it("preserves history and stays silent when an alert is resolved during renotification", async () => {
+    const { db } = getDb();
+    const client = await createClient({ name: fx.name(), slug: fx.slug() });
+    const viewer = await fx.createUser();
+    const account = await createAdAccount({
+      clientId: client.id,
+      platform: "meta",
+      externalAccountId: "400000000000005",
+      name: "Conta de teste",
+      nektSourceSlug: "fonte-teste",
+    });
+    await setAccountBudgetForMonth(account.id, "2026-12", 10000);
+    const original = draft("overspend_month", `${account.id}:overspend_month:2026-12`);
+    await applyDraft(
+      { ...original, metrics: { overCents: 100 } },
+      { agent: "meta_ads", clientId: client.id, adAccountId: account.id },
+      new Date("2026-12-10T12:00:00-03:00"),
+    );
+
+    // The excess rises from 100 to 500 cents, so the round must attempt a re-notification.
+    const platform = stubClient({ rows: { [account.externalAccountId]: [row("2026-12-10", 10500)] } });
+    const now = new Date("2026-12-11T12:00:00-03:00");
+    const sameKey = eq(agentAlerts.dedupeKey, original.dedupeKey);
+    const apply = vi.spyOn(notify, "applyDraft");
+    const write = vi.spyOn(db, "update");
+    try {
+      const { pending, resolved } = await db.transaction(async (tx) => {
+        await tx.select().from(agentAlerts).where(sameKey).for("update");
+        const pending = runMetaAdsRound(platform, now);
+        await vi.waitFor(() => expect(write).toHaveBeenCalledWith(agentAlerts));
+        const [resolved] = await tx
+          .update(agentAlerts)
+          .set({ state: "resolved", acknowledgedBy: viewer.id })
+          .where(sameKey)
+          .returning();
+        return { pending, resolved };
+      });
+
+      await expect(pending).resolves.toMatchObject({ status: "ran", run: { status: "ok", alertsOpened: 0 } });
+      expect(await db.select().from(agentAlerts).where(sameKey)).toEqual([resolved]);
+      expect(apply).toHaveBeenCalledTimes(1);
+      expect(apply).toHaveResolvedWith("silent");
+      expect(await listAgentAlerts({ state: "open" })).toEqual([]);
+    } finally {
+      write.mockRestore();
+      apply.mockRestore();
+    }
+
+    // Only the next round can open a fresh alert for the still-active account.
+    await expect(runMetaAdsRound(platform, now)).resolves.toMatchObject({ status: "ran", run: { alertsOpened: 1 } });
+    expect(await db.select().from(agentAlerts).where(sameKey)).toHaveLength(2);
   });
 });
 

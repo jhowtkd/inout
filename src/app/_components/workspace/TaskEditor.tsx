@@ -443,7 +443,8 @@ export function TaskEditor({
   };
 
   // The same valid status the selector shows: "Salvar" must not send an advance the fields fell back from.
-  const validStatus = validEditorStatus(status, original.status, activityTypeId);
+  const selectedType = typeForStatus(activityTypeId, activityTypes, task.activityType);
+  const validStatus = selectedType?.isUmbrella ? original.status : validEditorStatus(status, original.status, activityTypeId);
   const draft = {
     title,
     description,

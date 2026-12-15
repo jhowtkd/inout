@@ -248,6 +248,27 @@ it("locks status for a saved archived umbrella without offering it as a choice",
   }
 });
 
+it("omits a pending advance when the saved type becomes an archived umbrella", async () => {
+  const design = activityType();
+  const before = task({ activityTypeId: design.id, activityType: design });
+  const archived = activityType({ id: "archived", name: "Campanha", isUmbrella: true, archivedAt: new Date() });
+  const { container, root, cleanup } = await mounted(editorElement(before, [design]));
+  try {
+    await clickOption(container, "Status", "Fazendo");
+    expect(selectorText(container, "Status")).toBe("Fazendo");
+    const after = { ...before, activityTypeId: archived.id, activityType: archived };
+    await act(async () => root.render(editorElement(after, [design])));
+    expect(selectorText(container, "Status")).toBe("Calculado das filhas");
+    const title = [...container.querySelectorAll("input")].find((input) => input.value === before.title);
+    if (!title) throw new Error("title input not found");
+    await typeInto(title, "Novo título");
+    await click(saveButton(container));
+    expect(updateTaskAction).toHaveBeenCalledWith(before.id, { title: "Novo título" });
+  } finally {
+    await cleanup();
+  }
+});
+
 describe("r3 item 4: clearing the type reverts an A fazer draft", () => {
   it("does not offer A fazer for a briefing draft left at todo without a type", async () => {
     const { container, cleanup } = await mounted(

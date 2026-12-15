@@ -122,7 +122,7 @@ interface SetupNodeStep {
 }
 
 /** Whether a line has `uses` as a key, quoted or not: first on the line (`uses:`, `- uses:`) or inside braces (`{ uses: … }`). */
-const hasUsesKey = (text: string) => /(^\s*(-\s+)?|[{,]\s*)["']?uses["']?\s*:/.test(text);
+const hasUsesKey = (text: string) => /(^\s*(-\s+)?|\{\s*|\{.*,\s*(?=.*\}))["']?uses["']?\s*:/.test(text);
 
 /**
  * The `with:` inputs of every actions/setup-node step. A reading by lines of the shape these workflows use: `uses:` and
@@ -269,6 +269,7 @@ describe("the Node version checks on a workflow", () => {
     ["both inputs at once", workflow(job("verify", "node-version: 24.24.0", "node-version-file: .node-version")), "keep one"],
     ["a uses value on the next indented line without a version", lines("- uses:", "    actions/setup-node@v5"), "has no node-version"],
     ["no version at all", workflow(job("verify", "cache: pnpm")), "has no node-version"],
+    ["a uses key after a comma in a flow map", "- { name: x, uses: actions/setup-node@v5 }", "cannot read"],
     ["a step in flow style, which this reading does not understand", workflow("  verify: { steps: [{ uses: actions/setup-node@v7 }] }"), "cannot read"],
     ["a step whose key uses is quoted, which it does not understand either", workflow(job("verify", "node-version: 24.24.0")).replace("- uses:", '- "uses":'), "cannot read"],
   ])("flags %s", (_what, text, reason) => {
@@ -287,6 +288,7 @@ describe("the Node version checks on a workflow", () => {
     ["the .node-version file in every job", workflow(job("verify", "node-version-file: .node-version"), job("backup", "node-version-file: .node-version")), 2],
     ["a uses quoted with single quotes, in a step whose title names the action", quoted(named(workflow(job("verify", "node-version: 24.24.0"))), "'"), 1],
     ["a uses value on the next indented line with a version file", lines("- uses:", "    actions/setup-node@v5", "  with:", "    node-version-file: .node-version"), 1],
+    ["a title mentioning setup-node and a comma before uses", '- name: "Instala actions/setup-node, uses: cache"', 0],
     ["a sibling key after an empty uses", lines("- uses:", "  name: actions/setup-node"), 0],
     ["a workflow that installs no Node", lines("jobs:", "  lint:", "    steps:", "      - run: echo oi"), 0],
   ])("accepts %s", (_what, text, steps) => {

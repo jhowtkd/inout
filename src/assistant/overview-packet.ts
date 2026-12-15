@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { addDaysKey, monthKeyOf, previousDayKey } from "@/agent/calendar";
 import { dailyTotals, isOpenStatus, listAdAccounts, listAgentAlerts, listTasksForSearch } from "@/data";
 import type { DbTransaction } from "@/db/client";
@@ -12,16 +12,22 @@ function short(value: string, limit = 80) {
 }
 
 // All assignments confer client scope, even without a deadline or outside the displayed sample.
-export function overviewScope(db: DbTransaction, userId: string, admin: boolean) {
-  return db.select({ id: clients.id, name: clients.name }).from(clients).where(and(
-    isNull(clients.archivedAt),
-    admin ? undefined : inArray(clients.id, db.select({ id: assignments.clientId }).from(assignments)
-      .where(eq(assignments.assigneeId, userId))),
-  )).orderBy(clients.id);
+export async function overviewScope(db: DbTransaction, userId: string, admin: boolean) {
+  const client = { id: clients.id, name: clients.name };
+  if (admin) {
+    const scope = await db.select(client).from(clients).where(isNull(clients.archivedAt)).orderBy(clients.id);
+    return { scope, taskIds: [] };
+  }
+
+  const scope = await db.select({ ...client, taskIds: sql<string[]>`array_agg(${assignments.id})` })
+    .from(clients).innerJoin(assignments, eq(assignments.clientId, clients.id))
+    .where(and(isNull(clients.archivedAt), eq(assignments.assigneeId, userId)))
+    .groupBy(clients.id).orderBy(clients.id);
+  return { scope, taskIds: scope.flatMap(c => c.taskIds).sort() };
 }
 
 export async function collectOverview(
-  db: DbTransaction, userId: string, admin: boolean, today: string, scope: Awaited<ReturnType<typeof overviewScope>>,
+  db: DbTransaction, userId: string, admin: boolean, today: string, scope: Awaited<ReturnType<typeof overviewScope>>["scope"],
 ) {
   const sunday = addDaysKey(today, (7 - new Date(today).getUTCDay()) % 7);
   const empty = !admin && !scope.length;

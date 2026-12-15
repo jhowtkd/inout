@@ -21,6 +21,19 @@ async function createLongNameDatabase(): Promise<string> {
 // The helper under test switches PGDATABASE in this worker only: every test file runs in its own
 // worker with its own copy of process.env, so no other suite sees the switch.
 describe("disposable test database", () => {
+  it("rejects a 64-byte name before issuing CREATE DATABASE", async () => {
+    const admin = new Pool({ database: "postgres" });
+    const query = vi.spyOn(admin, "query").mockImplementation(() => {
+      throw new Error("Unexpected SQL");
+    });
+    try {
+      await expect(createRandomDatabase(admin, () => "á".repeat(32))).rejects.toThrow("exceeds 63 bytes");
+      expect(query).not.toHaveBeenCalled();
+    } finally {
+      await admin.end();
+    }
+  });
+
   it("retries a collision without replacing the 63-character database", async () => {
     const owner = await createLongNameDatabase();
     try {

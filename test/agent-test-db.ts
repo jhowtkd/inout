@@ -60,6 +60,7 @@ function isDisposableName(name: string): boolean {
 export async function createRandomDatabase(admin: Pool, drawName: () => string): Promise<string> {
   for (let attempt = 0; attempt < 5; attempt += 1) {
     const candidate = drawName();
+    if (Buffer.byteLength(candidate, "utf8") > 63) throw new Error("Test database name exceeds 63 bytes.");
     try {
       await admin.query(`CREATE DATABASE ${quoted(candidate)}`);
       return candidate;

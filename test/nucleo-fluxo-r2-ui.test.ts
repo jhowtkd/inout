@@ -4,13 +4,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import type { TaskEventsPage } from "@/data/task-events";
+
+const router = { refresh: vi.fn() };
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
 const listTaskEventsAction = vi.fn(
   async (
     ..._call: [taskId: string, cursor?: string, limit?: number]
-  ): Promise<{ ok: true; data: import("@/data/types").TaskEventWithAuthor[] }> => {
+  ): Promise<{ ok: true; data: TaskEventsPage }> => {
     void _call;
-    return { ok: true, data: [] };
+    return { ok: true, data: { events: [] } };
   },
 );
 
@@ -38,7 +42,7 @@ import type {
 
 beforeEach(() => {
   listTaskEventsAction.mockClear();
-  listTaskEventsAction.mockResolvedValue({ ok: true, data: [] });
+  listTaskEventsAction.mockResolvedValue({ ok: true, data: { events: [] } });
   clearAllEditorDrafts();
 });
 
@@ -352,23 +356,25 @@ describe("finding 12: the editor loads the activity per task", () => {
       createdAt: new Date("2027-01-15T12:00:00.000Z"),
       author: { name: "Mariana Silva", email: "mariana@example.test" },
     }));
-    listTaskEventsAction.mockResolvedValueOnce({ ok: true, data: firstPage });
+    listTaskEventsAction.mockResolvedValueOnce({ ok: true, data: { events: firstPage } });
     listTaskEventsAction.mockResolvedValueOnce({
       ok: true,
-      data: [
-        {
-          id: "event-1",
-          taskId: "task-id",
-          actorType: "system" as const,
-          actorUserId: null,
-          actorLabel: "seed",
-          kind: "created" as const,
-          from: null,
-          to: null,
-          createdAt: new Date("2027-01-10T12:00:00.000Z"),
-          author: null,
-        },
-      ],
+      data: {
+        events: [
+          {
+            id: "event-1",
+            taskId: "task-id",
+            actorType: "system" as const,
+            actorUserId: null,
+            actorLabel: "seed",
+            kind: "created" as const,
+            from: null,
+            to: null,
+            createdAt: new Date("2027-01-10T12:00:00.000Z"),
+            author: null,
+          },
+        ],
+      },
     });
     const { container, cleanup } = await mounted(
       createElement(TaskEditor, {

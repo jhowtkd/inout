@@ -6,6 +6,9 @@ import { TaskEditorFields } from "@/app/_components/workspace/TaskEditor";
 import { TaskItem, TaskRowToggle } from "@/app/_components/workspace/TaskItem";
 import type { TaskWithDetails } from "@/data/types";
 
+const router = { refresh: vi.fn() };
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
+
 vi.mock("next/cache", () => ({ refresh: vi.fn() }));
 
 // Astryx renders a disabled control as aria-disabled="true" (and withholds its handlers, so typing, Enter and

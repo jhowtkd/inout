@@ -2,13 +2,17 @@
 import { describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import type { TaskEventsPage } from "@/data/task-events";
+
+const router = { refresh: vi.fn() };
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
 const listTaskEventsAction = vi.fn(
   async (
     ..._call: [taskId: string, cursor?: string, limit?: number]
-  ): Promise<{ ok: true; data: import("@/data/types").TaskEventWithAuthor[] }> => {
+  ): Promise<{ ok: true; data: TaskEventsPage }> => {
     void _call;
-    return { ok: true, data: [] };
+    return { ok: true, data: { events: [] } };
   },
 );
 
@@ -234,7 +238,7 @@ describe("editor links and activity (real path)", () => {
   });
 
   it("lists the activity newest first, with who, what and when", async () => {
-    listTaskEventsAction.mockResolvedValueOnce({ ok: true, data: taskWithLinksAndActivity().events });
+    listTaskEventsAction.mockResolvedValueOnce({ ok: true, data: { events: taskWithLinksAndActivity().events } });
     const { container, cleanup } = await mounted(
       createElement(TaskEditor, {
         task: taskWithLinksAndActivity(),

@@ -4,13 +4,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import type { TaskEventsPage } from "@/data/task-events";
+
+const router = { refresh: vi.fn() };
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
 const listTaskEventsAction = vi.fn(
   async (
     ..._call: [taskId: string, cursor?: string, limit?: number]
-  ): Promise<{ ok: true; data: import("@/data/types").TaskEventWithAuthor[] }> => {
+  ): Promise<{ ok: true; data: TaskEventsPage }> => {
     void _call;
-    return { ok: true, data: [] };
+    return { ok: true, data: { events: [] } };
   },
 );
 const updateTaskAction = vi.fn(
@@ -36,7 +40,8 @@ import type { ActivityType, TaskWithDetails } from "@/data/types";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 beforeEach(() => {
-  listTaskEventsAction.mockClear();
+  router.refresh.mockClear();
+  listTaskEventsAction.mockReset();
   updateTaskAction.mockClear();
   clearAllEditorDrafts();
 });
@@ -185,6 +190,37 @@ async function clickClear(container: HTMLElement, label: string): Promise<void> 
 }
 
 describe("r3 item 3: the activity reloads after a save", () => {
+  it("refreshes once when opening a task advanced by someone else", async () => {
+    const before = task();
+    const after = { ...before, status: "in_progress" as const, updatedAt: new Date(before.updatedAt.getTime() + 1000) };
+    listTaskEventsAction.mockResolvedValue({ ok: true, data: { events: [], updatedAt: after.updatedAt } });
+    const { container, root, cleanup } = await mounted(editorElement(before));
+    try {
+      expect(router.refresh).toHaveBeenCalledTimes(1);
+      await act(async () => root.render(editorElement(after)));
+      expect(selectorText(container, "Status")).toBe("Fazendo");
+      expect(selectorOptions(container, "Status")).not.toContain("Briefing");
+      expect(router.refresh).toHaveBeenCalledTimes(1);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it("does not refresh when opening an up-to-date task", async () => {
+    const current = task();
+    listTaskEventsAction.mockResolvedValueOnce({
+      ok: true,
+      data: { events: [], updatedAt: new Date(current.updatedAt) },
+    });
+    const { cleanup } = await mounted(editorElement(current));
+    try {
+      expect(listTaskEventsAction).toHaveBeenCalledTimes(1);
+      expect(router.refresh).not.toHaveBeenCalled();
+    } finally {
+      await cleanup();
+    }
+  });
+
   it("fetches the first page again when the task arrives with a new updatedAt", async () => {
     const before = task({ id: "act-task", updatedAt: new Date("2027-01-10T12:00:00.000Z") });
     const { container, root, cleanup } = await mounted(editorElement(before));
@@ -211,6 +247,7 @@ describe("r3 item 3: the activity reloads after a save", () => {
 
   it("reloads activity only once when a title save returns a new updatedAt", async () => {
     const before = task({ id: "save-task", title: "Antes" });
+    listTaskEventsAction.mockResolvedValueOnce({ ok: true, data: { events: [], updatedAt: before.updatedAt } });
     const { container, root, cleanup } = await mounted(editorElement(before));
     try {
       await act(async () => {});
@@ -222,7 +259,9 @@ describe("r3 item 3: the activity reloads after a save", () => {
       expect(updateTaskAction).toHaveBeenCalledTimes(1);
       expect(listTaskEventsAction).toHaveBeenCalledTimes(1);
       const after = { ...before, title: "Depois", updatedAt: new Date(before.updatedAt.getTime() + 1000) };
+      listTaskEventsAction.mockResolvedValueOnce({ ok: true, data: { events: [], updatedAt: after.updatedAt } });
       await act(async () => root.render(editorElement(after)));
+      expect(router.refresh).not.toHaveBeenCalled();
       expect(listTaskEventsAction).toHaveBeenCalledTimes(2);
       expect(listTaskEventsAction).toHaveBeenLastCalledWith("save-task", undefined, TASK_ACTIVITY_PAGE_SIZE);
     } finally {

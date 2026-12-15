@@ -4,14 +4,18 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import type { TaskEventsPage } from "@/data/task-events";
 import type { TaskEventWithAuthor } from "@/data/types";
 
-type EventsResult = { ok: true; data: TaskEventWithAuthor[] };
+type EventsResult = { ok: true; data: TaskEventsPage };
+
+const router = { refresh: vi.fn() };
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
 const listTaskEventsAction = vi.fn(
   async (..._call: [taskId: string, cursor?: string, limit?: number]): Promise<EventsResult> => {
     void _call;
-    return { ok: true, data: [] };
+    return { ok: true, data: { events: [] } };
   },
 );
 const updateTaskAction = vi.fn(
@@ -37,7 +41,7 @@ import type { ActivityType, TaskWithDetails } from "@/data/types";
 
 beforeEach(() => {
   listTaskEventsAction.mockReset();
-  listTaskEventsAction.mockImplementation(async () => ({ ok: true, data: [] }));
+  listTaskEventsAction.mockImplementation(async () => ({ ok: true, data: { events: [] } }));
   updateTaskAction.mockReset();
   updateTaskAction.mockImplementation(async () => ({ ok: true, data: {} }));
   clearAllEditorDrafts();
@@ -217,12 +221,12 @@ describe("r4 item 1: Mostrar mais while the activity reloads after a save", () =
     listTaskEventsAction.mockImplementation(async (_taskId: string, cursor?: string) => {
       if (cursor === undefined) {
         firstPageCalls += 1;
-        if (firstPageCalls === 1) return { ok: true, data: [7, 6, 5, 4, 3].map(event) };
+        if (firstPageCalls === 1) return { ok: true, data: { events: [7, 6, 5, 4, 3].map(event) } };
         return reload.promise;
       }
       if (cursor === "event-3") return stalePage.promise;
-      if (cursor === "event-4") return { ok: true, data: [3, 2, 1].map(event) };
-      return { ok: true, data: [] };
+      if (cursor === "event-4") return { ok: true, data: { events: [3, 2, 1].map(event) } };
+      return { ok: true, data: { events: [] } };
     });
 
     const before = task({ id: "race-task", title: "Antes" });
@@ -246,10 +250,10 @@ describe("r4 item 1: Mostrar mais while the activity reloads after a save", () =
 
       // Both answers arrive in request order: first the reloaded page, then the stale page.
       await act(async () => {
-        reload.resolve({ ok: true, data: [8, 7, 6, 5, 4].map(event) });
+        reload.resolve({ ok: true, data: { events: [8, 7, 6, 5, 4].map(event) } });
       });
       await act(async () => {
-        stalePage.resolve({ ok: true, data: [2, 1].map(event) });
+        stalePage.resolve({ ok: true, data: { events: [2, 1].map(event) } });
       });
       await act(async () => {});
 
@@ -267,9 +271,9 @@ describe("r4 item 1: Mostrar mais while the activity reloads after a save", () =
 
   it("control: Mostrar mais without a reload loads the next page", async () => {
     listTaskEventsAction.mockImplementation(async (_taskId: string, cursor?: string) => {
-      if (cursor === undefined) return { ok: true, data: [7, 6, 5, 4, 3].map(event) };
-      if (cursor === "event-3") return { ok: true, data: [2, 1].map(event) };
-      return { ok: true, data: [] };
+      if (cursor === undefined) return { ok: true, data: { events: [7, 6, 5, 4, 3].map(event) } };
+      if (cursor === "event-3") return { ok: true, data: { events: [2, 1].map(event) } };
+      return { ok: true, data: { events: [] } };
     });
 
     const { container, cleanup } = await mounted(editorElement(task({ id: "race-task", title: "Antes" })));

@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useEffect, useState, type ComponentProps } from "react";
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { Button } from "@astryxdesign/core/Button";
@@ -57,7 +58,8 @@ export const TASK_ACTIVITY_PAGE_SIZE = 5;
  * The "Atividade" section: who did what and when, newest first. The list carries no events, so this
  * loads the first page on mount and older pages on demand. The editor keys it by task and updatedAt.
  */
-export function TaskActivity({ taskId }: { taskId: string }) {
+export function TaskActivity({ taskId, updatedAt }: { taskId: string; updatedAt: number }) {
+  const router = useRouter();
   const runAction = useActionFeedback();
   const [events, setEvents] = useState<TaskEventWithAuthor[] | null>(null);
   const [hasMore, setHasMore] = useState(false);
@@ -67,8 +69,10 @@ export function TaskActivity({ taskId }: { taskId: string }) {
     void runAction(listTaskEventsAction(taskId, undefined, TASK_ACTIVITY_PAGE_SIZE)).then((result) => {
       if (cancelled) return;
       if (result.ok) {
-        setEvents(result.data);
-        setHasMore(result.data.length === TASK_ACTIVITY_PAGE_SIZE);
+        const { events, updatedAt: current } = result.data;
+        if (current && current.getTime() !== updatedAt) router.refresh();
+        setEvents(events);
+        setHasMore(events.length === TASK_ACTIVITY_PAGE_SIZE);
       } else {
         setEvents([]);
       }
@@ -76,7 +80,7 @@ export function TaskActivity({ taskId }: { taskId: string }) {
     return () => {
       cancelled = true;
     };
-  }, [taskId, runAction]);
+  }, [taskId, updatedAt, runAction, router]);
 
   if (events === null) {
     return (
@@ -99,8 +103,8 @@ export function TaskActivity({ taskId }: { taskId: string }) {
     const result = await runAction(listTaskEventsAction(taskId, last.id, TASK_ACTIVITY_PAGE_SIZE));
     setIsLoadingMore(false);
     if (result.ok) {
-      setEvents((previous) => [...(previous ?? []), ...result.data]);
-      setHasMore(result.data.length === TASK_ACTIVITY_PAGE_SIZE);
+      setEvents((previous) => [...(previous ?? []), ...result.data.events]);
+      setHasMore(result.data.events.length === TASK_ACTIVITY_PAGE_SIZE);
     }
   };
   return (
@@ -519,9 +523,8 @@ export function TaskEditor({
 
   // A new key for each new updatedAt remounts the activity: the old page
   // and a "Mostrar mais" still in flight from it are discarded instead of appending after the new page.
-  const activityKey = `${task.id}-${
-    task.updatedAt instanceof Date ? task.updatedAt.getTime() : String(task.updatedAt ?? "")
-  }`;
+  const updatedAt = task.updatedAt.getTime();
+  const activityKey = `${task.id}-${updatedAt}`;
 
   return (
     <VStack gap={3} paddingBlockStart={3}>
@@ -633,7 +636,7 @@ export function TaskEditor({
       <Divider />
       <VStack gap={2}>
         <Heading level={4}>Atividade</Heading>
-        <TaskActivity key={activityKey} taskId={task.id} />
+        <TaskActivity key={activityKey} taskId={task.id} updatedAt={updatedAt} />
       </VStack>
       <AlertDialog
         isOpen={isConfirmingDelete}

@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { getDb, type Database } from "@/db/client";
-import { taskEvents, users } from "@/db/schema";
+import { taskEvents, tasks, users } from "@/db/schema";
 import type { TaskActor, TaskEvent, TaskEventKind, TaskEventWithAuthor } from "./types";
 import { InputReader, parseId } from "./validation";
 
@@ -106,6 +106,25 @@ export async function listTaskEvents(
     .limit(limit!);
   const authors = await authorsFor(events.map((event) => event.actorUserId).filter((userId) => userId !== null));
   return events.map((event) => withAuthor(event, authors));
+}
+
+export interface TaskEventsPage {
+  events: TaskEventWithAuthor[];
+  /** Only the first page checks whether the editor is up to date. */
+  updatedAt?: Date;
+}
+
+/** Read the version after the events so it cannot predate a change already visible in the activity. */
+export async function listTaskEventsPage(
+  taskId: string,
+  options: ListTaskEventsOptions,
+): Promise<TaskEventsPage> {
+  const events = await listTaskEvents(taskId, options);
+  if (options.cursor !== undefined) return { events };
+
+  const { db } = getDb();
+  const [task] = await db.select({ updatedAt: tasks.updatedAt }).from(tasks).where(eq(tasks.id, taskId));
+  return { events, updatedAt: task?.updatedAt };
 }
 
 export { withAuthor as withEventAuthor };

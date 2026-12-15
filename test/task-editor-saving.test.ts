@@ -3,6 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
+const router = { refresh: vi.fn() };
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
+
 // The save never settles: the editor stays in the saving state for as long as the test looks at it.
 vi.mock("@/app/actions", () => ({
   updateTaskAction: () => new Promise(() => {}),

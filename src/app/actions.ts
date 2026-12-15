@@ -20,7 +20,7 @@ import {
   deleteTask,
   isDataError,
   listAgentAlerts,
-  listTaskEvents,
+  listTaskEventsPage,
   pgErrorCode,
   reorderActivityTypes,
   setTaskPriority,
@@ -43,7 +43,7 @@ import {
   type CreateWorkstreamInput,
   type Task,
   type TaskActor,
-  type TaskEventWithAuthor,
+  type TaskEventsPage,
   type TaskPriority,
   type TaskStatus,
   type UpdateActivityTypeInput,
@@ -161,10 +161,13 @@ export async function listTaskEventsAction(
   taskId: string,
   cursor?: string,
   limit?: number,
-): Promise<ActionResult<TaskEventWithAuthor[]>> {
+): Promise<ActionResult<TaskEventsPage>> {
   return run("listTaskEvents", async () => {
     await requireAuth();
-    return listTaskEvents(taskId, { ...(cursor === undefined ? {} : { cursor }), ...(limit === undefined ? {} : { limit }) });
+    return listTaskEventsPage(taskId, {
+      ...(cursor === undefined ? {} : { cursor }),
+      ...(limit === undefined ? {} : { limit }),
+    });
   }, { readOnly: true });
 }
 

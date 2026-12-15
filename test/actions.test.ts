@@ -89,9 +89,14 @@ describe("server actions", () => {
     const client = expectOk(await createClientAction({ name: fx.name(), slug: fx.slug() }));
     const task = expectOk(await createTaskAction({ clientId: client.id, title: "Antes" }));
     vi.mocked(refresh).mockClear();
-    expectOk(await updateTaskAction(task.id, { title: "Depois" }));
+    const updated = expectOk(await updateTaskAction(task.id, { title: "Depois" }));
     expect(refresh).toHaveBeenCalledTimes(1);
-    expect(expectOk(await listTaskEventsAction(task.id))).toHaveLength(2);
+    const first = expectOk(await listTaskEventsAction(task.id, undefined, 1));
+    expect(first.updatedAt).toEqual(updated.updatedAt);
+    expect(first.events).toHaveLength(1);
+    const second = expectOk(await listTaskEventsAction(task.id, first.events[0].id, 1));
+    expect(second).not.toHaveProperty("updatedAt");
+    expect(second.events).toHaveLength(1);
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 

@@ -152,8 +152,7 @@ check_blocks "cópia do rclone.conf para o servidor" 'install -d -m 700 ~/hub-se
   '^ssh .*install -d' '^scp hub-rclone\.conf' '^ssh .*chmod 600'
 check_blocks "restaurar a cópia externa no contêiner em execução" 'restore\.sh /backups/recuperado\.dump' \
   '^docker compose exec backup restore\.sh /backups/recuperado\.dump hub_recuperado$'
-mount_template='{{range .Mounts}}{{if eq .Destination "/backups"}}{{.Source}}{{end}}{{end}}'
-inspect="^docker inspect -f $(sed 's/[.{}]/\\&/g' <<<"$mount_template") id-"
+inspect='^docker inspect -f \{\{range \.Mounts\}\}\{\{if eq \.Destination "/backups"\}\}\{\{\.Source\}\}\{\{end\}\}\{\{end\}\} id-'
 printf '%s\t%s\n' "${inspect}servidor$" '/dados/externa' >"$REPLIES"
 check_blocks "baixar, decifrar e enviar o backup da cópia externa" 'age --decrypt' \
   '^rclone copyto' '^age --decrypt' '^ssh deploy@servidor cd ' "${inspect}servidor$" \

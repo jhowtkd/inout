@@ -151,7 +151,7 @@ function setupNodeSteps(workflow: string): SetupNodeStep[] {
   lines.forEach((text, index) => {
     const emptyUses = /^(\s*(?:-\s+)?)["']?uses["']?\s*:\s*$/.exec(text);
     if (emptyUses) {
-      const next = lines[index + 1] ?? "";
+      const next = lines.slice(index + 1).find((line) => /\S/.test(line)) ?? "";
       const column = emptyUses[1]?.length ?? 0;
       if (next.search(/\S/) > column) text += " " + next.trim();
     }
@@ -282,6 +282,11 @@ describe("the Node version checks on a workflow", () => {
     ["another version file", workflow(job("verify", "node-version-file: .nvmrc")), "use .node-version"],
     ["both inputs at once", workflow(job("verify", "node-version: 24.24.0", "node-version-file: .node-version")), "keep one"],
     ["a uses value on the next indented line without a version", lines("- uses:", "    actions/setup-node@v5"), "has no node-version"],
+    [
+      "a different version after a comment and a blank line under uses",
+      lines("- name: Setup Node", "  uses:", "    # action", "", "    actions/setup-node@v7", "  with:", "    node-version: 22.14.0"),
+      "installs Node 22.14.0",
+    ],
     ["no version at all", workflow(job("verify", "cache: pnpm")), "has no node-version"],
     ["a uses key after a comma in a flow map", "- { name: x, uses: actions/setup-node@v5 }", "cannot read"],
     ["a flow map closed on the next line", lines("- { name: Setup Node, uses: actions/setup-node@v7,", '    with: { node-version: "22.14.0" } }'), "cannot read"],
@@ -311,6 +316,7 @@ describe("the Node version checks on a workflow", () => {
     ["a quoted title with a brace and comma", '- name: "Setup { actions/setup-node, uses: x"', 0],
     ["a title with punctuation inside an Actions expression", "- name: ${{ format('actions/setup-node {0}, uses: x', matrix.node) }}", 0],
     ["a sibling key after an empty uses", lines("- uses:", "  name: actions/setup-node"), 0],
+    ["a sibling key after a comment under uses", lines("- uses:", "    # action", "", "  name: actions/setup-node"), 0],
     ["a workflow that installs no Node", lines("jobs:", "  lint:", "    steps:", "      - run: echo oi"), 0],
   ])("accepts %s", (_what, text, steps) => {
     expect(setupNodeSteps(text), "setup-node steps read").toHaveLength(steps);

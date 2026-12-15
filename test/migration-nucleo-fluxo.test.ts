@@ -1,23 +1,20 @@
+import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { Pool } from "pg";
-import { afterAll, describe, expect, it } from "vitest";
+import type { Pool } from "pg";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import { createScratchDatabase, queryOne, type ScratchDatabase } from "./agent-test-db";
+
+vi.mock("node:crypto", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:crypto")>();
+  return { ...actual, randomBytes: vi.fn(actual.randomBytes) };
+});
 
 /**
  * The nucleo_fluxo migration against a scratch database: applies every earlier migration, inserts legacy
  * data (the four old statuses plus subtasks), applies the migration under test, and checks that nothing was
  * lost. Needs a Postgres superuser (the same one the other suites use).
  */
-function adminPool(database: string): Pool {
-  return new Pool({
-    host: process.env.PGHOST,
-    port: process.env.PGPORT ? Number(process.env.PGPORT) : undefined,
-    user: process.env.PGUSER,
-    password: process.env.PGPASSWORD,
-    database,
-  });
-}
-
 async function migrationFiles(): Promise<string[]> {
   const journal = JSON.parse(await readFile(join(process.cwd(), "drizzle", "meta", "_journal.json"), "utf8")) as {
     entries: { tag: string }[];
@@ -44,35 +41,65 @@ async function applyMigration(pool: Pool, file: string): Promise<void> {
   }
 }
 
-const SCRATCH_DB = `inout_migration_test_${process.pid}`;
-let scratch: Pool | null = null;
+let scratch: ScratchDatabase | null = null;
 
 async function scratchPool(): Promise<Pool> {
-  if (!scratch) {
-    const admin = adminPool("postgres");
-    try {
-      await admin.query(`DROP DATABASE IF EXISTS "${SCRATCH_DB}"`);
-      await admin.query(`CREATE DATABASE "${SCRATCH_DB}"`);
-    } finally {
-      await admin.end();
-    }
-    scratch = adminPool(SCRATCH_DB);
-  }
-  return scratch;
+  scratch ??= await createScratchDatabase("migration_nucleo");
+  return scratch.pool;
 }
 
-afterAll(async () => {
-  await scratch?.end();
+async function dropScratch(): Promise<void> {
+  await scratch?.drop();
   scratch = null;
-  const admin = adminPool("postgres");
+}
+
+it("drops only its own migration database and preserves the old PID database", async () => {
+  const bystander = `inout_migration_test_${process.pid}`;
+  // If the old name is already taken, fail before entering the cleanup block.
+  await queryOne("postgres", `CREATE DATABASE "${bystander}"`);
   try {
-    await admin.query(`DROP DATABASE IF EXISTS "${SCRATCH_DB}"`);
+    await queryOne(bystander, "CREATE TABLE sentinel AS SELECT 'sobreviva'::text AS note");
+    const readMarker = () => queryOne(bystander, "SELECT note FROM sentinel");
+
+    const pool = await scratchPool();
+    let name: string;
+    try {
+      const { rows } = await pool.query<{ name: string }>("SELECT current_database() AS name");
+      name = rows[0]!.name;
+      expect(name).toMatch(/^agent_test_migration_nucleo_[0-9a-f]{16}$/);
+      expect(await readMarker()).toEqual([{ note: "sobreviva" }]);
+    } finally {
+      await dropScratch();
+    }
+
+    expect(await readMarker()).toEqual([{ note: "sobreviva" }]);
+    expect(await queryOne("postgres", "SELECT datname FROM pg_database WHERE datname = $1", [name])).toEqual([]);
   } finally {
-    await admin.end();
+    await queryOne("postgres", `DROP DATABASE IF EXISTS "${bystander}"`);
   }
-});
+}, 60_000);
+
+it("leaves the owner untouched when every CREATE collides", async () => {
+  const owner = await createScratchDatabase("migration_nucleo");
+  try {
+    await owner.pool.query("CREATE TABLE sentinel AS SELECT 1 AS id");
+    const suffix = Buffer.from(owner.name.slice(-16), "hex");
+    vi.mocked(randomBytes).mockReturnValue(suffix as never);
+    try {
+      await expect(scratchPool()).rejects.toThrow("Could not create a disposable test database");
+    } finally {
+      vi.mocked(randomBytes).mockReset();
+      await dropScratch();
+    }
+    expect(await queryOne(owner.name, "SELECT id FROM sentinel")).toEqual([{ id: 1 }]);
+  } finally {
+    await owner.drop();
+  }
+}, 60_000);
 
 describe("nucleo_fluxo migration", () => {
+  afterAll(dropScratch);
+
   it("preserves legacy data: old statuses map over, subtasks become child tasks", async () => {
     const files = await migrationFiles();
     const target = files.indexOf("0003_nucleo_fluxo.sql");

@@ -109,7 +109,7 @@ export async function applyDraft(
     return "silent";
   }
 
-  await db
+  const updated = await db
     .update(agentAlerts)
     .set({
       title: draft.title,
@@ -120,7 +120,9 @@ export async function applyDraft(
       state: "open",
       acknowledgedBy: null,
     })
-    .where(eq(agentAlerts.id, existing.id));
+    .where(and(eq(agentAlerts.id, existing.id), ne(agentAlerts.state, "resolved")))
+    .returning({ id: agentAlerts.id });
+  if (updated.length === 0) return "silent";
   return "renotified";
 }
 

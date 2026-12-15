@@ -775,10 +775,11 @@ ssh deploy@servidor "chmod 600 '$PASTA/recuperado.dump'"
 Encadeado de propósito: se o download ou a decifragem falhar, o `scp` não envia um `recuperado.dump` antigo, de uma
 recuperação anterior, que você restauraria achando que é o mais novo.
 
-No servidor, restaure como na seção 9 (primeiro num banco novo, para conferir):
+No servidor, restaure primeiro num banco novo, para conferir. Use `exec` no mesmo contêiner que recebeu o arquivo:
+`run` criaria outro com o `BACKUP_DIR` atual do `.env`, que pode ter mudado desde que o serviço subiu.
 
 ```bash
-docker compose run --rm --no-deps backup restore.sh /backups/recuperado.dump hub_recuperado
+docker compose exec backup restore.sh /backups/recuperado.dump hub_recuperado
 ```
 
 O `restore.sh` recusa um arquivo ainda cifrado e diz para decifrar antes. O `recuperado.dump` é o banco **em claro**: apague-o
@@ -867,12 +868,12 @@ antigo faz o primeiro `scp` falhar, e nada segue.
 ARQUIVO=hub-AAAAMMDD-HHMMSS.dump      # o mesmo nome do passo 1
 cd ~/hub &&
 docker compose stop web worker &&     # o novo ainda não atendeu ninguém: só garante que nada está conectado ao banco
-docker compose run --rm --no-deps backup restore.sh --overwrite-live "/backups/${ARQUIVO:?}" hub &&   # digite "hub" na confirmação
+docker compose exec backup restore.sh --overwrite-live "/backups/${ARQUIVO:?}" hub &&   # digite "hub" na confirmação
 docker compose up -d --wait &&
 curl -fsS http://127.0.0.1:3100/api/health
 ```
 
-Dentro do contêiner, `/backups` é o `BACKUP_DIR` do novo: o mesmo lugar em que o passo 2 pôs o arquivo.
+Use `exec` para ler o arquivo na mesma pasta montada em `/backups` no passo 2, mesmo que o `BACKUP_DIR` do `.env` tenha mudado.
 
 O `--overwrite-live` está explicado na seção 9 (restaura num banco temporário e só então troca os nomes). O `.env` do
 novo leva o mesmo cliente do Google (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_ALLOWED_DOMAIN`) e a mesma

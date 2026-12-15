@@ -132,8 +132,10 @@ check_blocks "atualizar: a migração falhando não recria a web" 'git pull --ff
 check_blocks "parada planejada" 'stop web worker;docker compose build' \
   '^docker compose stop web worker' '^docker compose exec backup backup\.sh once' '^docker compose build' \
   '^docker compose run --rm --no-deps migrate' '^docker compose up -d --wait'
-check_blocks "restaurar por cima do banco em uso" 'restore\.sh --overwrite-live;up -d --wait' \
+check_blocks "restaurar por cima do banco em uso" 'restore\.sh --overwrite-live /backups/;up -d --wait' \
   '^docker compose stop web worker' '^docker compose run --rm --no-deps backup restore\.sh --overwrite-live' '^docker compose up -d --wait'
+check_blocks "troca de servidor, no novo: restaurar no contêiner em execução" 'restore\.sh --overwrite-live;ARQUIVO=' \
+  '^docker compose stop web worker' '^docker compose exec backup restore\.sh --overwrite-live' '^docker compose up -d --wait'
 check_blocks "firewall: sem regra do SSH não há ufw enable" 'ufw enable' \
   '^sudo ufw default deny incoming' '^sudo ufw default allow outgoing' '^sudo ufw allow 22/tcp' '^sudo ufw allow 80/tcp' \
   '^sudo ufw allow 443/tcp' '^sudo ufw allow 443/udp' '^sudo ufw enable'
@@ -148,7 +150,10 @@ check_blocks "teste do remote do rclone" 'rclone mkdir' \
   '^rclone mkdir' '^rclone copyto t\.txt' '^rclone ls' '^rclone deletefile'
 check_blocks "cópia do rclone.conf para o servidor" 'install -d -m 700 ~/hub-secrets' \
   '^ssh .*install -d' '^scp hub-rclone\.conf' '^ssh .*chmod 600'
-inspect='^docker inspect -f .*\.Mounts.*\.Destination "/backups".*\.Source.* id-'
+check_blocks "restaurar a cópia externa no contêiner em execução" 'restore\.sh /backups/recuperado\.dump' \
+  '^docker compose exec backup restore\.sh /backups/recuperado\.dump hub_recuperado$'
+mount_template='{{range .Mounts}}{{if eq .Destination "/backups"}}{{.Source}}{{end}}{{end}}'
+inspect="^docker inspect -f $(sed 's/[.{}]/\\&/g' <<<"$mount_template") id-"
 printf '%s\t%s\n' "${inspect}servidor$" '/dados/externa' >"$REPLIES"
 check_blocks "baixar, decifrar e enviar o backup da cópia externa" 'age --decrypt' \
   '^rclone copyto' '^age --decrypt' '^ssh deploy@servidor cd ' "${inspect}servidor$" \
@@ -276,7 +281,7 @@ ran "^shred -u $FINAL\$" || fail "\"Mudar de servidor\", passo 2: devia apagar a
 echo "ok: \"Mudar de servidor\", passo 2: copia $FINAL de $OLD_DIR (BACKUP_DIR do antigo) para $NEW_DIR (BACKUP_DIR do novo), modo 600, e apaga a cópia do notebook"
 
 run_block "$(paste_into "$step3" "$pasted")" ""
-ran "^docker compose run --rm --no-deps backup restore\.sh --overwrite-live /backups/$FINAL hub\$" \
+ran "^docker compose exec backup restore\.sh --overwrite-live /backups/$FINAL hub\$" \
   || fail "\"Mudar de servidor\", passo 3: devia restaurar /backups/$FINAL (o backup final), e restaurou outra coisa (chamadas: $(tr '\n' '|' <"$CALLS"))"
 ! ran "$OLDER" || fail "\"Mudar de servidor\", passo 3: restaurou o dump mais velho ($OLDER)"
 echo "ok: \"Mudar de servidor\", passo 3: restaura /backups/$FINAL, o arquivo do backup final"

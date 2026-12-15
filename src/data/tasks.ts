@@ -540,7 +540,8 @@ export async function createTask(input: unknown, actor?: TaskActor, outerTx?: Db
       if (!planned) throw new DataError("not_found", "Tarefa mãe não encontrada.");
       plannedClient = planned.clientId;
     }
-    await lockStatusGroup(tx, status);
+    // The mother lock below already serializes endOfChildren for this checklist.
+    if (!fields.parentId) await lockStatusGroup(tx, status);
     await lockTreeForWrite(tx, plannedClient ? [plannedClient] : [], []);
 
     let clientId = plannedClient;

@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { getDb, type Database } from "@/db/client";
-import { taskEvents, users } from "@/db/schema";
+import { taskEvents, tasks, users } from "@/db/schema";
 import type { TaskActor, TaskEvent, TaskEventKind, TaskEventWithAuthor } from "./types";
 import { InputReader, parseId } from "./validation";
 
@@ -31,6 +31,8 @@ export async function writeTaskEvent(
 ): Promise<void> {
   await tx.insert(taskEvents).values({
     taskId: event.taskId,
+    // now() would date the event before any time spent waiting for the task lock.
+    createdAt: sql`statement_timestamp()`,
     ...actorColumns(event.actor),
     kind: event.kind,
     from: event.from ?? null,
@@ -89,8 +91,8 @@ export async function listTaskEvents(
   const conditions = [eq(taskEvents.taskId, id)];
   if (cursor) {
     // The anchor comparison stays in the database: reading its timestamp into JavaScript would
-    // truncate microseconds to milliseconds, and a page ending mid-group (one save stamps all of
-    // its events equal) would skip the group's unseen rest. A cursor that no longer resolves (its
+    // truncate microseconds to milliseconds, and a page ending among events with the
+    // same timestamp would skip the group's unseen rest. A cursor that no longer resolves (its
     // event went away with its task) matches no row, which simply ends the pages.
     conditions.push(
       sql`(${taskEvents.createdAt}, ${taskEvents.id}) < (select ${taskEvents.createdAt}, ${taskEvents.id} from ${taskEvents} where ${taskEvents.id} = ${cursor} and ${taskEvents.taskId} = ${id})`,
@@ -104,6 +106,25 @@ export async function listTaskEvents(
     .limit(limit!);
   const authors = await authorsFor(events.map((event) => event.actorUserId).filter((userId) => userId !== null));
   return events.map((event) => withAuthor(event, authors));
+}
+
+export interface TaskEventsPage {
+  events: TaskEventWithAuthor[];
+  /** Only the first page checks whether the editor is up to date. */
+  updatedAt?: Date;
+}
+
+/** Read the version after the events so it cannot predate a change already visible in the activity. */
+export async function listTaskEventsPage(
+  taskId: string,
+  options: ListTaskEventsOptions,
+): Promise<TaskEventsPage> {
+  const events = await listTaskEvents(taskId, options);
+  if (options.cursor !== undefined) return { events };
+
+  const { db } = getDb();
+  const [task] = await db.select({ updatedAt: tasks.updatedAt }).from(tasks).where(eq(tasks.id, taskId));
+  return { events, updatedAt: task?.updatedAt };
 }
 
 export { withAuthor as withEventAuthor };

@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useEffect, useState, type ComponentProps } from "react";
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { Button } from "@astryxdesign/core/Button";
@@ -55,34 +56,23 @@ export const TASK_ACTIVITY_PAGE_SIZE = 5;
 
 /**
  * The "Atividade" section: who did what and when, newest first. The list carries no events, so this
- * loads the task's own activity when the editor opens, again after a save (its own, or one echoed back
- * with a newer updatedAt), and older pages on demand.
+ * loads the first page on mount and older pages on demand. The editor keys it by task and updatedAt.
  */
-export function TaskActivity({
-  taskId,
-  taskUpdatedAt,
-  refreshRevision = 0,
-}: {
-  taskId: string;
-  /** The update instant the editor last saw: a newer one reloads the first page. */
-  taskUpdatedAt?: Date;
-  /** Bumped by the editor after its own save, before the refreshed task arrives. */
-  refreshRevision?: number;
-}) {
+export function TaskActivity({ taskId, updatedAt }: { taskId: string; updatedAt: number }) {
+  const router = useRouter();
   const runAction = useActionFeedback();
   const [events, setEvents] = useState<TaskEventWithAuthor[] | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
-  // Compare the instant, not the Date object: every list refresh hands down fresh row objects.
-  const updatedStamp = taskUpdatedAt instanceof Date ? taskUpdatedAt.getTime() : String(taskUpdatedAt ?? "");
-
   useEffect(() => {
     let cancelled = false;
     void runAction(listTaskEventsAction(taskId, undefined, TASK_ACTIVITY_PAGE_SIZE)).then((result) => {
       if (cancelled) return;
       if (result.ok) {
-        setEvents(result.data);
-        setHasMore(result.data.length === TASK_ACTIVITY_PAGE_SIZE);
+        const { events, updatedAt: current } = result.data;
+        if (current && current.getTime() !== updatedAt) router.refresh();
+        setEvents(events);
+        setHasMore(events.length === TASK_ACTIVITY_PAGE_SIZE);
       } else {
         setEvents([]);
       }
@@ -90,7 +80,7 @@ export function TaskActivity({
     return () => {
       cancelled = true;
     };
-  }, [taskId, updatedStamp, refreshRevision, runAction]);
+  }, [taskId, updatedAt, runAction, router]);
 
   if (events === null) {
     return (
@@ -113,8 +103,8 @@ export function TaskActivity({
     const result = await runAction(listTaskEventsAction(taskId, last.id, TASK_ACTIVITY_PAGE_SIZE));
     setIsLoadingMore(false);
     if (result.ok) {
-      setEvents((previous) => [...(previous ?? []), ...result.data]);
-      setHasMore(result.data.length === TASK_ACTIVITY_PAGE_SIZE);
+      setEvents((previous) => [...(previous ?? []), ...result.data.events]);
+      setHasMore(result.data.events.length === TASK_ACTIVITY_PAGE_SIZE);
     }
   };
   return (
@@ -154,6 +144,15 @@ function validEditorStatus(
   return savedStatus === "briefing" && status === "todo" && activityTypeId === null ? savedStatus : status;
 }
 
+// The catalogue only offers active types. An archived type still governs its saved task.
+function typeForStatus(
+  id: string | null,
+  choices: ActivityType[],
+  saved: TaskWithDetails["activityType"] = null,
+) {
+  return choices.find((type) => type.id === id) ?? (saved?.id === id ? saved : null);
+}
+
 /**
  * The editor fields on their own: status, priority, due date, type, front, title, description, links and the
  * child line. The disabled state arrives as a prop so tests can render both states and read every control.
@@ -167,6 +166,7 @@ export function TaskEditorFields({
   title,
   description,
   activityTypeId,
+  savedActivityType,
   workstreamId,
   links,
   activityTypes,
@@ -197,6 +197,7 @@ export function TaskEditorFields({
   title: string;
   description: string;
   activityTypeId: string | null;
+  savedActivityType?: TaskWithDetails["activityType"];
   workstreamId: string | null;
   links: Record<LinkFieldKey, string>;
   activityTypes: ActivityType[];
@@ -220,7 +221,7 @@ export function TaskEditorFields({
   onLinkChange: (key: LinkFieldKey, value: string) => void;
   onSave: () => void;
 }) {
-  const selectedType = activityTypes.find((type) => type.id === activityTypeId) ?? null;
+  const selectedType = typeForStatus(activityTypeId, activityTypes, savedActivityType);
   const isUmbrella = selectedType?.isUmbrella ?? false;
   const offered = isUmbrella
     ? [{ value: status, label: `Calculado das filhas` }]
@@ -398,9 +399,6 @@ export function TaskEditor({
   const [isSaving, setIsSaving] = useState(false);
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
-  // Bumped after each successful save, so the activity below reloads its first page at once
-  const [activityRevision, setActivityRevision] = useState(0);
-
   // Every change lands in the draft store, so a remount (group move, server refresh) restores it.
   useEffect(() => {
     saveEditorDraft(
@@ -449,7 +447,8 @@ export function TaskEditor({
   };
 
   // The same valid status the selector shows: "Salvar" must not send an advance the fields fell back from.
-  const validStatus = validEditorStatus(status, original.status, activityTypeId);
+  const selectedType = typeForStatus(activityTypeId, activityTypes, task.activityType);
+  const validStatus = selectedType?.isUmbrella ? original.status : validEditorStatus(status, original.status, activityTypeId);
   const draft = {
     title,
     description,
@@ -492,8 +491,6 @@ export function TaskEditor({
       landingPageUrl: links.landingPageUrl,
     });
     setTouched(new Set());
-    // The save just wrote events: show them in the activity without reopening the editor
-    setActivityRevision((revision) => revision + 1);
   };
 
   const remove = async () => {
@@ -524,11 +521,10 @@ export function TaskEditor({
             : [{ type: "section" as const, title: entry.name, options: fronts }];
         });
 
-  // A new key at every reload (own save, or a refreshed updatedAt) remounts the activity: the old page
+  // A new key for each new updatedAt remounts the activity: the old page
   // and a "Mostrar mais" still in flight from it are discarded instead of appending after the new page.
-  const activityKey = `${task.id}-${activityRevision}-${
-    task.updatedAt instanceof Date ? task.updatedAt.getTime() : String(task.updatedAt ?? "")
-  }`;
+  const updatedAt = task.updatedAt.getTime();
+  const activityKey = `${task.id}-${updatedAt}`;
 
   return (
     <VStack gap={3} paddingBlockStart={3}>
@@ -542,6 +538,7 @@ export function TaskEditor({
         title={title}
         description={description}
         activityTypeId={activityTypeId}
+        savedActivityType={task.activityType}
         workstreamId={workstreamId}
         links={links}
         activityTypes={activityTypes}
@@ -580,7 +577,7 @@ export function TaskEditor({
           setFieldErrors((errors) => withoutError(errors, "activityTypeId"));
           // The new type may withdraw the chosen next step (clearing it withdraws Briefing -> A fazer,
           // an umbrella withdraws every step): revert the form status to the saved one, which always saves.
-          const nextType = activityTypes.find((type) => type.id === value) ?? null;
+          const nextType = typeForStatus(value, activityTypes, task.activityType);
           const stillOffered =
             !nextType?.isUmbrella &&
             statusOptionsFor(original.status, nextType?.skipsInternalReview ?? false, value !== null).some(
@@ -639,12 +636,7 @@ export function TaskEditor({
       <Divider />
       <VStack gap={2}>
         <Heading level={4}>Atividade</Heading>
-        <TaskActivity
-          key={activityKey}
-          taskId={task.id}
-          taskUpdatedAt={task.updatedAt}
-          refreshRevision={activityRevision}
-        />
+        <TaskActivity key={activityKey} taskId={task.id} updatedAt={updatedAt} />
       </VStack>
       <AlertDialog
         isOpen={isConfirmingDelete}

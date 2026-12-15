@@ -4,13 +4,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import type { TaskEventsPage } from "@/data/task-events";
+
+const router = { refresh: vi.fn() };
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
 const listTaskEventsAction = vi.fn(
   async (
     ..._call: [taskId: string, cursor?: string, limit?: number]
-  ): Promise<{ ok: true; data: import("@/data/types").TaskEventWithAuthor[] }> => {
+  ): Promise<{ ok: true; data: TaskEventsPage }> => {
     void _call;
-    return { ok: true, data: [] };
+    return { ok: true, data: { events: [] } };
   },
 );
 const updateTaskAction = vi.fn(
@@ -36,7 +40,8 @@ import type { ActivityType, TaskWithDetails } from "@/data/types";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 beforeEach(() => {
-  listTaskEventsAction.mockClear();
+  router.refresh.mockClear();
+  listTaskEventsAction.mockReset();
   updateTaskAction.mockClear();
   clearAllEditorDrafts();
 });
@@ -185,6 +190,37 @@ async function clickClear(container: HTMLElement, label: string): Promise<void> 
 }
 
 describe("r3 item 3: the activity reloads after a save", () => {
+  it("refreshes once when opening a task advanced by someone else", async () => {
+    const before = task();
+    const after = { ...before, status: "in_progress" as const, updatedAt: new Date(before.updatedAt.getTime() + 1000) };
+    listTaskEventsAction.mockResolvedValue({ ok: true, data: { events: [], updatedAt: after.updatedAt } });
+    const { container, root, cleanup } = await mounted(editorElement(before));
+    try {
+      expect(router.refresh).toHaveBeenCalledTimes(1);
+      await act(async () => root.render(editorElement(after)));
+      expect(selectorText(container, "Status")).toBe("Fazendo");
+      expect(selectorOptions(container, "Status")).not.toContain("Briefing");
+      expect(router.refresh).toHaveBeenCalledTimes(1);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it("does not refresh when opening an up-to-date task", async () => {
+    const current = task();
+    listTaskEventsAction.mockResolvedValueOnce({
+      ok: true,
+      data: { events: [], updatedAt: new Date(current.updatedAt) },
+    });
+    const { cleanup } = await mounted(editorElement(current));
+    try {
+      expect(listTaskEventsAction).toHaveBeenCalledTimes(1);
+      expect(router.refresh).not.toHaveBeenCalled();
+    } finally {
+      await cleanup();
+    }
+  });
+
   it("fetches the first page again when the task arrives with a new updatedAt", async () => {
     const before = task({ id: "act-task", updatedAt: new Date("2027-01-10T12:00:00.000Z") });
     const { container, root, cleanup } = await mounted(editorElement(before));
@@ -209,8 +245,10 @@ describe("r3 item 3: the activity reloads after a save", () => {
     }
   });
 
-  it("fetches the first page again right after its own successful save", async () => {
-    const { container, cleanup } = await mounted(editorElement(task({ id: "save-task", title: "Antes" })));
+  it("reloads activity only once when a title save returns a new updatedAt", async () => {
+    const before = task({ id: "save-task", title: "Antes" });
+    listTaskEventsAction.mockResolvedValueOnce({ ok: true, data: { events: [], updatedAt: before.updatedAt } });
+    const { container, root, cleanup } = await mounted(editorElement(before));
     try {
       await act(async () => {});
       expect(listTaskEventsAction).toHaveBeenCalledTimes(1);
@@ -219,12 +257,55 @@ describe("r3 item 3: the activity reloads after a save", () => {
       await typeInto(titleInput, "Depois");
       await click(saveButton(container));
       expect(updateTaskAction).toHaveBeenCalledTimes(1);
+      expect(listTaskEventsAction).toHaveBeenCalledTimes(1);
+      const after = { ...before, title: "Depois", updatedAt: new Date(before.updatedAt.getTime() + 1000) };
+      listTaskEventsAction.mockResolvedValueOnce({ ok: true, data: { events: [], updatedAt: after.updatedAt } });
+      await act(async () => root.render(editorElement(after)));
+      expect(router.refresh).not.toHaveBeenCalled();
       expect(listTaskEventsAction).toHaveBeenCalledTimes(2);
       expect(listTaskEventsAction).toHaveBeenLastCalledWith("save-task", undefined, TASK_ACTIVITY_PAGE_SIZE);
     } finally {
       await cleanup();
     }
   });
+});
+
+it("locks status for a saved archived umbrella without offering it as a choice", async () => {
+  const archived = activityType({ id: "archived", name: "Campanha", isUmbrella: true, archivedAt: new Date() });
+  const current = task({ activityTypeId: archived.id, activityType: archived, derivedStatus: "in_progress" });
+  const { container, cleanup } = await mounted(editorElement(current, [activityType()]));
+  try {
+    const statusBox = () => fieldOf(container, "Status").querySelector('[role="combobox"]');
+    expect(statusBox()?.getAttribute("aria-disabled")).toBe("true");
+    expect(selectorText(container, "Status")).toBe("Calculado das filhas");
+    expect(selectorOptions(container, "Tipo de atividade")).not.toContain(archived.name);
+    await clickOption(container, "Tipo de atividade", "Design");
+    expect(statusBox()?.getAttribute("aria-disabled")).not.toBe("true");
+    expect(selectorText(container, "Status")).toBe("A fazer");
+  } finally {
+    await cleanup();
+  }
+});
+
+it("omits a pending advance when the saved type becomes an archived umbrella", async () => {
+  const design = activityType();
+  const before = task({ activityTypeId: design.id, activityType: design });
+  const archived = activityType({ id: "archived", name: "Campanha", isUmbrella: true, archivedAt: new Date() });
+  const { container, root, cleanup } = await mounted(editorElement(before, [design]));
+  try {
+    await clickOption(container, "Status", "Fazendo");
+    expect(selectorText(container, "Status")).toBe("Fazendo");
+    const after = { ...before, activityTypeId: archived.id, activityType: archived };
+    await act(async () => root.render(editorElement(after, [design])));
+    expect(selectorText(container, "Status")).toBe("Calculado das filhas");
+    const title = [...container.querySelectorAll("input")].find((input) => input.value === before.title);
+    if (!title) throw new Error("title input not found");
+    await typeInto(title, "Novo título");
+    await click(saveButton(container));
+    expect(updateTaskAction).toHaveBeenCalledWith(before.id, { title: "Novo título" });
+  } finally {
+    await cleanup();
+  }
 });
 
 describe("r3 item 4: clearing the type reverts an A fazer draft", () => {

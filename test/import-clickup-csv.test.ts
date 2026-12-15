@@ -210,8 +210,10 @@ describe("a row that cannot be used", () => {
     expect(refused).toEqual(rows.map((row, index) => ({ record: index + 1, id: row["Task ID"], reason: "título vazio" })));
   });
 
-  it("preserves the UTF-8 bytes of a title with a ZWJ emoji", () => {
-    const title = "👩‍💻";
+  it.each([
+    ["a ZWJ emoji", "👩‍💻"],
+    ["U+2060 before a ZWJ emoji", "\u2060👩‍💻"],
+  ])("preserves the UTF-8 bytes of a title with %s", (_, title) => {
     const { tasks } = parseClickUpCsv(csvText([task({ "Task ID": "emoji", "Task Name": title })]));
     expect(Buffer.from(tasks[0]!.title)).toEqual(Buffer.from(title));
   });

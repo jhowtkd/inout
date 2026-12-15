@@ -5,7 +5,7 @@ import { and, eq, sql } from "drizzle-orm";
 import type { PoolClient } from "pg";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { closeSharedDb, getDb } from "@/db/client";
-import { activityTypes, tasks } from "@/db/schema";
+import { activityTypes, taskEvents, tasks } from "@/db/schema";
 import {
   childlessUmbrellaStatus,
   createActivityType,
@@ -48,11 +48,51 @@ async function waitFor<T>(read: () => Promise<T | undefined>, timeoutMs: number,
   }
 }
 
+it("dates a status event after the event of the writer it waited for", async () => {
+  const client = await newClient();
+  const type = await newType();
+  const task = await createTask({ clientId: client.id, title: "Campanha", activityTypeId: type.id });
+  const { db, pool } = getDb();
+
+  const { pending } = await db.transaction(async (holder) => {
+    await holder.update(tasks).set({ status: "briefing" }).where(eq(tasks.id, task.id));
+    const { rows: [writer] } = await holder.execute<{ pid: number }>(sql`select pg_backend_pid() as pid`);
+    const pending = updateTask(task.id, { status: "todo" });
+    // Only stamp the holder's event once the second transaction has actually hit the row lock.
+    await waitFor(async () => {
+      const result = await pool.query(
+        "select 1 from pg_stat_activity where $1 = any(pg_blocking_pids(pid))",
+        [writer.pid],
+      );
+      return result.rows[0];
+    }, 3000, "second writer never waited for the task");
+    await holder.insert(taskEvents).values({
+      taskId: task.id,
+      actorType: "user",
+      kind: "status_changed",
+      from: task.status,
+      to: "briefing",
+      createdAt: sql`statement_timestamp()`,
+    });
+    return { pending };
+  });
+  await pending;
+
+  // Compare in Postgres to keep microsecond precision.
+  const result = await db.execute(sql`
+    select later.created_at > earlier.created_at as ordered
+    from task_events earlier join task_events later on later.task_id = earlier.task_id
+    where earlier.task_id = ${task.id} and earlier.kind = 'status_changed' and later.kind = 'status_changed'
+      and earlier."to" = '"briefing"'::jsonb and later."to" = '"todo"'::jsonb
+  `);
+  expect(result.rows).toEqual([{ ordered: true }]);
+});
+
 describe("r3 item 1: activity pages over events with the same microsecond", () => {
   it("shows every event when one save writes a page-spanning group at once", async () => {
     const client = await newClient();
     const task = await createTask({ clientId: client.id, title: "Antes" });
-    // One "Salvar" with seven changed fields: seven events in a single transaction, all stamped equal.
+    // One "Salvar" with seven changed fields: seven events in a single transaction.
     await updateTask(task.id, {
       title: "Depois",
       description: "Nova descrição",

@@ -31,6 +31,8 @@ export async function writeTaskEvent(
 ): Promise<void> {
   await tx.insert(taskEvents).values({
     taskId: event.taskId,
+    // now() would date the event before any time spent waiting for the task lock.
+    createdAt: sql`statement_timestamp()`,
     ...actorColumns(event.actor),
     kind: event.kind,
     from: event.from ?? null,
@@ -89,8 +91,8 @@ export async function listTaskEvents(
   const conditions = [eq(taskEvents.taskId, id)];
   if (cursor) {
     // The anchor comparison stays in the database: reading its timestamp into JavaScript would
-    // truncate microseconds to milliseconds, and a page ending mid-group (one save stamps all of
-    // its events equal) would skip the group's unseen rest. A cursor that no longer resolves (its
+    // truncate microseconds to milliseconds, and a page ending among events with the
+    // same timestamp would skip the group's unseen rest. A cursor that no longer resolves (its
     // event went away with its task) matches no row, which simply ends the pages.
     conditions.push(
       sql`(${taskEvents.createdAt}, ${taskEvents.id}) < (select ${taskEvents.createdAt}, ${taskEvents.id} from ${taskEvents} where ${taskEvents.id} = ${cursor} and ${taskEvents.taskId} = ${id})`,

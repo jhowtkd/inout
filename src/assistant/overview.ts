@@ -20,7 +20,7 @@ async function readScope(tx: DbTransaction, userId: string) {
   return { admin, scope, scopeHash };
 }
 
-async function prepare(tx: DbTransaction, userId: string, day: string, refresh: boolean) {
+async function prepare(tx: DbTransaction, userId: string, day: string, refresh: boolean, deadline: number, signal?: AbortSignal) {
   // Don't queue connections behind another tab collecting the packet.
   const lock = await tx.execute(sql`select pg_try_advisory_xact_lock(hashtextextended(${"overview:" + userId + ":" + day}, 0)) as acquired`);
   if (!lock.rows[0].acquired) return null;
@@ -45,6 +45,8 @@ async function prepare(tx: DbTransaction, userId: string, day: string, refresh: 
   }
 
   const packet = await collectOverview(tx, userId, admin, day, scope);
+  if (signal?.aborted) return null;
+  if (Date.now() >= deadline) return null;
   const [lease] = await tx.insert(leases).values({
     userId, day, expiresAt: sql`clock_timestamp() + interval '2 minutes'`,
   }).returning();
@@ -67,7 +69,7 @@ export async function dailyOverview(userId: string, refresh: boolean, signal?: A
     if (Date.now() >= deadline) {
       return { error: "O resumo ainda está sendo gerado. Tente de novo em instantes.", status: 503 };
     }
-    const job = await db.transaction(tx => prepare(tx, userId, day, refresh));
+    const job = await db.transaction(tx => prepare(tx, userId, day, refresh, deadline, signal));
     if (!job) {
       const remaining = deadline - Date.now();
       if (remaining <= 0) continue;

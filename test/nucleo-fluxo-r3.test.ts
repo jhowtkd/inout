@@ -148,13 +148,11 @@ describe("r3 item 6: creation racing two front moves", () => {
     const mother = await createTask({ clientId: a.id, title: "Campanha", workstreamId: from.id });
 
     const pool = getDb().pool;
-    // Same key createTask locks first (see lockStatusGroup): holding it here parks the creation
-    // after its planning read and before any row lock, widening the race window at will.
-    const ADVISORY_KEY = "inout:tasks:position:not_started";
+    // Park the creation on A's row, after it has read the mother's original placement.
     const blocker = await pool.connect();
     const probe = await pool.connect();
     await blocker.query("BEGIN");
-    await blocker.query("SELECT pg_advisory_xact_lock(hashtext($1))", [ADVISORY_KEY]);
+    await blocker.query("SELECT id FROM clients WHERE id = $1 FOR UPDATE", [a.id]);
 
     // Every helper connection is checked out before the listener below: the pool emits "acquire"
     // on checkout, and this file runs alone in its worker, so the first checkout after that point
@@ -178,35 +176,26 @@ describe("r3 item 6: creation racing two front moves", () => {
         (error: unknown) => ({ ok: false as const, error }),
       );
 
-      // The creation is parked on the advisory lock: program order proves its planning read already
-      // ran and saw the mother on A.
       const pid = await waitFor(async () => acquired[0], 10_000, "creation never took a connection");
       await waitFor(
         async () => {
-          const rows = await probe.query(
-            "SELECT state, query FROM pg_stat_activity WHERE pid = $1",
-            [pid],
-          );
-          const row = rows.rows[0] as { state: string; query: string } | undefined;
-          return row?.state === "active" && row.query.includes("pg_advisory") ? true : undefined;
+          const result = await blocker.query("SELECT pg_backend_pid() = ANY(pg_blocking_pids($1)) AS blocked", [pid]);
+          return result.rows[0].blocked || undefined;
         },
         10_000,
-        "creation never parked on the advisory lock",
+        "creation never parked on client A",
       );
 
-      // While the creation waits, the mother moves to B and a second writer takes B's row.
-      await updateTask(mother.id, { workstreamId: to.id });
+      // Move the mother in the transaction holding A. NO KEY UPDATE lets the move keep its FK
+      // reference to B but blocks the creation's FOR UPDATE when it discovers the new client.
+      await blocker.query("UPDATE tasks SET client_id = $1, workstream_id = $2 WHERE id = $3", [b.id, to.id, mother.id]);
       await holder.query("BEGIN");
-      await holder.query("SELECT id FROM clients WHERE id = $1 FOR UPDATE", [b.id]);
-
-      // Let the creation run: on the old code it locks the mother and then waits for B.
-      await blocker.query("ROLLBACK");
+      await holder.query("SELECT id FROM clients WHERE id = $1 FOR NO KEY UPDATE", [b.id]);
+      await blocker.query("COMMIT");
 
       // Someone holding the mother means the creation reached its row locks (old code parks there,
       // waiting for B). Fixed code instead rolls the first attempt back: its second attempt then waits
-      // for B's row (a transactionid lock wait) without holding the mother. Exit as soon as either shape
-      // is certain, so the parked creation holds the global status-group advisory lock for well under a
-      // second and never starves the suites sharing this database.
+      // for B's row (a transactionid lock wait) without holding the mother.
       let motherHeld = false;
       let waitingWithoutMother = 0;
       const started = Date.now();

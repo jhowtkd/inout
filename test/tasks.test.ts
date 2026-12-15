@@ -248,6 +248,23 @@ describe("positions under concurrent writes", () => {
     expect(new Set(positions).size).toBe(positions.length);
   });
 
+  it("creates children for different clients without waiting for the other commit", async () => {
+    const a = await newClient();
+    const b = await newClient();
+    const first = await createTask({ clientId: a.id, title: "Mãe A" });
+    const second = await createTask({ clientId: b.id, title: "Mãe B" });
+    const { db } = getDb();
+    await db.transaction(async (txA) => {
+      await createTask({ parentId: first.id, title: "Filha A" }, undefined, txA);
+      // A holds all its locks until B commits. A shared lock would time out, not just run slower.
+      await db.transaction(async (txB) => {
+        await txB.execute(sql`set local lock_timeout = '1s'`);
+        const child = await createTask({ parentId: second.id, title: "Filha B" }, undefined, txB);
+        expect(child).toMatchObject({ clientId: b.id, parentId: second.id, position: 0 });
+      });
+    });
+  });
+
   it("gives distinct positions to children added at the same time", async () => {
     const client = await newClient();
     const task = await createTask({ clientId: client.id, title: "Com filhas paralelas" });

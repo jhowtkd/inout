@@ -122,7 +122,21 @@ interface SetupNodeStep {
 }
 
 /** Whether a line has `uses` as a key, quoted or not: first on the line (`uses:`, `- uses:`) or inside braces (`{ uses: … }`). */
-const hasUsesKey = (text: string) => /(^\s*(-\s+)?|\{\s*|\{.*,\s*(?=.*\}))["']?uses["']?\s*:/.test(text);
+function hasUsesKey(text: string): boolean {
+  const uses = /^\s*["']?uses["']?\s*:/;
+  if (uses.test(text.replace(/^\s*-\s+/, ""))) return true;
+
+  // Consume quoted values and Actions expressions whole: their punctuation is not YAML.
+  // A flow map can still be open at the end of the line.
+  let depth = 0;
+  for (const token of text.matchAll(/"(?:\\.|[^"\\])*"|'(?:''|[^'])*'|\$\{\{.*?\}\}|[{},]/g)) {
+    const mark = token[0];
+    if (mark === "{") depth++;
+    if (mark === "}") depth--;
+    if (depth > 0 && (mark === "{" || mark === ",") && uses.test(text.slice(token.index + 1))) return true;
+  }
+  return false;
+}
 
 /**
  * The `with:` inputs of every actions/setup-node step. A reading by lines of the shape these workflows use: `uses:` and
@@ -270,10 +284,15 @@ describe("the Node version checks on a workflow", () => {
     ["a uses value on the next indented line without a version", lines("- uses:", "    actions/setup-node@v5"), "has no node-version"],
     ["no version at all", workflow(job("verify", "cache: pnpm")), "has no node-version"],
     ["a uses key after a comma in a flow map", "- { name: x, uses: actions/setup-node@v5 }", "cannot read"],
+    ["a flow map closed on the next line", lines("- { name: Setup Node, uses: actions/setup-node@v7,", '    with: { node-version: "22.14.0" } }'), "cannot read"],
     ["a step in flow style, which this reading does not understand", workflow("  verify: { steps: [{ uses: actions/setup-node@v7 }] }"), "cannot read"],
     ["a step whose key uses is quoted, which it does not understand either", workflow(job("verify", "node-version: 24.24.0")).replace("- uses:", '- "uses":'), "cannot read"],
   ])("flags %s", (_what, text, reason) => {
     expect(check(text)).toEqual([expect.stringContaining(reason)]);
+  });
+
+  it("does not read uses in a quoted title with a matrix expression", () => {
+    expect(hasUsesKey('- name: "Setup ${{ matrix.node }}, uses: x"')).toBe(false);
   });
 
   const quotings = [["not quoted", ""], ["in double quotes", '"'], ["in single quotes", "'"]];
@@ -289,6 +308,8 @@ describe("the Node version checks on a workflow", () => {
     ["a uses quoted with single quotes, in a step whose title names the action", quoted(named(workflow(job("verify", "node-version: 24.24.0"))), "'"), 1],
     ["a uses value on the next indented line with a version file", lines("- uses:", "    actions/setup-node@v5", "  with:", "    node-version-file: .node-version"), 1],
     ["a title mentioning setup-node and a comma before uses", '- name: "Instala actions/setup-node, uses: cache"', 0],
+    ["a quoted title with a brace and comma", '- name: "Setup { actions/setup-node, uses: x"', 0],
+    ["a title with punctuation inside an Actions expression", "- name: ${{ format('actions/setup-node {0}, uses: x', matrix.node) }}", 0],
     ["a sibling key after an empty uses", lines("- uses:", "  name: actions/setup-node"), 0],
     ["a workflow that installs no Node", lines("jobs:", "  lint:", "    steps:", "      - run: echo oi"), 0],
   ])("accepts %s", (_what, text, steps) => {

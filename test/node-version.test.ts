@@ -148,12 +148,19 @@ function hasUsesKey(text: string): boolean {
 function setupNodeSteps(workflow: string): SetupNodeStep[] {
   const lines = workflow.split(/\r?\n/).map(withoutComment);
   const steps: SetupNodeStep[] = [];
+  let stepColumn: number | undefined;
   lines.forEach((text, index) => {
-    const emptyUses = /^(\s*(?:-\s+)?)["']?uses["']?\s*:\s*$/.exec(text);
-    if (emptyUses) {
+    const indent = text.search(/\S/);
+    if (indent < 0) return;
+    // A dash inside a run script is not a new step. Check the current step's indentation first.
+    if (stepColumn !== undefined && indent > stepColumn) return;
+    if (stepColumn === undefined || indent < stepColumn) stepColumn = /^\s*-\s+(?!\s|\{)/.exec(text)?.[0].length;
+    if (/^\s*(?:-\s+)?["']?with["']?\s*:/.test(text)) return; // action inputs, even in a flow map
+
+    const emptyUses = /^\s*(?:-\s+)?["']?uses["']?\s*:\s*$/.test(text);
+    if (emptyUses && stepColumn !== undefined) {
       const next = lines.slice(index + 1).find((line) => /\S/.test(line)) ?? "";
-      const column = emptyUses[1]?.length ?? 0;
-      if (next.search(/\S/) > column) text += " " + next.trim();
+      if (next.search(/\S/) > stepColumn) text += " " + next.trim();
     }
     if (!/setup-node/i.test(text) || !hasUsesKey(text)) return;
     const uses = /^(\s*)(- )?uses:\s*(.*?)\s*$/.exec(text);
@@ -317,6 +324,9 @@ describe("the Node version checks on a workflow", () => {
     ["a title with punctuation inside an Actions expression", "- name: ${{ format('actions/setup-node {0}, uses: x', matrix.node) }}", 0],
     ["a sibling key after an empty uses", lines("- uses:", "  name: actions/setup-node"), 0],
     ["a sibling key after a comment under uses", lines("- uses:", "    # action", "", "  name: actions/setup-node"), 0],
+    ["a YAML example in a run script", lines("- run: |", "    - uses:", "        actions/setup-node@v7"), 0],
+    ["a multiline uses input of another action", lines("- uses: example/action@v1", "  with:", "    uses:", "      actions/setup-node@v7"), 0],
+    ["a uses input in a flow map of another action", lines("- uses: example/action@v1", "  with: { uses: actions/setup-node@v7 }"), 0],
     ["a workflow that installs no Node", lines("jobs:", "  lint:", "    steps:", "      - run: echo oi"), 0],
   ])("accepts %s", (_what, text, steps) => {
     expect(setupNodeSteps(text), "setup-node steps read").toHaveLength(steps);

@@ -2,7 +2,7 @@
 
 // Server Actions of the work area. Each one is a thin wrapper over the data layer (src/data), which validates
 // its untrusted input; these only check the session first, turn errors into ActionResult and refresh the
-// current route. Server Actions are public POST endpoints, so the session is verified in every body — never
+// current route after writes. Server Actions are public POST endpoints, so the session is verified in every body — never
 // delegated to a proxy, a layout or the page that happens to call the action.
 
 import { refresh } from "next/cache";
@@ -55,10 +55,14 @@ import {
 } from "@/data";
 import type { ActionResult } from "./action-result";
 
-async function run<T>(operation: string, mutation: () => Promise<T>): Promise<ActionResult<T>> {
+async function run<T>(
+  operation: string,
+  action: () => Promise<T>,
+  { readOnly = false } = {},
+): Promise<ActionResult<T>> {
   try {
-    const data = await mutation();
-    refresh();
+    const data = await action();
+    if (!readOnly) refresh();
     return { ok: true, data };
   } catch (error) {
     if (error instanceof UnauthenticatedError) return { ok: false, error: error.message, fieldErrors: {} };
@@ -161,7 +165,7 @@ export async function listTaskEventsAction(
   return run("listTaskEvents", async () => {
     await requireAuth();
     return listTaskEvents(taskId, { ...(cursor === undefined ? {} : { cursor }), ...(limit === undefined ? {} : { limit }) });
-  });
+  }, { readOnly: true });
 }
 
 export async function createActivityTypeAction(input: CreateActivityTypeInput): Promise<ActionResult<ActivityType>> {

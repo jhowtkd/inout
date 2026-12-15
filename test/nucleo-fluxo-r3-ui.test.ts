@@ -209,8 +209,9 @@ describe("r3 item 3: the activity reloads after a save", () => {
     }
   });
 
-  it("fetches the first page again right after its own successful save", async () => {
-    const { container, cleanup } = await mounted(editorElement(task({ id: "save-task", title: "Antes" })));
+  it("reloads activity only once when a title save returns a new updatedAt", async () => {
+    const before = task({ id: "save-task", title: "Antes" });
+    const { container, root, cleanup } = await mounted(editorElement(before));
     try {
       await act(async () => {});
       expect(listTaskEventsAction).toHaveBeenCalledTimes(1);
@@ -219,6 +220,9 @@ describe("r3 item 3: the activity reloads after a save", () => {
       await typeInto(titleInput, "Depois");
       await click(saveButton(container));
       expect(updateTaskAction).toHaveBeenCalledTimes(1);
+      expect(listTaskEventsAction).toHaveBeenCalledTimes(1);
+      const after = { ...before, title: "Depois", updatedAt: new Date(before.updatedAt.getTime() + 1000) };
+      await act(async () => root.render(editorElement(after)));
       expect(listTaskEventsAction).toHaveBeenCalledTimes(2);
       expect(listTaskEventsAction).toHaveBeenLastCalledWith("save-task", undefined, TASK_ACTIVITY_PAGE_SIZE);
     } finally {

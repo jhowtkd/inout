@@ -7,6 +7,7 @@ import {
   createTaskAction,
   createWorkstreamAction,
   deleteClientAction,
+  listTaskEventsAction,
   reorderActivityTypesAction,
   setClientArchivedAction,
   setTaskPriorityAction,
@@ -82,6 +83,16 @@ describe("server actions", () => {
     expect(front).toMatchObject({ clientId: client.id, name: "Varejo" });
     expect(expectOk(await setClientArchivedAction(client.id, true)).archivedAt).toBeInstanceOf(Date);
     expect(refresh).toHaveBeenCalledTimes(7);
+  });
+
+  it("reads task activity without refreshing the route", async () => {
+    const client = expectOk(await createClientAction({ name: fx.name(), slug: fx.slug() }));
+    const task = expectOk(await createTaskAction({ clientId: client.id, title: "Antes" }));
+    vi.mocked(refresh).mockClear();
+    expectOk(await updateTaskAction(task.id, { title: "Depois" }));
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(expectOk(await listTaskEventsAction(task.id))).toHaveLength(2);
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 
   it("reorders the activity types", async () => {

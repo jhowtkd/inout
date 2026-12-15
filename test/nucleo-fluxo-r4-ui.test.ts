@@ -225,7 +225,8 @@ describe("r4 item 1: Mostrar mais while the activity reloads after a save", () =
       return { ok: true, data: [] };
     });
 
-    const { container, cleanup } = await mounted(editorElement(task({ id: "race-task", title: "Antes" })));
+    const before = task({ id: "race-task", title: "Antes" });
+    const { container, root, cleanup } = await mounted(editorElement(before));
     try {
       await act(async () => {});
       expect(visibleEvents(container)).toEqual([7, 6, 5, 4, 3]);
@@ -235,6 +236,8 @@ describe("r4 item 1: Mostrar mais while the activity reloads after a save", () =
       await typeInto(titleInputOf(container, "Antes"), "Depois");
       await click(saveButton(container));
       expect(updateTaskAction).toHaveBeenCalledTimes(1);
+      const after = { ...before, title: "Depois", updatedAt: new Date(before.updatedAt.getTime() + 1000) };
+      await act(async () => root.render(editorElement(after)));
       expect(firstPageCalls).toBe(2);
 
       // The race: click Mostrar mais before the reload answers, if the old page still offers it.

@@ -145,7 +145,7 @@ export function parseClickUpCsv(text: string): ParsedExport {
     }
 
     const title = oneLine(at(row, "Task Name"));
-    if (title === "") {
+    if (comparisonText(title).replace(/\u2060/g, "").trim() === "") {
       refuse(record, id, "título vazio");
       continue;
     }

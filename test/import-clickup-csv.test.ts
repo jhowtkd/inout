@@ -178,6 +178,18 @@ describe("a row that cannot be used", () => {
     ]);
   });
 
+  it("refuses titles made only of invisible characters and spaces", () => {
+    const { tasks, refused } = refusals([
+      task({ "Task ID": "zero", "Task Name": "\u200b" }),
+      task({ "Task ID": "misto", "Task Name": "\u200c \u200d \ufeff \u2060" }),
+    ]);
+    expect(refused).toEqual([
+      { record: 1, id: "zero", reason: "título vazio" },
+      { record: 2, id: "misto", reason: "título vazio" },
+    ]);
+    expect(tasks).toEqual([]);
+  });
+
   it("preserves the UTF-8 bytes of a title with a ZWJ emoji", () => {
     const title = "👩‍💻";
     const { tasks } = parseClickUpCsv(csvText([task({ "Task ID": "emoji", "Task Name": title })]));

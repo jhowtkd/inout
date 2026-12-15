@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { Pool } from "pg";
-import { createScratchDatabase, setupAgentTestDb, teardownAgentTestDb } from "./agent-test-db";
+import { createRandomDatabase, createScratchDatabase, queryOne, setupAgentTestDb, teardownAgentTestDb } from "./agent-test-db";
 
 // Passes through, except where a test makes the next random draw land on a name that is already taken.
 vi.mock("node:crypto", async (importOriginal) => {
@@ -9,49 +9,71 @@ vi.mock("node:crypto", async (importOriginal) => {
   return { ...actual, randomBytes: vi.fn(actual.randomBytes) };
 });
 
-function pgBase() {
-  return {
-    host: process.env.PGHOST,
-    port: process.env.PGPORT ? Number(process.env.PGPORT) : undefined,
-    user: process.env.PGUSER,
-    password: process.env.PGPASSWORD,
-  };
-}
-
-async function queryOne(database: string, text: string, params: unknown[] = []): Promise<Record<string, unknown>[]> {
-  const pool = new Pool({ ...pgBase(), database });
+async function createLongNameDatabase(): Promise<string> {
+  const admin = new Pool({ database: "postgres" });
   try {
-    return (await pool.query(text, params)).rows as Record<string, unknown>[];
+    return await createRandomDatabase(admin, () => `s${randomBytes(31).toString("hex")}`);
   } finally {
-    await pool.end();
+    await admin.end();
   }
 }
 
 // The helper under test switches PGDATABASE in this worker only: every test file runs in its own
 // worker with its own copy of process.env, so no other suite sees the switch.
 describe("disposable test database", () => {
+  it("rejects a 64-byte name before issuing CREATE DATABASE", async () => {
+    const admin = new Pool({ database: "postgres" });
+    const query = vi.spyOn(admin, "query").mockImplementation(() => {
+      throw new Error("Unexpected SQL");
+    });
+    try {
+      await expect(createRandomDatabase(admin, () => "á".repeat(32))).rejects.toThrow("exceeds 63 bytes");
+      expect(query).not.toHaveBeenCalled();
+    } finally {
+      await admin.end();
+    }
+  });
+
+  it("retries a collision without replacing the 63-character database", async () => {
+    const owner = await createLongNameDatabase();
+    try {
+      await queryOne(owner, "CREATE TABLE sentinel AS SELECT 1 AS id");
+      vi.mocked(randomBytes).mockReturnValueOnce(Buffer.from(owner.slice(1), "hex") as never);
+      const other = await createLongNameDatabase();
+      try {
+        expect(other).not.toBe(owner);
+        expect(await queryOne(owner, "SELECT id FROM sentinel")).toEqual([{ id: 1 }]);
+      } finally {
+        await queryOne("postgres", `DROP DATABASE "${other}"`);
+      }
+    } finally {
+      await queryOne("postgres", `DROP DATABASE IF EXISTS "${owner}"`);
+    }
+  });
+
   it("never touches the configured database, even with a 63-character name", async () => {
     // Postgres truncates identifiers past 63 bytes: a disposable name derived from a 63-character
     // PGDATABASE could collide with the configured database itself. The sentinel proves it survives.
-    const dev63 = `s${randomBytes(31).toString("hex")}`;
-    expect(dev63).toHaveLength(63);
-    await queryOne("postgres", `DROP DATABASE IF EXISTS "${dev63}" WITH (FORCE)`);
-    await queryOne("postgres", `CREATE DATABASE "${dev63}"`);
-    await queryOne(dev63, "CREATE TABLE sentinel (id integer PRIMARY KEY, note text)");
-    await queryOne(dev63, "INSERT INTO sentinel VALUES (1, 'sobreviva')");
-
     const original = process.env.PGDATABASE;
-    process.env.PGDATABASE = dev63;
+    const dev63 = await createLongNameDatabase();
     try {
-      await setupAgentTestDb("sentinela");
-      const disposable = process.env.PGDATABASE!;
+      expect(dev63).toHaveLength(63);
+      await queryOne(dev63, "CREATE TABLE sentinel (id integer PRIMARY KEY, note text)");
+      await queryOne(dev63, "INSERT INTO sentinel VALUES (1, 'sobreviva')");
 
-      // The setup created a database of its own and left the configured one alone.
-      expect(await queryOne(dev63, "SELECT note FROM sentinel WHERE id = 1")).toEqual([{ note: "sobreviva" }]);
-      expect(disposable).not.toBe(dev63);
-      expect(disposable.length).toBeLessThan(63);
+      process.env.PGDATABASE = dev63;
+      let disposable: string;
+      try {
+        await setupAgentTestDb("sentinela");
+        disposable = process.env.PGDATABASE!;
 
-      await teardownAgentTestDb();
+        // The setup created a database of its own and left the configured one alone.
+        expect(await queryOne(dev63, "SELECT note FROM sentinel WHERE id = 1")).toEqual([{ note: "sobreviva" }]);
+        expect(disposable).not.toBe(dev63);
+        expect(disposable.length).toBeLessThan(63);
+      } finally {
+        await teardownAgentTestDb();
+      }
       expect(process.env.PGDATABASE).toBe(dev63);
 
       // The teardown dropped only the database this run created.

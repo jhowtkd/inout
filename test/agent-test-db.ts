@@ -20,6 +20,15 @@ function pgBase() {
   };
 }
 
+export async function queryOne(database: string, text: string, params: unknown[] = []): Promise<Record<string, unknown>[]> {
+  const pool = new Pool({ ...pgBase(), database });
+  try {
+    return (await pool.query(text, params)).rows as Record<string, unknown>[];
+  } finally {
+    await pool.end();
+  }
+}
+
 function quoted(name: string): string {
   return `"${name.replaceAll('"', '""')}"`;
 }
@@ -44,13 +53,14 @@ function isDisposableName(name: string): boolean {
 }
 
 /**
- * Creates a database with a short random name and returns that name. Nothing is ever dropped first: on the
+ * Creates a database with a random name (at most 63 bytes) and returns that name. Nothing is ever dropped first: on the
  * unlikely event of a name collision (42P04, duplicate_database), another random name is tried, so a database
  * that already exists — whoever owns it — is never touched.
  */
-async function createRandomDatabase(admin: Pool, tag: string): Promise<string> {
+export async function createRandomDatabase(admin: Pool, drawName: () => string): Promise<string> {
   for (let attempt = 0; attempt < 5; attempt += 1) {
-    const candidate = randomTestDbName(tag);
+    const candidate = drawName();
+    if (Buffer.byteLength(candidate, "utf8") > 63) throw new Error("Test database name exceeds 63 bytes.");
     try {
       await admin.query(`CREATE DATABASE ${quoted(candidate)}`);
       return candidate;
@@ -81,7 +91,7 @@ export async function createScratchDatabase(tag = "scratch"): Promise<ScratchDat
   const admin = new Pool({ ...pgBase(), database: "postgres" });
   let name: string;
   try {
-    name = await createRandomDatabase(admin, tag);
+    name = await createRandomDatabase(admin, () => randomTestDbName(tag));
   } finally {
     await admin.end();
   }
@@ -119,7 +129,7 @@ export async function setupAgentTestDb(tag = ""): Promise<void> {
   devDatabase = current;
   const admin = new Pool({ ...pgBase(), database: "postgres" });
   try {
-    const created = await createRandomDatabase(admin, tag);
+    const created = await createRandomDatabase(admin, () => randomTestDbName(tag));
     testDatabase = created;
     createdDatabase = created;
   } finally {

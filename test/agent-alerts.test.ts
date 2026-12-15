@@ -10,6 +10,7 @@ import {
   createClient,
   createCorrectiveTask,
   DataError,
+  deleteClient,
   getAgentAlert,
   listAgentAlerts,
 } from "@/data";
@@ -43,6 +44,31 @@ function draft(kind: AlertDraft["kind"], dedupeKey: string): AlertDraft {
     dedupeKey,
   };
 }
+
+describe("deleteClient", () => {
+  it.each(["ad account", "agent alert"])("explains the conflict with only an %s and no tasks", async (link) => {
+    const client = await createClient({ name: fx.name(), slug: fx.slug() });
+    if (link === "ad account") {
+      await createAdAccount({
+        clientId: client.id,
+        platform: "meta",
+        externalAccountId: "400000000000004",
+        name: "Conta de teste",
+      });
+    } else {
+      await applyDraft(
+        draft("collection_failed", `${fx.run}:falha:2026-12`),
+        { agent: "meta_ads", clientId: client.id, adAccountId: null },
+        new Date("2026-12-10T12:00:00-03:00"),
+      );
+    }
+
+    await expect(deleteClient(client.id)).rejects.toMatchObject({
+      code: "conflict",
+      message: "Este cliente tem tarefas, contas de anúncio ou avisos do agente. Arquive o cliente em vez de excluir.",
+    });
+  });
+});
 
 describe("listAgentAlerts", () => {
   it("orders critical first, then most recently notified, and filters by state", async () => {

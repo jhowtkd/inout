@@ -239,19 +239,43 @@ expect_equal "$(counts_of "$source_db")" "$live_after_damage" "o banco em uso co
 expect_equal "$(count_dbs "${source_db}_antes_%")" 0 "sem banco 'antes'"
 expect_equal "$(count_dbs "${source_db}_novo_%")" 0 "e o temporário foi apagado"
 
-# Only the admin database sees this view. Keep real sessions visible and add one worker
-# for the entire swap instead of racing the autovacuum scheduler.
-sql_db postgres "create schema simulated;
-  create view simulated.pg_stat_activity as
+# Only the admin database sees the simulated activity. Always undo the override, even on a failed assertion.
+(
+  trap 'sql_db postgres "alter database postgres reset search_path;
+    drop view if exists simulated.pg_stat_activity; drop schema if exists simulated"' EXIT
+  sql_db postgres "create schema simulated;
+    create view simulated.pg_stat_activity as
+      select datname, pid from pg_catalog.pg_stat_activity;
+    alter database postgres set search_path = simulated, pg_catalog"
+
+  # Without backend_type the session query must fail, not assume zero connections.
+  status=0
+  restore --overwrite-live "/backups/$dump_name" "$source_db" <<<"$source_db" || status=$?
+  expect_status 1 "$status" "se a consulta de sessões falha, a troca é recusada"
+  expect_log 'não consegui conferir as conexões abertas' "o log explica a falha na consulta"
+  expect_equal "$(counts_of "$source_db")" "$live_after_damage" "a falha na consulta deixa o banco em uso intacto"
+
+  sql_db postgres "create or replace view simulated.pg_stat_activity as
     select datname, pid, backend_type from pg_catalog.pg_stat_activity
-    union all select '$source_db', -1, 'autovacuum worker';
-  alter database postgres set search_path = simulated, pg_catalog"
-expect_equal "$(sql_db postgres "select backend_type from pg_stat_activity where datname = '$source_db'")" \
-  "autovacuum worker" "só o autovacuum simulado aparece no banco em uso"
-status=0
-restore --overwrite-live "/backups/$dump_name" "$source_db" <<<"$source_db" || status=$?
-expect_status 0 "$status" "com apenas um autovacuum worker, a troca acontece"
-sql_db postgres "alter database postgres reset search_path; drop view simulated.pg_stat_activity; drop schema simulated"
+    union all select '$source_db', -1, null"
+  status=0
+  restore --overwrite-live "/backups/$dump_name" "$source_db" <<<"$source_db" || status=$?
+  expect_status 1 "$status" "com backend_type nulo, a troca é recusada"
+  expect_log '1 conexão\(ões\) abertas' "a sessão de tipo desconhecido conta como conexão aberta"
+  expect_equal "$(counts_of "$source_db")" "$live_after_damage" "a sessão de tipo desconhecido preserva o banco em uso"
+
+  # Replace the unknown session with one worker for the entire swap instead of racing the scheduler.
+  sql_db postgres "create or replace view simulated.pg_stat_activity as
+    select datname, pid, backend_type from pg_catalog.pg_stat_activity
+    union all select '$source_db', -1, 'autovacuum worker'"
+  expect_equal "$(sql_db postgres "select backend_type from pg_stat_activity where datname = '$source_db'")" \
+    "autovacuum worker" "só o autovacuum simulado aparece no banco em uso"
+  status=0
+  restore --overwrite-live "/backups/$dump_name" "$source_db" <<<"$source_db" || status=$?
+  expect_status 0 "$status" "com apenas um autovacuum worker, a troca acontece"
+  echo "$PASSED" >"$WORK/passed"
+)
+read -r PASSED <"$WORK/passed"
 expect_equal "$(counts_of "$source_db")" "$source_fingerprint" "o banco em uso voltou a ser idêntico ao do backup (contagens e md5)"
 previous=$(sql_db postgres "select datname from pg_database where datname like '${source_db}_antes_%'")
 [[ -n $previous ]] || check_fail "o banco antigo não foi preservado"

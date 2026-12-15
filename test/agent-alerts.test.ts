@@ -1,4 +1,4 @@
-import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { and, eq, inArray, like, sql } from "drizzle-orm";
 import { applyDraft } from "@/agent/notify";
 import type { AlertDraft } from "@/agent/evaluate";
@@ -10,6 +10,7 @@ import {
   createClient,
   createCorrectiveTask,
   DataError,
+  deleteClient,
   getAgentAlert,
   listAgentAlerts,
 } from "@/data";
@@ -44,6 +45,31 @@ function draft(kind: AlertDraft["kind"], dedupeKey: string): AlertDraft {
   };
 }
 
+describe("deleteClient", () => {
+  it.each(["ad account", "agent alert"])("explains the conflict with only an %s and no tasks", async (link) => {
+    const client = await createClient({ name: fx.name(), slug: fx.slug() });
+    if (link === "ad account") {
+      await createAdAccount({
+        clientId: client.id,
+        platform: "meta",
+        externalAccountId: "400000000000004",
+        name: "Conta de teste",
+      });
+    } else {
+      await applyDraft(
+        draft("collection_failed", `${fx.run}:falha:2026-12`),
+        { agent: "meta_ads", clientId: client.id, adAccountId: null },
+        new Date("2026-12-10T12:00:00-03:00"),
+      );
+    }
+
+    await expect(deleteClient(client.id)).rejects.toMatchObject({
+      code: "conflict",
+      message: "Este cliente tem tarefas, contas de anúncio ou avisos do agente. Arquive o cliente em vez de excluir.",
+    });
+  });
+});
+
 describe("listAgentAlerts", () => {
   it("orders critical first, then most recently notified, and filters by state", async () => {
     const client = await createClient({ name: fx.name(), slug: fx.slug() });
@@ -71,6 +97,41 @@ describe("listAgentAlerts", () => {
     ]);
     expect(own(await listAgentAlerts({ state: "acknowledged" })).map((alert) => alert.kind)).toEqual(["overspend_month"]);
     expect(own(await listAgentAlerts({ state: "resolved" }))).toEqual([]);
+  });
+});
+
+describe("applyDraft", () => {
+  it("preserves the history when an alert is resolved during a silent correction", async () => {
+    const { db } = getDb();
+    const client = await createClient({ name: fx.name(), slug: fx.slug() });
+    const context = { agent: "meta_ads" as const, clientId: client.id, adAccountId: null };
+    const original = draft("pace_below", `${fx.run}:pace_below:2026-12`);
+    const notifiedAt = new Date("2026-12-10T12:00:00-03:00");
+    await applyDraft(original, context, notifiedAt);
+    const correction = {
+      ...original,
+      detail: "Moeda presumida: BRL",
+      metrics: { currencyAssumed: true },
+      dataAsOf: "2026-12-10",
+    };
+    const sameKey = eq(agentAlerts.dedupeKey, original.dedupeKey);
+
+    const { pending, resolved } = await db.transaction(async (tx) => {
+      // Let applyDraft read the open row on another connection, but hold its write until resolution commits.
+      await tx.select().from(agentAlerts).where(sameKey).for("update");
+      const write = vi.spyOn(db, "update");
+      try {
+        const pending = applyDraft(correction, context, new Date("2026-12-11T12:00:00-03:00"));
+        await vi.waitFor(() => expect(write).toHaveBeenCalledWith(agentAlerts));
+        const [resolved] = await tx.update(agentAlerts).set({ state: "resolved" }).where(sameKey).returning();
+        return { pending, resolved };
+      } finally {
+        write.mockRestore();
+      }
+    });
+
+    await expect(pending).resolves.toBe("silent");
+    expect(await db.select().from(agentAlerts).where(sameKey)).toEqual([resolved]);
   });
 });
 

@@ -19,7 +19,7 @@ try {
   } else {
     console.log(
       `rodada ${result.run.id}: ${result.run.status} ` +
-        `(${result.run.accountsRead} contas lidas, ${result.run.alertsOpened} avisos abertos)`,
+        `(${result.run.accountsRead} contas consultadas, ${result.run.alertsOpened} avisos abertos)`,
     );
   }
 } finally {

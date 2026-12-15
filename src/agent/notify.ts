@@ -104,7 +104,7 @@ export async function applyDraft(
       await db
         .update(agentAlerts)
         .set({ detail: draft.detail, metrics, dataAsOf: draft.dataAsOf })
-        .where(eq(agentAlerts.id, existing.id));
+        .where(and(eq(agentAlerts.id, existing.id), ne(agentAlerts.state, "resolved")));
     }
     return "silent";
   }

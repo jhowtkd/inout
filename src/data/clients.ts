@@ -140,7 +140,7 @@ export async function updateClient(id: unknown, input: unknown): Promise<Client>
   }
 }
 
-/** Deletes a client without tasks. A client with tasks is archived instead (updateClient with archived: true). */
+/** Clients with tasks, ad accounts or agent alerts must be archived instead of deleted. */
 export async function deleteClient(id: unknown): Promise<void> {
   const clientId = parseId(id, "Cliente");
   const { db } = getDb();
@@ -149,7 +149,10 @@ export async function deleteClient(id: unknown): Promise<void> {
     if (deleted.length === 0) throw new DataError("not_found", "Cliente não encontrado.");
   } catch (error) {
     if (pgErrorCode(error).code === "23503") {
-      throw new DataError("conflict", "Este cliente tem tarefas. Arquive o cliente em vez de excluir.");
+      throw new DataError(
+        "conflict",
+        "Este cliente tem tarefas, contas de anúncio ou avisos do agente. Arquive o cliente em vez de excluir.",
+      );
     }
     throw error;
   }

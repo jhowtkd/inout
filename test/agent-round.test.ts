@@ -150,7 +150,7 @@ describe("runMetaAdsRound", () => {
     const result = await runMetaAdsRound(stubClient({ failAll: true }), new Date("2026-12-10T12:00:00-03:00"));
     expect(result.status).toBe("ran");
     if (result.status !== "ran") return;
-    expect(result.run).toMatchObject({ status: "failed", accountsRead: 0, error: "Nenhuma conta pôde ser lida." });
+    expect(result.run).toMatchObject({ status: "failed", accountsRead: 0, error: "O gasto de nenhuma conta pôde ser lido." });
   });
 
   it("keeps the watchdog verdict when a late collection finishes", async () => {
@@ -576,6 +576,7 @@ describe("watchdog", () => {
     // The account was consulted and answered (its currency), but its spend was never read: the
     // round stays a failure with incomplete coverage, and only the currency warning is open.
     expect(result.run.status).toBe("failed");
+    expect(result.run.error).toBe("O gasto de nenhuma conta pôde ser lido.");
     expect((await findLiveAlert(`${account.id}:unsupported_currency`))?.state).toBe("open");
 
     // The routine did run on time, so the watchdog adds no missed-run alert on top of it.
@@ -747,7 +748,7 @@ describe("partial failure", () => {
     if (result.status !== "ran") return;
     expect(result.run.status).toBe("failed");
     expect(result.run.accountsRead).toBe(1);
-    expect(result.run.error).toContain("Parte das contas");
+    expect(result.run.error).toBe("O gasto de parte das contas não pôde ser lido.");
 
     // Seeing the failure away leaves no open alert, but the quiet screens still report the failure
     // instead of "Tudo dentro do planejado": one account was never checked.

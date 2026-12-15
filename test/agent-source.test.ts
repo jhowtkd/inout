@@ -179,7 +179,7 @@ describe("a source whose data is late (source_stale)", () => {
     expect(await storedDays(account.id)).toBe(0);
 
     // The round did not read the account, but the platform answered about it.
-    expect(result.run).toMatchObject({ status: "failed", error: "Nenhuma conta pôde ser lida.", accountsRead: 1, alertsOpened: 1 });
+    expect(result.run).toMatchObject({ status: "failed", error: "O gasto de nenhuma conta pôde ser lido.", accountsRead: 1, alertsOpened: 1 });
   });
 
   it("leaves the spend and pace alerts exactly as they were", async () => {
@@ -385,7 +385,7 @@ describe("a round that crosses midnight while it waits for a source", () => {
     expect(alert!.detail).toContain("(A rodada atravessou a meia-noite enquanto esperava a fonte da Nekt; a conta fica para a próxima rodada, com a nova data de referência.)");
     expect(alert!.title).not.toContain("Dados atrasados");
     // The round says it did not cover everything.
-    expect(result.run).toMatchObject({ status: "failed", error: "Parte das contas não pôde ser lida.", accountsRead: 1 });
+    expect(result.run).toMatchObject({ status: "failed", error: "O gasto de parte das contas não pôde ser lido.", accountsRead: 1 });
 
     // The next round has the new reference day: the same sync is that day's, and the account is read.
     // (The first account's source has had its nightly sync of the 12th by then.)
@@ -468,7 +468,7 @@ describe("a source still syncing", () => {
     expect(await liveSourceAlerts(ready.account.id)).toEqual([]);
     expect(await storedDays(second.account.id)).toBeGreaterThan(0);
     // Two accounts were read, one was left out: a partial collection.
-    expect(result.run).toMatchObject({ status: "failed", error: "Parte das contas não pôde ser lida.", accountsRead: 3 });
+    expect(result.run).toMatchObject({ status: "failed", error: "O gasto de parte das contas não pôde ser lido.", accountsRead: 3 });
   });
 
   it("asks for a fresh answer once per source on the second look, however many accounts share it", async () => {
@@ -544,7 +544,7 @@ describe("an active account without a Nekt source", () => {
     expect(alert!.detail).toContain("está ativa, mas não tem a fonte da Nekt cadastrada");
     expect(alert!.detail).toContain('Cadastre a "Fonte na Nekt" em Contas de anúncio do cliente');
     // The round did not read the account, and says so like it does for any other account it could not read.
-    expect(result.run).toMatchObject({ status: "failed", error: "Nenhuma conta pôde ser lida.", accountsRead: 0 });
+    expect(result.run).toMatchObject({ status: "failed", error: "O gasto de nenhuma conta pôde ser lido.", accountsRead: 0 });
   });
 
   it("is collected, and the warning resolved, once the source is registered", async () => {
@@ -938,7 +938,7 @@ describe("the round through the real NektAdsClient (fetch simulated)", () => {
     expect(alert!.kind).toBe("collection_failed");
     expect(alert!.detail).toContain("(Chave da Nekt inválida ou sem acesso.)");
     expect(alert!.detail).not.toContain(KEY);
-    expect(result.run.error).toBe("Nenhuma conta pôde ser lida.");
+    expect(result.run.error).toBe("O gasto de nenhuma conta pôde ser lido.");
   });
 
   it("stops the later accounts when one query went past the scan ceiling", async () => {
@@ -959,7 +959,7 @@ describe("the round through the real NektAdsClient (fetch simulated)", () => {
       expect(alert).toMatchObject({ kind: "collection_failed" });
       expect(alert!.detail).toContain("limite de 50 MB");
     }
-    expect(result.run).toMatchObject({ status: "failed", error: "Nenhuma conta pôde ser lida." });
+    expect(result.run).toMatchObject({ status: "failed", error: "O gasto de nenhuma conta pôde ser lido." });
   });
 });
 
@@ -1020,7 +1020,7 @@ describe("a result the client cannot trust, with spend already stored", () => {
       insights = broken;
       const second = await runMetaAdsRound(newClient(), LATER, { trigger: "manual", sleep: instantSleep() });
       if (second.status !== "ran") throw new Error("round did not run");
-      expect(second.run).toMatchObject({ status: "failed", error: "Nenhuma conta pôde ser lida." });
+      expect(second.run).toMatchObject({ status: "failed", error: "O gasto de nenhuma conta pôde ser lido." });
 
       // Nothing was written: the same rows, with the collection time of the first round.
       expect(await dailyOf(account.id)).toEqual(stored);
@@ -1265,7 +1265,7 @@ describe("the scan ceiling in a round", () => {
       expect(alert!.detail).toContain("limite de 50 MB");
       expect(alert!.detail).not.toContain("Resources exceeded");
     }
-    expect(result.run).toMatchObject({ status: "failed", error: "Nenhuma conta pôde ser lida." });
+    expect(result.run).toMatchObject({ status: "failed", error: "O gasto de nenhuma conta pôde ser lido." });
   });
 });
 
@@ -1287,7 +1287,7 @@ describe("a source that fails, shared by several accounts", () => {
       expect(alert!.detail).toContain("(Limite de requisições da Nekt atingido, tente mais tarde.)");
       expect(alert!.detail).not.toContain(KEY);
     }
-    expect(result.run).toMatchObject({ status: "failed", error: "Nenhuma conta pôde ser lida." });
+    expect(result.run).toMatchObject({ status: "failed", error: "O gasto de nenhuma conta pôde ser lido." });
   });
 
   it("is asked once more at the second look, and no more than that, when it was syncing and then failed", async () => {
@@ -1355,7 +1355,7 @@ describe("a registration that changes while the platform is being read", () => {
     if (result.status !== "ran") throw new Error("round did not run");
     // Nothing of the old source's answer was kept: no day, no mark, and so no evaluation of the month.
     expect(await storedDays(account.id)).toBe(0);
-    expect(result.run).toMatchObject({ status: "failed", error: "Nenhuma conta pôde ser lida." });
+    expect(result.run).toMatchObject({ status: "failed", error: "O gasto de nenhuma conta pôde ser lido." });
     const alerts = await alertsOf(account.id);
     expect(alerts.map((alert) => [alert.kind, alert.state])).toEqual([["collection_failed", "open"]]);
     expect(alerts[0]!.detail).toContain("(O cadastro da conta mudou durante a leitura; a resposta foi descartada e a conta será lida de novo na próxima rodada.)");
@@ -1395,7 +1395,7 @@ describe("a registration that changes while the platform is being read", () => {
     if (result.status !== "ran") throw new Error("round did not run");
     expect(await storedDays(moved.account.id)).toBe(0);
     expect(await storedDays(steady.account.id)).toBeGreaterThan(0);
-    expect(result.run).toMatchObject({ status: "failed", error: "Parte das contas não pôde ser lida.", accountsRead: 1 });
+    expect(result.run).toMatchObject({ status: "failed", error: "O gasto de parte das contas não pôde ser lido.", accountsRead: 1 });
   });
 });
 

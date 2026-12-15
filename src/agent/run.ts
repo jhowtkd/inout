@@ -278,7 +278,11 @@ async function collectAndEvaluate(
       finishedAt: now,
       accountsRead: accountsConsulted,
       alertsOpened,
-      error: !failed ? null : spendRead === 0 ? "Nenhuma conta pôde ser lida." : "Parte das contas não pôde ser lida.",
+      error: !failed
+        ? null
+        : spendRead === 0
+          ? "O gasto de nenhuma conta pôde ser lido."
+          : "O gasto de parte das contas não pôde ser lido.",
     });
     // A late recovery leaves fresh data but keeps the miss: the morning stayed stale. Only a round
     // whose own running → ok write won (the watchdog did not fail it first) and that started on

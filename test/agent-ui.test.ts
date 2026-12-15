@@ -929,7 +929,7 @@ describe("quiet states", () => {
   });
 
   it("keeps the failure and never-ran explanations", async () => {
-    const failed = freshRun({ status: "failed", error: "Nenhuma conta pôde ser lida." });
+    const failed = freshRun({ status: "failed", error: "O gasto de nenhuma conta pôde ser lido." });
     expect(await companionText(failed)).toContain("Falha na coleta");
     expect(await emptyViewText(failed)).toContain("Falha na coleta");
     expect(await companionText(null)).toContain("O agente ainda não rodou");

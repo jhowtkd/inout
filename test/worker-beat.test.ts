@@ -104,7 +104,7 @@ describe("agentBeat", () => {
         startedAt: new Date("2026-12-10T17:00:00.000Z"),
         finishedAt: new Date("2026-12-10T17:01:00.000Z"),
         trigger: "scheduled",
-        error: "Nenhuma conta pôde ser lida.",
+        error: "O gasto de nenhuma conta pôde ser lido.",
       });
     const missed = await checkMissedRun(new Date("2026-12-10T15:00:00-03:00"));
     expect(missed?.state).toBe("open");
@@ -220,7 +220,7 @@ describe("the Nekt configuration of the worker", () => {
     // No buildClient: the real Nekt client is built on the guarded global fetch of the test run.
     await agentBeat(new Date("2026-12-10T14:00:00-03:00"));
     const [run] = await getDb().db.select().from(agentRuns);
-    expect(run).toMatchObject({ status: "failed", error: "Nenhuma conta pôde ser lida." });
+    expect(run).toMatchObject({ status: "failed", error: "O gasto de nenhuma conta pôde ser lido." });
     const [alert] = (await getDb().db.select().from(agentAlerts)).filter((item) => item.kind === "collection_failed");
     expect(alert).toBeDefined();
     expect(alert!.detail).toContain("(Não foi possível falar com a Nekt.)");

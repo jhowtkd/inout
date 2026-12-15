@@ -157,8 +157,9 @@ function setupNodeSteps(workflow: string): SetupNodeStep[] {
     if (stepColumn === undefined || indent < stepColumn) stepColumn = /^\s*-\s+(?!\s|\{)/.exec(text)?.[0].length;
     if (/^\s*(?:-\s+)?["']?with["']?\s*:/.test(text)) return; // action inputs, even in a flow map
 
-    const emptyUses = /^\s*(?:-\s+)?["']?uses["']?\s*:\s*$/.test(text);
-    if (emptyUses && stepColumn !== undefined) {
+    // Keep a block marker in the joined text so the unsupported form is reported, not silently skipped.
+    const continuedUses = /^\s*(?:-\s+)?["']?uses["']?\s*:\s*(?:[|>]-?)?\s*$/.test(text);
+    if (continuedUses && stepColumn !== undefined) {
       const next = lines.slice(index + 1).find((line) => /\S/.test(line)) ?? "";
       if (next.search(/\S/) > stepColumn) text += " " + next.trim();
     }
@@ -294,6 +295,8 @@ describe("the Node version checks on a workflow", () => {
       lines("- name: Setup Node", "  uses:", "    # action", "", "    actions/setup-node@v7", "  with:", "    node-version: 22.14.0"),
       "installs Node 22.14.0",
     ],
+    ["a literal block under uses", lines("- uses: |-", "    actions/setup-node@v7"), "cannot read"],
+    ["a folded block under uses", lines("- uses: >-", "    actions/setup-node@v7"), "cannot read"],
     ["no version at all", workflow(job("verify", "cache: pnpm")), "has no node-version"],
     ["a uses key after a comma in a flow map", "- { name: x, uses: actions/setup-node@v5 }", "cannot read"],
     ["a flow map closed on the next line", lines("- { name: Setup Node, uses: actions/setup-node@v7,", '    with: { node-version: "22.14.0" } }'), "cannot read"],

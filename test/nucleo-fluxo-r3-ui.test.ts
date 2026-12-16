@@ -36,7 +36,7 @@ vi.mock("@/app/actions", () => ({
 import { TASK_ACTIVITY_PAGE_SIZE, TaskEditor, TaskEditorFields } from "@/app/_components/workspace/TaskEditor";
 import { TaskGroups } from "@/app/_components/workspace/TaskGroups";
 import { TaskItem } from "@/app/_components/workspace/TaskItem";
-import { clearAllEditorDrafts } from "@/app/_components/workspace/taskEditorState";
+import { clearAllEditorDrafts, loadEditorDraft } from "@/app/_components/workspace/taskEditorState";
 import type { ActivityType, TaskWithDetails } from "@/data/types";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -405,6 +405,87 @@ describe("changes by colleagues while the list is open", () => {
     },
   );
 
+  it.each(["delivery", "step"])(
+    "isolates the %s drafts in both lists when a colleague deletes another delivery",
+    async (level) => {
+      const type = activityType({ isUmbrella: true });
+      const campaign = task({ activityType: type, activityTypeId: type.id });
+      const delivery = task({ parentId: campaign.id, title: "Entrega A", status: "in_progress" });
+      const sibling = task({ parentId: campaign.id, title: "Entrega B", status: "not_started" });
+      const step = task({ parentId: delivery.id, title: "Etapa", status: "in_progress" });
+      const target = level === "step" ? step : delivery;
+      if (level === "step") {
+        delivery.activityType = type;
+        delivery.activityTypeId = type.id;
+        delivery.children = [step];
+      }
+      const list = (deleted: boolean) => createElement(TaskGroups, {
+        tasks: [{
+          ...campaign,
+          children: deleted ? [delivery] : [delivery, sibling],
+          derivedStatus: deleted ? delivery.status : sibling.status,
+        }],
+        activityTypes: [type], workstreams: [], clients: [], today: "2027-01-10",
+      });
+      const { container, root, cleanup } = await mounted(list(false));
+      const edit = (index: number) => click(buttonWithText(container, "Editar", index));
+      const titles = () => [...container.querySelectorAll("input")].filter(
+        (input) => input.value === target.title || input.value.startsWith("Rascunho"),
+      );
+      try {
+        await edit(-1); // campaign
+        await edit(0); // A in the row
+        await edit(-2); // A in the campaign editor, just before B
+        if (level === "step") {
+          await edit(0);
+          await edit(-2);
+        }
+        expect(titles()).toHaveLength(2);
+        await typeInto(titles()[0], "Rascunho da linha");
+        listTaskEventsAction.mockResolvedValueOnce(firstPage(null));
+        await edit(0); // B
+        expect(listTaskEventsAction).toHaveBeenLastCalledWith(sibling.id, undefined, TASK_ACTIVITY_PAGE_SIZE);
+        expect(router.refresh).toHaveBeenCalledTimes(1);
+        await act(async () => root.render(list(true)));
+        expect(titles().map((input) => input.value)).toEqual(["Rascunho da linha", target.title]);
+
+        await typeInto(titles()[1], "Rascunho do editor");
+        await click(buttonWithText(container, "Fechar", level === "step" ? 1 : 0));
+        expect(loadEditorDraft(`row:${target.id}`)).toBeNull();
+        expect(loadEditorDraft(`editor:${target.id}`)?.values.title).toBe("Rascunho do editor");
+        await edit(0);
+        expect(titles().map((input) => input.value)).toEqual([target.title, "Rascunho do editor"]);
+
+        expect(loadEditorDraft(campaign.id)).not.toBeNull();
+        await click(buttonWithText(container, "Fechar", -1)); // campaign
+        expect(loadEditorDraft(campaign.id)).toBeNull();
+      } finally {
+        await cleanup();
+      }
+    },
+  );
+
+  it("clears the delivery draft when a pending save finishes after unmount", async () => {
+    const campaign = task();
+    const delivery = task({ parentId: campaign.id, title: "Entrega" });
+    const pending = Promise.withResolvers<Awaited<ReturnType<typeof updateTaskAction>>>();
+    updateTaskAction.mockReturnValueOnce(pending.promise);
+    const { container, root, cleanup } = await mounted(taskGroups(campaign, delivery, []));
+    try {
+      await click(buttonWithText(container, "Editar"));
+      const title = [...container.querySelectorAll("input")].find((input) => input.value === delivery.title);
+      if (!title) throw new Error("delivery title not found");
+      await typeInto(title, "Editada");
+      await click(saveButton(container));
+      await act(async () => root.render(null));
+      expect(loadEditorDraft(`row:${delivery.id}`)?.values.title).toBe("Editada");
+      await act(async () => pending.resolve({ ok: true, data: {} }));
+      expect(loadEditorDraft(`row:${delivery.id}`)).toBeNull();
+    } finally {
+      await cleanup();
+    }
+  });
+
   it("closes the deleted delivery without closing its sibling", async () => {
     const campaign = task();
     const children = ["Primeira", "Segunda"].map((title) => task({ parentId: campaign.id, title }));
@@ -420,6 +501,7 @@ describe("changes by colleagues while the list is open", () => {
       await click(buttonWithText(container, "Editar"));
       await click(buttonWithText(container, "Excluir tarefa"));
       await click(buttonWithText(document.body, "Excluir"));
+      expect(loadEditorDraft(`row:${children[0].id}`)).toBeNull();
       const titles = [...container.querySelectorAll("input")].map((input) => input.value);
       expect(titles).not.toContain("Primeira");
       expect(titles).toContain("Segunda");

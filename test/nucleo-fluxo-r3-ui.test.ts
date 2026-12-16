@@ -247,6 +247,36 @@ describe("r3 item 3: the activity reloads after a save", () => {
     }
   });
 
+  it("versions the saved type, not a pending Design selection", async () => {
+    const design = activityType();
+    const before = task({ status: "not_started" });
+    listTaskEventsAction.mockResolvedValue(firstPage(taskEditorVersion(before.updatedAt, null, false, [])));
+    const { container, root, cleanup } = await mounted(editorElement(before, [design]));
+    try {
+      await clickOption(container, "Tipo de atividade", "Design");
+      expect(saveButton(container).getAttribute("aria-disabled")).not.toBe("true");
+      expect(updateTaskAction).not.toHaveBeenCalled();
+      expect(listTaskEventsAction).toHaveBeenCalledTimes(1);
+      expect(router.refresh).not.toHaveBeenCalled();
+
+      await click(saveButton(container));
+      expect(updateTaskAction).toHaveBeenCalledWith(before.id, { activityTypeId: design.id });
+      expect(listTaskEventsAction).toHaveBeenCalledTimes(1);
+      const after = {
+        ...before,
+        activityTypeId: design.id,
+        activityType: design,
+        updatedAt: new Date(before.updatedAt.getTime() + 1000),
+      };
+      listTaskEventsAction.mockResolvedValue(firstPage(taskEditorVersion(after.updatedAt, design, false, [])));
+      await act(async () => root.render(editorElement(after, [design])));
+      expect(listTaskEventsAction).toHaveBeenCalledTimes(2);
+      expect(router.refresh).not.toHaveBeenCalled();
+    } finally {
+      await cleanup();
+    }
+  });
+
   it("reloads activity only once when a title save returns a new updatedAt", async () => {
     const before = task({ id: "save-task", title: "Antes" });
     listTaskEventsAction.mockResolvedValueOnce(firstPage(taskEditorVersion(before.updatedAt, null, false, [])));

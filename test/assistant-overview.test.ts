@@ -49,6 +49,7 @@ beforeAll(() => setupAgentTestDb("overview"));
 beforeEach(() => {
   token = "";
   stubTestAuthEnv();
+  vi.stubEnv("PGOPTIONS", "-c lock_timeout=2500ms");
   vi.stubEnv("OPENAI_API_KEY", randomUUID());
   vi.stubEnv("OPENAI_MODEL", "fake");
   vi.stubEnv("OPENAI_REASONING_EFFORT", "low");
@@ -506,6 +507,11 @@ it.each([false, true])("descarta a resposta de admin ao virar membro durante a g
   expect(result.overview.answer).toBe(rows[0].answer);
   expect(JSON.stringify([result, rows])).not.toMatch(/Texto de admin|Só admin|Restrito|Interna/);
   expect(send).toHaveBeenCalledOnce();
+});
+
+it("limita a espera por travas do banco a menos que o prazo do teste", async () => {
+  const result = await getDb().db.execute(sql`show lock_timeout`);
+  expect(result.rows).toEqual([{ lock_timeout: "2500ms" }]);
 });
 
 async function checkWhilePending(controller: AbortController, pending: Promise<unknown>, check: () => Promise<unknown>) {

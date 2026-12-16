@@ -252,6 +252,9 @@ describe("the Node version checks on a workflow", () => {
   it.each([
     ["an unquoted title containing a colon followed by a space", steps(`- name: ${expression}`, "  run: echo ok")],
     ["invalid YAML", "jobs: ["],
+    ["a duplicate node-version", workflow(job("verify", "node-version: 22.14.0", "node-version: 24.24.0"))],
+    ["an unknown tag on node-version", workflow(job("verify", "node-version: !local 24.24.0"))],
+    ["a second YAML document", lines(workflow(job("verify", "node-version: 24.24.0")), "---", "name: Another workflow")],
     ["missing jobs", "name: CI"],
     ["no jobs", "jobs: {}"],
     ["a job without steps or uses", "jobs: { verify: {} }"],

@@ -4,6 +4,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { taskEditorVersion } from "@/data/task-editor-version";
 import type { TaskEventsPage } from "@/data/task-events";
 
 const router = { refresh: vi.fn() };
@@ -189,11 +190,15 @@ async function clickClear(container: HTMLElement, label: string): Promise<void> 
   await click(button);
 }
 
+function firstPage(version: string | null) {
+  return { ok: true as const, data: { events: [], version } };
+}
+
 describe("r3 item 3: the activity reloads after a save", () => {
   it("refreshes once when opening a task advanced by someone else", async () => {
     const before = task();
     const after = { ...before, status: "in_progress" as const, updatedAt: new Date(before.updatedAt.getTime() + 1000) };
-    listTaskEventsAction.mockResolvedValue({ ok: true, data: { events: [], updatedAt: after.updatedAt } });
+    listTaskEventsAction.mockResolvedValue(firstPage(taskEditorVersion(after.updatedAt, null, false, [])));
     const { container, root, cleanup } = await mounted(editorElement(before));
     try {
       expect(router.refresh).toHaveBeenCalledTimes(1);
@@ -208,10 +213,7 @@ describe("r3 item 3: the activity reloads after a save", () => {
 
   it("does not refresh when opening an up-to-date task", async () => {
     const current = task();
-    listTaskEventsAction.mockResolvedValueOnce({
-      ok: true,
-      data: { events: [], updatedAt: new Date(current.updatedAt) },
-    });
+    listTaskEventsAction.mockResolvedValueOnce(firstPage(taskEditorVersion(new Date(current.updatedAt), null, false, [])));
     const { cleanup } = await mounted(editorElement(current));
     try {
       expect(listTaskEventsAction).toHaveBeenCalledTimes(1);
@@ -247,7 +249,7 @@ describe("r3 item 3: the activity reloads after a save", () => {
 
   it("reloads activity only once when a title save returns a new updatedAt", async () => {
     const before = task({ id: "save-task", title: "Antes" });
-    listTaskEventsAction.mockResolvedValueOnce({ ok: true, data: { events: [], updatedAt: before.updatedAt } });
+    listTaskEventsAction.mockResolvedValueOnce(firstPage(taskEditorVersion(before.updatedAt, null, false, [])));
     const { container, root, cleanup } = await mounted(editorElement(before));
     try {
       await act(async () => {});
@@ -259,7 +261,7 @@ describe("r3 item 3: the activity reloads after a save", () => {
       expect(updateTaskAction).toHaveBeenCalledTimes(1);
       expect(listTaskEventsAction).toHaveBeenCalledTimes(1);
       const after = { ...before, title: "Depois", updatedAt: new Date(before.updatedAt.getTime() + 1000) };
-      listTaskEventsAction.mockResolvedValueOnce({ ok: true, data: { events: [], updatedAt: after.updatedAt } });
+      listTaskEventsAction.mockResolvedValueOnce(firstPage(taskEditorVersion(after.updatedAt, null, false, [])));
       await act(async () => root.render(editorElement(after)));
       expect(router.refresh).not.toHaveBeenCalled();
       expect(listTaskEventsAction).toHaveBeenCalledTimes(2);

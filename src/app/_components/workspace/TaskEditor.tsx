@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type ComponentProps } from "react";
+import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { Button } from "@astryxdesign/core/Button";
 import { DateInput } from "@astryxdesign/core/DateInput";
@@ -14,6 +14,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { deleteTaskAction, listTaskEventsAction, updateTaskAction } from "@/app/actions";
+import { taskEditorVersion } from "@/data/task-editor-version";
 import type {
   ActivityType,
   ClientSummary,
@@ -56,10 +57,12 @@ export const TASK_ACTIVITY_PAGE_SIZE = 5;
 
 /**
  * The "Atividade" section: who did what and when, newest first. The list carries no events, so this
- * loads the first page on mount and older pages on demand. The editor keys it by task and updatedAt.
+ * loads the first page on mount and older pages on demand. The editor keys it by task and version.
  */
-export function TaskActivity({ taskId, updatedAt }: { taskId: string; updatedAt: number }) {
-  const router = useRouter();
+export function TaskActivity({ taskId, onVersion }: {
+  taskId: string;
+  onVersion: (version: string | null) => void;
+}) {
   const runAction = useActionFeedback();
   const [events, setEvents] = useState<TaskEventWithAuthor[] | null>(null);
   const [hasMore, setHasMore] = useState(false);
@@ -69,8 +72,8 @@ export function TaskActivity({ taskId, updatedAt }: { taskId: string; updatedAt:
     void runAction(listTaskEventsAction(taskId, undefined, TASK_ACTIVITY_PAGE_SIZE)).then((result) => {
       if (cancelled) return;
       if (result.ok) {
-        const { events, updatedAt: current } = result.data;
-        if (current && current.getTime() !== updatedAt) router.refresh();
+        const { events, version } = result.data;
+        if (version !== undefined) onVersion(version);
         setEvents(events);
         setHasMore(events.length === TASK_ACTIVITY_PAGE_SIZE);
       } else {
@@ -80,7 +83,7 @@ export function TaskActivity({ taskId, updatedAt }: { taskId: string; updatedAt:
     return () => {
       cancelled = true;
     };
-  }, [taskId, updatedAt, runAction, router]);
+  }, [taskId, onVersion, runAction]);
 
   if (events === null) {
     return (
@@ -521,10 +524,27 @@ export function TaskEditor({
             : [{ type: "section" as const, title: entry.name, options: fronts }];
         });
 
-  // A new key for each new updatedAt remounts the activity: the old page
-  // and a "Mostrar mais" still in flight from it are discarded instead of appending after the new page.
-  const updatedAt = task.updatedAt.getTime();
-  const activityKey = `${task.id}-${updatedAt}`;
+  // Compare saved data, never the draft. Only active types are in the catalogue.
+  const activeType = activityTypes.find((type) => type.id === task.activityTypeId);
+  const version = taskEditorVersion(
+    task.updatedAt,
+    activeType ?? task.activityType,
+    task.activityTypeId !== null && !activeType,
+    task.children.map((child) => child.id),
+  );
+  // Remount activity to discard the old page and any "Mostrar mais" in flight.
+  const activityKey = `${task.id}-${version}`;
+  // Keep the guard above that key: even a remount can still report the same deletion.
+  const router = useRouter();
+  const lastRefresh = useRef<string | null | undefined>(undefined);
+  const checkVersion = useCallback((current: string | null) => {
+    if (current === version) {
+      lastRefresh.current = undefined;
+    } else if (current !== lastRefresh.current) {
+      lastRefresh.current = current;
+      router.refresh();
+    }
+  }, [router, version]);
 
   return (
     <VStack gap={3} paddingBlockStart={3}>
@@ -636,7 +656,7 @@ export function TaskEditor({
       <Divider />
       <VStack gap={2}>
         <Heading level={4}>Atividade</Heading>
-        <TaskActivity key={activityKey} taskId={task.id} updatedAt={updatedAt} />
+        <TaskActivity key={activityKey} taskId={task.id} onVersion={checkVersion} />
       </VStack>
       <AlertDialog
         isOpen={isConfirmingDelete}

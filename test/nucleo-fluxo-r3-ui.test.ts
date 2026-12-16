@@ -334,6 +334,7 @@ describe("collapsing child editors", () => {
     });
     const { container, root, cleanup } = await mounted(list(tasks));
     return {
+      container,
       cleanup,
       refresh: (...updated: TaskWithDetails[]) => act(async () => root.render(list(updated))),
       titles: () => [...container.querySelectorAll("input")].map((input) => input.value),
@@ -353,6 +354,30 @@ describe("collapsing child editors", () => {
     expect(dialog.textContent).toContain(target.code);
     await click(buttonWithText(dialog, "Excluir"));
   }
+
+  it("keeps the new delivery open when deletion closes the previous one in the same React batch", async () => {
+    const deleted = task({ title: "Anterior" });
+    const delivery = task({ title: "Outra" });
+    const { container, titles, press, cleanup } = await mountList(deleted, delivery);
+    const editor = vi.spyOn(await import("@/app/_components/workspace/TaskEditor"), "TaskEditor");
+    try {
+      await press("Editar", 0);
+      const [{ task: opened, onClose }] = editor.mock.calls[0];
+      expect(opened.id).toBe(deleted.id);
+      expect(titles()).toContain(deleted.title);
+
+      // Don't let React flush effects between the click and the previous editor's deletion callback.
+      await act(() => {
+        buttonWithText(container, "Editar").click();
+        onClose();
+      });
+      expect(titles()).toContain(delivery.title);
+      expect(titles()).not.toContain(deleted.title);
+    } finally {
+      editor.mockRestore();
+      await cleanup();
+    }
+  });
 
   it("keeps the other delivery and its step open when a pending deletion finishes", async () => {
     const deleted = task({ title: "Anterior" });

@@ -44,8 +44,8 @@ export function ClientActions({
     setIsBusy(true);
     const result = await runAction(setClientArchivedAction(client.id, true));
     setIsBusy(false);
-    if (!result.ok) return;
     setConfirm(null);
+    if (!result.ok) return;
     onRemoved();
     const dismiss = showToast({
       body: `${client.name} foi arquivado.`,

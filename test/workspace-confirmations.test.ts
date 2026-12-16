@@ -109,11 +109,18 @@ describe.each([
       await act(async () => root.render(createElement(TaskEditor, {
         task, activityTypes: [], workstreams: [], clients: [client], depth: 0, onClose: onRemoved,
       })));
-      await press("Excluir tarefa");
     } else {
       await act(async () => root.render(createElement(ClientActions, {
         client, workstreams: [], isAdmin: false, onRemoved, onEdit: vi.fn(), onManageAccounts: vi.fn(),
       })));
+    }
+    await openConfirmation();
+  });
+
+  async function openConfirmation() {
+    if (name === "delete task") {
+      await press("Excluir tarefa");
+    } else {
       await press("Mais ações para Loja");
       await press(name === "archive client" ? "Arquivar cliente" : "Excluir cliente");
       if (name === "archive after blocked deletion") {
@@ -122,7 +129,7 @@ describe.each([
       }
     }
     expect(currentDialog().textContent).toContain(label);
-  });
+  }
 
   afterEach(async () => {
     await act(async () => root.unmount());
@@ -168,15 +175,27 @@ describe.each([
     expect(onRemoved).toHaveBeenCalledOnce();
   });
 
-  it("allows Cancel again after failure", async () => {
+  const failureScenario = name === "delete client"
+    ? "offers archiving instead of deletion on failure"
+    : "closes automatically on failure and allows a new confirmation";
+
+  it(failureScenario, async () => {
     const pending = Promise.withResolvers<ActionResult<never>>();
     action.mockReturnValueOnce(pending.promise);
-    await press(label, currentDialog());
-    await act(async () => pending.resolve(failure));
-    expect(action).toHaveBeenCalledOnce();
     const dialog = currentDialog();
-    if (name === "delete client") expect(dialog.textContent).toContain("Não foi possível excluir");
-    await press("Cancelar", dialog);
+    await press(label, dialog);
+    await act(async () => pending.resolve(failure));
+    expect(dialog.open).toBe(false);
+    if (name === "delete client") {
+      expect(currentDialog().textContent).toContain("Não foi possível excluir");
+      expect(currentDialog().textContent).toContain(failure.error);
+      expect(currentDialog().textContent).toContain("Arquivar cliente");
+    } else {
+      expect(openDialog()).toBeNull();
+      await openConfirmation();
+    }
+    await press("Cancelar", currentDialog());
+    expect(action).toHaveBeenCalledOnce();
     expect(openDialog()).toBeNull();
     expect(onRemoved).not.toHaveBeenCalled();
   });

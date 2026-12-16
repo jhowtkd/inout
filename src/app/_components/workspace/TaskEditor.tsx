@@ -507,8 +507,8 @@ export function TaskEditor({
     setIsDeleting(true);
     const result = await runAction(deleteTaskAction(task.id), { success: `${task.code} excluída.` });
     setIsDeleting(false);
+    setIsConfirmingDelete(false);
     if (result.ok) {
-      setIsConfirmingDelete(false);
       clearEditorDraft(draftKey);
       onClose();
     }

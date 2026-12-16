@@ -59,7 +59,10 @@ export function TaskGroups({
                     clientChannel={channelByClient.get(task.clientId) ?? null}
                     today={today}
                     isExpanded={expandedTaskId === task.id}
-                    onToggleExpanded={() => setExpandedTaskId((current) => (current === task.id ? null : task.id))}
+                    onToggleExpanded={() => {
+                      editorChildren.collapseAll();
+                      setExpandedTaskId((current) => (current === task.id ? null : task.id));
+                    }}
                     activityTypes={activityTypes}
                     workstreams={workstreams}
                     clients={clients}

@@ -2,6 +2,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { parseDocument } from "yaml";
+import { z } from "zod";
 
 // The Node version is pinned in two places that have to stay the same: the base image of the Dockerfile (an exact version
 // plus the digest of the multi-arch index, so a build never picks another Node unseen) and the version the CI installs
@@ -14,14 +16,9 @@ import { describe, expect, it } from "vitest";
 // A Compose build argument named NODE_IMAGE would also replace the image without touching the Dockerfile. That is checked
 // in prod-compose.test.ts, on the configuration `docker compose config` renders: a search of the Compose text takes a #
 // inside quotes for a comment and misses the argument.
-//
-// The Dockerfile and the workflows are read by lines: the project has no YAML parser, and one is not worth a dependency
-// here. So a form these readers do not understand counts as a failure, never as a file with nothing to check.
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const read = (file: string) => readFileSync(join(ROOT, file), "utf8");
-/** A line of YAML without its comment: a `#` opens one at the start of the line or after a space. */
-const withoutComment = (line: string) => line.replace(/(^|\s)#.*$/, "");
 /** A value without its quotes, single or double. */
 const unquote = (value: string) => value.replace(/^(["'])(.*)\1$/, "$2");
 
@@ -115,59 +112,55 @@ function imageProblems(stages: NodeStage[]): string[] {
 
 // ---- Workflows (YAML) ---------------------------------------------------------------------------------------------------
 
+// Validate the structure we traverse, not the full Actions schema. A malformed job or step must not disappear.
+const actionSchema = z.object({
+  uses: z.string().trim().min(1).optional(),
+  with: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
+});
+const stepSchema = actionSchema
+  .extend({ run: z.string().optional() })
+  .refine((step) => step.run || step.uses, "expected run or uses");
+const jobSchema = actionSchema
+  .extend({ steps: z.array(stepSchema).nonempty().optional() })
+  .refine((job) => job.steps || job.uses, "expected steps or uses");
+const workflowSchema = z.object({
+  jobs: z.record(z.string(), jobSchema).refine((jobs) => Object.keys(jobs).length > 0, "expected at least one job"),
+});
+
 interface SetupNodeStep {
-  line: number;
-  /** The `with:` inputs; null for a line that names setup-node in a form this reading does not understand. */
-  inputs: Record<string, string> | null;
+  where: string;
+  inputs: NonNullable<z.infer<typeof actionSchema>["with"]>;
 }
 
-/** Whether a line has `uses` as a key, quoted or not: first on the line (`uses:`, `- uses:`) or inside braces (`{ uses: … }`). */
-const hasUsesKey = (text: string) => /(^\s*(-\s+)?|[{,]\s*)["']?uses["']?\s*:/.test(text);
+function readSetupSteps(file: string, workflow: string): SetupNodeStep[] {
+  const found: SetupNodeStep[] = [];
+  function inspect(where: string, step: z.infer<typeof actionSchema>) {
+    if (!step.uses?.toLowerCase().startsWith("actions/setup-node@")) return;
+    found.push({ where, inputs: step.with ?? {} });
+  }
 
-/**
- * The `with:` inputs of every actions/setup-node step. A reading by lines of the shape these workflows use: `uses:` and
- * `with:` are keys of the same step, in the same column, `with:` comes after `uses:`, and the value of `uses:` may be
- * quoted. A line with the key `uses` that names setup-node without being such a `uses:` is kept with null inputs and
- * workflowProblems reports it: a step this reading cannot see must not pass for a step that is fine. A line that names
- * setup-node without that key (the title of a step, a `run:`) calls nothing, so it is not a step.
- */
-function setupNodeSteps(workflow: string): SetupNodeStep[] {
-  const lines = workflow.split(/\r?\n/).map(withoutComment);
-  const steps: SetupNodeStep[] = [];
-  lines.forEach((text, index) => {
-    if (!/setup-node/i.test(text) || !hasUsesKey(text)) return;
-    const uses = /^(\s*)(- )?uses:\s*(.*?)\s*$/.exec(text);
-    if (!uses || !/^actions\/setup-node@/i.test(unquote(uses[3] ?? ""))) {
-      steps.push({ line: index + 1, inputs: null });
-      return;
+  try {
+    const doc = parseDocument(workflow, { merge: true, stringKeys: true });
+    const issue = doc.errors[0] ?? doc.warnings[0];
+    if (issue) throw issue;
+    const { jobs } = workflowSchema.parse(doc.toJS()); // resolves aliases before traversing the jobs
+    for (const [name, job] of Object.entries(jobs)) {
+      const path = `${file}:jobs.${name}`;
+      inspect(path, job);
+      job.steps?.forEach((step, index) => inspect(`${path}.steps[${index}]`, step));
     }
-    const column = (uses[1]?.length ?? 0) + (uses[2] ? 2 : 0); // where the keys of this step start
-    const inputs: Record<string, string> = {};
-    let inWith = false;
-    for (const next of lines.slice(index + 1)) {
-      if (/^\s*$/.test(next)) continue; // a blank line, or a comment line: its comment is already gone
-      const indent = next.length - next.trimStart().length;
-      if (indent < column) break; // the next step, or the end of the list
-      if (indent === column) {
-        inWith = /^with:\s*$/.test(next.trim());
-        continue;
-      }
-      const input = inWith ? /^([\w-]+):\s*(.*?)\s*$/.exec(next.trim()) : null;
-      if (input?.[1]) inputs[input[1]] = unquote(input[2] ?? "");
-    }
-    steps.push({ line: index + 1, inputs });
-  });
-  return steps;
+  } catch (error) {
+    throw new Error(`${file}: cannot read workflow: ${error instanceof Error ? error.message : error}`);
+  }
+  return found;
 }
 
 /**
  * What is wrong with the Node a workflow installs, set against the version the Dockerfile pins. A job that reads
  * .node-version installs what that file says, and the repository test holds the file equal to the Dockerfile.
  */
-function workflowProblems(file: string, workflow: string, wanted: string | null): string[] {
-  return setupNodeSteps(workflow).flatMap(({ line, inputs }) => {
-    const where = `${file}:${line}`;
-    if (inputs === null) return [`${where}: setup-node in a form this check cannot read; write it as a "uses: actions/setup-node@…" step`];
+function workflowProblems(steps: SetupNodeStep[], wanted: string | null): string[] {
+  return steps.flatMap(({ where, inputs }) => {
     const inline = inputs["node-version"];
     const versionFile = inputs["node-version-file"];
     if (inline !== undefined && versionFile !== undefined) return [`${where}: setup-node has node-version and node-version-file; keep one`];
@@ -175,7 +168,7 @@ function workflowProblems(file: string, workflow: string, wanted: string | null)
       if (versionFile === undefined) return [`${where}: setup-node has no node-version or node-version-file`];
       return versionFile === ".node-version" ? [] : [`${where}: node-version-file is ${versionFile}; use .node-version`];
     }
-    if (!EXACT_VERSION.test(inline)) return [`${where}: Node ${inline} is not an exact version (major.minor.patch)`];
+    if (!EXACT_VERSION.test(String(inline))) return [`${where}: Node ${inline} is not an exact version (major.minor.patch)`];
     if (inline !== wanted) return [`${where}: installs Node ${inline}, and the Dockerfile pins ${wanted ?? "no exact version"}`];
     return [];
   });
@@ -200,11 +193,9 @@ describe("pinned Node version", () => {
   it("installs that same version in every job of the CI", () => {
     const directory = join(ROOT, ".github/workflows");
     const files = readdirSync(directory).filter((name) => /\.ya?ml$/.test(name));
-    const workflows = files.map((name) => ({ name, text: readFileSync(join(directory, name), "utf8") }));
-    expect(workflows.flatMap(({ text }) => setupNodeSteps(text)).length, "actions/setup-node steps").toBeGreaterThan(0);
-    for (const { name, text } of workflows) {
-      expect(workflowProblems(name, text, version)).toEqual([]);
-    }
+    const steps = files.flatMap((name) => readSetupSteps(name, readFileSync(join(directory, name), "utf8")));
+    expect(steps.length, "actions/setup-node steps").toBeGreaterThan(0);
+    expect(workflowProblems(steps, version)).toEqual([]);
   });
 });
 
@@ -254,34 +245,109 @@ describe("the Node version checks on a workflow", () => {
   const workflow = (...jobs: string[]) => lines("jobs:", ...jobs);
   const quoted = (text: string, quote: string) => text.replace("uses: actions/setup-node@v7", `uses: ${quote}actions/setup-node@v7${quote}`);
   const named = (text: string) => text.replace("      - uses:", "      - name: Instalar Node com actions/setup-node\n        uses:"); // `uses` is not the first key, and the title names the action
-  const check = (text: string) => workflowProblems("ci.yml", text, wanted);
+  const steps = (...parts: string[]) => workflow("  verify:", "    steps:", ...parts.map((part) => `      ${part}`));
+  const readSteps = (text: string) => readSetupSteps("ci.yml", text);
 
+  const expression = "${{ format('actions/setup-node {0}, uses: x', matrix.node) }}";
+  it.each([
+    ["an unquoted title containing a colon followed by a space", steps(`- name: ${expression}`, "  run: echo ok")],
+    ["invalid YAML", "jobs: ["],
+    ["a duplicate node-version", workflow(job("verify", "node-version: 22.14.0", "node-version: 24.24.0"))],
+    ["an unknown tag on node-version", workflow(job("verify", "node-version: !local 24.24.0"))],
+    ["a second YAML document", lines(workflow(job("verify", "node-version: 24.24.0")), "---", "name: Another workflow")],
+    ["missing jobs", "name: CI"],
+    ["no jobs", "jobs: {}"],
+    ["a sequence as a job key", "jobs: { [verify]: { steps: [{ run: echo ok }] } }"],
+    ["an empty list of steps", workflow("  verify: { steps: [] }")],
+    ["a job without steps or uses", "jobs: { verify: {} }"],
+    ["steps that are not a list", workflow("  verify: { steps: { uses: actions/setup-node@v7 } }")],
+    ["a step without run or uses", steps("- name: Setup Node")],
+    ["a scalar step", steps("- actions/setup-node@v7")],
+    ["a non-string run", steps("- run: true")],
+    ["a blank uses alongside run", steps('- uses: "   "', "  run: echo ok")],
+    ["a non-scalar uses", steps("- uses: [actions/setup-node@v7]")],
+    ["a sibling key after an empty uses", steps("- uses:", "  name: actions/setup-node")],
+    ["a sibling key after a comment under uses", steps("- uses:", "    # action", "", "  name: actions/setup-node")],
+    ["a non-map with", steps("- uses: actions/setup-node@v7", "  with: node-version")],
+    ["a sequence as the version", steps("- uses: actions/setup-node@v7", "  with: { node-version: [24.24.0] }")],
+  ])("cannot read %s", (_what, text) => {
+    expect(() => readSteps(text)).toThrow("ci.yml: cannot read workflow");
+  });
+
+  it("reports the alias error with the workflow name", () => {
+    expect(() => readSteps(steps("- *missing"))).toThrow("ci.yml: cannot read workflow: Unresolved alias");
+  });
+
+  const missing = "has no node-version";
+  const wrong = "installs Node 22.14.0";
+  const wrongInputs = 'with: { node-version: "22.14.0" }';
   it.each([
     ["a major version", workflow(job("verify", "node-version: 24", "cache: pnpm")), "not an exact version"],
     ["an exact version that differs from the Dockerfile", workflow(job("verify", "node-version: 24.23.0")), "installs Node 24.23.0"],
     ["another version file", workflow(job("verify", "node-version-file: .nvmrc")), "use .node-version"],
     ["both inputs at once", workflow(job("verify", "node-version: 24.24.0", "node-version-file: .node-version")), "keep one"],
-    ["no version at all", workflow(job("verify", "cache: pnpm")), "has no node-version"],
-    ["a step in flow style, which this reading does not understand", workflow("  verify: { steps: [{ uses: actions/setup-node@v7 }] }"), "cannot read"],
-    ["a step whose key uses is quoted, which it does not understand either", workflow(job("verify", "node-version: 24.24.0")).replace("- uses:", '- "uses":'), "cannot read"],
+    ["a uses value on the next indented line without a version", steps("- uses:", "    actions/setup-node@v5"), missing],
+    [
+      "a different version after a comment and a blank line under uses",
+      steps("- name: Setup Node", "  uses:", "    # action", "", "    actions/setup-node@v7", "  with:", "    node-version: 22.14.0"),
+      wrong,
+    ],
+    ["a literal block under uses", steps("- uses: |-", "    actions/setup-node@v7"), missing],
+    ["a folded block under uses", steps("- uses: >-", "    actions/setup-node@v7"), missing],
+    ["no version at all", workflow(job("verify", "cache: pnpm")), missing],
+    ["a uses key after a comma in a flow map", steps("- { name: x, uses: actions/setup-node@v5 }"), missing],
+    ["a flow map closed on the next line", steps("- { name: Setup Node, uses: actions/setup-node@v7,", `    ${wrongInputs} }`), wrong],
+    ["a step in flow style", workflow("  verify: { steps: [{ uses: actions/setup-node@v7 }] }"), missing],
+    [
+      "a flow step with env before uses on the second line",
+      steps("- { name: Setup Node,", `    env: { CI: "1" }, uses: actions/setup-node@v7, ${wrongInputs} }`),
+      wrong,
+    ],
+    ["a flow step listing with before uses", steps("- { name: Setup Node,", `    ${wrongInputs}, uses: actions/setup-node@v7 }`), wrong],
+    ["an anchored step", steps("- &setup", "    uses: actions/setup-node@v7", `    ${wrongInputs}`), wrong],
+    ["a dash on its own line", steps("-", "    uses: actions/setup-node@v7", `    ${wrongInputs}`), wrong],
+    ["a flow step with the action on the next line", steps("- { name: Setup Node, uses:", `    actions/setup-node@v7, ${wrongInputs} }`), wrong],
+    ["a merged setup step", steps(`- <<: { uses: actions/setup-node@v7, ${wrongInputs} }`), wrong],
+    ["a job-level uses", workflow("  verify:", "    uses: actions/setup-node@v7", `    ${wrongInputs}`), wrong],
   ])("flags %s", (_what, text, reason) => {
-    expect(check(text)).toEqual([expect.stringContaining(reason)]);
+    const found = readSteps(text);
+    expect(found).toHaveLength(1);
+    expect(workflowProblems(found, wanted)).toEqual([expect.stringContaining(reason)]);
+  });
+
+  it("reports a missing Dockerfile pin for an exact inline version", () => {
+    const found = readSteps(workflow(job("verify", "node-version: 24.24.0")));
+    expect(workflowProblems(found, null)).toEqual(["ci.yml:jobs.verify.steps[0]: installs Node 24.24.0, and the Dockerfile pins no exact version"]);
   });
 
   const quotings = [["not quoted", ""], ["in double quotes", '"'], ["in single quotes", "'"]];
   it.each(quotings)("flags the second job, which installs another Node, when its uses is %s", (_how, quote) => {
     const text = workflow(job("verify", "node-version: 24.24.0"), quoted(job("backup", "node-version: 24.23.0"), quote));
-    const second = text.split("\n").flatMap((line, index) => (line.includes("setup-node") ? [index + 1] : []))[1];
-    expect(check(text)).toEqual([`ci.yml:${second}: installs Node 24.23.0, and the Dockerfile pins ${wanted}`]);
+    expect(workflowProblems(readSteps(text), wanted)).toEqual([`ci.yml:jobs.backup.steps[0]: installs Node 24.23.0, and the Dockerfile pins ${wanted}`]);
   });
 
   it.each([
     ["an exact version, quoted, with a comment", workflow(job("verify", 'node-version: "24.24.0" # igual ao Dockerfile', "cache: pnpm")), 1],
     ["the .node-version file in every job", workflow(job("verify", "node-version-file: .node-version"), job("backup", "node-version-file: .node-version")), 2],
     ["a uses quoted with single quotes, in a step whose title names the action", quoted(named(workflow(job("verify", "node-version: 24.24.0"))), "'"), 1],
-    ["a workflow that installs no Node", lines("jobs:", "  lint:", "    steps:", "      - run: echo oi"), 0],
-  ])("accepts %s", (_what, text, steps) => {
-    expect(setupNodeSteps(text), "setup-node steps read").toHaveLength(steps);
-    expect(check(text)).toEqual([]);
+    ["a uses value on the next indented line with a version file", steps("- uses:", "    actions/setup-node@v5", "  with:", "    node-version-file: .node-version"), 1],
+    ["a quoted uses key", steps('- "uses": actions/setup-node@v7', "  with: { node-version: 24.24.0 }"), 1],
+    ["an alias of a setup step", steps("- &setup { uses: actions/setup-node@v7, with: { node-version: 24.24.0 } }", "- *setup"), 2],
+    ["a quoted title with a matrix expression", steps('- name: "Setup ${{ matrix.node }}, uses: x"', "  run: echo ok"), 0],
+    ["a title mentioning setup-node and a comma before uses", steps('- name: "Instala actions/setup-node, uses: cache"', "  run: echo ok"), 0],
+    ["a quoted title with a brace and comma", steps('- name: "Setup { actions/setup-node, uses: x"', "  run: echo ok"), 0],
+    ["a title with punctuation inside an Actions expression", steps(`- name: "${expression}"`, "  run: echo ok"), 0],
+    ["a YAML example in a run script", steps("- run: |", "    - uses:", "        actions/setup-node@v7"), 0],
+    ["a multiline uses input of another action", steps("- uses: example/action@v1", "  with:", "    uses:", "      actions/setup-node@v7"), 0],
+    ["a uses input in a flow map of another action", steps("- uses: example/action@v1", "  with: { uses: actions/setup-node@v7 }"), 0],
+    ["a one-line flow step with only a nested setup-node", steps("- { uses: org/build@v1, with: { uses: actions/setup-node@v7 } }"), 0],
+    ["a padded mixed-case setup-node reference", steps('- uses: "  Actions/Setup-Node@v7  "', "  with: { node-version: 24.24.0 }"), 1],
+    ["a setup-node path inside another repository", steps("- uses: org/actions/setup-node@v7"), 0],
+    ["another setup-node action", steps("- uses: org/setup-node@v7"), 0],
+    ["a workflow that installs no Node", steps("- run: echo oi"), 0],
+  ])("accepts %s", (_what, text, count) => {
+    const found = readSteps(text);
+    expect(found, "setup-node steps read").toHaveLength(count);
+    expect(workflowProblems(found, wanted)).toEqual([]);
   });
 });

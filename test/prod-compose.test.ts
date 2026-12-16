@@ -14,7 +14,7 @@ const ROOT = fileURLToPath(new URL("..", import.meta.url));
 /** The oldest Docker Compose the production overlay is supported on. Also written in docs/deploy.md, docker-compose.prod.yml and AGENTS.md. */
 const MINIMUM_COMPOSE = [2, 24, 4] as const;
 const EXAMPLE_ENV = join(ROOT, ".env.production.example");
-const BASE_FILES = ["-f", "docker-compose.yml", "-f", "docker-compose.prod.yml"];
+const PROD_FILES = ["docker-compose.yml", "docker-compose.prod.yml"];
 const REQUIRED = [
   "PGUSER",
   "PGPASSWORD",
@@ -151,9 +151,8 @@ function writeEnv(overrides: Record<string, string | null> = {}): string {
   return file;
 }
 
-/** The rendered configuration of the two files, with one more Compose file on top of them when `extraFile` is given. */
-function render(envFile: string, profile?: string, extraFile?: string): RenderedConfig {
-  const files = extraFile ? [...BASE_FILES, "-f", extraFile] : BASE_FILES;
+function render(envFile: string, profile?: string, composeFiles = PROD_FILES): RenderedConfig {
+  const files = composeFiles.flatMap((file) => ["-f", file]);
   const args = ["compose", "--env-file", envFile, ...files, ...(profile ? ["--profile", profile] : []), "config", "--format", "json"];
   // stderr stays piped: it carries the "required variable" message that renderError reads (and Compose warnings)
   const output = execFileSync("docker", args, { cwd: ROOT, env: cleanEnv, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
@@ -194,8 +193,16 @@ function exposedPorts(config: RenderedConfig): { service: string; port: Publishe
  * environment defines NODE_IMAGE because Compose leaves out an argument with no value of its own (`args: [NODE_IMAGE]`)
  * while the variable is unset: with it set, a developer's .env or shell would turn that argument into the image.
  */
-function replacingNodeImage(extraFile?: string): string[] {
-  const { services } = render(writeEnv({ NODE_IMAGE: "node:24-alpine" }), "proxy", extraFile);
+function replacingNodeImage(files = PROD_FILES): string[] {
+  const envFile = writeEnv({ NODE_IMAGE: "node:24-alpine" });
+  // An overlay can reset build.args, hiding a replacement that still affects development.
+  return [
+    render(envFile, undefined, files.slice(0, 1)),
+    render(envFile, "proxy", files),
+  ].flatMap(nodeImageOverrides);
+}
+
+function nodeImageOverrides({ services }: RenderedConfig): string[] {
   return Object.entries(services)
     .filter(([, { build }]) => build?.args !== undefined && "NODE_IMAGE" in build.args)
     .map(([name]) => name);
@@ -406,6 +413,14 @@ describeIfCompose("production Compose overlay", { timeout: 30_000 }, () => {
       expect(replacingNodeImage()).toEqual([]);
     });
 
+    it("sees a NODE_IMAGE build argument in development even when production resets it", () => {
+      const base = join(scratch, "base.yml");
+      const prod = join(scratch, "prod.yml");
+      writeFileSync(base, "services:\n  web:\n    build:\n      context: .\n      args: [NODE_IMAGE]\n");
+      writeFileSync(prod, "services:\n  web:\n    build:\n      args: !reset {}\n");
+      expect(replacingNodeImage([base, prod])).toEqual(["web"]);
+    });
+
     // Each one is an overlay on the real files that sets the argument on the web where a plain reading misses it: a # inside
     // quotes hides it from a search of the text, and having no value of its own hides it from a render with NODE_IMAGE unset
     it.each([
@@ -414,7 +429,7 @@ describeIfCompose("production Compose overlay", { timeout: 30_000 }, () => {
     ])("sees a NODE_IMAGE build argument %s", (_how, args) => {
       const overlay = join(scratch, `overlay-${counter++}.yml`);
       writeFileSync(overlay, ["services:", "  web:", "    build:", `      args: ${args}`, ""].join("\n"));
-      expect(replacingNodeImage(overlay)).toContain("web");
+      expect(replacingNodeImage([...PROD_FILES, overlay])).toContain("web");
     });
 
     it("restarts what is long-lived and runs the migration once", () => {

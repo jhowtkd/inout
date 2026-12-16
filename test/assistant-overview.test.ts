@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { setImmediate } from "node:timers/promises";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
-import { POST } from "@/app/api/assistant/overview/route";
+import * as overviewRoute from "@/app/api/assistant/overview/route";
 import { GET as health } from "@/app/api/health/route";
 import { dailyOverview } from "@/assistant/overview";
 import { currentChat, reserve, reserveRefresh, startChat } from "@/assistant/history";
@@ -34,7 +34,7 @@ async function login(role: "member" | "manager" | "admin" = "member") {
 
 function post(refresh: boolean, origin: string | null, signal?: AbortSignal) {
   const url = TEST_AUTH_ENV.APP_URL + "/api/assistant/overview" + (refresh ? "?refresh=1" : "");
-  return POST(new Request(url, { method: "POST", signal, headers: origin ? { origin } : {} }));
+  return overviewRoute.POST(new Request(url, { method: "POST", signal, headers: origin ? { origin } : {} }));
 }
 
 async function overview(refresh = false) {
@@ -554,6 +554,17 @@ async function waitBehindLease(userId: string) {
     release: () => db.delete(assistantOverviewLeases).where(eq(assistantOverviewLeases.userId, userId)),
   };
 }
+
+it("cancela e aguarda o pedido se a primeira espera pela reserva falhar", async () => {
+  const owner = await login();
+  const request = vi.spyOn(overviewRoute, "POST");
+  const failure = new Error("Falha ao esperar pela reserva");
+  vi.spyOn(vi, "waitFor").mockRejectedValueOnce(failure);
+
+  await expect(waitBehindLease(owner)).rejects.toBe(failure);
+  expect(request.mock.calls[0][0].signal.aborted).toBe(true);
+  expect(request).toHaveResolvedWith(expect.objectContaining({ status: 499 }));
+});
 
 it("consulta o papel após a espera antes de enviar o pacote", async () => {
   const owner = await login("admin");

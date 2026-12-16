@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { setImmediate } from "node:timers/promises";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/assistant/overview/route";
@@ -516,6 +517,20 @@ async function checkWhilePending(controller: AbortController, pending: Promise<u
     throw error;
   }
 }
+
+it("cancela e aguarda o pedido antes de relançar o erro da conferência do bloqueio", async () => {
+  const controller = new AbortController();
+  const failure = new Error("Falha ao conferir o bloqueio");
+  let finished = false;
+  const pending = setImmediate().then(() => {
+    finished = true;
+    controller.signal.throwIfAborted();
+  });
+
+  await expect(checkWhilePending(controller, pending, () => Promise.reject(failure))).rejects.toBe(failure);
+  expect(finished).toBe(true);
+  await expect(pending).rejects.toBe(controller.signal.reason);
+});
 
 async function waitBehindLease(userId: string) {
   const { db } = getDb();

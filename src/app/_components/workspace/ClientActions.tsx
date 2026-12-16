@@ -36,12 +36,16 @@ export function ClientActions({
   const [isBusy, setIsBusy] = useState(false);
   const [isManagingFronts, setIsManagingFronts] = useState(false);
 
+  const handleConfirmOpenChange = (isOpen: boolean) => {
+    if (!isOpen && !isBusy) setConfirm(null);
+  };
+
   const archive = async () => {
     setIsBusy(true);
     const result = await runAction(setClientArchivedAction(client.id, true));
     setIsBusy(false);
-    setConfirm(null);
     if (!result.ok) return;
+    setConfirm(null);
     onRemoved();
     const dismiss = showToast({
       body: `${client.name} foi arquivado.`,
@@ -102,7 +106,7 @@ export function ClientActions({
       ) : null}
       <AlertDialog
         isOpen={confirm === "archive"}
-        onOpenChange={(isOpen) => !isOpen && setConfirm(null)}
+        onOpenChange={handleConfirmOpenChange}
         title={`Arquivar ${client.name}?`}
         description="O cliente e as tarefas dele saem da navegação e da lista de tarefas. Nada é apagado."
         actionLabel="Arquivar"
@@ -113,7 +117,7 @@ export function ClientActions({
       />
       <AlertDialog
         isOpen={confirm === "delete"}
-        onOpenChange={(isOpen) => !isOpen && setConfirm(null)}
+        onOpenChange={handleConfirmOpenChange}
         title={`Excluir ${client.name}?`}
         description="O cliente é apagado de vez. Só é possível excluir um cliente sem tarefas."
         actionLabel="Excluir"
@@ -123,7 +127,7 @@ export function ClientActions({
       />
       <AlertDialog
         isOpen={confirm === "deleteBlocked"}
-        onOpenChange={(isOpen) => !isOpen && setConfirm(null)}
+        onOpenChange={handleConfirmOpenChange}
         title="Não foi possível excluir"
         description={`${blockedMessage} Arquivar esconde o cliente e as tarefas sem apagar nada.`}
         actionLabel="Arquivar cliente"

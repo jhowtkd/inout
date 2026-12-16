@@ -507,8 +507,8 @@ export function TaskEditor({
     setIsDeleting(true);
     const result = await runAction(deleteTaskAction(task.id), { success: `${task.code} excluída.` });
     setIsDeleting(false);
-    setIsConfirmingDelete(false);
     if (result.ok) {
+      setIsConfirmingDelete(false);
       clearEditorDraft(draftKey);
       onClose();
     }
@@ -671,7 +671,7 @@ export function TaskEditor({
       </VStack>
       <AlertDialog
         isOpen={isConfirmingDelete}
-        onOpenChange={(isOpen) => !isOpen && setIsConfirmingDelete(false)}
+        onOpenChange={(isOpen) => !isOpen && !isDeleting && setIsConfirmingDelete(false)}
         title={`Excluir ${task.code}?`}
         description="A tarefa e as filhas dela são apagadas de vez."
         actionLabel="Excluir"

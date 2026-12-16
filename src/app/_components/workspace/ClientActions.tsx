@@ -60,6 +60,7 @@ export function ClientActions({
           onClick={async () => {
             dismiss();
             await runAction(setClientArchivedAction(client.id, false), {
+              errorToastId: `client:restore:${client.id}`,
               success: `${client.name} voltou para a lista.`,
             });
           }}

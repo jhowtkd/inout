@@ -134,7 +134,11 @@ export function ActivityTypesManager({ types }: { types: ActivityType[] }) {
     setIsSaving(true);
     const result = await runAction(
       createActivityTypeAction({ name, area, skipsInternalReview: skips, isUmbrella: umbrella }),
-      { hasInlineFieldErrors: true, success: `Tipo ${name.trim()} criado.` },
+      {
+        errorToastId: "activity-type:create",
+        hasInlineFieldErrors: true,
+        success: `Tipo ${name.trim()} criado.`,
+      },
     );
     setIsSaving(false);
     if (result.ok) {
@@ -151,13 +155,17 @@ export function ActivityTypesManager({ types }: { types: ActivityType[] }) {
   const saveOrder = async () => {
     if (!order || isSaving) return;
     setIsSaving(true);
-    const result = await runAction(reorderActivityTypesAction(order), { success: "Ordem salva." });
+    const result = await runAction(reorderActivityTypesAction(order), {
+      errorToastId: "activity-type:reorder",
+      success: "Ordem salva.",
+    });
     setIsSaving(false);
     if (result.ok) setOrder(null);
   };
 
   const archive = (type: ActivityType, archivedFlag: boolean) => {
     void runAction(updateActivityTypeAction(type.id, { archived: archivedFlag }), {
+      errorToastId: `activity-type:archived:${type.id}:${archivedFlag}`,
       success: archivedFlag ? `Tipo ${type.name} arquivado.` : `Tipo ${type.name} de volta.`,
     });
   };
@@ -317,7 +325,11 @@ function EditTypeDialog({ type, onClose }: { type: ActivityType; onClose: () => 
         ...(skips !== type.skipsInternalReview ? { skipsInternalReview: skips } : {}),
         ...(umbrella !== type.isUmbrella ? { isUmbrella: umbrella } : {}),
       }),
-      { hasInlineFieldErrors: true, success: `Tipo ${name.trim()} atualizado.` },
+      {
+        errorToastId: `activity-type:update:${type.id}`,
+        hasInlineFieldErrors: true,
+        success: `Tipo ${name.trim()} atualizado.`,
+      },
     );
     setIsSaving(false);
     if (result.ok) onClose();

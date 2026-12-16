@@ -84,6 +84,7 @@ export function QuickCreateBar({
     setIsSaving(true);
     // Resolved here (not from the render above): the destination may have moved since that render
     const current = workstreamId ? (workstreams.find((candidate) => candidate.id === workstreamId) ?? null) : null;
+    const errorToastId = `task:create:${clientId}:${current?.id ?? ""}`;
     const result = await runAction(
       createTaskAction({
         clientId,
@@ -91,7 +92,7 @@ export function QuickCreateBar({
         priority,
         ...(current && current.clientId === clientId ? { workstreamId: current.id } : {}),
       }),
-      { hasInlineFieldErrors: true },
+      { hasInlineFieldErrors: true, errorToastId },
     );
     setIsSaving(false);
     if (result.ok) {
@@ -102,7 +103,7 @@ export function QuickCreateBar({
     }
     setFieldErrors(result.fieldErrors);
     const notice = hiddenClientErrorNotice(showClientSelector, result.fieldErrors);
-    if (notice) showToast({ body: notice, type: "error" });
+    if (notice) showToast({ body: notice, type: "error", uniqueID: errorToastId });
   };
 
   return (

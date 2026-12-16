@@ -112,7 +112,10 @@ export function TaskItem({
     const next = nextStatus;
     startTransition(async () => {
       setOptimisticStatus(next);
-      await runAction(setTaskStatusAction(task.id, next), { success: `${task.code} → ${STATUS_LABELS[next]}` });
+      await runAction(setTaskStatusAction(task.id, next), {
+        errorToastId: `task:advance:${task.id}`,
+        success: `${task.code} → ${STATUS_LABELS[next]}`,
+      });
     });
   };
 

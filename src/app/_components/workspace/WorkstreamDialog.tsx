@@ -35,6 +35,7 @@ function RenameRow({ front, isDisabled }: { front: Workstream; isDisabled: boole
             isDisabled={isDisabled}
             onClick={() => {
               void runAction(updateWorkstreamAction(front.id, { archived: true }), {
+                errorToastId: `workstream:archive:${front.id}`,
                 success: `Frente ${front.name} arquivada.`,
               });
             }}
@@ -50,7 +51,10 @@ function RenameRow({ front, isDisabled }: { front: Workstream; isDisabled: boole
       return;
     }
     setIsSaving(true);
-    const result = await runAction(updateWorkstreamAction(front.id, { name }), { hasInlineFieldErrors: true });
+    const result = await runAction(updateWorkstreamAction(front.id, { name }), {
+      errorToastId: `workstream:rename:${front.id}`,
+      hasInlineFieldErrors: true,
+    });
     setIsSaving(false);
     if (result.ok) {
       setIsEditing(false);
@@ -109,6 +113,7 @@ export function WorkstreamDialog({
     if (isSaving) return;
     setIsSaving(true);
     const result = await runAction(createWorkstreamAction({ clientId: client.id, name }), {
+      errorToastId: `workstream:create:${client.id}`,
       hasInlineFieldErrors: true,
     });
     setIsSaving(false);
@@ -176,6 +181,7 @@ export function WorkstreamDialog({
                   label="Desarquivar"
                   onClick={() => {
                     void runAction(updateWorkstreamAction(front.id, { archived: false }), {
+                      errorToastId: `workstream:restore:${front.id}`,
                       success: `Frente ${front.name} de volta.`,
                     });
                   }}

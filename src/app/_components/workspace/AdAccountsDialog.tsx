@@ -107,6 +107,7 @@ function AdAccountRow({ account, onEdit }: { account: AdAccountWithBudgets; onEd
     if (isBusy) return;
     setIsBusy(true);
     await runAction(setAdAccountActiveAction(account.id, !account.active), {
+      errorToastId: `account:active:${account.id}:${!account.active}`,
       success: account.active ? `${account.name} desativada.` : `${account.name} ativada.`,
     });
     setIsBusy(false);
@@ -209,7 +210,10 @@ function AdAccountForm({
       }
       action = updateAdAccountAction(account.id, changes);
     }
-    const result = await runAction(action, { hasInlineFieldErrors: true });
+    const result = await runAction(action, {
+      errorToastId: isNew ? `account:create:${clientId}` : `account:update:${account.id}`,
+      hasInlineFieldErrors: true,
+    });
     setIsSaving(false);
     if (result.ok) {
       onBack();

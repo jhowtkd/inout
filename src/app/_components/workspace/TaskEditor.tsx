@@ -71,7 +71,9 @@ export function TaskActivity({ taskId, onVersion }: {
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   useEffect(() => {
     let cancelled = false;
-    void runAction(listTaskEventsAction(taskId, undefined, TASK_ACTIVITY_PAGE_SIZE)).then((result) => {
+    void runAction(listTaskEventsAction(taskId, undefined, TASK_ACTIVITY_PAGE_SIZE), {
+      errorToastId: `task:activity:${taskId}`,
+    }).then((result) => {
       if (cancelled) return;
       if (result.ok) {
         const { events, version } = result.data;
@@ -105,7 +107,9 @@ export function TaskActivity({ taskId, onVersion }: {
     const last = events[events.length - 1];
     if (!last || isLoadingMore) return;
     setIsLoadingMore(true);
-    const result = await runAction(listTaskEventsAction(taskId, last.id, TASK_ACTIVITY_PAGE_SIZE));
+    const result = await runAction(listTaskEventsAction(taskId, last.id, TASK_ACTIVITY_PAGE_SIZE), {
+      errorToastId: `task:activity:${taskId}`,
+    });
     setIsLoadingMore(false);
     if (result.ok) {
       setEvents((previous) => [...(previous ?? []), ...result.data.events]);
@@ -476,6 +480,7 @@ export function TaskEditor({
     if (isSaving || !hasChanges) return;
     setIsSaving(true);
     const result = await runAction(updateTaskAction(task.id, changes), {
+      errorToastId: `task:update:${task.id}`,
       hasInlineFieldErrors: true,
       success: `${task.code} atualizada.`,
     });

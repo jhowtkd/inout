@@ -17,7 +17,7 @@ import type {
   TaskWithDetails,
   Workstream,
 } from "@/data/types";
-import { ChildTaskList } from "./ChildTaskList";
+import { ChildTaskList, type ChildEditors } from "./ChildTaskList";
 import { dueLabel } from "./dates";
 import {
   CHANNEL_LABELS,
@@ -73,6 +73,8 @@ export function TaskItem({
   activityTypes,
   workstreams,
   clients,
+  rowChildren,
+  editorChildren,
   depth,
 }: {
   task: TaskWithDetails;
@@ -83,6 +85,8 @@ export function TaskItem({
   activityTypes: ActivityType[];
   workstreams: Workstream[];
   clients: ClientSummary[];
+  rowChildren?: ChildEditors;
+  editorChildren?: ChildEditors;
   depth: number;
 }) {
   const runAction = useActionFeedback();
@@ -162,9 +166,11 @@ export function TaskItem({
           </HStack>
           <ChildTaskList
             childTasks={task.children}
+            editors={rowChildren}
             editor={(child, onClose) => (
               <TaskEditor
                 task={child}
+                childEditors={rowChildren}
                 activityTypes={activityTypes}
                 workstreams={workstreams}
                 clients={clients}
@@ -176,6 +182,7 @@ export function TaskItem({
           {isExpanded ? (
             <TaskEditor
               task={task}
+              childEditors={editorChildren}
               activityTypes={activityTypes}
               workstreams={workstreams}
               clients={clients}

@@ -34,6 +34,7 @@ vi.mock("@/app/actions", () => ({
 }));
 
 import { TASK_ACTIVITY_PAGE_SIZE, TaskEditor, TaskEditorFields } from "@/app/_components/workspace/TaskEditor";
+import { TaskGroups } from "@/app/_components/workspace/TaskGroups";
 import { TaskItem } from "@/app/_components/workspace/TaskItem";
 import { clearAllEditorDrafts } from "@/app/_components/workspace/taskEditorState";
 import type { ActivityType, TaskWithDetails } from "@/data/types";
@@ -147,10 +148,24 @@ function editorElement(current: TaskWithDetails, types: ActivityType[] = []) {
   });
 }
 
+function buttonWithText(container: HTMLElement, label: string, index = 0): HTMLButtonElement {
+  const button = [...container.querySelectorAll("button")].filter((item) => item.textContent === label).at(index);
+  if (!button) throw new Error(`button ${label} not found`);
+  return button;
+}
+
+function taskGroups(campaign: TaskWithDetails, delivery: TaskWithDetails, activityTypes: ActivityType[]) {
+  return createElement(TaskGroups, {
+    tasks: [{ ...campaign, children: [delivery], derivedStatus: delivery.derivedStatus ?? delivery.status }],
+    activityTypes,
+    workstreams: [],
+    clients: [],
+    today: "2027-01-10",
+  });
+}
+
 function saveButton(container: HTMLElement): HTMLElement {
-  const found = [...container.querySelectorAll("button")].find((button) => button.textContent === "Salvar");
-  if (!found) throw new Error("save button not found");
-  return found;
+  return buttonWithText(container, "Salvar");
 }
 
 function fieldOf(container: HTMLElement, label: string): Element {
@@ -303,6 +318,116 @@ describe("r3 item 3: the activity reloads after a save", () => {
 });
 
 describe("changes by colleagues while the list is open", () => {
+  it.each(["new step", "archived umbrella"])(
+    "keeps the delivery open when a refresh moves the campaign to another group: %s",
+    async (change) => {
+      const umbrella = activityType({ id: "campaign", name: "Campanha", isUmbrella: true });
+      const campaign = task({ title: "Campanha", activityType: umbrella, activityTypeId: umbrella.id });
+      const type = activityType({ isUmbrella: change === "new step" });
+      const delivery = task({
+        parentId: campaign.id,
+        title: "Entrega",
+        activityType: type,
+        activityTypeId: type.id,
+        status: "in_progress",
+      });
+      const step = task({ parentId: delivery.id, title: "Etapa inicial", status: "in_progress" });
+      const added = task({ parentId: delivery.id, title: "Etapa nova", status: "not_started" });
+      const archived = { ...type, isUmbrella: true, archivedAt: new Date() };
+      const before = change === "new step"
+        ? { ...delivery, children: [step], derivedStatus: "in_progress" as const }
+        : delivery;
+      const after = {
+        ...delivery,
+        activityType: change === "new step" ? type : archived,
+        children: change === "new step" ? [step, added] : [],
+        derivedStatus: "not_started" as const,
+      };
+      const version = taskEditorVersion(
+        after.updatedAt,
+        after.activityType,
+        change === "archived umbrella",
+        after.children.map((item) => item.id),
+      );
+      listTaskEventsAction.mockResolvedValue(firstPage(version));
+      const { container, root, cleanup } = await mounted(taskGroups(campaign, before, [umbrella, type]));
+      try {
+        await click(buttonWithText(container, "Editar"));
+        expect(listTaskEventsAction).toHaveBeenCalledWith(delivery.id, undefined, TASK_ACTIVITY_PAGE_SIZE);
+        expect(router.refresh).toHaveBeenCalledTimes(1);
+        expect(container.textContent).not.toContain(added.title);
+        expect(selectorText(container, "Status")).toBe(change === "new step" ? "Calculado das filhas" : "Fazendo");
+
+        const catalogue = change === "new step" ? [umbrella, type] : [umbrella];
+        await act(async () => root.render(taskGroups(campaign, after, catalogue)));
+        expect(container.textContent).toContain("Não iniciado");
+        expect(selectorText(container, "Status")).toBe("Calculado das filhas");
+        if (change === "new step") expect(container.textContent).toContain(added.title);
+        expect(router.refresh).toHaveBeenCalledTimes(1);
+      } finally {
+        await cleanup();
+      }
+    },
+  );
+
+  it.each(["row", "editor"])(
+    "keeps the open step and its draft across groups until explicitly closed from the campaign %s",
+    async (source) => {
+      const type = activityType({ isUmbrella: true });
+      const campaign = task({ activityType: type, activityTypeId: type.id });
+      const delivery = task({ parentId: campaign.id, activityType: type, activityTypeId: type.id });
+      const step = task({ parentId: delivery.id, title: "Etapa salva" });
+      const list = (status: "todo" | "in_progress") => taskGroups(campaign, {
+        ...delivery, derivedStatus: status, children: [{ ...step, status }],
+      }, [type]);
+      const { container, root, cleanup } = await mounted(list("todo"));
+      const button = (label: string) => buttonWithText(container, label, source === "editor" ? -1 : 0);
+      const titles = () => [...container.querySelectorAll("input")].map((input) => input.value);
+      try {
+        if (source === "editor") await click(button("Editar")); // campaign
+        await click(button("Editar")); // delivery
+        await click(button("Editar")); // step
+        const title = [...container.querySelectorAll("input")].find((input) => input.value === step.title);
+        if (!title) throw new Error("step title not found");
+        await typeInto(title, "Rascunho");
+        await act(async () => root.render(list("in_progress")));
+        expect(titles().filter((value) => value === "Rascunho")).toHaveLength(1);
+
+        // The step has its own close button after the delivery's.
+        await click(buttonWithText(container, "Fechar", 1));
+        expect(titles()).not.toContain("Rascunho");
+        expect(container.textContent).toContain(step.title);
+        await click(button("Editar"));
+        expect(titles()).toContain(step.title);
+      } finally {
+        await cleanup();
+      }
+    },
+  );
+
+  it("closes the deleted delivery without closing its sibling", async () => {
+    const campaign = task();
+    const children = ["Primeira", "Segunda"].map((title) => task({ parentId: campaign.id, title }));
+    const { container, cleanup } = await mounted(createElement(TaskGroups, {
+      tasks: [{ ...campaign, children }],
+      activityTypes: [],
+      workstreams: [],
+      clients: [],
+      today: "2027-01-10",
+    }));
+    try {
+      await click(buttonWithText(container, "Editar"));
+      await click(buttonWithText(container, "Editar"));
+      await click(buttonWithText(container, "Excluir tarefa"));
+      await click(buttonWithText(document.body, "Excluir"));
+      const titles = [...container.querySelectorAll("input")].map((input) => input.value);
+      expect(titles).not.toContain("Primeira");
+      expect(titles).toContain("Segunda");
+    } finally {
+      await cleanup();
+    }
+  });
+
   it("refreshes once when the type becomes an archived umbrella", async () => {
     const type = activityType();
     const before = task({ activityTypeId: type.id, activityType: type });

@@ -18,16 +18,33 @@ function shownStatus(task: TaskWithDetails) {
   return task.derivedStatus ?? task.status;
 }
 
+export function useChildEditors() {
+  const [openIds, setOpenIds] = useState(() => new Set<string>());
+  function setExpanded(id: string, expanded: boolean) {
+    setOpenIds((current) => {
+      const next = new Set(current);
+      if (expanded) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
+  return { openIds, setExpanded };
+}
+
+export type ChildEditors = ReturnType<typeof useChildEditors>;
+
 /** One child row: status, code + title, type, and its own inline editor behind "Editar". */
 export function ChildTaskRow({
   child,
+  editors,
   editor,
 }: {
   child: TaskWithDetails;
+  editors: ChildEditors;
   /** The child's own editor, rendered by the parent so this list stays free of import cycles. */
   editor: (child: TaskWithDetails, onClose: () => void) => ReactNode;
 }) {
-  const [isExpanded, setIsExpanded] = useState(false);
+  const isExpanded = editors.openIds.has(child.id);
   const status = shownStatus(child);
   const isDone = !isOpenStatus(status);
 
@@ -55,11 +72,11 @@ export function ChildTaskRow({
           onClick={() => {
             // An explicit close drops the draft; a remount (server refresh) keeps it.
             if (isExpanded) clearEditorDraft(child.id);
-            setIsExpanded((open) => !open);
+            editors.setExpanded(child.id, !isExpanded);
           }}
         />
       </HStack>
-      {isExpanded ? editor(child, () => setIsExpanded(false)) : null}
+      {isExpanded ? editor(child, () => editors.setExpanded(child.id, false)) : null}
     </VStack>
   );
 }
@@ -67,11 +84,14 @@ export function ChildTaskRow({
 /** The children under a task row: each with title, status and type, opening its own editor. */
 export function ChildTaskList({
   childTasks,
+  editors,
   editor,
 }: {
   childTasks: TaskWithDetails[];
+  editors?: ChildEditors;
   editor: (child: TaskWithDetails, onClose: () => void) => ReactNode;
 }) {
+  const localEditors = useChildEditors();
   if (childTasks.length === 0) return null;
   return (
     <VStack gap={2} paddingBlockStart={1} paddingInlineStart={1}>
@@ -79,7 +99,8 @@ export function ChildTaskList({
         <ChildTaskRow
           key={child.id}
           child={child}
-          editor={(task, onClose) => editor(task, onClose)}
+          editors={editors ?? localEditors}
+          editor={editor}
         />
       ))}
     </VStack>

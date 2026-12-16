@@ -9,6 +9,7 @@ import { List } from "@astryxdesign/core/List";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { Text } from "@astryxdesign/core/Text";
 import type { ActivityType, ClientChannel, ClientSummary, TaskWithDetails, Workstream } from "@/data/types";
+import { useChildEditors } from "./ChildTaskList";
 import { STATUS_DOT_VARIANT, STATUS_GROUP_ORDER, STATUS_LABELS } from "./labels";
 import { TaskItem } from "./TaskItem";
 
@@ -27,6 +28,9 @@ export function TaskGroups({
   workstreams: Workstream[];
 }) {
   const [expandedTaskId, setExpandedTaskId] = useState<string | null>(null);
+  // Keep the row and editor lists independent, even when a group move remounts both.
+  const rowChildren = useChildEditors();
+  const editorChildren = useChildEditors();
   const channelByClient = new Map<string, ClientChannel>(clients.map((client) => [client.id, client.channel]));
 
   return (
@@ -59,6 +63,8 @@ export function TaskGroups({
                     activityTypes={activityTypes}
                     workstreams={workstreams}
                     clients={clients}
+                    rowChildren={rowChildren}
+                    editorChildren={editorChildren}
                     depth={0}
                   />
                 ))}

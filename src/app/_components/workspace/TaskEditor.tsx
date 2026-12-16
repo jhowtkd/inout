@@ -46,7 +46,7 @@ import {
   snapshotTask,
   type TaskEditorField,
 } from "./taskEditorState";
-import { AddChildInput, ChildTaskList } from "./ChildTaskList";
+import { AddChildInput, ChildTaskList, type ChildEditors } from "./ChildTaskList";
 import { useActionFeedback } from "./useActionFeedback";
 
 // The day format DateInput works with (YYYY-MM-DD); toDayKey produces exactly that
@@ -360,6 +360,7 @@ export function TaskEditor({
   workstreams,
   clients,
   depth,
+  childEditors,
   onClose,
 }: {
   task: TaskWithDetails;
@@ -369,6 +370,7 @@ export function TaskEditor({
   clients: ClientSummary[];
   /** How deep this editor sits (0 for a top task): only levels 0 and 1 may gain children. */
   depth: number;
+  childEditors?: ChildEditors;
   onClose: () => void;
 }) {
   const runAction = useActionFeedback();
@@ -630,9 +632,11 @@ export function TaskEditor({
       {task.children.length > 0 ? (
         <ChildTaskList
           childTasks={task.children}
+          editors={childEditors}
           editor={(child, onCloseChild) => (
             <TaskEditor
               task={child}
+              childEditors={childEditors}
               activityTypes={activityTypes}
               workstreams={workstreams}
               clients={clients}

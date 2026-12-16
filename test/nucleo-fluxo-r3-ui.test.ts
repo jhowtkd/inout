@@ -956,7 +956,7 @@ describe("r3 item 5: the row checkbox in briefing without a type", () => {
       clientChannel: null,
       today: "2027-01-10",
       isExpanded: false,
-      onToggleExpanded: () => {},
+      onExpandedChange: () => {},
       activityTypes: [],
       workstreams: [],
       clients: [],

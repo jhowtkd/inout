@@ -69,7 +69,7 @@ export function TaskItem({
   clientChannel,
   today,
   isExpanded,
-  onToggleExpanded,
+  onExpandedChange,
   activityTypes,
   workstreams,
   clients,
@@ -81,7 +81,7 @@ export function TaskItem({
   clientChannel: ClientChannel | null;
   today: string;
   isExpanded: boolean;
-  onToggleExpanded: () => void;
+  onExpandedChange: (expanded: boolean) => void;
   activityTypes: ActivityType[];
   workstreams: Workstream[];
   clients: ClientSummary[];
@@ -119,7 +119,7 @@ export function TaskItem({
   const toggleExpanded = () => {
     // An explicit close drops the draft; a remount (group move) keeps it.
     if (isExpanded) clearEditorDraft(task.id);
-    onToggleExpanded();
+    onExpandedChange(!isExpanded);
   };
 
   const meta = [
@@ -189,7 +189,7 @@ export function TaskItem({
               workstreams={workstreams}
               clients={clients}
               depth={depth}
-              onClose={onToggleExpanded}
+              onClose={() => onExpandedChange(false)}
             />
           ) : null}
         </VStack>

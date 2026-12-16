@@ -507,15 +507,28 @@ it.each([false, true])("descarta a resposta de admin ao virar membro durante a g
   expect(send).toHaveBeenCalledOnce();
 });
 
-async function waitBehindLease(userId: string, signal?: AbortSignal) {
+async function checkWhilePending(controller: AbortController, pending: Promise<unknown>, check: () => Promise<unknown>) {
+  try {
+    await check();
+  } catch (error) {
+    controller.abort();
+    await pending.catch(() => undefined);
+    throw error;
+  }
+}
+
+async function waitBehindLease(userId: string) {
   const { db } = getDb();
   await db.insert(assistantOverviewLeases).values({
     userId, day: "2026-06-08", expiresAt: sql`now() + interval '2 minutes'`,
   });
   const transaction = vi.spyOn(db, "transaction");
-  const pending = post(false, TEST_AUTH_ENV.APP_URL, signal);
-  await vi.waitFor(() => expect(transaction).toHaveResolvedWith(null));
+  const controller = new AbortController();
+  const pending = post(false, TEST_AUTH_ENV.APP_URL, controller.signal);
+  await checkWhilePending(controller, pending, () =>
+    vi.waitFor(() => expect(transaction).toHaveResolvedWith(null)));
   return {
+    controller,
     pending,
     release: () => db.delete(assistantOverviewLeases).where(eq(assistantOverviewLeases.userId, userId)),
   };
@@ -536,8 +549,7 @@ it("consulta o papel após a espera antes de enviar o pacote", async () => {
 
 it("encerra a espera ao fechar a aba sem assumir a reserva liberada", async () => {
   const owner = await login();
-  const controller = new AbortController();
-  const { pending, release } = await waitBehindLease(owner, controller.signal);
+  const { controller, pending, release } = await waitBehindLease(owner);
   controller.abort();
   await release();
   expect((await pending).status).toBe(499);
@@ -562,10 +574,9 @@ it.each([
 ])("não assume a reserva em caso de $reason na fila de leitura do papel", async ({ reason, status }) => {
   const { db } = getDb();
   const owner = await login();
-  const controller = new AbortController();
-  const { pending, release } = await waitBehindLease(owner, controller.signal);
+  const { controller, pending, release } = await waitBehindLease(owner);
 
-  await db.transaction(async tx => {
+  await checkWhilePending(controller, pending, () => db.transaction(async tx => {
     await tx.update(users).set({ role: "manager" }).where(eq(users.id, owner));
     await release();
     // Wait for the retry to block inside prepare, not just between attempts.
@@ -580,7 +591,7 @@ it.each([
 
     if (reason === "cancelamento") controller.abort();
     else vi.setSystemTime(Date.now() + 90_001);
-  });
+  }));
 
   expect((await pending).status).toBe(status);
   expect(send).not.toHaveBeenCalled();

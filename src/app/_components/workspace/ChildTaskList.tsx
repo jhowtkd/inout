@@ -11,7 +11,7 @@ import { isOpenStatus } from "@/data/transitions";
 import type { TaskWithDetails } from "@/data/types";
 import { errorStatus, withoutError } from "./fieldErrors";
 import { STATUS_DOT_VARIANT, STATUS_LABELS } from "./labels";
-import { clearEditorDraft } from "./taskEditorState";
+import { clearEditorDraft, editorDraftKey, type DraftOrigin } from "./taskEditorState";
 import { useActionFeedback } from "./useActionFeedback";
 
 function shownStatus(task: TaskWithDetails) {
@@ -33,16 +33,20 @@ export function useChildEditors() {
 
 export type ChildEditors = ReturnType<typeof useChildEditors>;
 
+type ChildEditor = (child: TaskWithDetails, origin: DraftOrigin, onClose: () => void) => ReactNode;
+
 /** One child row: status, code + title, type, and its own inline editor behind "Editar". */
 export function ChildTaskRow({
   child,
   editors,
+  origin,
   editor,
 }: {
   child: TaskWithDetails;
+  origin: DraftOrigin;
   editors: ChildEditors;
   /** The child's own editor, rendered by the parent so this list stays free of import cycles. */
-  editor: (child: TaskWithDetails, onClose: () => void) => ReactNode;
+  editor: ChildEditor;
 }) {
   const isExpanded = editors.openIds.has(child.id);
   const status = shownStatus(child);
@@ -71,12 +75,12 @@ export function ChildTaskRow({
           label={isExpanded ? "Fechar" : "Editar"}
           onClick={() => {
             // An explicit close drops the draft; a remount (server refresh) keeps it.
-            if (isExpanded) clearEditorDraft(child.id);
+            if (isExpanded) clearEditorDraft(editorDraftKey(child.id, origin));
             editors.setExpanded(child.id, !isExpanded);
           }}
         />
       </HStack>
-      {isExpanded ? editor(child, () => editors.setExpanded(child.id, false)) : null}
+      {isExpanded ? editor(child, origin, () => editors.setExpanded(child.id, false)) : null}
     </VStack>
   );
 }
@@ -85,11 +89,13 @@ export function ChildTaskRow({
 export function ChildTaskList({
   childTasks,
   editors,
+  origin,
   editor,
 }: {
   childTasks: TaskWithDetails[];
+  origin: DraftOrigin;
   editors?: ChildEditors;
-  editor: (child: TaskWithDetails, onClose: () => void) => ReactNode;
+  editor: ChildEditor;
 }) {
   const localEditors = useChildEditors();
   if (childTasks.length === 0) return null;
@@ -99,6 +105,7 @@ export function ChildTaskList({
         <ChildTaskRow
           key={child.id}
           child={child}
+          origin={origin}
           editors={editors ?? localEditors}
           editor={editor}
         />

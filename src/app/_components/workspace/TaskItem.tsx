@@ -167,9 +167,11 @@ export function TaskItem({
           <ChildTaskList
             childTasks={task.children}
             editors={rowChildren}
-            editor={(child, onClose) => (
+            origin="row"
+            editor={(child, origin, onClose) => (
               <TaskEditor
                 task={child}
+                draftOrigin={origin}
                 childEditors={rowChildren}
                 activityTypes={activityTypes}
                 workstreams={workstreams}

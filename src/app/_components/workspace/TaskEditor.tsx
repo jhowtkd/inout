@@ -41,6 +41,8 @@ import {
   applyStoredDraft,
   buildTaskChanges,
   clearEditorDraft,
+  editorDraftKey,
+  type DraftOrigin,
   loadEditorDraft,
   saveEditorDraft,
   snapshotTask,
@@ -361,6 +363,7 @@ export function TaskEditor({
   clients,
   depth,
   childEditors,
+  draftOrigin,
   onClose,
 }: {
   task: TaskWithDetails;
@@ -371,14 +374,16 @@ export function TaskEditor({
   /** How deep this editor sits (0 for a top task): only levels 0 and 1 may gain children. */
   depth: number;
   childEditors?: ChildEditors;
+  draftOrigin?: DraftOrigin;
   onClose: () => void;
 }) {
   const runAction = useActionFeedback();
+  const draftKey = editorDraftKey(task.id, draftOrigin);
   // A remount (the task moved groups) restores the typed fields over the fresh server values; untouched
   // fields always show what the server just sent. The baseline stays the fresh snapshot either way.
   const [session] = useState(() => {
     const fresh = snapshotTask(task);
-    const stored = loadEditorDraft(task.id);
+    const stored = loadEditorDraft(draftKey);
     return { fresh, restored: stored && stored.touched.size > 0 ? applyStoredDraft(fresh, stored) : null };
   });
   const start = session.restored?.values ?? session.fresh;
@@ -407,7 +412,7 @@ export function TaskEditor({
   // Every change lands in the draft store, so a remount (group move, server refresh) restores it.
   useEffect(() => {
     saveEditorDraft(
-      task.id,
+      draftKey,
       { title, description, dueDay, status, priority, activityTypeId, workstreamId, ...links },
       touched,
     );
@@ -480,7 +485,7 @@ export function TaskEditor({
       return;
     }
     setFieldErrors({});
-    clearEditorDraft(task.id);
+    clearEditorDraft(draftKey);
     // The draft is now the baseline: later server edits sync into every field again
     setOriginal({
       title: title.trim(),
@@ -504,7 +509,7 @@ export function TaskEditor({
     setIsDeleting(false);
     setIsConfirmingDelete(false);
     if (result.ok) {
-      clearEditorDraft(task.id);
+      clearEditorDraft(draftKey);
       onClose();
     }
   };
@@ -633,9 +638,11 @@ export function TaskEditor({
         <ChildTaskList
           childTasks={task.children}
           editors={childEditors}
-          editor={(child, onCloseChild) => (
+          origin={draftOrigin ?? "editor"}
+          editor={(child, origin, onCloseChild) => (
             <TaskEditor
               task={child}
+              draftOrigin={origin}
               childEditors={childEditors}
               activityTypes={activityTypes}
               workstreams={workstreams}

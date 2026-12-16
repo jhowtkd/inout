@@ -70,12 +70,19 @@ function normalizedLink(value: string): string | null {
   return trimmed === "" ? null : trimmed;
 }
 
-// ---- Drafts kept by task id, outside the group tree ----
+// ---- Drafts kept by editor key, outside the group tree ----
 //
 // When a task moves groups (an umbrella whose derived status changed), React unmounts its row and mounts
 // another one, which would drop whatever the person had typed. Every editor session writes its draft here
 // on each change, so a remount restores the typed fields; saving, deleting or explicitly closing the
 // editor clears it.
+
+export type DraftOrigin = "row" | "editor";
+
+// The same child can be open in the campaign row and in its editor at the same time.
+export function editorDraftKey(taskId: string, origin?: DraftOrigin): string {
+  return origin ? `${origin}:${taskId}` : taskId;
+}
 
 export interface StoredEditorDraft {
   values: TaskEditorValues;
@@ -84,18 +91,18 @@ export interface StoredEditorDraft {
 
 const editorDrafts = new Map<string, StoredEditorDraft>();
 
-export function saveEditorDraft(taskId: string, values: TaskEditorValues, touched: ReadonlySet<TaskEditorField>): void {
-  editorDrafts.set(taskId, { values: { ...values }, touched: [...touched] });
+export function saveEditorDraft(key: string, values: TaskEditorValues, touched: ReadonlySet<TaskEditorField>): void {
+  editorDrafts.set(key, { values: { ...values }, touched: [...touched] });
 }
 
-export function loadEditorDraft(taskId: string): { values: TaskEditorValues; touched: Set<TaskEditorField> } | null {
-  const draft = editorDrafts.get(taskId);
+export function loadEditorDraft(key: string): { values: TaskEditorValues; touched: Set<TaskEditorField> } | null {
+  const draft = editorDrafts.get(key);
   if (!draft) return null;
   return { values: { ...draft.values }, touched: new Set(draft.touched) };
 }
 
-export function clearEditorDraft(taskId: string): void {
-  editorDrafts.delete(taskId);
+export function clearEditorDraft(key: string): void {
+  editorDrafts.delete(key);
 }
 
 /** Empties the draft store. Tests only: every suite starts with no drafts. */

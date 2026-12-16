@@ -675,7 +675,7 @@ export function TaskEditor({
         title={`Excluir ${task.code}?`}
         description="A tarefa e as filhas dela são apagadas de vez."
         actionLabel="Excluir"
-        cancelLabel="Cancelar"
+        cancelLabel={isDeleting ? "Aguarde…" : "Cancelar"}
         isActionLoading={isDeleting}
         onAction={remove}
       />

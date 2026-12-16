@@ -80,6 +80,10 @@ function currentDialog() {
   return dialog;
 }
 
+function buttonLabels(dialog: HTMLDialogElement) {
+  return [...dialog.querySelectorAll("button")].map((button) => button.textContent.trim());
+}
+
 async function press(label: string, scope: ParentNode = document) {
   const button = [...scope.querySelectorAll<HTMLElement>('button, [role="menuitem"]')].find(
     (item) => item.textContent.trim() === label || item.getAttribute("aria-label") === label,
@@ -128,7 +132,7 @@ describe.each([
         await press("Excluir", currentDialog());
       }
     }
-    expect(currentDialog().textContent).toContain(label);
+    expect(buttonLabels(currentDialog())).toContain(label);
   }
 
   afterEach(async () => {
@@ -152,7 +156,8 @@ describe.each([
     expect(action).toHaveBeenCalledOnce();
     expect(dialog.querySelector('button[aria-busy="true"]')).not.toBeNull();
 
-    await press("Cancelar", dialog);
+    expect(buttonLabels(dialog)).toContain("Aguarde…");
+    await press("Aguarde…", dialog);
     expect(openDialog()).toBe(dialog);
     const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
     await act(async () => {
@@ -172,6 +177,7 @@ describe.each([
     const data = action === actions.setClientArchivedAction ? client : null;
     await act(async () => pending.resolve({ ok: true, data }));
     expect(openDialog()).toBeNull();
+    expect(buttonLabels(dialog)).toContain("Cancelar");
     expect(onRemoved).toHaveBeenCalledOnce();
   });
 
@@ -184,12 +190,14 @@ describe.each([
     action.mockReturnValueOnce(pending.promise);
     const dialog = currentDialog();
     await press(label, dialog);
+    expect(buttonLabels(dialog)).toContain("Aguarde…");
     await act(async () => pending.resolve(failure));
     expect(dialog.open).toBe(false);
+    expect(buttonLabels(dialog)).toContain("Cancelar");
     if (name === "delete client") {
       expect(currentDialog().textContent).toContain("Não foi possível excluir");
       expect(currentDialog().textContent).toContain(failure.error);
-      expect(currentDialog().textContent).toContain("Arquivar cliente");
+      expect(buttonLabels(currentDialog())).toContain("Arquivar cliente");
     } else {
       expect(openDialog()).toBeNull();
       await openConfirmation();

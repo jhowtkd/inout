@@ -36,6 +36,7 @@ export function ClientActions({
   const [isBusy, setIsBusy] = useState(false);
   const [isManagingFronts, setIsManagingFronts] = useState(false);
 
+  const cancelLabel = isBusy ? "Aguarde…" : "Cancelar";
   const handleConfirmOpenChange = (isOpen: boolean) => {
     if (!isOpen && !isBusy) setConfirm(null);
   };
@@ -111,7 +112,7 @@ export function ClientActions({
         description="O cliente e as tarefas dele saem da navegação e da lista de tarefas. Nada é apagado."
         actionLabel="Arquivar"
         actionVariant="primary"
-        cancelLabel="Cancelar"
+        cancelLabel={cancelLabel}
         isActionLoading={isBusy}
         onAction={archive}
       />
@@ -121,7 +122,7 @@ export function ClientActions({
         title={`Excluir ${client.name}?`}
         description="O cliente é apagado de vez. Só é possível excluir um cliente sem tarefas."
         actionLabel="Excluir"
-        cancelLabel="Cancelar"
+        cancelLabel={cancelLabel}
         isActionLoading={isBusy}
         onAction={remove}
       />
@@ -132,7 +133,7 @@ export function ClientActions({
         description={`${blockedMessage} Arquivar esconde o cliente e as tarefas sem apagar nada.`}
         actionLabel="Arquivar cliente"
         actionVariant="primary"
-        cancelLabel="Cancelar"
+        cancelLabel={cancelLabel}
         isActionLoading={isBusy}
         onAction={archive}
       />

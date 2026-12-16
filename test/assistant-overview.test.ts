@@ -608,7 +608,9 @@ it.each([
     else vi.setSystemTime(Date.now() + 90_001);
   }));
 
+  const abortedAfterTransaction = controller.signal.aborted;
   expect((await pending).status).toBe(status);
+  expect(abortedAfterTransaction).toBe(reason === "cancelamento");
   expect(send).not.toHaveBeenCalled();
   expect(await db.select().from(assistantOverviewLeases).where(eq(assistantOverviewLeases.userId, owner))).toHaveLength(0);
   expect(await saved(owner)).toHaveLength(0);

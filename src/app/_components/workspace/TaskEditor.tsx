@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type ComponentProps } from "react";
+import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { Button } from "@astryxdesign/core/Button";
 import { DateInput } from "@astryxdesign/core/DateInput";
@@ -14,6 +14,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { deleteTaskAction, listTaskEventsAction, updateTaskAction } from "@/app/actions";
+import { taskEditorVersion } from "@/task-editor-version";
 import type {
   ActivityType,
   ClientSummary,
@@ -40,12 +41,14 @@ import {
   applyStoredDraft,
   buildTaskChanges,
   clearEditorDraft,
+  editorDraftKey,
+  type DraftOrigin,
   loadEditorDraft,
   saveEditorDraft,
   snapshotTask,
   type TaskEditorField,
 } from "./taskEditorState";
-import { AddChildInput, ChildTaskList } from "./ChildTaskList";
+import { AddChildInput, ChildTaskList, type ChildEditors } from "./ChildTaskList";
 import { useActionFeedback } from "./useActionFeedback";
 
 // The day format DateInput works with (YYYY-MM-DD); toDayKey produces exactly that
@@ -56,10 +59,12 @@ export const TASK_ACTIVITY_PAGE_SIZE = 5;
 
 /**
  * The "Atividade" section: who did what and when, newest first. The list carries no events, so this
- * loads the first page on mount and older pages on demand. The editor keys it by task and updatedAt.
+ * loads the first page on mount and older pages on demand. The editor keys it by task and version.
  */
-export function TaskActivity({ taskId, updatedAt }: { taskId: string; updatedAt: number }) {
-  const router = useRouter();
+export function TaskActivity({ taskId, onVersion }: {
+  taskId: string;
+  onVersion: (version: string | null) => void;
+}) {
   const runAction = useActionFeedback();
   const [events, setEvents] = useState<TaskEventWithAuthor[] | null>(null);
   const [hasMore, setHasMore] = useState(false);
@@ -69,8 +74,8 @@ export function TaskActivity({ taskId, updatedAt }: { taskId: string; updatedAt:
     void runAction(listTaskEventsAction(taskId, undefined, TASK_ACTIVITY_PAGE_SIZE)).then((result) => {
       if (cancelled) return;
       if (result.ok) {
-        const { events, updatedAt: current } = result.data;
-        if (current && current.getTime() !== updatedAt) router.refresh();
+        const { events, version } = result.data;
+        if (version !== undefined) onVersion(version);
         setEvents(events);
         setHasMore(events.length === TASK_ACTIVITY_PAGE_SIZE);
       } else {
@@ -80,7 +85,7 @@ export function TaskActivity({ taskId, updatedAt }: { taskId: string; updatedAt:
     return () => {
       cancelled = true;
     };
-  }, [taskId, updatedAt, runAction, router]);
+  }, [taskId, onVersion, runAction]);
 
   if (events === null) {
     return (
@@ -357,6 +362,8 @@ export function TaskEditor({
   workstreams,
   clients,
   depth,
+  childEditors,
+  draftOrigin,
   onClose,
 }: {
   task: TaskWithDetails;
@@ -366,14 +373,17 @@ export function TaskEditor({
   clients: ClientSummary[];
   /** How deep this editor sits (0 for a top task): only levels 0 and 1 may gain children. */
   depth: number;
+  childEditors?: ChildEditors;
+  draftOrigin?: DraftOrigin;
   onClose: () => void;
 }) {
   const runAction = useActionFeedback();
+  const draftKey = editorDraftKey(task.id, draftOrigin);
   // A remount (the task moved groups) restores the typed fields over the fresh server values; untouched
   // fields always show what the server just sent. The baseline stays the fresh snapshot either way.
   const [session] = useState(() => {
     const fresh = snapshotTask(task);
-    const stored = loadEditorDraft(task.id);
+    const stored = loadEditorDraft(draftKey);
     return { fresh, restored: stored && stored.touched.size > 0 ? applyStoredDraft(fresh, stored) : null };
   });
   const start = session.restored?.values ?? session.fresh;
@@ -402,7 +412,7 @@ export function TaskEditor({
   // Every change lands in the draft store, so a remount (group move, server refresh) restores it.
   useEffect(() => {
     saveEditorDraft(
-      task.id,
+      draftKey,
       { title, description, dueDay, status, priority, activityTypeId, workstreamId, ...links },
       touched,
     );
@@ -475,7 +485,7 @@ export function TaskEditor({
       return;
     }
     setFieldErrors({});
-    clearEditorDraft(task.id);
+    clearEditorDraft(draftKey);
     // The draft is now the baseline: later server edits sync into every field again
     setOriginal({
       title: title.trim(),
@@ -499,7 +509,7 @@ export function TaskEditor({
     setIsDeleting(false);
     setIsConfirmingDelete(false);
     if (result.ok) {
-      clearEditorDraft(task.id);
+      clearEditorDraft(draftKey);
       onClose();
     }
   };
@@ -521,10 +531,27 @@ export function TaskEditor({
             : [{ type: "section" as const, title: entry.name, options: fronts }];
         });
 
-  // A new key for each new updatedAt remounts the activity: the old page
-  // and a "Mostrar mais" still in flight from it are discarded instead of appending after the new page.
-  const updatedAt = task.updatedAt.getTime();
-  const activityKey = `${task.id}-${updatedAt}`;
+  // Compare saved data, never the draft. Only active types are in the catalogue.
+  const activeType = activityTypes.find((type) => type.id === task.activityTypeId);
+  const version = taskEditorVersion(
+    task.updatedAt,
+    activeType ?? task.activityType,
+    task.activityTypeId !== null && !activeType,
+    task.children.map((child) => child.id),
+  );
+  // Remount activity to discard the old page and any "Mostrar mais" in flight.
+  const activityKey = `${task.id}-${version}`;
+  // Keep the guard above that key: even a remount can still report the same deletion.
+  const router = useRouter();
+  const lastRefresh = useRef<string | null | undefined>(undefined);
+  const checkVersion = useCallback((current: string | null) => {
+    if (current === version) {
+      lastRefresh.current = undefined;
+    } else if (current !== lastRefresh.current) {
+      lastRefresh.current = current;
+      router.refresh();
+    }
+  }, [router, version]);
 
   return (
     <VStack gap={3} paddingBlockStart={3}>
@@ -610,9 +637,13 @@ export function TaskEditor({
       {task.children.length > 0 ? (
         <ChildTaskList
           childTasks={task.children}
-          editor={(child, onCloseChild) => (
+          editors={childEditors}
+          origin={draftOrigin ?? "editor"}
+          editor={(child, origin, onCloseChild) => (
             <TaskEditor
               task={child}
+              draftOrigin={origin}
+              childEditors={childEditors}
               activityTypes={activityTypes}
               workstreams={workstreams}
               clients={clients}
@@ -636,7 +667,7 @@ export function TaskEditor({
       <Divider />
       <VStack gap={2}>
         <Heading level={4}>Atividade</Heading>
-        <TaskActivity key={activityKey} taskId={task.id} updatedAt={updatedAt} />
+        <TaskActivity key={activityKey} taskId={task.id} onVersion={checkVersion} />
       </VStack>
       <AlertDialog
         isOpen={isConfirmingDelete}

@@ -4,6 +4,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { taskEditorVersion } from "@/task-editor-version";
 import type { TaskEventsPage } from "@/data/task-events";
 import type { TaskEventWithAuthor } from "@/data/types";
 
@@ -270,13 +271,16 @@ describe("r4 item 1: Mostrar mais while the activity reloads after a save", () =
   });
 
   it("control: Mostrar mais without a reload loads the next page", async () => {
+    router.refresh.mockClear();
+    const current = task({ id: "race-task", title: "Antes" });
+    const version = taskEditorVersion(current.updatedAt, null, false, []);
     listTaskEventsAction.mockImplementation(async (_taskId: string, cursor?: string) => {
-      if (cursor === undefined) return { ok: true, data: { events: [7, 6, 5, 4, 3].map(event) } };
+      if (cursor === undefined) return { ok: true, data: { events: [7, 6, 5, 4, 3].map(event), version } };
       if (cursor === "event-3") return { ok: true, data: { events: [2, 1].map(event) } };
       return { ok: true, data: { events: [] } };
     });
 
-    const { container, cleanup } = await mounted(editorElement(task({ id: "race-task", title: "Antes" })));
+    const { container, cleanup } = await mounted(editorElement(current));
     try {
       await act(async () => {});
       expect(visibleEvents(container)).toEqual([7, 6, 5, 4, 3]);
@@ -285,6 +289,7 @@ describe("r4 item 1: Mostrar mais while the activity reloads after a save", () =
       await click(more);
       expect(visibleEvents(container)).toEqual([7, 6, 5, 4, 3, 2, 1]);
       expect(showMoreButton(container)).toBeUndefined();
+      expect(router.refresh).not.toHaveBeenCalled();
     } finally {
       await cleanup();
     }

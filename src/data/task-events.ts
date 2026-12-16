@@ -1,6 +1,7 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { getDb, type Database } from "@/db/client";
-import { taskEvents, tasks, users } from "@/db/schema";
+import { activityTypes, taskEvents, tasks, users } from "@/db/schema";
+import { taskEditorVersion } from "@/task-editor-version";
 import type { TaskActor, TaskEvent, TaskEventKind, TaskEventWithAuthor } from "./types";
 import { InputReader, parseId } from "./validation";
 
@@ -110,8 +111,8 @@ export async function listTaskEvents(
 
 export interface TaskEventsPage {
   events: TaskEventWithAuthor[];
-  /** Only the first page checks whether the editor is up to date. */
-  updatedAt?: Date;
+  /** Only on the first page; null means the task no longer exists. */
+  version?: string | null;
 }
 
 /** Read the version after the events so it cannot predate a change already visible in the activity. */
@@ -123,8 +124,24 @@ export async function listTaskEventsPage(
   if (options.cursor !== undefined) return { events };
 
   const { db } = getDb();
-  const [task] = await db.select({ updatedAt: tasks.updatedAt }).from(tasks).where(eq(tasks.id, taskId));
-  return { events, updatedAt: task?.updatedAt };
+  const [task] = await db
+    .select({
+      updatedAt: tasks.updatedAt,
+      type: {
+        isUmbrella: activityTypes.isUmbrella,
+        skipsInternalReview: activityTypes.skipsInternalReview,
+      },
+      archivedAt: activityTypes.archivedAt,
+      childIds: sql<string[]>`array(select child.id from ${tasks} as child where child.parent_id = ${tasks.id})`,
+    })
+    .from(tasks)
+    .leftJoin(activityTypes, eq(tasks.activityTypeId, activityTypes.id))
+    .where(eq(tasks.id, taskId));
+  if (!task) return { events, version: null };
+  return {
+    events,
+    version: taskEditorVersion(task.updatedAt, task.type, task.archivedAt !== null, task.childIds),
+  };
 }
 
 export { withAuthor as withEventAuthor };

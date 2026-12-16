@@ -7,6 +7,7 @@ import {
   createTaskAction,
   createWorkstreamAction,
   deleteClientAction,
+  deleteTaskAction,
   listTaskEventsAction,
   reorderActivityTypesAction,
   setClientArchivedAction,
@@ -18,6 +19,7 @@ import {
 } from "@/app/actions";
 import { closeSharedDb } from "@/db/client";
 import { getClient, listActivityTypes } from "@/data";
+import { taskEditorVersion } from "@/task-editor-version";
 import { setUserRole } from "@/auth/role";
 import { createFixtures, stubTestAuthEnv } from "./fixtures";
 
@@ -92,12 +94,51 @@ describe("server actions", () => {
     const updated = expectOk(await updateTaskAction(task.id, { title: "Depois" }));
     expect(refresh).toHaveBeenCalledTimes(1);
     const first = expectOk(await listTaskEventsAction(task.id, undefined, 1));
-    expect(first.updatedAt).toEqual(updated.updatedAt);
+    expect(first.version).toBe(taskEditorVersion(updated.updatedAt, null, false, []));
     expect(first.events).toHaveLength(1);
     const second = expectOk(await listTaskEventsAction(task.id, first.events[0].id, 1));
-    expect(second).not.toHaveProperty("updatedAt");
+    expect(second).not.toHaveProperty("version");
     expect(second.events).toHaveLength(1);
     expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("versions the saved type and direct children without changing the parent timestamp", async () => {
+    const client = expectOk(await createClientAction({ name: fx.name(), slug: fx.slug() }));
+    const type = expectOk(await createActivityTypeAction({ name: fx.name(), area: "creative" }));
+    const task = expectOk(await createTaskAction({ clientId: client.id, title: "Mãe", activityTypeId: type.id }));
+    const version = async () => expectOk(await listTaskEventsAction(task.id)).version;
+    const initial = await version();
+    expect(initial).toBe(taskEditorVersion(task.updatedAt, type, false, []));
+
+    const review = expectOk(await updateActivityTypeAction(type.id, { skipsInternalReview: true }));
+    const skipped = await version();
+    expect(skipped).not.toBe(initial);
+    expect(skipped).toBe(taskEditorVersion(task.updatedAt, review, false, []));
+    const umbrella = expectOk(await updateActivityTypeAction(type.id, { isUmbrella: true }));
+    const changed = await version();
+    expect(changed).not.toBe(skipped);
+    expect(changed).toBe(taskEditorVersion(task.updatedAt, umbrella, false, []));
+    expectOk(await updateActivityTypeAction(type.id, { archived: true }));
+    const archived = await version();
+    expect(archived).not.toBe(changed);
+    expect(archived).toBe(taskEditorVersion(task.updatedAt, umbrella, true, []));
+
+    const child = expectOk(await createTaskAction({ parentId: task.id, title: "Entrega" }));
+    expectOk(await createTaskAction({ parentId: child.id, title: "Etapa" }));
+    const withChild = await version();
+    expect(withChild).not.toBe(archived);
+    expect(withChild).toBe(taskEditorVersion(task.updatedAt, umbrella, true, [child.id]));
+  });
+
+  it("reports deletion only on the first page, even with an orphaned cursor", async () => {
+    const client = expectOk(await createClientAction({ name: fx.name(), slug: fx.slug() }));
+    const task = expectOk(await createTaskAction({ clientId: client.id, title: "Excluída" }));
+    const first = expectOk(await listTaskEventsAction(task.id));
+    expectOk(await deleteTaskAction(task.id));
+    vi.mocked(refresh).mockClear();
+    expect(expectOk(await listTaskEventsAction(task.id))).toEqual({ events: [], version: null });
+    expect(expectOk(await listTaskEventsAction(task.id, first.events[0].id))).toEqual({ events: [] });
+    expect(refresh).not.toHaveBeenCalled();
   });
 
   it("reorders the activity types", async () => {

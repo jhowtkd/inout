@@ -272,6 +272,105 @@ describe("r3 item 3: the activity reloads after a save", () => {
   });
 });
 
+describe("changes by colleagues while the list is open", () => {
+  it("refreshes once when the type becomes an archived umbrella", async () => {
+    const type = activityType();
+    const before = task({ activityTypeId: type.id, activityType: type });
+    const archived = { ...type, isUmbrella: true, archivedAt: new Date() };
+    listTaskEventsAction.mockResolvedValue(firstPage(taskEditorVersion(before.updatedAt, archived, true, [])));
+    const { container, root, cleanup } = await mounted(editorElement(before, [type]));
+    try {
+      expect(router.refresh).toHaveBeenCalledTimes(1);
+      expect(selectorOptions(container, "Status")).toContain("Fazendo");
+      await act(async () => root.render(editorElement({ ...before, activityType: archived })));
+      expect(selectorText(container, "Status")).toBe("Calculado das filhas");
+      expect(router.refresh).toHaveBeenCalledTimes(1);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it("refreshes once for deletion even if a new activity instance still sees no task", async () => {
+    const before = task();
+    listTaskEventsAction.mockResolvedValue(firstPage(null));
+    const { root, cleanup } = await mounted(editorElement(before));
+    try {
+      expect(router.refresh).toHaveBeenCalledTimes(1);
+      await act(async () => root.render(editorElement({ ...before })));
+      expect(listTaskEventsAction).toHaveBeenCalledTimes(1);
+      // A stale list snapshot can even remount the activity with a different version.
+      await act(async () => root.render(editorElement({ ...before, children: [task()] })));
+      expect(listTaskEventsAction).toHaveBeenCalledTimes(2);
+      expect(router.refresh).toHaveBeenCalledTimes(1);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it("refreshes once when a direct child was added", async () => {
+    const before = task();
+    const child = task({ parentId: before.id, title: "Entrega nova" });
+    listTaskEventsAction.mockResolvedValue(firstPage(taskEditorVersion(before.updatedAt, null, false, [child.id])));
+    const { container, root, cleanup } = await mounted(editorElement(before));
+    try {
+      expect(router.refresh).toHaveBeenCalledTimes(1);
+      await act(async () => root.render(editorElement({ ...before, children: [child] })));
+      expect(container.textContent).toContain(child.title);
+      expect(router.refresh).toHaveBeenCalledTimes(1);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it("does not refresh for an unchanged archived type and reordered children", async () => {
+    const archived = activityType({ isUmbrella: true, archivedAt: new Date() });
+    const children = [task({ id: "b" }), task({ id: "a" })];
+    const current = task({ activityTypeId: archived.id, activityType: archived, children });
+    const version = taskEditorVersion(current.updatedAt, archived, true, ["a", "b"]);
+    listTaskEventsAction.mockResolvedValue(firstPage(version));
+    const { cleanup } = await mounted(editorElement(current, [activityType({ id: "other" })]));
+    try {
+      expect(router.refresh).not.toHaveBeenCalled();
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it("can request the same version again after catching up", async () => {
+    const type = activityType();
+    const current = task({ activityTypeId: type.id, activityType: type });
+    const version = taskEditorVersion(current.updatedAt, type, true, []);
+    listTaskEventsAction.mockResolvedValue(firstPage(version));
+    const { root, cleanup } = await mounted(editorElement(current, [type]));
+    try {
+      expect(router.refresh).toHaveBeenCalledTimes(1);
+      await act(async () => root.render(editorElement(current, [])));
+      expect(router.refresh).toHaveBeenCalledTimes(1);
+      // The list shows the type active again, but the server has already re-archived it.
+      await act(async () => root.render(editorElement(current, [type])));
+      expect(router.refresh).toHaveBeenCalledTimes(2);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it("ignores a deletion reported by a discarded first page", async () => {
+    const pending = Promise.withResolvers<ReturnType<typeof firstPage>>();
+    const before = task();
+    const after = { ...before, updatedAt: new Date(before.updatedAt.getTime() + 1000) };
+    listTaskEventsAction.mockReturnValueOnce(pending.promise);
+    listTaskEventsAction.mockResolvedValueOnce(firstPage(taskEditorVersion(after.updatedAt, null, false, [])));
+    const { root, cleanup } = await mounted(editorElement(before));
+    try {
+      await act(async () => root.render(editorElement(after)));
+      await act(async () => pending.resolve(firstPage(null)));
+      expect(router.refresh).not.toHaveBeenCalled();
+    } finally {
+      await cleanup();
+    }
+  });
+});
+
 it("locks status for a saved archived umbrella without offering it as a choice", async () => {
   const archived = activityType({ id: "archived", name: "Campanha", isUmbrella: true, archivedAt: new Date() });
   const current = task({ activityTypeId: archived.id, activityType: archived, derivedStatus: "in_progress" });

@@ -4,7 +4,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { taskEditorVersion } from "@/data/task-editor-version";
+import { taskEditorVersion } from "@/task-editor-version";
 import type { TaskEventsPage } from "@/data/task-events";
 
 const router = { refresh: vi.fn() };

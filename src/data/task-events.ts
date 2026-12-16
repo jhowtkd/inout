@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { getDb, type Database } from "@/db/client";
 import { activityTypes, taskEvents, tasks, users } from "@/db/schema";
-import { taskEditorVersion } from "./task-editor-version";
+import { taskEditorVersion } from "@/task-editor-version";
 import type { TaskActor, TaskEvent, TaskEventKind, TaskEventWithAuthor } from "./types";
 import { InputReader, parseId } from "./validation";
 

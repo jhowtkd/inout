@@ -1,4 +1,4 @@
-import type { ActivityType } from "./types";
+import type { ActivityType } from "./data/types";
 
 /** The saved editor state, independent of the order in which children were read. */
 export function taskEditorVersion(

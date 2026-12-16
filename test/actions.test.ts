@@ -19,7 +19,7 @@ import {
 } from "@/app/actions";
 import { closeSharedDb } from "@/db/client";
 import { getClient, listActivityTypes } from "@/data";
-import { taskEditorVersion } from "@/data/task-editor-version";
+import { taskEditorVersion } from "@/task-editor-version";
 import { setUserRole } from "@/auth/role";
 import { createFixtures, stubTestAuthEnv } from "./fixtures";
 

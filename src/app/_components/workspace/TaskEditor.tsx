@@ -14,7 +14,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { deleteTaskAction, listTaskEventsAction, updateTaskAction } from "@/app/actions";
-import { taskEditorVersion } from "@/data/task-editor-version";
+import { taskEditorVersion } from "@/task-editor-version";
 import type {
   ActivityType,
   ClientSummary,

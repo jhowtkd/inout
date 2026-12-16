@@ -527,14 +527,11 @@ async function checkWhilePending(controller: AbortController, pending: Promise<u
 it("cancela e aguarda o pedido antes de relançar o erro da conferência do bloqueio", async () => {
   const controller = new AbortController();
   const failure = new Error("Falha ao conferir o bloqueio");
-  let finished = false;
-  const pending = setImmediate().then(() => {
-    finished = true;
-    controller.signal.throwIfAborted();
-  });
+  const finish = vi.fn(() => controller.signal.throwIfAborted());
+  const pending = setImmediate().then(finish);
 
   await expect(checkWhilePending(controller, pending, () => Promise.reject(failure))).rejects.toBe(failure);
-  expect(finished).toBe(true);
+  expect(finish).toHaveBeenCalledOnce();
   await expect(pending).rejects.toBe(controller.signal.reason);
 });
 
@@ -613,17 +610,20 @@ it.each([
 
   // Roll back before waiting for the request: it needs the row locked below.
   const check = checkWhilePending(controller, pending, () => db.transaction(async tx => {
-    await tx.update(users).set({ role: "manager" }).where(eq(users.id, owner));
+    const [holder] = await tx.update(users).set({ role: "manager" }).where(eq(users.id, owner))
+      .returning({ pid: sql<number>`pg_backend_pid()` });
     await release();
     // Wait for the retry to block inside prepare, not just between attempts.
-    await vi.waitFor(async () => {
-      const waiting = await db.execute(sql`
-        select 1 from pg_stat_activity
+    const waiting = await vi.waitFor(async () => {
+      const result = await db.execute(sql`
+        select pg_blocking_pids(pid) as blockers from pg_stat_activity
         where datname = current_database() and wait_event_type = 'Lock'
           and query ilike '%users%for share%'
       `);
-      expect(waiting.rows).toHaveLength(1);
+      expect(result.rows).toHaveLength(1);
+      return result.rows;
     }, { timeout: 2000 });
+    expect(waiting).toEqual([{ blockers: [holder.pid] }]);
 
     if (reason === "falha na conferência") throw failure;
     if (reason === "cancelamento") controller.abort();

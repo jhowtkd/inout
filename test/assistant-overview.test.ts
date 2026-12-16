@@ -603,12 +603,16 @@ it("encerra a espera após 90 segundos sem iniciar outra geração", async () =>
 it.each([
   { reason: "cancelamento", status: 499 },
   { reason: "prazo vencido", status: 503 },
+  { reason: "falha na conferência", status: 499 },
 ])("não assume a reserva em caso de $reason na fila de leitura do papel", async ({ reason, status }) => {
   const { db } = getDb();
   const owner = await login();
+  const request = vi.spyOn(overviewRoute, "POST");
   const { controller, pending, release } = await waitBehindLease(owner);
+  const failure = new Error("Falha ao conferir a fila de leitura");
 
-  await checkWhilePending(controller, pending, () => db.transaction(async tx => {
+  // Roll back before waiting for the request: it needs the row locked below.
+  const check = checkWhilePending(controller, pending, () => db.transaction(async tx => {
     await tx.update(users).set({ role: "manager" }).where(eq(users.id, owner));
     await release();
     // Wait for the retry to block inside prepare, not just between attempts.
@@ -621,13 +625,20 @@ it.each([
       expect(waiting.rows).toHaveLength(1);
     }, { timeout: 2000 });
 
+    if (reason === "falha na conferência") throw failure;
     if (reason === "cancelamento") controller.abort();
     else vi.setSystemTime(Date.now() + 90_001);
   }));
 
-  const abortedAfterTransaction = controller.signal.aborted;
-  expect((await pending).status).toBe(status);
-  expect(abortedAfterTransaction).toBe(reason === "cancelamento");
+  if (reason === "falha na conferência") {
+    await expect(check).rejects.toBe(failure);
+    expect(request).toHaveResolvedWith(expect.objectContaining({ status }));
+  } else {
+    await check;
+    const abortedAfterTransaction = controller.signal.aborted;
+    expect((await pending).status).toBe(status);
+    expect(abortedAfterTransaction).toBe(reason === "cancelamento");
+  }
   expect(send).not.toHaveBeenCalled();
   expect(await db.select().from(assistantOverviewLeases).where(eq(assistantOverviewLeases.userId, owner))).toHaveLength(0);
   expect(await saved(owner)).toHaveLength(0);

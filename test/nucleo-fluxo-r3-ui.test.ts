@@ -465,6 +465,34 @@ describe("changes by colleagues while the list is open", () => {
     },
   );
 
+  async function editDeliveryTitle(container: HTMLElement, saved: string, value: string) {
+    await click(buttonWithText(container, "Editar"));
+    const title = [...container.querySelectorAll("input")].find((input) => input.value === saved);
+    if (!title) throw new Error("delivery title not found");
+    await typeInto(title, value);
+  }
+
+  it("saves a restored delivery draft and accepts a later title from a colleague", async () => {
+    const campaign = task();
+    const delivery = task({ parentId: campaign.id, title: "Entrega" });
+    const { container, root, cleanup } = await mounted(taskGroups(campaign, delivery, []));
+    try {
+      await editDeliveryTitle(container, delivery.title, "Editada");
+      const moved = { ...delivery, status: "in_progress" as const };
+      await act(async () => root.render(taskGroups(campaign, moved, [])));
+      await click(saveButton(container));
+      expect(updateTaskAction).toHaveBeenCalledWith(delivery.id, { title: "Editada" });
+
+      const updated = {
+        ...moved, title: "Atualizada pelo colega", updatedAt: new Date(moved.updatedAt.getTime() + 1000),
+      };
+      await act(async () => root.render(taskGroups(campaign, updated, [])));
+      expect([...container.querySelectorAll("input")].map((input) => input.value)).toContain(updated.title);
+    } finally {
+      await cleanup();
+    }
+  });
+
   it("clears the delivery draft when a pending save finishes after unmount", async () => {
     const campaign = task();
     const delivery = task({ parentId: campaign.id, title: "Entrega" });
@@ -472,10 +500,7 @@ describe("changes by colleagues while the list is open", () => {
     updateTaskAction.mockReturnValueOnce(pending.promise);
     const { container, root, cleanup } = await mounted(taskGroups(campaign, delivery, []));
     try {
-      await click(buttonWithText(container, "Editar"));
-      const title = [...container.querySelectorAll("input")].find((input) => input.value === delivery.title);
-      if (!title) throw new Error("delivery title not found");
-      await typeInto(title, "Editada");
+      await editDeliveryTitle(container, delivery.title, "Editada");
       await click(saveButton(container));
       await act(async () => root.render(null));
       expect(loadEditorDraft(`row:${delivery.id}`)?.values.title).toBe("Editada");

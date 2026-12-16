@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Card } from "@astryxdesign/core/Card";
 import { Collapsible } from "@astryxdesign/core/Collapsible";
@@ -28,6 +28,8 @@ export function TaskGroups({
   workstreams: Workstream[];
 }) {
   const [expandedTaskId, setExpandedTaskId] = useState<string | null>(null);
+  // A deletion can finish after the user has switched editors.
+  const expandedTaskRef = useRef<string | null>(null);
   // Keep the row and editor lists independent, even when a group move remounts both.
   const rowChildren = useChildEditors();
   const editorChildren = useChildEditors();
@@ -59,9 +61,11 @@ export function TaskGroups({
                     clientChannel={channelByClient.get(task.clientId) ?? null}
                     today={today}
                     isExpanded={expandedTaskId === task.id}
-                    onToggleExpanded={() => {
+                    onExpandedChange={(expanded) => {
+                      if (!expanded && expandedTaskRef.current !== task.id) return;
+                      expandedTaskRef.current = expanded ? task.id : null;
+                      setExpandedTaskId(expandedTaskRef.current);
                       editorChildren.collapseAll();
-                      setExpandedTaskId((current) => (current === task.id ? null : task.id));
                     }}
                     activityTypes={activityTypes}
                     workstreams={workstreams}

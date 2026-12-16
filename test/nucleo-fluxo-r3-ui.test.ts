@@ -27,12 +27,13 @@ const updateTaskAction = vi.fn(
 
 vi.mock("@/app/actions", () => ({
   updateTaskAction: (...args: [string, unknown]) => updateTaskAction(...args),
-  deleteTaskAction: async () => ({ ok: true, data: null }),
+  deleteTaskAction: vi.fn(async () => ({ ok: true, data: null })),
   createTaskAction: async () => ({ ok: true, data: {} }),
   setTaskStatusAction: async () => ({ ok: true, data: {} }),
   listTaskEventsAction: (...args: [string, string?, number?]) => listTaskEventsAction(...args),
 }));
 
+import { deleteTaskAction } from "@/app/actions";
 import { TASK_ACTIVITY_PAGE_SIZE, TaskEditor, TaskEditorFields } from "@/app/_components/workspace/TaskEditor";
 import { TaskGroups } from "@/app/_components/workspace/TaskGroups";
 import { TaskItem } from "@/app/_components/workspace/TaskItem";
@@ -333,6 +334,7 @@ describe("collapsing child editors", () => {
     });
     const { container, root, cleanup } = await mounted(list(tasks));
     return {
+      container,
       cleanup,
       refresh: (...updated: TaskWithDetails[]) => act(async () => root.render(list(updated))),
       titles: () => [...container.querySelectorAll("input")].map((input) => input.value),
@@ -352,6 +354,55 @@ describe("collapsing child editors", () => {
     expect(dialog.textContent).toContain(target.code);
     await click(buttonWithText(dialog, "Excluir"));
   }
+
+  it("keeps the new delivery open when deletion closes the previous one in the same React batch", async () => {
+    const deleted = task({ title: "Anterior" });
+    const delivery = task({ title: "Outra" });
+    const { container, titles, press, cleanup } = await mountList(deleted, delivery);
+    const editor = vi.spyOn(await import("@/app/_components/workspace/TaskEditor"), "TaskEditor");
+    try {
+      await press("Editar", 0);
+      const [{ task: opened, onClose }] = editor.mock.calls[0];
+      expect(opened.id).toBe(deleted.id);
+      expect(titles()).toContain(deleted.title);
+
+      // Don't let React flush effects between the click and the previous editor's deletion callback.
+      await act(() => {
+        buttonWithText(container, "Editar").click();
+        onClose();
+      });
+      expect(titles()).toContain(delivery.title);
+      expect(titles()).not.toContain(deleted.title);
+    } finally {
+      editor.mockRestore();
+      await cleanup();
+    }
+  });
+
+  it("keeps the other delivery and its step open when a pending deletion finishes", async () => {
+    const deleted = task({ title: "Anterior" });
+    const { delivery, step } = hierarchy();
+    const pending = Promise.withResolvers<Awaited<ReturnType<typeof deleteTaskAction>>>();
+    vi.mocked(deleteTaskAction).mockReturnValueOnce(pending.promise);
+    const { titles, press, cleanup } = await mountList(deleted, delivery);
+    try {
+      await press("Editar", 0);
+      await press("Excluir tarefa");
+      await confirmDelete(deleted);
+      expect(deleteTaskAction).toHaveBeenLastCalledWith(deleted.id);
+      expect(titles()).toContain(deleted.title);
+
+      await press("Editar"); // delivery
+      await press("Editar"); // step
+      expect(titles()).toContain(step.title);
+      await act(async () => pending.resolve({ ok: true, data: null }));
+      expect(titles()).toContain(delivery.title);
+      expect(titles()).toContain(step.title);
+      expect(titles()).not.toContain(deleted.title);
+    } finally {
+      await cleanup();
+    }
+  });
 
   it.each(["button", "switch", "delete"])(
     "reopens the main editor with steps collapsed but drafts intact after %s",
@@ -930,7 +981,7 @@ describe("r3 item 5: the row checkbox in briefing without a type", () => {
       clientChannel: null,
       today: "2027-01-10",
       isExpanded: false,
-      onToggleExpanded: () => {},
+      onExpandedChange: () => {},
       activityTypes: [],
       workstreams: [],
       clients: [],

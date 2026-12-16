@@ -336,6 +336,32 @@ describe("changes by colleagues while the list is open", () => {
     }
   });
 
+  it("compares the active catalogue rules displayed by the editor", async () => {
+    const saved = activityType();
+    const current = task({ activityTypeId: saved.id, activityType: saved });
+    const active = { ...saved, isUmbrella: true };
+    const version = taskEditorVersion(current.updatedAt, active, false, []);
+    listTaskEventsAction.mockResolvedValue(firstPage(version));
+    const { container, cleanup } = await mounted(editorElement(current, [active]));
+    try {
+      expect(selectorText(container, "Status")).toBe("Calculado das filhas");
+      expect(router.refresh).not.toHaveBeenCalled();
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it("ends loading without treating a failed read as deletion", async () => {
+    listTaskEventsAction.mockRejectedValueOnce(new Error("offline"));
+    const { container, cleanup } = await mounted(editorElement(task()));
+    try {
+      expect(container.textContent).toContain("Nenhuma atividade registrada.");
+      expect(router.refresh).not.toHaveBeenCalled();
+    } finally {
+      await cleanup();
+    }
+  });
+
   it("can request the same version again after catching up", async () => {
     const type = activityType();
     const current = task({ activityTypeId: type.id, activityType: type });

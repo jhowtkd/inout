@@ -671,11 +671,11 @@ export function TaskEditor({
       </VStack>
       <AlertDialog
         isOpen={isConfirmingDelete}
-        onOpenChange={(isOpen) => !isOpen && setIsConfirmingDelete(false)}
+        onOpenChange={(isOpen) => !isOpen && !isDeleting && setIsConfirmingDelete(false)}
         title={`Excluir ${task.code}?`}
         description="A tarefa e as filhas dela são apagadas de vez."
         actionLabel="Excluir"
-        cancelLabel="Cancelar"
+        cancelLabel={isDeleting ? "Aguarde…" : "Cancelar"}
         isActionLoading={isDeleting}
         onAction={remove}
       />

@@ -505,7 +505,10 @@ export function TaskEditor({
 
   const remove = async () => {
     setIsDeleting(true);
-    const result = await runAction(deleteTaskAction(task.id), { success: `${task.code} excluída.` });
+    const result = await runAction(deleteTaskAction(task.id), {
+      errorToastId: `task:delete:${task.id}`,
+      success: `${task.code} excluída.`,
+    });
     setIsDeleting(false);
     setIsConfirmingDelete(false);
     if (result.ok) {

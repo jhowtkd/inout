@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, createElement } from "react";
+import { act, createElement, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { ToastViewport } from "@astryxdesign/core/Toast";
 import type { ActionResult } from "@/app/action-result";
 import type { ClientSummary, TaskWithDetails } from "@/data/types";
 import { ClientActions } from "@/app/_components/workspace/ClientActions";
@@ -18,9 +19,7 @@ const actions = vi.hoisted(() => ({
 }));
 vi.mock("@/app/actions", () => actions);
 const router = { refresh: vi.fn() };
-const toast = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
-vi.mock("@astryxdesign/core/Toast", () => ({ useToast: () => toast }));
 
 const client: ClientSummary = {
   id: "client-id",
@@ -95,6 +94,96 @@ async function press(label: string, scope: ParentNode = document) {
   });
 }
 
+let container: HTMLElement;
+let root: Root;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  container = document.body.appendChild(document.createElement("div"));
+  root = createRoot(container);
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  container.remove();
+  clearAllEditorDrafts();
+});
+
+async function render(element: ReactElement) {
+  await act(async () => root.render(createElement(ToastViewport, { isTopLayer: false }, element)));
+}
+
+function editor(item = task, onClose = vi.fn()) {
+  return createElement(TaskEditor, {
+    key: item.id, task: item, activityTypes: [], workstreams: [], clients: [client], depth: 0, onClose,
+  });
+}
+
+function clientActions(item = client, onRemoved = vi.fn()) {
+  return createElement(ClientActions, {
+    client: item, workstreams: [], isAdmin: false, onRemoved, onEdit: vi.fn(), onManageAccounts: vi.fn(),
+  });
+}
+
+function messages() {
+  return [...document.querySelectorAll("[data-toast-id]")].map((row) => row.textContent.trim());
+}
+
+describe("action feedback", () => {
+  async function deleteTask() {
+    await press("Excluir tarefa");
+    await press("Excluir", currentDialog());
+  }
+
+  it("replaces three failed deletions with the latest error and keeps the success separate", async () => {
+    await render(editor());
+    for (const error of ["Primeiro", "Segundo", "Último"]) {
+      actions.deleteTaskAction.mockResolvedValueOnce({ ...failure, error });
+      await deleteTask();
+      expect(messages()).toEqual([error]);
+    }
+    actions.deleteTaskAction.mockResolvedValueOnce({ ok: true, data: null });
+    await deleteTask();
+    expect(messages().sort()).toEqual(["IN-1 excluída.", "Último"]);
+  });
+
+  it("keeps deletion errors for different tasks separate", async () => {
+    for (const id of ["task-a", "task-b"]) {
+      await render(editor({ ...task, id }));
+      actions.deleteTaskAction.mockResolvedValueOnce({ ...failure, error: id });
+      await deleteTask();
+    }
+    expect(messages().sort()).toEqual(["task-a", "task-b"]);
+  });
+
+  it("replaces a refused deletion with the archive error only for that client", async () => {
+    for (const id of ["client-a", "client-b"]) {
+      await render(clientActions({ ...client, id }));
+      await press("Mais ações para Loja");
+      await press("Excluir cliente");
+      actions.deleteClientAction.mockResolvedValueOnce(failure);
+      await press("Excluir", currentDialog());
+      expect(messages()).toContain(failure.error);
+      actions.setClientArchivedAction.mockResolvedValueOnce({ ...failure, error: id });
+      await press("Arquivar cliente", currentDialog());
+    }
+    expect(messages().sort()).toEqual(["client-a", "client-b"]);
+    await press("Mais ações para Loja");
+    await press("Arquivar cliente");
+    expect(buttonLabels(currentDialog())).toContain("Arquivar");
+  });
+
+  it("keeps client field errors inside the dialog", async () => {
+    await render(clientActions());
+    await press("Mais ações para Loja");
+    await press("Excluir cliente");
+    actions.deleteClientAction.mockResolvedValueOnce({ ...failure, fieldErrors: { id: failure.error } });
+    await press("Excluir", currentDialog());
+    expect(currentDialog().textContent).toContain(failure.error);
+    expect(messages()).toEqual([]);
+  });
+});
+
 describe.each([
   { name: "delete task", action: actions.deleteTaskAction, label: "Excluir" },
   { name: "delete client", action: actions.deleteClientAction, label: "Excluir" },
@@ -102,22 +191,9 @@ describe.each([
   { name: "archive after blocked deletion", action: actions.setClientArchivedAction, label: "Arquivar cliente" },
 ])("$name", ({ name, action, label }) => {
   const onRemoved = vi.fn();
-  let container: HTMLElement;
-  let root: Root;
 
   beforeEach(async () => {
-    vi.clearAllMocks();
-    container = document.body.appendChild(document.createElement("div"));
-    root = createRoot(container);
-    if (name === "delete task") {
-      await act(async () => root.render(createElement(TaskEditor, {
-        task, activityTypes: [], workstreams: [], clients: [client], depth: 0, onClose: onRemoved,
-      })));
-    } else {
-      await act(async () => root.render(createElement(ClientActions, {
-        client, workstreams: [], isAdmin: false, onRemoved, onEdit: vi.fn(), onManageAccounts: vi.fn(),
-      })));
-    }
+    await render(name === "delete task" ? editor(task, onRemoved) : clientActions(client, onRemoved));
     await openConfirmation();
   });
 
@@ -134,12 +210,6 @@ describe.each([
     }
     expect(buttonLabels(currentDialog())).toContain(label);
   }
-
-  afterEach(async () => {
-    await act(async () => root.unmount());
-    container.remove();
-    clearAllEditorDrafts();
-  });
 
   it("cancels before confirmation without running the action", async () => {
     await press("Cancelar", currentDialog());

@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
+import { setImmediate } from "node:timers/promises";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
-import { POST } from "@/app/api/assistant/overview/route";
+import * as overviewRoute from "@/app/api/assistant/overview/route";
 import { GET as health } from "@/app/api/health/route";
 import { dailyOverview } from "@/assistant/overview";
 import { currentChat, reserve, reserveRefresh, startChat } from "@/assistant/history";
@@ -33,7 +34,7 @@ async function login(role: "member" | "manager" | "admin" = "member") {
 
 function post(refresh: boolean, origin: string | null, signal?: AbortSignal) {
   const url = TEST_AUTH_ENV.APP_URL + "/api/assistant/overview" + (refresh ? "?refresh=1" : "");
-  return POST(new Request(url, { method: "POST", signal, headers: origin ? { origin } : {} }));
+  return overviewRoute.POST(new Request(url, { method: "POST", signal, headers: origin ? { origin } : {} }));
 }
 
 async function overview(refresh = false) {
@@ -48,6 +49,7 @@ beforeAll(() => setupAgentTestDb("overview"));
 beforeEach(() => {
   token = "";
   stubTestAuthEnv();
+  vi.stubEnv("PGOPTIONS", "-c lock_timeout=2500ms");
   vi.stubEnv("OPENAI_API_KEY", randomUUID());
   vi.stubEnv("OPENAI_MODEL", "fake");
   vi.stubEnv("OPENAI_REASONING_EFFORT", "low");
@@ -507,19 +509,59 @@ it.each([false, true])("descarta a resposta de admin ao virar membro durante a g
   expect(send).toHaveBeenCalledOnce();
 });
 
-async function waitBehindLease(userId: string, signal?: AbortSignal) {
+it("limita a espera por travas do banco a menos que o prazo do teste", async () => {
+  const result = await getDb().db.execute(sql`show lock_timeout`);
+  expect(result.rows).toEqual([{ lock_timeout: "2500ms" }]);
+});
+
+async function checkWhilePending(controller: AbortController, pending: Promise<unknown>, check: () => Promise<unknown>) {
+  try {
+    await check();
+  } catch (error) {
+    controller.abort();
+    await pending.catch(() => undefined);
+    throw error;
+  }
+}
+
+it("cancela e aguarda o pedido antes de relançar o erro da conferência do bloqueio", async () => {
+  const controller = new AbortController();
+  const failure = new Error("Falha ao conferir o bloqueio");
+  const finish = vi.fn(() => controller.signal.throwIfAborted());
+  const pending = setImmediate().then(finish);
+
+  await expect(checkWhilePending(controller, pending, () => Promise.reject(failure))).rejects.toBe(failure);
+  expect(finish).toHaveBeenCalledOnce();
+  await expect(pending).rejects.toBe(controller.signal.reason);
+});
+
+async function waitBehindLease(userId: string) {
   const { db } = getDb();
   await db.insert(assistantOverviewLeases).values({
     userId, day: "2026-06-08", expiresAt: sql`now() + interval '2 minutes'`,
   });
   const transaction = vi.spyOn(db, "transaction");
-  const pending = post(false, TEST_AUTH_ENV.APP_URL, signal);
-  await vi.waitFor(() => expect(transaction).toHaveResolvedWith(null));
+  const controller = new AbortController();
+  const pending = post(false, TEST_AUTH_ENV.APP_URL, controller.signal);
+  await checkWhilePending(controller, pending, () =>
+    vi.waitFor(() => expect(transaction).toHaveResolvedWith(null)));
   return {
+    controller,
     pending,
     release: () => db.delete(assistantOverviewLeases).where(eq(assistantOverviewLeases.userId, userId)),
   };
 }
+
+it("cancela e aguarda o pedido se a primeira espera pela reserva falhar", async () => {
+  const owner = await login();
+  const request = vi.spyOn(overviewRoute, "POST");
+  const failure = new Error("Falha ao esperar pela reserva");
+  vi.spyOn(vi, "waitFor").mockRejectedValueOnce(failure);
+
+  await expect(waitBehindLease(owner)).rejects.toBe(failure);
+  expect(request.mock.calls[0][0].signal.aborted).toBe(true);
+  expect(request).toHaveResolvedWith(expect.objectContaining({ status: 499 }));
+});
 
 it("consulta o papel após a espera antes de enviar o pacote", async () => {
   const owner = await login("admin");
@@ -536,8 +578,7 @@ it("consulta o papel após a espera antes de enviar o pacote", async () => {
 
 it("encerra a espera ao fechar a aba sem assumir a reserva liberada", async () => {
   const owner = await login();
-  const controller = new AbortController();
-  const { pending, release } = await waitBehindLease(owner, controller.signal);
+  const { controller, pending, release } = await waitBehindLease(owner);
   controller.abort();
   await release();
   expect((await pending).status).toBe(499);
@@ -559,30 +600,45 @@ it("encerra a espera após 90 segundos sem iniciar outra geração", async () =>
 it.each([
   { reason: "cancelamento", status: 499 },
   { reason: "prazo vencido", status: 503 },
+  { reason: "falha na conferência", status: 499 },
 ])("não assume a reserva em caso de $reason na fila de leitura do papel", async ({ reason, status }) => {
   const { db } = getDb();
   const owner = await login();
-  const controller = new AbortController();
-  const { pending, release } = await waitBehindLease(owner, controller.signal);
+  const request = vi.spyOn(overviewRoute, "POST");
+  const { controller, pending, release } = await waitBehindLease(owner);
+  const failure = new Error("Falha ao conferir a fila de leitura");
 
-  await db.transaction(async tx => {
-    await tx.update(users).set({ role: "manager" }).where(eq(users.id, owner));
+  // Roll back before waiting for the request: it needs the row locked below.
+  const check = checkWhilePending(controller, pending, () => db.transaction(async tx => {
+    const [holder] = await tx.update(users).set({ role: "manager" }).where(eq(users.id, owner))
+      .returning({ pid: sql<number>`pg_backend_pid()` });
     await release();
     // Wait for the retry to block inside prepare, not just between attempts.
-    await vi.waitFor(async () => {
-      const waiting = await db.execute(sql`
-        select 1 from pg_stat_activity
+    const waiting = await vi.waitFor(async () => {
+      const result = await db.execute(sql`
+        select pg_blocking_pids(pid) as blockers from pg_stat_activity
         where datname = current_database() and wait_event_type = 'Lock'
           and query ilike '%users%for share%'
       `);
-      expect(waiting.rows).toHaveLength(1);
+      expect(result.rows).toHaveLength(1);
+      return result.rows;
     }, { timeout: 2000 });
+    expect(waiting).toEqual([{ blockers: [holder.pid] }]);
 
+    if (reason === "falha na conferência") throw failure;
     if (reason === "cancelamento") controller.abort();
     else vi.setSystemTime(Date.now() + 90_001);
-  });
+  }));
 
-  expect((await pending).status).toBe(status);
+  if (reason === "falha na conferência") {
+    await expect(check).rejects.toBe(failure);
+    expect(request).toHaveResolvedWith(expect.objectContaining({ status }));
+  } else {
+    await check;
+    const abortedAfterTransaction = controller.signal.aborted;
+    expect((await pending).status).toBe(status);
+    expect(abortedAfterTransaction).toBe(reason === "cancelamento");
+  }
   expect(send).not.toHaveBeenCalled();
   expect(await db.select().from(assistantOverviewLeases).where(eq(assistantOverviewLeases.userId, owner))).toHaveLength(0);
   expect(await saved(owner)).toHaveLength(0);

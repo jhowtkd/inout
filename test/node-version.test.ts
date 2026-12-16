@@ -257,18 +257,25 @@ describe("the Node version checks on a workflow", () => {
     ["a second YAML document", lines(workflow(job("verify", "node-version: 24.24.0")), "---", "name: Another workflow")],
     ["missing jobs", "name: CI"],
     ["no jobs", "jobs: {}"],
+    ["a sequence as a job key", "jobs: { [verify]: { steps: [{ run: echo ok }] } }"],
+    ["an empty list of steps", workflow("  verify: { steps: [] }")],
     ["a job without steps or uses", "jobs: { verify: {} }"],
     ["steps that are not a list", workflow("  verify: { steps: { uses: actions/setup-node@v7 } }")],
     ["a step without run or uses", steps("- name: Setup Node")],
     ["a scalar step", steps("- actions/setup-node@v7")],
+    ["a non-string run", steps("- run: true")],
+    ["a blank uses alongside run", steps('- uses: "   "', "  run: echo ok")],
     ["a non-scalar uses", steps("- uses: [actions/setup-node@v7]")],
     ["a sibling key after an empty uses", steps("- uses:", "  name: actions/setup-node")],
     ["a sibling key after a comment under uses", steps("- uses:", "    # action", "", "  name: actions/setup-node")],
     ["a non-map with", steps("- uses: actions/setup-node@v7", "  with: node-version")],
     ["a sequence as the version", steps("- uses: actions/setup-node@v7", "  with: { node-version: [24.24.0] }")],
-    ["an unresolved alias", steps("- *missing")],
   ])("cannot read %s", (_what, text) => {
     expect(() => readSteps(text)).toThrow("ci.yml: cannot read workflow");
+  });
+
+  it("reports the alias error with the workflow name", () => {
+    expect(() => readSteps(steps("- *missing"))).toThrow("ci.yml: cannot read workflow: Unresolved alias");
   });
 
   const missing = "has no node-version";
@@ -300,11 +307,17 @@ describe("the Node version checks on a workflow", () => {
     ["an anchored step", steps("- &setup", "    uses: actions/setup-node@v7", `    ${wrongInputs}`), wrong],
     ["a dash on its own line", steps("-", "    uses: actions/setup-node@v7", `    ${wrongInputs}`), wrong],
     ["a flow step with the action on the next line", steps("- { name: Setup Node, uses:", `    actions/setup-node@v7, ${wrongInputs} }`), wrong],
+    ["a merged setup step", steps(`- <<: { uses: actions/setup-node@v7, ${wrongInputs} }`), wrong],
     ["a job-level uses", workflow("  verify:", "    uses: actions/setup-node@v7", `    ${wrongInputs}`), wrong],
   ])("flags %s", (_what, text, reason) => {
     const found = readSteps(text);
     expect(found).toHaveLength(1);
     expect(workflowProblems(found, wanted)).toEqual([expect.stringContaining(reason)]);
+  });
+
+  it("reports a missing Dockerfile pin for an exact inline version", () => {
+    const found = readSteps(workflow(job("verify", "node-version: 24.24.0")));
+    expect(workflowProblems(found, null)).toEqual(["ci.yml:jobs.verify.steps[0]: installs Node 24.24.0, and the Dockerfile pins no exact version"]);
   });
 
   const quotings = [["not quoted", ""], ["in double quotes", '"'], ["in single quotes", "'"]];
@@ -328,6 +341,8 @@ describe("the Node version checks on a workflow", () => {
     ["a multiline uses input of another action", steps("- uses: example/action@v1", "  with:", "    uses:", "      actions/setup-node@v7"), 0],
     ["a uses input in a flow map of another action", steps("- uses: example/action@v1", "  with: { uses: actions/setup-node@v7 }"), 0],
     ["a one-line flow step with only a nested setup-node", steps("- { uses: org/build@v1, with: { uses: actions/setup-node@v7 } }"), 0],
+    ["a padded mixed-case setup-node reference", steps('- uses: "  Actions/Setup-Node@v7  "', "  with: { node-version: 24.24.0 }"), 1],
+    ["a setup-node path inside another repository", steps("- uses: org/actions/setup-node@v7"), 0],
     ["another setup-node action", steps("- uses: org/setup-node@v7"), 0],
     ["a workflow that installs no Node", steps("- run: echo oi"), 0],
   ])("accepts %s", (_what, text, count) => {

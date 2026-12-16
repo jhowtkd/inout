@@ -36,6 +36,8 @@ export function ClientActions({
   const [isBusy, setIsBusy] = useState(false);
   const [isManagingFronts, setIsManagingFronts] = useState(false);
 
+  // Archiving is also the fallback offered after a refused deletion.
+  const errorToastId = `client:remove:${client.id}`;
   const cancelLabel = isBusy ? "Aguarde…" : "Cancelar";
   const handleConfirmOpenChange = (isOpen: boolean) => {
     if (!isOpen && !isBusy) setConfirm(null);
@@ -43,7 +45,7 @@ export function ClientActions({
 
   const archive = async () => {
     setIsBusy(true);
-    const result = await runAction(setClientArchivedAction(client.id, true));
+    const result = await runAction(setClientArchivedAction(client.id, true), { errorToastId });
     setIsBusy(false);
     setConfirm(null);
     if (!result.ok) return;
@@ -58,6 +60,7 @@ export function ClientActions({
           onClick={async () => {
             dismiss();
             await runAction(setClientArchivedAction(client.id, false), {
+              errorToastId: `client:restore:${client.id}`,
               success: `${client.name} voltou para a lista.`,
             });
           }}
@@ -68,7 +71,10 @@ export function ClientActions({
 
   const remove = async () => {
     setIsBusy(true);
-    const result = await runAction(deleteClientAction(client.id), { hasInlineFieldErrors: true });
+    const result = await runAction(deleteClientAction(client.id), {
+      errorToastId,
+      hasInlineFieldErrors: true,
+    });
     setIsBusy(false);
     if (result.ok) {
       setConfirm(null);

@@ -54,7 +54,10 @@ export function ClientFormDialog({
       if (slaTargetMinutes !== client.slaTargetMinutes) changes.slaTargetMinutes = slaTargetMinutes;
       action = updateClientAction(client.id, changes);
     }
-    const result = await runAction(action, { hasInlineFieldErrors: true });
+    const result = await runAction(action, {
+      errorToastId: isNew ? "client:create" : `client:update:${client.id}`,
+      hasInlineFieldErrors: true,
+    });
     setIsSaving(false);
     if (result.ok) {
       onSaved(result.data, isNew);

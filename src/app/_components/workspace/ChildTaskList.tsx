@@ -141,7 +141,10 @@ export function AddChildInput({
   const add = async () => {
     if (isSaving || isDisabled) return;
     setIsSaving(true);
-    const result = await runAction(createTaskAction({ parentId, title }), { hasInlineFieldErrors: true });
+    const result = await runAction(createTaskAction({ parentId, title }), {
+      errorToastId: `task:add-child:${parentId}`,
+      hasInlineFieldErrors: true,
+    });
     setIsSaving(false);
     if (result.ok) {
       setTitle("");

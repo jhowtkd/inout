@@ -30,7 +30,9 @@ export function AlertActions({
   const fileTask = async () => {
     if (busy) return;
     setBusy("task");
-    const result = await runAction(createCorrectiveTaskAction(alert.id));
+    const result = await runAction(createCorrectiveTaskAction(alert.id), {
+      errorToastId: `alert:task:${alert.id}`,
+    });
     setBusy(null);
     if (result.ok) {
       showToast({ body: `Tarefa corretiva criada (${result.data.task.code}).` });
@@ -41,7 +43,9 @@ export function AlertActions({
   const markSeen = async () => {
     if (busy) return;
     setBusy("seen");
-    const result = await runAction(acknowledgeAlertAction(alert.id));
+    const result = await runAction(acknowledgeAlertAction(alert.id), {
+      errorToastId: `alert:seen:${alert.id}`,
+    });
     setBusy(null);
     if (result.ok) {
       showToast({ body: "Aviso marcado como visto." });

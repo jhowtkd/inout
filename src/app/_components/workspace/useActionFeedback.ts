@@ -14,6 +14,8 @@ export function useActionFeedback() {
     async <T>(
       action: Promise<ActionResult<T>>,
       options: {
+        /** Retries with the same ID replace the previous error in place (Astryx defaults to overwrite). */
+        errorToastId?: string;
         /** Toast shown on success. */
         success?: string;
         /** The caller shows field errors next to its fields: toast only an error that names no field. */
@@ -27,7 +29,7 @@ export function useActionFeedback() {
         result = { ok: false, error: "Não foi possível falar com o servidor. Tente de novo.", fieldErrors: {} };
       }
       if (!result.ok && !(options.hasInlineFieldErrors && Object.keys(result.fieldErrors).length > 0)) {
-        showToast({ body: result.error, type: "error" });
+        showToast({ body: result.error, type: "error", uniqueID: options.errorToastId });
       }
       if (result.ok && options.success) showToast({ body: options.success });
       return result;

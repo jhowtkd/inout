@@ -317,6 +317,144 @@ describe("r3 item 3: the activity reloads after a save", () => {
   });
 });
 
+describe("collapsing child editors", () => {
+  function hierarchy() {
+    const delivery = task({ title: "Entrega" });
+    const step = task({ parentId: delivery.id, title: "Etapa" });
+    const substep = task({ parentId: step.id, title: "Subetapa" });
+    step.children = [substep];
+    delivery.children = [step];
+    return { delivery, step, substep };
+  }
+
+  async function mountList(...tasks: TaskWithDetails[]) {
+    const list = (tasks: TaskWithDetails[]) => createElement(TaskGroups, {
+      tasks, activityTypes: [], workstreams: [], clients: [], today: "2027-01-10",
+    });
+    const { container, root, cleanup } = await mounted(list(tasks));
+    return {
+      cleanup,
+      refresh: (...updated: TaskWithDetails[]) => act(async () => root.render(list(updated))),
+      titles: () => [...container.querySelectorAll("input")].map((input) => input.value),
+      press: (label: string, index = -1) => click(buttonWithText(container, label, index)),
+      draft: async (target: TaskWithDetails) => {
+        const input = [...container.querySelectorAll("input")].find((item) => item.value === target.title);
+        if (!input) throw new Error("title not found");
+        await typeInto(input, "Rascunho");
+      },
+    };
+  }
+
+  // The mock leaves the row in place so we can reopen it after onClose.
+  async function confirmDelete(target: TaskWithDetails) {
+    const dialog = document.querySelector<HTMLElement>('dialog[open][role="alertdialog"]');
+    if (!dialog) throw new Error("delete dialog not found");
+    expect(dialog.textContent).toContain(target.code);
+    await click(buttonWithText(dialog, "Excluir"));
+  }
+
+  it.each(["button", "switch", "delete"])(
+    "reopens the main editor with steps collapsed but drafts intact after %s",
+    async (action) => {
+      const other = task({ title: "Outra" });
+      const { delivery, step, substep } = hierarchy();
+      const { titles, press, draft, cleanup } = await mountList(other, delivery);
+      try {
+        await press("Editar"); // delivery
+        await press("Editar"); // step
+        await draft(step);
+        await press("Editar"); // substep
+        expect(titles()).toContain(substep.title);
+
+        if (action === "switch") {
+          await press("Editar", 0);
+          expect(titles()).toContain(other.title);
+        } else if (action === "delete") {
+          await press("Excluir tarefa");
+          await confirmDelete(delivery);
+        } else {
+          await press("Fechar");
+        }
+        expect(titles()).not.toContain(delivery.title);
+        await press("Editar");
+        expect(titles()).toContain(delivery.title);
+        expect(titles()).not.toContain("Rascunho");
+        expect(titles()).not.toContain(step.title);
+        await press("Editar");
+        expect(titles()).toContain("Rascunho");
+        expect(titles()).not.toContain(substep.title);
+      } finally {
+        await cleanup();
+      }
+    },
+  );
+
+  it.each(["button", "delete"])("collapses only the closed step's substeps after %s", async (action) => {
+    const { delivery, step, substep } = hierarchy();
+    const sibling = task({ parentId: delivery.id, title: "Irmã" });
+    delivery.children.push(sibling);
+    const { titles, press, draft, cleanup } = await mountList(delivery);
+    try {
+      await press("Editar"); // delivery
+      await press("Editar"); // sibling
+      await press("Editar"); // step
+      await press("Editar"); // substep
+      await draft(substep);
+      if (action === "delete") {
+        await press("Excluir tarefa", 1);
+        await confirmDelete(step);
+      } else {
+        await press("Fechar", 0);
+      }
+      expect(titles()).not.toContain(step.title);
+      expect(titles()).toContain(sibling.title);
+      await press("Editar");
+      expect(titles()).toContain(step.title);
+      expect(titles()).not.toContain("Rascunho");
+      expect(titles()).not.toContain(substep.title);
+      await press("Editar");
+      expect(titles()).toContain("Rascunho");
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it("keeps the step open on server refresh", async () => {
+    const { delivery, step } = hierarchy();
+    const { titles, press, refresh, cleanup } = await mountList(delivery);
+    try {
+      await press("Editar");
+      await press("Editar");
+      expect(titles()).toContain(step.title);
+      await refresh({ ...delivery, children: [{ ...step, title: "Atualizada" }] });
+      expect(titles()).toContain("Atualizada");
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it("keeps row editors independent and remembers row substeps even after closing the row step", async () => {
+    const { delivery, step, substep } = hierarchy();
+    const { titles, press, cleanup } = await mountList(delivery);
+    try {
+      await press("Editar", 0); // row step
+      await press("Editar", 0); // row substep
+      await press("Editar"); // delivery
+      await press("Editar"); // editor step
+      expect(titles().filter((value) => value === step.title)).toHaveLength(2);
+      await press("Fechar");
+      expect(titles()).not.toContain(delivery.title);
+      expect(titles()).toContain(step.title);
+      expect(titles()).toContain(substep.title);
+      await press("Fechar", 0);
+      await press("Editar", 0);
+      expect(titles()).toContain(substep.title);
+    } finally {
+      await cleanup();
+    }
+  });
+});
+
 describe("changes by colleagues while the list is open", () => {
   it.each(["new step", "archived umbrella"])(
     "keeps the delivery open when a refresh moves the campaign to another group: %s",

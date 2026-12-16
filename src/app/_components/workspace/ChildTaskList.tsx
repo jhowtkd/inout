@@ -20,15 +20,24 @@ function shownStatus(task: TaskWithDetails) {
 
 export function useChildEditors() {
   const [openIds, setOpenIds] = useState(() => new Set<string>());
-  function setExpanded(id: string, expanded: boolean) {
+  function setExpanded(child: TaskWithDetails, origin: DraftOrigin, expanded: boolean) {
     setOpenIds((current) => {
       const next = new Set(current);
-      if (expanded) next.add(id);
-      else next.delete(id);
+      if (expanded) {
+        next.add(child.id);
+      } else {
+        next.delete(child.id);
+        if (origin === "editor") {
+          for (const subtask of child.children) next.delete(subtask.id);
+        }
+      }
       return next;
     });
   }
-  return { openIds, setExpanded };
+  function collapseAll() {
+    setOpenIds(new Set());
+  }
+  return { openIds, setExpanded, collapseAll };
 }
 
 export type ChildEditors = ReturnType<typeof useChildEditors>;
@@ -76,11 +85,11 @@ export function ChildTaskRow({
           onClick={() => {
             // An explicit close drops the draft; a remount (server refresh) keeps it.
             if (isExpanded) clearEditorDraft(editorDraftKey(child.id, origin));
-            editors.setExpanded(child.id, !isExpanded);
+            editors.setExpanded(child, origin, !isExpanded);
           }}
         />
       </HStack>
-      {isExpanded ? editor(child, origin, () => editors.setExpanded(child.id, false)) : null}
+      {isExpanded ? editor(child, origin, () => editors.setExpanded(child, origin, false)) : null}
     </VStack>
   );
 }

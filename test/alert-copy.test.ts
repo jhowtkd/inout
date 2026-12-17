@@ -13,6 +13,7 @@ vi.mock("@/app/actions", () => ({
     data: { alert: null, task: { code: "IN-301" } },
   })),
   listAgentAlertsAction: vi.fn(async () => ({ ok: true as const, data: [] })),
+  listDeadlineWarningsAction: vi.fn(async () => ({ ok: true as const, data: { warnings: [], total: 0, hasMore: false } })),
 }));
 
 import { AgentAlertsView } from "@/app/_components/workspace/AgentAlertsView";

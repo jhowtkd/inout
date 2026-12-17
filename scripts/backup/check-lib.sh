@@ -87,7 +87,7 @@ start_postgres() {
     ((tries < 60)) || check_fail "o Postgres de teste não ficou pronto em 60 s"
     sleep 1
   done
-  DB_PORT=$(docker port "$DB_CONTAINER" 5432/tcp | head -n 1 | sed 's/.*://')
+  DB_PORT=$(docker port "$DB_CONTAINER" 5432/tcp | sed -n '1s/.*://p') || check_fail "não consegui consultar a porta do Postgres"
 }
 
 # SQL through the server container's own socket: only for preparing and inspecting the databases of the check
@@ -127,5 +127,5 @@ days_ago() { echo "@$(($(date +%s) - $1 * 86400))"; }
 # It is NOT how to pick the file of the final backup (a restored or copied older dump can have a newer mtime): the name
 # comes from `backup.sh once --print-name`. The checks use this only to arm that trap and to show what it would cost.
 newest_by_mtime() { # <backups dir> -> the file name
-  find "$1" -maxdepth 1 -type f -name 'hub-*.dump' -printf '%T@ %f\n' | sort -rn | head -n 1 | cut -d' ' -f2-
+  find "$1" -maxdepth 1 -type f -name 'hub-*.dump' -printf '%T@ %f\n' | sort -rn | sed -n '1p' | cut -d' ' -f2-
 }

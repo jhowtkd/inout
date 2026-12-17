@@ -153,16 +153,26 @@ describe("listClients", () => {
     await insertTaskRow({ clientId: busy.id, title: "Concluída", status: "done" });
 
     const { db } = getDb();
-    const account = (nektSourceSlug: string | null, active = true) => ({
+    const account = (
+      nektSourceSlug: string | null,
+      active = true,
+      platform: "meta" | "google" = "meta",
+    ) => ({
       clientId: busy.id,
-      platform: "meta" as const,
+      platform,
       externalAccountId: String(randomInt(1e12, 1e13)),
       name: fx.name(),
       nektSourceSlug,
       active,
     });
     await db.insert(adAccounts).values([
-      account("demo"), account("demo"), account("demo", false), account(null), account(""),
+      account("demo"),
+      account("demo"),
+      account("demo", false),
+      account(null),
+      account(""),
+      account("   "),
+      account("demo", true, "google"),
     ]);
     try {
       const clients = await listClients();

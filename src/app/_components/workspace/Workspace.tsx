@@ -484,7 +484,11 @@ export function Workspace({
         content={
           <LayoutContent padding={6} isScrollable>
             {navView === "director" ? (
-              <DirectorSummary clients={clients} onBack={() => setNavView("tasks")} />
+              <DirectorSummary
+                clients={clients}
+                onBack={() => setNavView("tasks")}
+                onManageAccounts={setAccountsClient}
+              />
             ) : navView === "alerts" ? (
               <AgentAlertsView
                 alerts={alerts}

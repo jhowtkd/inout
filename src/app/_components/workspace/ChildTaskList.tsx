@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
@@ -8,19 +8,29 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { createTaskAction } from "@/app/actions";
 import { isOpenStatus } from "@/data/transitions";
-import type { TaskWithDetails } from "@/data/types";
+import type { WorkspaceTask } from "@/data/types";
 import { errorStatus, withoutError } from "./fieldErrors";
 import { STATUS_DOT_VARIANT, STATUS_LABELS } from "./labels";
 import { clearEditorDraft, editorDraftKey, type DraftOrigin } from "./taskEditorState";
 import { useActionFeedback } from "./useActionFeedback";
 
-function shownStatus(task: TaskWithDetails) {
+function shownStatus(task: WorkspaceTask) {
   return task.derivedStatus ?? task.status;
 }
 
-export function useChildEditors() {
-  const [openIds, setOpenIds] = useState(() => new Set<string>());
-  function setExpanded(child: TaskWithDetails, origin: DraftOrigin, expanded: boolean) {
+export type ChildEditorTask = Pick<WorkspaceTask, "id"> & {
+  children: ReadonlyArray<{ id: string }>;
+};
+
+export interface ChildEditors {
+  openIds: ReadonlySet<string>;
+  setExpanded: (child: ChildEditorTask, origin: DraftOrigin, expanded: boolean) => void;
+  collapseAll: () => void;
+}
+
+export function useChildEditors(): ChildEditors {
+  const [openIds, setOpenIds] = useState<ReadonlySet<string>>(() => new Set<string>());
+  const setExpanded = useCallback((child: ChildEditorTask, origin: DraftOrigin, expanded: boolean) => {
     setOpenIds((current) => {
       const next = new Set(current);
       if (expanded) {
@@ -33,29 +43,27 @@ export function useChildEditors() {
       }
       return next;
     });
-  }
-  function collapseAll() {
-    setOpenIds(new Set());
-  }
+  }, []);
+  const collapseAll = useCallback(() => {
+    setOpenIds((current) => (current.size === 0 ? current : new Set()));
+  }, []);
   return { openIds, setExpanded, collapseAll };
 }
 
-export type ChildEditors = ReturnType<typeof useChildEditors>;
-
-type ChildEditor = (child: TaskWithDetails, origin: DraftOrigin, onClose: () => void) => ReactNode;
+type ChildEditor<T extends WorkspaceTask> = (child: T, origin: DraftOrigin, onClose: () => void) => ReactNode;
 
 /** One child row: status, code + title, type, and its own inline editor behind "Editar". */
-export function ChildTaskRow({
+export function ChildTaskRow<T extends WorkspaceTask>({
   child,
   editors,
   origin,
   editor,
 }: {
-  child: TaskWithDetails;
+  child: T;
   origin: DraftOrigin;
   editors: ChildEditors;
   /** The child's own editor, rendered by the parent so this list stays free of import cycles. */
-  editor: ChildEditor;
+  editor: ChildEditor<T>;
 }) {
   const isExpanded = editors.openIds.has(child.id);
   const status = shownStatus(child);
@@ -95,16 +103,16 @@ export function ChildTaskRow({
 }
 
 /** The children under a task row: each with title, status and type, opening its own editor. */
-export function ChildTaskList({
+export function ChildTaskList<T extends WorkspaceTask>({
   childTasks,
   editors,
   origin,
   editor,
 }: {
-  childTasks: TaskWithDetails[];
+  childTasks: readonly T[];
   origin: DraftOrigin;
   editors?: ChildEditors;
-  editor: ChildEditor;
+  editor: ChildEditor<T>;
 }) {
   const localEditors = useChildEditors();
   if (childTasks.length === 0) return null;

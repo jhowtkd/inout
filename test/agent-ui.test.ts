@@ -37,6 +37,8 @@ vi.mock("@/app/actions", () => ({
   acknowledgeAlertAction: hoisted.acknowledgeAlertAction,
   createCorrectiveTaskAction: hoisted.createCorrectiveTaskAction,
   listAgentAlertsAction: hoisted.listAgentAlertsAction,
+  listTaskGroupAction: vi.fn(async () => ({ ok: true as const, data: { tasks: [], hasMore: false } })),
+  getTaskAction: vi.fn(async () => ({ ok: false as const, error: "not mocked", fieldErrors: {} })),
 }));
 
 import { formatMonthKey, monthKeyOf, nextMonthKey, toAgentDayKey } from "@/agent";

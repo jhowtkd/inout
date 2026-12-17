@@ -31,6 +31,8 @@ vi.mock("@/app/actions", () => ({
   createTaskAction: async () => ({ ok: true, data: {} }),
   setTaskStatusAction: async () => ({ ok: true, data: {} }),
   listTaskEventsAction: (...args: [string, string?, number?]) => listTaskEventsAction(...args),
+  listTaskGroupAction: async () => ({ ok: true, data: { tasks: [], hasMore: false } }),
+  getTaskAction: async () => ({ ok: false, error: "not mocked", fieldErrors: {} }),
 }));
 
 import { deleteTaskAction } from "@/app/actions";
@@ -153,6 +155,14 @@ function buttonWithText(container: HTMLElement, label: string, index = 0): HTMLB
   const button = [...container.querySelectorAll("button")].filter((item) => item.textContent === label).at(index);
   if (!button) throw new Error(`button ${label} not found`);
   return button;
+}
+
+async function expandRowChildren(container: HTMLElement, index = 0): Promise<void> {
+  const button = [...container.querySelectorAll("button")]
+    .filter((item) => /^Mostrar filhas? \(/.test(item.textContent ?? ""))
+    .at(index);
+  if (!button) throw new Error("expand row children button not found");
+  await click(button);
 }
 
 function taskGroups(campaign: TaskWithDetails, delivery: TaskWithDetails, activityTypes: ActivityType[]) {
@@ -486,8 +496,9 @@ describe("collapsing child editors", () => {
 
   it("keeps row editors independent and remembers row substeps even after closing the row step", async () => {
     const { delivery, step, substep } = hierarchy();
-    const { titles, press, cleanup } = await mountList(delivery);
+    const { container, titles, press, cleanup } = await mountList(delivery);
     try {
+      await expandRowChildren(container);
       await press("Editar", 0); // row step
       await press("Editar", 0); // row substep
       await press("Editar"); // delivery
@@ -541,6 +552,7 @@ describe("changes by colleagues while the list is open", () => {
       listTaskEventsAction.mockResolvedValue(firstPage(version));
       const { container, root, cleanup } = await mounted(taskGroups(campaign, before, [umbrella, type]));
       try {
+        await expandRowChildren(container);
         await click(buttonWithText(container, "Editar"));
         expect(listTaskEventsAction).toHaveBeenCalledWith(delivery.id, undefined, TASK_ACTIVITY_PAGE_SIZE);
         expect(router.refresh).toHaveBeenCalledTimes(1);
@@ -574,6 +586,7 @@ describe("changes by colleagues while the list is open", () => {
       const titles = () => [...container.querySelectorAll("input")].map((input) => input.value);
       try {
         if (source === "editor") await click(button("Editar")); // campaign
+        else await expandRowChildren(container);
         await click(button("Editar")); // delivery
         await click(button("Editar")); // step
         const title = [...container.querySelectorAll("input")].find((input) => input.value === step.title);
@@ -622,6 +635,7 @@ describe("changes by colleagues while the list is open", () => {
         (input) => input.value === target.title || input.value.startsWith("Rascunho"),
       );
       try {
+        await expandRowChildren(container);
         await edit(-1); // campaign
         await edit(0); // A in the row
         await edit(-2); // A in the campaign editor, just before B
@@ -655,6 +669,7 @@ describe("changes by colleagues while the list is open", () => {
   );
 
   async function editDeliveryTitle(container: HTMLElement, saved: string, value: string) {
+    await expandRowChildren(container);
     await click(buttonWithText(container, "Editar"));
     const title = [...container.querySelectorAll("input")].find((input) => input.value === saved);
     if (!title) throw new Error("delivery title not found");
@@ -711,6 +726,7 @@ describe("changes by colleagues while the list is open", () => {
       today: "2027-01-10",
     }));
     try {
+      await expandRowChildren(container);
       await click(buttonWithText(container, "Editar"));
       await click(buttonWithText(container, "Editar"));
       await click(buttonWithText(container, "Excluir tarefa"));

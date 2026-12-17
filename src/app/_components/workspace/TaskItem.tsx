@@ -1,22 +1,27 @@
 "use client";
 
-import { useOptimistic, useTransition } from "react";
+import { useEffect, useOptimistic, useState, useTransition } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
+import { Divider } from "@astryxdesign/core/Divider";
 import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { ListItem } from "@astryxdesign/core/List";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { Text } from "@astryxdesign/core/Text";
-import { setTaskStatusAction } from "@/app/actions";
+import { getTaskAction, setTaskStatusAction } from "@/app/actions";
 import { isOpenStatus, nextPipelineStatus } from "@/data/transitions";
-import type {
-  ActivityType,
-  ClientChannel,
-  ClientSummary,
-  TaskStatus,
-  TaskWithDetails,
-  Workstream,
+import {
+  hasTaskDetails,
+  type ActivityType,
+  type ClientChannel,
+  type ClientSummary,
+  type TaskListItem,
+  type TaskStatus,
+  type TaskWithDetails,
+  type Workstream,
+  type WorkspaceTask,
 } from "@/data/types";
+import { taskEditorVersion } from "@/task-editor-version";
 import { ChildTaskList, type ChildEditors } from "./ChildTaskList";
 import { dueLabel } from "./dates";
 import {
@@ -28,7 +33,7 @@ import {
   statusOptionsFor,
 } from "./labels";
 import { TaskEditor } from "./TaskEditor";
-import { clearEditorDraft } from "./taskEditorState";
+import { clearEditorDraft, type DraftOrigin } from "./taskEditorState";
 import { useActionFeedback } from "./useActionFeedback";
 
 /**
@@ -52,15 +57,163 @@ export function TaskRowToggle({
   );
 }
 
-function shownStatus(task: Pick<TaskWithDetails, "status" | "derivedStatus">): TaskStatus {
+function shownStatus(task: Pick<WorkspaceTask, "status" | "derivedStatus">): TaskStatus {
   return task.derivedStatus ?? task.status;
 }
 
 /** Counts the direct children (deliveries of a top task, steps of a delivery), done by displayed status. */
-function childCounts(task: TaskWithDetails): { done: number; total: number } {
+function childCounts(task: WorkspaceTask): { done: number; total: number } {
   const total = task.children.length;
   const done = task.children.filter((child) => !isOpenStatus(shownStatus(child))).length;
   return { done, total };
+}
+
+function LeanTaskEditorLoader({
+  task,
+  draftOrigin,
+  childEditors,
+  activityTypes,
+  workstreams,
+  clients,
+  depth,
+  onClose,
+}: {
+  task: TaskListItem;
+  draftOrigin?: DraftOrigin;
+  childEditors?: ChildEditors;
+  activityTypes: ActivityType[];
+  workstreams: Workstream[];
+  clients: ClientSummary[];
+  depth: number;
+  onClose: () => void;
+}) {
+  const [loaded, setLoaded] = useState<TaskWithDetails | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+
+  const refreshKey = taskEditorVersion(
+    task.updatedAt,
+    task.activityType,
+    false,
+    task.children.map((child) => child.id),
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    void getTaskAction(task.id)
+      .then((result) => {
+        if (cancelled) return;
+        setIsLoading(false);
+        if (result.ok) {
+          setError(null);
+          setLoaded(result.data);
+        } else {
+          setError(result.error);
+        }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setIsLoading(false);
+        setError("Não foi possível carregar os detalhes da tarefa.");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [task.id, refreshKey, attempt]);
+
+  if (loaded) {
+    return (
+      <TaskEditor
+        task={loaded}
+        draftOrigin={draftOrigin}
+        childEditors={childEditors}
+        activityTypes={activityTypes}
+        workstreams={workstreams}
+        clients={clients}
+        depth={depth}
+        onClose={onClose}
+      />
+    );
+  }
+  if (isLoading) {
+    return (
+      <VStack gap={2} paddingBlockStart={3}>
+        <Divider />
+        <Text type="supporting" color="secondary">
+          Carregando detalhes…
+        </Text>
+      </VStack>
+    );
+  }
+  return (
+    <VStack gap={2} paddingBlockStart={3}>
+      <Divider />
+      <HStack gap={2} vAlign="center" wrap="wrap">
+        <Text type="supporting" color="secondary">
+          {error ?? "Não foi possível carregar os detalhes da tarefa."}
+        </Text>
+        <Button
+          size="sm"
+          variant="secondary"
+          label="Tentar de novo"
+          onClick={() => {
+            setError(null);
+            setIsLoading(true);
+            setAttempt((count) => count + 1);
+          }}
+        />
+      </HStack>
+    </VStack>
+  );
+}
+
+function LazyTaskEditor({
+  task,
+  draftOrigin,
+  childEditors,
+  activityTypes,
+  workstreams,
+  clients,
+  depth,
+  onClose,
+}: {
+  task: WorkspaceTask;
+  draftOrigin?: DraftOrigin;
+  childEditors?: ChildEditors;
+  activityTypes: ActivityType[];
+  workstreams: Workstream[];
+  clients: ClientSummary[];
+  depth: number;
+  onClose: () => void;
+}) {
+  if (hasTaskDetails(task)) {
+    return (
+      <TaskEditor
+        task={task}
+        draftOrigin={draftOrigin}
+        childEditors={childEditors}
+        activityTypes={activityTypes}
+        workstreams={workstreams}
+        clients={clients}
+        depth={depth}
+        onClose={onClose}
+      />
+    );
+  }
+  return (
+    <LeanTaskEditorLoader
+      key={task.id}
+      task={task}
+      draftOrigin={draftOrigin}
+      childEditors={childEditors}
+      activityTypes={activityTypes}
+      workstreams={workstreams}
+      clients={clients}
+      depth={depth}
+      onClose={onClose}
+    />
+  );
 }
 
 /** One task row (prototype): done checkbox, code + title, client and priority line, children, "Editar". */
@@ -70,6 +223,8 @@ export function TaskItem({
   today,
   isExpanded,
   onExpandedChange,
+  isChildrenExpanded,
+  onChildrenExpandedChange,
   activityTypes,
   workstreams,
   clients,
@@ -77,11 +232,13 @@ export function TaskItem({
   editorChildren,
   depth,
 }: {
-  task: TaskWithDetails;
+  task: WorkspaceTask;
   clientChannel: ClientChannel | null;
   today: string;
   isExpanded: boolean;
   onExpandedChange: (expanded: boolean) => void;
+  isChildrenExpanded?: boolean;
+  onChildrenExpandedChange?: (expanded: boolean) => void;
   activityTypes: ActivityType[];
   workstreams: Workstream[];
   clients: ClientSummary[];
@@ -92,6 +249,9 @@ export function TaskItem({
   const runAction = useActionFeedback();
   const [, startTransition] = useTransition();
   const [status, setOptimisticStatus] = useOptimistic<TaskStatus>(task.status);
+  const [localChildrenExpanded, setLocalChildrenExpanded] = useState(false);
+  const childrenExpanded = isChildrenExpanded ?? localChildrenExpanded;
+  const setChildrenExpanded = onChildrenExpandedChange ?? setLocalChildrenExpanded;
   const shown = task.derivedStatus ?? status;
   const isDone = !isOpenStatus(shown);
   const isUmbrella = task.activityType?.isUmbrella ?? false;
@@ -129,7 +289,6 @@ export function TaskItem({
     PRIORITY_LABELS[task.priority],
     dueLabel(task.dueAt, today),
     task.activityType ? task.activityType.name : null,
-    totalChildren > 0 ? `${doneChildren}/${totalChildren} filhas` : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -167,25 +326,38 @@ export function TaskItem({
               {meta}
             </Text>
           </HStack>
-          <ChildTaskList
-            childTasks={task.children}
-            editors={rowChildren}
-            origin="row"
-            editor={(child, origin, onClose) => (
-              <TaskEditor
-                task={child}
-                draftOrigin={origin}
-                childEditors={rowChildren}
-                activityTypes={activityTypes}
-                workstreams={workstreams}
-                clients={clients}
-                depth={depth + 1}
-                onClose={onClose}
+          {totalChildren > 0 ? (
+            <HStack hAlign="start">
+              <Button
+                size="sm"
+                variant="ghost"
+                label={`${childrenExpanded ? "Ocultar" : "Mostrar"} ${totalChildren === 1 ? "filha" : "filhas"} (${doneChildren}/${totalChildren})`}
+                aria-expanded={childrenExpanded}
+                onClick={() => setChildrenExpanded(!childrenExpanded)}
               />
-            )}
-          />
+            </HStack>
+          ) : null}
+          {totalChildren > 0 && childrenExpanded ? (
+            <ChildTaskList<WorkspaceTask>
+              childTasks={task.children}
+              editors={rowChildren}
+              origin="row"
+              editor={(child, origin, onClose) => (
+                <LazyTaskEditor
+                  task={child}
+                  draftOrigin={origin}
+                  childEditors={rowChildren}
+                  activityTypes={activityTypes}
+                  workstreams={workstreams}
+                  clients={clients}
+                  depth={depth + 1}
+                  onClose={onClose}
+                />
+              )}
+            />
+          ) : null}
           {isExpanded ? (
-            <TaskEditor
+            <LazyTaskEditor
               task={task}
               childEditors={editorChildren}
               activityTypes={activityTypes}

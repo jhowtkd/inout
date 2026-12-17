@@ -24,6 +24,8 @@ vi.mock("@/app/actions", () => ({
   createTaskAction: async () => ({ ok: true, data: {} }),
   setTaskStatusAction: async () => ({ ok: true, data: {} }),
   listTaskEventsAction: (...args: [string, string?, number?]) => listTaskEventsAction(...args),
+  listTaskGroupAction: async () => ({ ok: true, data: { tasks: [], hasMore: false } }),
+  getTaskAction: async () => ({ ok: false, error: "not mocked", fieldErrors: {} }),
 }));
 
 import { TASK_ACTIVITY_PAGE_SIZE, TaskEditor, TaskEditorFields } from "@/app/_components/workspace/TaskEditor";

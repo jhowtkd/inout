@@ -7,6 +7,8 @@ import { DataError, pgErrorCode } from "./errors";
 import { writeTaskEvent } from "./task-events";
 import { STATUS_ORDER, canTransition, transitionErrorMessage } from "./transitions";
 import {
+  OPEN_TASK_STATUSES,
+  TASK_GROUP_PAGE_SIZE,
   TASK_PRIORITIES,
   TASK_SOURCES,
   TASK_STATUSES,
@@ -15,8 +17,12 @@ import {
   type Task,
   type TaskActor,
   type TaskEventKind,
+  type TaskGroupPage,
+  type TaskListItem,
   type TaskStatus,
+  type TaskStatusCounts,
   type TaskWithDetails,
+  type WorkspaceTaskGroups,
   type Workstream,
 } from "./types";
 import { InputReader, parseId } from "./validation";
@@ -39,6 +45,10 @@ const TASK_KEYS = [
   "landingPageUrl",
 ] as const;
 const FILTER_KEYS = ["clientId", "status", "search", "workstreamId", "parentId", "includeArchivedClients"] as const;
+const WORKSPACE_GROUP_FILTER_KEYS = ["clientId", "status", "search", "workstreamId"] as const;
+const TASK_GROUP_PAGE_KEYS = ["clientId", "workstreamId", "search", "status", "limit", "offset"] as const;
+const TASK_GROUP_PAGE_MAX = 100;
+const TASK_GROUP_OFFSET_MAX = 1_000_000;
 const TITLE_MAX = 200;
 const DESCRIPTION_MAX = 25_000;
 const SEARCH_MAX = 200;
@@ -227,6 +237,76 @@ function deriveUmbrellaStatus(_stored: TaskStatus, childStatuses: readonly TaskS
  * umbrella always displays the childless status and counts as open. Assumes at most two levels below the
  * top task, which the writers enforce.
  */
+function buildTaskConditions({
+  clientId,
+  workstreamId,
+  parentId,
+  includeArchivedClients,
+  search,
+}: {
+  clientId?: string;
+  workstreamId?: string;
+  parentId: string | null;
+  includeArchivedClients: boolean;
+  search?: string;
+}): SQL[] {
+  const conditions: SQL[] = [];
+  if (clientId) conditions.push(eq(tasks.clientId, clientId));
+  if (workstreamId) conditions.push(eq(tasks.workstreamId, workstreamId));
+  conditions.push(parentId === null ? isNull(tasks.parentId) : eq(tasks.parentId, parentId));
+  if (!includeArchivedClients) conditions.push(isNull(clients.archivedAt));
+  if (search) {
+    const pattern = `%${escapeLike(search)}%`;
+    conditions.push(or(ilike(tasks.title, pattern), ilike(tasks.description, pattern), ilike(tasks.code, pattern))!);
+  }
+  return conditions;
+}
+
+function emptyStatusCounts(): TaskStatusCounts {
+  return Object.fromEntries(TASK_STATUSES.map((status) => [status, 0])) as TaskStatusCounts;
+}
+
+/**
+ * Displayed status of a task in SQL, mirroring deriveUmbrellaStatus() and childlessUmbrellaStatus()
+ * across two child levels. Relies on public.task_status enum order matching STATUS_ORDER (least
+ * advanced first, done last), so Postgres min() yields the least advanced child status or done when all
+ * children are done. Assumes the caller joins clients and left-joins activityTypes.
+ */
+export function displayedStatusSql(): SQL<TaskStatus> {
+  const childless = childlessUmbrellaStatus();
+  const grandchildStatus = sql`
+    case
+      when gc_type.is_umbrella is true then ${childless}::"public"."task_status"
+      else gc.status
+    end`;
+  const childStatus = sql`
+    case
+      when c_type.is_umbrella is true then coalesce(
+        (
+          select min(${grandchildStatus})
+          from ${tasks} as gc
+          left join ${activityTypes} as gc_type on gc_type.id = gc.activity_type_id
+          where gc.parent_id = c.id
+        ),
+        ${childless}::"public"."task_status"
+      )
+      else c.status
+    end`;
+  return sql<TaskStatus>`
+    case
+      when ${activityTypes.isUmbrella} is true then coalesce(
+        (
+          select min(${childStatus})
+          from ${tasks} as c
+          left join ${activityTypes} as c_type on c_type.id = c.activity_type_id
+          where c.parent_id = ${tasks.id}
+        ),
+        ${childless}::"public"."task_status"
+      )
+      else ${tasks.status}
+    end`;
+}
+
 export function taskOpenCondition(): SQL {
   return sql`(
     (${activityTypes.isUmbrella} is distinct from true and ${tasks.status} <> 'done')
@@ -281,6 +361,9 @@ function joinedTaskQuery(db: Database) {
 
 /** Children read in checklist order: position first, so advancing one never reorders the others. */
 const CHILD_ORDER = [asc(tasks.position), asc(tasks.createdAt)] as const;
+
+/** Deterministic order within a displayed-status group, shared by initial load and "Carregar mais". */
+const GROUP_ORDER = [...CHILD_ORDER, asc(tasks.id)] as const;
 
 const ROOT_ORDER = [asc(tasks.status), ...CHILD_ORDER] as const;
 
@@ -346,6 +429,69 @@ function attachDetails(rows: JoinedTaskRow[]): Promise<TaskWithDetails[]> {
   });
 }
 
+function leanJoinedTaskQuery(db: Database) {
+  return db
+    .select({
+      id: tasks.id,
+      number: tasks.number,
+      code: tasks.code,
+      clientId: tasks.clientId,
+      assigneeId: tasks.assigneeId,
+      parentId: tasks.parentId,
+      activityTypeId: tasks.activityTypeId,
+      workstreamId: tasks.workstreamId,
+      title: tasks.title,
+      status: tasks.status,
+      priority: tasks.priority,
+      source: tasks.source,
+      dueAt: tasks.dueAt,
+      position: tasks.position,
+      createdAt: tasks.createdAt,
+      updatedAt: tasks.updatedAt,
+      client: {
+        id: clients.id,
+        name: clients.name,
+        slug: clients.slug,
+        healthStatus: clients.healthStatus,
+      },
+      activityType: {
+        id: activityTypes.id,
+        name: activityTypes.name,
+        area: activityTypes.area,
+        skipsInternalReview: activityTypes.skipsInternalReview,
+        isUmbrella: activityTypes.isUmbrella,
+      },
+      workstream: {
+        id: workstreams.id,
+        name: workstreams.name,
+      },
+    })
+    .from(tasks)
+    .innerJoin(clients, eq(tasks.clientId, clients.id))
+    .leftJoin(activityTypes, eq(tasks.activityTypeId, activityTypes.id))
+    .leftJoin(workstreams, eq(tasks.workstreamId, workstreams.id));
+}
+
+type LeanJoinedRow = Awaited<ReturnType<typeof leanJoinedTaskQuery>>[number];
+
+function leanFields(row: LeanJoinedRow) {
+  return {
+    ...row,
+    activityType: row.activityType?.id ? row.activityType : null,
+    workstream: row.workstream?.id ? row.workstream : null,
+    detailsLoaded: false as const,
+  };
+}
+
+function attachLeanDetails(db: Database, rows: LeanJoinedRow[]): Promise<TaskListItem[]> {
+  return attachChildren(rows.map(leanFields), async (ids) => {
+    const children = await leanJoinedTaskQuery(db)
+      .where(inArray(tasks.parentId, ids))
+      .orderBy(...CHILD_ORDER);
+    return children.map(leanFields);
+  });
+}
+
 /** Read-only search projection: descriptions and editor fields stay out of every level. */
 export async function listTasksForSearch(clientId?: string | string[], db: Pick<Database, "select"> = getDb().db) {
   const select = () => db.select({
@@ -378,15 +524,7 @@ export type TaskForSearch = Awaited<ReturnType<typeof listTasksForSearch>>[numbe
  */
 export async function listTasks(filter: unknown = {}): Promise<TaskWithDetails[]> {
   const { clientId, statuses, search, workstreamId, parentId, includeArchivedClients } = parseFilter(filter);
-  const conditions: SQL[] = [];
-  if (clientId) conditions.push(eq(tasks.clientId, clientId));
-  if (workstreamId) conditions.push(eq(tasks.workstreamId, workstreamId));
-  conditions.push(parentId === null ? isNull(tasks.parentId) : eq(tasks.parentId, parentId));
-  if (!includeArchivedClients) conditions.push(isNull(clients.archivedAt));
-  if (search) {
-    const pattern = `%${escapeLike(search)}%`;
-    conditions.push(or(ilike(tasks.title, pattern), ilike(tasks.description, pattern), ilike(tasks.code, pattern))!);
-  }
+  const conditions = buildTaskConditions({ clientId, workstreamId, parentId, includeArchivedClients, search });
 
   const { db } = getDb();
   const rows = await joinedTaskQuery(db)
@@ -396,6 +534,146 @@ export async function listTasks(filter: unknown = {}): Promise<TaskWithDetails[]
   if (!statuses) return detailed;
   const wanted = new Set<TaskStatus>(statuses);
   return detailed.filter((task) => wanted.has(task.derivedStatus ?? task.status));
+}
+
+/**
+ * Initial workspace projection: counts matching root tasks per displayed status and returns up to
+ * `limit` lean root rows (plus two child levels, without descriptions/links/events) per open group.
+ * Completed ("done") rows are omitted unless explicitly requested by `filter.status === "done"`.
+ */
+export async function listWorkspaceTaskGroups(
+  filter: unknown = {},
+  options: { limit?: number } = {},
+): Promise<WorkspaceTaskGroups> {
+  const reader = new InputReader(filter ?? {}, WORKSPACE_GROUP_FILTER_KEYS);
+  const clientId = reader.has("clientId") ? reader.uuid("clientId", "Cliente") : undefined;
+  const status = reader.has("status") ? reader.oneOf("status", TASK_STATUSES, "Status") : undefined;
+  const workstreamId = reader.has("workstreamId") ? reader.uuid("workstreamId", "Frente") : undefined;
+  const search = reader.has("search") ? reader.nullableText("search", { max: SEARCH_MAX, label: "Busca" }) : undefined;
+  reader.done();
+
+  const optionsReader = new InputReader(options ?? {}, ["limit"]);
+  const limit = optionsReader.has("limit")
+    ? optionsReader.int("limit", { min: 1, max: TASK_GROUP_PAGE_MAX, label: "Limite" })!
+    : TASK_GROUP_PAGE_SIZE;
+  optionsReader.done();
+
+  const baseWhere = and(
+    ...buildTaskConditions({
+      clientId,
+      workstreamId,
+      parentId: null,
+      includeArchivedClients: false,
+      search: search ?? undefined,
+    }),
+  )!;
+
+  const { db } = getDb();
+  const countResult = await db.execute<{ status: TaskStatus; count: number }>(sql`
+    with filtered as (
+      select ${displayedStatusSql()} as displayed_status
+      from ${tasks}
+      inner join ${clients} on ${eq(tasks.clientId, clients.id)}
+      left join ${activityTypes} on ${eq(tasks.activityTypeId, activityTypes.id)}
+      where ${baseWhere}
+    )
+    select displayed_status as status, count(*)::int as count
+    from filtered
+    ${status ? sql`where displayed_status = ${status}::"public"."task_status"` : sql``}
+    group by displayed_status`);
+
+  const statusCounts = emptyStatusCounts();
+  for (const row of countResult.rows) statusCounts[row.status] = row.count;
+
+  const statusesToLoad = status
+    ? statusCounts[status] > 0
+      ? [status]
+      : []
+    : OPEN_TASK_STATUSES.filter((entry) => statusCounts[entry] > 0);
+
+  if (statusesToLoad.length === 0) return { tasks: [], statusCounts };
+
+  const idResult = await db.execute<{ id: string }>(sql`
+    with filtered as (
+      select ${tasks.id} as id, ${tasks.position} as position, ${tasks.createdAt} as created_at,
+             ${displayedStatusSql()} as displayed_status
+      from ${tasks}
+      inner join ${clients} on ${eq(tasks.clientId, clients.id)}
+      left join ${activityTypes} on ${eq(tasks.activityTypeId, activityTypes.id)}
+      where ${baseWhere}
+    ),
+    ranked as (
+      select id,
+             row_number() over (partition by displayed_status order by position asc, created_at asc, id asc) as rn
+      from filtered
+      where displayed_status in (${sql.join(statusesToLoad.map((entry) => sql`${entry}::"public"."task_status"`), sql`, `)})
+    )
+    select id from ranked where rn <= ${limit}`);
+
+  const rootIds = idResult.rows.map((row) => row.id);
+  if (rootIds.length === 0) return { tasks: [], statusCounts };
+
+  const rows = await leanJoinedTaskQuery(db)
+    .where(inArray(tasks.id, rootIds))
+    .orderBy(...GROUP_ORDER);
+  return {
+    tasks: await attachLeanDetails(db, rows),
+    statusCounts,
+  };
+}
+
+/** One page of lean root tasks for a single displayed-status group ("Carregar mais" or expanding Concluído). */
+export async function listTaskGroupPage(input: unknown): Promise<TaskGroupPage> {
+  const reader = new InputReader(input ?? {}, TASK_GROUP_PAGE_KEYS);
+  const clientId = reader.has("clientId") ? reader.uuid("clientId", "Cliente") : undefined;
+  const workstreamId = reader.has("workstreamId") ? reader.uuid("workstreamId", "Frente") : undefined;
+  const search = reader.has("search") ? reader.nullableText("search", { max: SEARCH_MAX, label: "Busca" }) : undefined;
+  const status = reader.oneOf("status", TASK_STATUSES, "Status");
+  const limit = reader.has("limit")
+    ? reader.int("limit", { min: 1, max: TASK_GROUP_PAGE_MAX, label: "Limite" })!
+    : TASK_GROUP_PAGE_SIZE;
+  const offset = reader.has("offset")
+    ? reader.int("offset", { min: 0, max: TASK_GROUP_OFFSET_MAX, label: "Deslocamento" })!
+    : 0;
+  reader.done();
+
+  const baseWhere = and(
+    ...buildTaskConditions({
+      clientId,
+      workstreamId,
+      parentId: null,
+      includeArchivedClients: false,
+      search: search ?? undefined,
+    }),
+  )!;
+
+  const { db } = getDb();
+  const idResult = await db.execute<{ id: string }>(sql`
+    with filtered as (
+      select ${tasks.id} as id, ${tasks.position} as position, ${tasks.createdAt} as created_at,
+             ${displayedStatusSql()} as displayed_status
+      from ${tasks}
+      inner join ${clients} on ${eq(tasks.clientId, clients.id)}
+      left join ${activityTypes} on ${eq(tasks.activityTypeId, activityTypes.id)}
+      where ${baseWhere}
+    )
+    select id
+    from filtered
+    where displayed_status = ${status!}::"public"."task_status"
+    order by position asc, created_at asc, id asc
+    limit ${limit + 1} offset ${offset}`);
+
+  const hasMore = idResult.rows.length > limit;
+  const rootIds = idResult.rows.slice(0, limit).map((row) => row.id);
+  if (rootIds.length === 0) return { tasks: [], hasMore: false };
+
+  const rows = await leanJoinedTaskQuery(db)
+    .where(inArray(tasks.id, rootIds))
+    .orderBy(...GROUP_ORDER);
+  return {
+    tasks: await attachLeanDetails(db, rows),
+    hasMore,
+  };
 }
 
 export async function getTask(id: unknown): Promise<TaskWithDetails> {

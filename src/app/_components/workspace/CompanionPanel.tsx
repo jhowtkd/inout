@@ -4,8 +4,9 @@ import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
 import { ChatComposer, ChatLayout, ChatMessageList, ChatMessage, ChatMessageBubble } from "@astryxdesign/core/Chat";
 import { Markdown, type MarkdownProps } from "@astryxdesign/core/Markdown";
-import { useState, type Ref } from "react";
+import { Fragment, useState, type Ref } from "react";
 import { Button } from "@astryxdesign/core/Button";
+import { Divider } from "@astryxdesign/core/Divider";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Icon } from "@astryxdesign/core/Icon";
 import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
@@ -15,13 +16,19 @@ import { Text } from "@astryxdesign/core/Text";
 import { Token } from "@astryxdesign/core/Token";
 import type { AgentAlertListItem, AgentRun, CompanionSummary } from "@/data/types";
 import { AlertActions } from "./AlertActions";
-import { dueLabel, formatDateTime } from "./dates";
+import { dueLabel, formatDateTime, formatDayKeyBR, formatDayKeyShort, toDayKey } from "./dates";
 import { plural, timeAgo, formatCount } from "./labels";
 import { quietState } from "./quietState";
 import type { useOverview } from "./useOverview";
 import type { useAssistant } from "./useAssistant";
 
 const MAX_DEADLINE_BANNERS = 3;
+
+function dayKeyOf(value?: Date | string): string | null {
+  if (!value) return null;
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? null : toDayKey(date);
+}
 
 const ALERT_BANNER_STATUS = { critical: "error", warning: "warning", info: "info" } as const;
 
@@ -110,7 +117,8 @@ export function CompanionPanel({
           </HStack>
         </Section>
       ) : null}
-      {overview && !showNotices && <DailySummary state={overview} hasChat={!!assistant} />}
+      {overview && !showNotices && <DailySummary state={overview} hasChat={!!assistant} today={today} />}
+      {overview && assistant && !showNotices ? <Divider label="Conversa" /> : null}
       {((!assistant && !overview) || showNotices) && (
         <VStack isScrollable style={{ minHeight: 0, flex: 1 }} paddingInline={5} paddingBlock={3} gap={3}>
           {alerts.map((alert) => (
@@ -170,9 +178,18 @@ export function CompanionPanel({
                   ))}
                 </VStack>
               ) : null}
-              {assistant.turns.map((turn, i) => (
-                <Exchange key={i} question={turn.question} reply={turn.answer ?? turn.error ?? "Resposta indisponível."} />
-              ))}
+              {assistant.turns.map((turn, i) => {
+                const turnDay = dayKeyOf(turn.createdAt);
+                const previousDay = i > 0 ? dayKeyOf(assistant.turns[i - 1]?.createdAt) : null;
+                return (
+                  <Fragment key={i}>
+                    {turnDay !== null && turnDay !== previousDay ? (
+                      <Divider label={turnDay === today ? `Hoje, ${formatDayKeyShort(turnDay)}` : formatDayKeyBR(turnDay)} />
+                    ) : null}
+                    <Exchange question={turn.question} reply={turn.answer ?? turn.error ?? "Resposta indisponível."} />
+                  </Fragment>
+                );
+              })}
               {assistant.pending ? <Exchange question={assistant.pending} reply="Pensando…" /> : null}
             </ChatMessageList>
           </ChatLayout>
@@ -193,15 +210,22 @@ function SafeMarkdown({ text }: { text: string }) {
 }
 
 // Keep the summary above the auto-scrolling transcript, with room for the composer on phones.
-function DailySummary({ state, hasChat }: { state: ReturnType<typeof useOverview>; hasChat: boolean }) {
+function DailySummary({ state, hasChat, today }: { state: ReturnType<typeof useOverview>; hasChat: boolean; today: string }) {
   const [collapsed, setCollapsed] = useState(false);
   const { snapshot, busy, error, refresh } = state;
+  const generatedDay = snapshot ? toDayKey(snapshot.generatedAt) : null;
   return (
-    <VStack paddingInline={5} paddingBlock={2} gap={2} style={{ maxHeight: hasChat ? "40%" : undefined, minHeight: 0, overflowWrap: "anywhere" }}>
+    <VStack paddingInline={5} paddingBlock={3} gap={2} style={{ maxHeight: hasChat ? "40%" : undefined, minHeight: 0, overflowWrap: "anywhere" }}>
       <HStack hAlign="between" vAlign="center" gap={2}>
         <VStack gap={0.5}>
           <Heading level={4}>Resumo do dia</Heading>
-          {snapshot && <Text type="supporting" color="secondary">{formatDateTime(snapshot.generatedAt)}</Text>}
+          {snapshot && generatedDay && (
+            <Text type="supporting" color="secondary">
+              {generatedDay === today
+                ? `Hoje (${formatDayKeyShort(today)}) · ${formatDateTime(snapshot.generatedAt)}`
+                : `Resumo de ${formatDayKeyShort(generatedDay)} · ${formatDateTime(snapshot.generatedAt)}`}
+            </Text>
+          )}
         </VStack>
         {snapshot && hasChat && <Button size="sm" label={collapsed ? "Mostrar" : "Ocultar"} onClick={() => setCollapsed(!collapsed)} />}
         <Button size="sm" label={busy ? "Gerando…" : "Atualizar"} isDisabled={busy}

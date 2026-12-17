@@ -191,9 +191,16 @@ export function isActivityArea(value: string | null): value is ActivityArea {
   return value !== null && (ACTIVITY_AREAS as readonly string[]).includes(value);
 }
 
+const countFormat = new Intl.NumberFormat("pt-BR");
+
+/** Formats an integer count in pt-BR locale ("3.730"). */
+export function formatCount(value: number): string {
+  return countFormat.format(value);
+}
+
 /** "1 tarefa" / "3 tarefas" */
 export function plural(count: number, singular: string, pluralForm: string): string {
-  return `${count} ${count === 1 ? singular : pluralForm}`;
+  return `${formatCount(count)} ${count === 1 ? singular : pluralForm}`;
 }
 
 /** SLA target in minutes as people read it: "45 min", "4 h", "1 h 30 min". */

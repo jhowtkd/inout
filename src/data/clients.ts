@@ -58,6 +58,7 @@ export async function listClients(options: ListClientsOptions = {}): Promise<Cli
       client: clients,
       totalTaskCount: sql<number>`count(${tasks.id})::int`,
       openTaskCount: sql<number>`(count(${tasks.id}) filter (where ${open}))::int`,
+      openRootTaskCount: sql<number>`(count(${tasks.id}) filter (where ${open} and ${tasks.parentId} is null))::int`,
       connectedAdAccountCount: db.$count(
         adAccounts,
         and(

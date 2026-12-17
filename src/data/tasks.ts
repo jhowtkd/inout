@@ -1201,7 +1201,10 @@ export async function getCompanionSummary(now: Date = new Date(), limit = COMPAN
   const warning = or(sql`${dueDay} < ${today}`, and(sql`${dueDay} = ${today}`, eq(tasks.priority, "urgent")))!;
 
   const openTasks = db
-    .select({ value: sql<number>`count(*)::int` })
+    .select({
+      value: sql<number>`count(*)::int`,
+      rootValue: sql<number>`(count(*) filter (where ${tasks.parentId} is null))::int`,
+    })
     .from(tasks)
     .innerJoin(clients, eq(tasks.clientId, clients.id))
     .leftJoin(activityTypes, eq(tasks.activityTypeId, activityTypes.id))
@@ -1230,6 +1233,7 @@ export async function getCompanionSummary(now: Date = new Date(), limit = COMPAN
     .limit(limit);
   return {
     openTaskCount: openRow.value,
+    openRootTaskCount: openRow.rootValue,
     warningCount: warningRow.value,
     warnings: warnings.map((row) => ({ ...row, dueAt: row.dueAt! })),
   };

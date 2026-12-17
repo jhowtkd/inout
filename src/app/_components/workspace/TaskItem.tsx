@@ -287,7 +287,7 @@ export function TaskItem({
 
   const meta = [
     PRIORITY_LABELS[task.priority],
-    dueLabel(task.dueAt, today),
+    dueLabel(task.dueAt, today, { isDone }),
     task.activityType ? task.activityType.name : null,
   ]
     .filter(Boolean)

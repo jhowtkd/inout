@@ -137,7 +137,7 @@ export function AppSideNav({
                   )
                 }
                 isSelected={navView === "tasks" && client.slug === selectedSlug}
-                endContent={<Badge label={String(client.openTaskCount)} />}
+                endContent={<Badge label={String(client.openRootTaskCount ?? client.openTaskCount)} />}
                 onClick={() => onSelectClient(client.slug)}
               />
             );

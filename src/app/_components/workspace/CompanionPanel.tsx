@@ -16,7 +16,7 @@ import { Token } from "@astryxdesign/core/Token";
 import type { AgentAlertListItem, AgentRun, CompanionSummary } from "@/data/types";
 import { AlertActions } from "./AlertActions";
 import { dueLabel, formatDateTime } from "./dates";
-import { plural, timeAgo } from "./labels";
+import { plural, timeAgo, formatCount } from "./labels";
 import { quietState } from "./quietState";
 import type { useOverview } from "./useOverview";
 import type { useAssistant } from "./useAssistant";
@@ -83,7 +83,9 @@ export function CompanionPanel({
           </HStack>
           <HStack hAlign="between" vAlign="center" gap={2} wrap="wrap">
             <Text type="supporting" color="secondary">
-              {plural(summary.openTaskCount, "tarefa em aberto", "tarefas em aberto")}
+              {summary.openRootTaskCount !== undefined && summary.openRootTaskCount !== summary.openTaskCount
+                ? `${plural(summary.openRootTaskCount, "tarefa principal em aberto", "tarefas principais em aberto")} (${formatCount(summary.openTaskCount)} com filhas)`
+                : plural(summary.openTaskCount, "tarefa em aberto", "tarefas em aberto")}
             </Text>
             <HStack gap={1.5} vAlign="center" style={{ whiteSpace: "nowrap", flexShrink: 0 }}>
               <AgentStatus lastRun={lastRun} now={now} />

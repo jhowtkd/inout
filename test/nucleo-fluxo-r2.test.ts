@@ -238,7 +238,10 @@ describe("finding 10: counts and alerts use the derived status on both levels", 
     await expect(getTask(campaign.id)).resolves.toMatchObject({ derivedStatus: "in_progress" });
     // Per-client counts are isolated from the other suites sharing this database.
     const counts = await listClients();
-    expect(counts.find((entry) => entry.id === client.id)?.openTaskCount).toBe(3);
+    expect(counts.find((entry) => entry.id === client.id)).toMatchObject({
+      openTaskCount: 3,
+      openRootTaskCount: 1,
+    });
 
     // And the overdue campaign keeps its alert.
     await updateTask(campaign.id, { dueAt: "2027-06-01T12:00:00.000Z" });

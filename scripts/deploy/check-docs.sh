@@ -94,8 +94,7 @@ stops_at_first_error() { # <label> <block file> <step: a grep -E pattern of a re
   # nothing among stand-ins, so its own exit status says nothing)
   run_block "$block" ""
   for i in "${!steps[@]}"; do
-    line=$(grep -nE -- "${steps[$i]}" "$CALLS" | head -n 1 | cut -d: -f1 || true)
-    [[ -n $line ]] || fail "$label: o passo '${steps[$i]}' não rodou (status $STATUS; saída: $OUT; chamadas: $(tr '\n' '|' <"$CALLS"))"
+    line=$(grep -m1 -nE -- "${steps[$i]}" "$CALLS" | cut -d: -f1) || fail "$label: o passo '${steps[$i]}' não rodou (status $STATUS; saída: $OUT; chamadas: $(tr '\n' '|' <"$CALLS"))"
     ((line > last)) || fail "$label: o passo '${steps[$i]}' rodou fora de ordem"
     last=$line
   done
@@ -163,7 +162,7 @@ if [[ $STATUS -eq 0 ]] || ran '^scp '; then fail "cópia externa: sem montagem, 
 
 # The comparison of the live database with the restored one prints "idênticos" only when both lists were made: two failed
 # listings are two empty files, and `diff` of two empty files is a false proof. The block writes in /tmp: point it at the sandbox
-compare=$(blocks_with 'table-counts\.sh hub --checksums' | head -n 1)
+compare=$(blocks_with 'table-counts\.sh hub --checksums' | sed -n '1p')
 [[ -n $compare ]] || fail "comparar os bancos: não achei o bloco do table-counts.sh no roteiro"
 sed "s#/tmp/#$SANDBOX/#g" "$compare" >"$WORK/compare.sh"
 stops_at_first_error "comparar o banco vivo com o restaurado" "$WORK/compare.sh" \
@@ -232,7 +231,7 @@ printf 'dump final\n' >"$OLD_DIR/$FINAL"
 printf 'dump de ontem\n' >"$OLD_DIR/$OLDER"
 touch -d '1 hour' "$OLD_DIR/$OLDER"
 printf 'PGUSER=hub\nBACKUP_DIR=%s   # pasta\nAPP_DOMAIN=hub.example.com\n' "$OLD_DIR" >"$SANDBOX/hub/.env"
-newest=$(find "$OLD_DIR" -type f -name 'hub-*.dump' -printf '%T@ %f\n' | sort -rn | head -n 1 | cut -d' ' -f2-)
+newest=$(find "$OLD_DIR" -type f -name 'hub-*.dump' -printf '%T@ %f\n' | sort -rn | sed -n '1p' | cut -d' ' -f2-)
 [[ $newest == "$OLDER" ]] || fail "\"Mudar de servidor\": a armadilha da prova não está armada (o mais novo por data devia ser $OLDER, e é $newest)"
 swap_replies() { # what the commands of the two servers print: the file the final backup reported and the source of each mount
   printf '%s\t%s\n' \
@@ -249,9 +248,9 @@ check_blocks "troca de servidor, no notebook: levar o backup final" 'shred -u;AR
   '^ssh deploy@servidor-antigo cd ' "${inspect}servidor-antigo$" '^ssh deploy@servidor-novo cd ' "${inspect}servidor-novo$" \
   '^scp deploy@servidor-antigo' '^scp hub-' '^ssh deploy@servidor-novo chmod' '^shred -u'
 
-step1=$(blocks_with 'stop web worker' 'once --print-name' | head -n 1)
-step2=$(blocks_with 'shred -u' 'ARQUIVO=' | head -n 1)
-step3=$(blocks_with 'restore\.sh --overwrite-live' 'ARQUIVO=' | head -n 1)
+step1=$(blocks_with 'stop web worker' 'once --print-name' | sed -n '1p')
+step2=$(blocks_with 'shred -u' 'ARQUIVO=' | sed -n '1p')
+step3=$(blocks_with 'restore\.sh --overwrite-live' 'ARQUIVO=' | sed -n '1p')
 [[ -n $step1 && -n $step2 && -n $step3 ]] || fail "\"Mudar de servidor\": não achei os blocos dos passos 1, 2 e 3 (com ARQUIVO=)"
 # What a person does between two sessions: paste the line ARQUIVO=... that step 1 printed over the first line of the next block
 paste_into() { # <block> <the ARQUIVO=... line> -> a copy of the block with that line in place of the placeholder
@@ -263,7 +262,7 @@ paste_into() { # <block> <the ARQUIVO=... line> -> a copy of the block with that
 run_block "$step1" ""
 [[ $STATUS -eq 0 ]] || fail "\"Mudar de servidor\", passo 1: o bloco falhou com tudo funcionando (status $STATUS; saída: $OUT)"
 ran '^docker compose exec -T backup backup\.sh once --print-name' || fail "\"Mudar de servidor\", passo 1: não chamou o backup final com --print-name"
-pasted=$(grep -E '^ARQUIVO=' <<<"$OUT" | head -n 1)
+pasted=$(grep -m1 -E '^ARQUIVO=' <<<"$OUT") || fail '"Mudar de servidor", passo 1: faltou a linha ARQUIVO='
 [[ $pasted == "ARQUIVO=$FINAL" ]] || fail "\"Mudar de servidor\", passo 1: devia imprimir ARQUIVO=$FINAL (o nome que o backup final informou), e imprimiu '$pasted'"
 [[ $OUT == *"$OLD_DIR/$FINAL"* ]] || fail "\"Mudar de servidor\", passo 1: devia mostrar o arquivo na pasta montada no antigo ($OLD_DIR/$FINAL; saída: $OUT)"
 [[ $OUT != *"$OLDER"* ]] || fail "\"Mudar de servidor\", passo 1: mostrou o dump mais velho ($OLDER), que só parece o mais recente pela data de modificação"

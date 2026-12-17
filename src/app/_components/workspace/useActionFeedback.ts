@@ -66,6 +66,9 @@ export function useActionFeedback() {
         if (errorToastId) {
           const previous = errorToasts.get(errorToastId);
           if (previous && previous.attempt < attempt) {
+            // Moving out of a closing dialog can cancel the collapse before Astryx sees transitionend.
+            const row = previous.text.current?.closest<HTMLElement>("[data-toast-id]");
+            if (row?.closest("dialog")) row.style.transition = "none";
             previous.dismiss();
             errorToasts.delete(errorToastId);
           }

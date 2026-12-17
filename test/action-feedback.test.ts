@@ -178,6 +178,32 @@ describe("action feedback", () => {
     }
   });
 
+  it.each([true, false])("only skips the exit transition inside a dialog (dialog: %s)", async (inside) => {
+    if (inside) {
+      const dialog = document.body.appendChild(document.createElement("dialog"));
+      dialog.appendChild(container);
+      dialog.showModal();
+    }
+    try {
+      await failActivity("transition");
+      const [row] = toastRows();
+      const getAnimations = vi.fn(() =>
+        row.style.transition === "none" ? [] : [{ transitionProperty: "grid-template-rows" }],
+      );
+      Object.assign(row, { getAnimations });
+      await render(activity("transition", "success"));
+      expect(getAnimations).toHaveBeenCalled();
+      expect(row.isConnected).toBe(!inside);
+      expect(messages()).toEqual([]);
+    } finally {
+      if (inside) {
+        const dialog = container.parentElement!;
+        document.body.appendChild(container);
+        dialog.remove();
+      }
+    }
+  });
+
   it("brings a repeated hidden error back into view exactly once", async () => {
     await failActivity("A");
     expect(messages()).toEqual(["A"]);

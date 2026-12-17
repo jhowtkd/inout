@@ -30,6 +30,7 @@ vi.mock("@/app/actions", () => ({
   listAgentAlertsAction: vi.fn(async () => ({ ok: true as const, data: [] })),
   listTaskEventsAction: vi.fn(async () => ({ ok: true as const, data: { events: [] } })),
   listTaskGroupAction: vi.fn(async () => ({ ok: true as const, data: { tasks: [], hasMore: false } })),
+  listDeadlineWarningsAction: vi.fn(async () => ({ ok: true as const, data: { warnings: [], total: 0, hasMore: false } })),
   getTaskAction: vi.fn(async () => ({ ok: false as const, error: "not mocked", fieldErrors: {} })),
 }));
 
@@ -106,7 +107,7 @@ function desktopMatchMedia(): typeof window.matchMedia {
 
 function findHeaderAgentButton(scope: HTMLElement): HTMLButtonElement | undefined {
   return [...scope.querySelectorAll("button")].find(
-    (button) => (button.textContent ?? "").trim() === "Agente (1)" && button.hasAttribute("aria-expanded"),
+    (button) => (button.textContent ?? "").includes("Assistente") && button.hasAttribute("aria-expanded"),
   ) as HTMLButtonElement | undefined;
 }
 
@@ -191,6 +192,8 @@ describe("Desktop collapsible Companion panel", () => {
     expect(window.localStorage.getItem(DESKTOP_COMPANION_STORAGE_KEY)).toBe("0");
     const triggerButton = findHeaderAgentButton(container!);
     expect(triggerButton).toBeDefined();
+    expect(triggerButton!.getAttribute("aria-label")).toBe("Abrir assistente (1 aviso: 1 alerta de mídia)");
+    expect(triggerButton!.textContent).toContain("1");
     expect(triggerButton!.getAttribute("aria-expanded")).toBe("false");
     expect(document.activeElement).toBe(triggerButton);
   });

@@ -176,6 +176,22 @@ export interface CompanionSummary {
   warningCount: number;
 }
 
+export const DEADLINE_WARNINGS_PAGE_SIZE = 20;
+export const DEADLINE_WARNING_FILTERS = ["all", "overdue", "today"] as const;
+export type DeadlineWarningFilter = (typeof DEADLINE_WARNING_FILTERS)[number];
+
+export interface DeadlineWarningsPage {
+  warnings: CompanionDeadlineWarning[];
+  total: number;
+  hasMore: boolean;
+}
+
+export interface DeadlineWarningsPageInput {
+  filter?: DeadlineWarningFilter;
+  limit?: number;
+  offset?: number;
+}
+
 /** Who a task change is attributed to in the activity history. */
 export type TaskActor =
   | { type: "user"; userId: string }

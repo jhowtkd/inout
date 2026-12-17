@@ -4,7 +4,7 @@ import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
 import { ChatComposer, ChatLayout, ChatMessageList, ChatMessage, ChatMessageBubble } from "@astryxdesign/core/Chat";
 import { Markdown, type MarkdownProps } from "@astryxdesign/core/Markdown";
-import { Fragment, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { Divider } from "@astryxdesign/core/Divider";
 import { Heading } from "@astryxdesign/core/Heading";
@@ -14,7 +14,15 @@ import { Section } from "@astryxdesign/core/Section";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { Text } from "@astryxdesign/core/Text";
 import { Token } from "@astryxdesign/core/Token";
-import type { AgentAlertListItem, AgentRun, CompanionSummary } from "@/data/types";
+import { listDeadlineWarningsAction } from "@/app/actions";
+import {
+  DEADLINE_WARNINGS_PAGE_SIZE,
+  type AgentAlertListItem,
+  type AgentRun,
+  type CompanionDeadlineWarning,
+  type CompanionSummary,
+  type DeadlineWarningFilter,
+} from "@/data/types";
 import { AlertActions } from "./AlertActions";
 import { dueLabel, formatDateTime, formatDayKeyBR, formatDayKeyShort, toDayKey } from "./dates";
 import { plural, timeAgo, formatCount } from "./labels";
@@ -29,6 +37,12 @@ function dayKeyOf(value?: Date | string): string | null {
   const date = value instanceof Date ? value : new Date(value);
   return Number.isNaN(date.getTime()) ? null : toDayKey(date);
 }
+
+const WARNING_FILTER_OPTIONS: readonly { value: DeadlineWarningFilter; label: string }[] = [
+  { value: "all", label: "Todos" },
+  { value: "overdue", label: "Atrasadas" },
+  { value: "today", label: "Urgentes hoje" },
+];
 
 const ALERT_BANNER_STATUS = { critical: "error", warning: "warning", info: "info" } as const;
 
@@ -61,11 +75,77 @@ export function CompanionPanel({
   closeIcon?: "close" | "chevronRight" | "chevronsRight";
 }) {
   const [showNotices, setShowNotices] = useState(false);
+  const summaryKey = `${today}:${summary.warningCount}:${summary.warnings.map((w) => w.id).join(",")}`;
+  const [syncedSummaryKey, setSyncedSummaryKey] = useState(summaryKey);
+  const [warningFilter, setWarningFilter] = useState<DeadlineWarningFilter>("all");
+  const [loadedWarnings, setLoadedWarnings] = useState<CompanionDeadlineWarning[] | null>(null);
+  const [loadedTotal, setLoadedTotal] = useState(summary.warningCount);
+  const [loadedHasMore, setLoadedHasMore] = useState(false);
+  const [isLoadingWarnings, setIsLoadingWarnings] = useState(false);
+  const [warningsError, setWarningsError] = useState<string | null>(null);
+  const warningsRequestId = useRef(0);
+
+  if (syncedSummaryKey !== summaryKey) {
+    setSyncedSummaryKey(summaryKey);
+    setWarningFilter("all");
+    setLoadedWarnings(null);
+    setLoadedTotal(summary.warningCount);
+    setLoadedHasMore(false);
+    setIsLoadingWarnings(false);
+    setWarningsError(null);
+  }
+
   const noticeCount = alerts.length + summary.warningCount;
-  const shown = summary.warnings.slice(0, MAX_DEADLINE_BANNERS);
-  const hidden = summary.warningCount - shown.length;
+  const initialShown = summary.warnings.slice(0, MAX_DEADLINE_BANNERS);
+  const displayedWarnings = loadedWarnings ?? initialShown;
+  const totalWarnings = loadedWarnings !== null ? loadedTotal : summary.warningCount;
+  const hasMoreWarnings = loadedWarnings !== null ? loadedHasMore : summary.warningCount > initialShown.length;
+  const remainingWarnings = Math.max(0, totalWarnings - displayedWarnings.length);
+  const noticeBreakdown = `${plural(alerts.length, "alerta de mídia", "alertas de mídia")} e ${plural(summary.warningCount, "prazo apertado", "prazos apertados")}`;
   // Like useToday: each side renders with its own clock (they agree except at a minute boundary).
   const now = new Date();
+
+  const loadWarnings = async (nextFilter: DeadlineWarningFilter, offset: number, append: boolean) => {
+    const id = ++warningsRequestId.current;
+    setIsLoadingWarnings(true);
+    setWarningsError(null);
+    if (!append) {
+      setLoadedWarnings([]);
+    }
+    try {
+      const result = await listDeadlineWarningsAction({
+        filter: nextFilter,
+        limit: DEADLINE_WARNINGS_PAGE_SIZE,
+        offset,
+      });
+      if (warningsRequestId.current !== id) return;
+      if (!result.ok) {
+        setIsLoadingWarnings(false);
+        setWarningsError("Não foi possível carregar os prazos. Tente de novo.");
+        return;
+      }
+      const normalized = result.data.warnings.map((warning) => ({
+        ...warning,
+        dueAt: warning.dueAt instanceof Date ? warning.dueAt : new Date(warning.dueAt),
+      }));
+      const base = append ? (loadedWarnings ?? initialShown) : [];
+      const seen = new Set(base.map((warning) => warning.id));
+      setLoadedWarnings([...base, ...normalized.filter((warning) => !seen.has(warning.id))]);
+      setLoadedTotal(result.data.total);
+      setLoadedHasMore(result.data.hasMore);
+      setIsLoadingWarnings(false);
+    } catch {
+      if (warningsRequestId.current !== id) return;
+      setIsLoadingWarnings(false);
+      setWarningsError("Não foi possível carregar os prazos. Tente de novo.");
+    }
+  };
+
+  const selectWarningFilter = (nextFilter: DeadlineWarningFilter) => {
+    if (nextFilter === warningFilter && !warningsError) return;
+    setWarningFilter(nextFilter);
+    void loadWarnings(nextFilter, 0, false);
+  };
 
   return (
     <VStack height="100%" gap={0}>
@@ -108,8 +188,12 @@ export function CompanionPanel({
       {assistant || overview ? (
         <Section paddingInline={5} paddingBlock={2} dividers={["bottom"]}>
           <HStack hAlign="between" vAlign="center" gap={2}>
-            <Button size="sm" label={showNotices ? (assistant ? "Voltar ao chat" : "Voltar ao resumo") : `Avisos (${noticeCount})`}
-              onClick={() => setShowNotices(open => !open)} />
+            <Button
+              size="sm"
+              label={showNotices ? (assistant ? "Voltar ao chat" : "Voltar ao resumo") : `Avisos (${formatCount(noticeCount)})`}
+              tooltip={!showNotices && noticeCount > 0 ? noticeBreakdown : undefined}
+              onClick={() => setShowNotices(open => !open)}
+            />
             {assistant && !showNotices && <Button size="sm" label="Nova conversa" onClick={assistant.reset} isDisabled={assistant.busy} />}
           </HStack>
         </Section>
@@ -118,6 +202,11 @@ export function CompanionPanel({
       {overview && assistant && !showNotices ? <Divider label="Conversa" /> : null}
       {((!assistant && !overview) || showNotices) && (
         <VStack isScrollable style={{ minHeight: 0, flex: 1 }} paddingInline={5} paddingBlock={3} gap={3}>
+          {noticeCount > 0 ? (
+            <Text type="supporting" color="secondary">
+              {`${plural(alerts.length, "alerta de mídia", "alertas de mídia")} · ${plural(summary.warningCount, "prazo apertado", "prazos apertados")}`}
+            </Text>
+          ) : null}
           {alerts.map((alert) => (
             <Banner
               key={alert.id}
@@ -129,7 +218,21 @@ export function CompanionPanel({
               <AlertActions alert={alert} onOpenClient={onOpenClient} />
             </Banner>
           ))}
-          {shown.map((warning) => (
+          {summary.warningCount > 0 ? (
+            <HStack gap={1} wrap="wrap">
+              {WARNING_FILTER_OPTIONS.map((option) => (
+                <Button
+                  key={option.value}
+                  size="sm"
+                  variant={warningFilter === option.value ? "secondary" : "ghost"}
+                  label={option.label}
+                  aria-pressed={warningFilter === option.value}
+                  onClick={() => selectWarningFilter(option.value)}
+                />
+              ))}
+            </HStack>
+          ) : null}
+          {displayedWarnings.map((warning) => (
             <Banner
               key={warning.id}
               status={warning.state === "overdue" ? "error" : "warning"}
@@ -138,12 +241,52 @@ export function CompanionPanel({
               collapsible={false}
             />
           ))}
-          {hidden > 0 ? (
+          {isLoadingWarnings && displayedWarnings.length === 0 ? (
             <Text type="supporting" color="secondary">
-              {`+ ${plural(hidden, "tarefa com prazo apertado", "tarefas com prazo apertado")}`}
+              Carregando prazos…
             </Text>
           ) : null}
-          {alerts.length === 0 && shown.length === 0 ? <QuietBanner lastRun={lastRun} now={now} /> : null}
+          {displayedWarnings.length === 0 && !isLoadingWarnings && !warningsError && warningFilter !== "all" ? (
+            <Text type="supporting" color="secondary">
+              Nenhuma tarefa neste filtro.
+            </Text>
+          ) : null}
+          {warningsError ? (
+            <VStack gap={2} hAlign="start">
+              <Text type="supporting">{warningsError}</Text>
+              <Button
+                size="sm"
+                variant="secondary"
+                label="Tentar de novo"
+                onClick={() => {
+                  const retryAppend = (loadedWarnings?.length ?? 0) > 0 || (warningFilter === "all" && loadedWarnings === null);
+                  const retryOffset = retryAppend ? (loadedWarnings ?? initialShown).length : 0;
+                  void loadWarnings(warningFilter, retryOffset, retryAppend);
+                }}
+              />
+            </VStack>
+          ) : null}
+          {hasMoreWarnings && !warningsError ? (
+            <HStack gap={2} wrap="wrap">
+              <Button
+                size="sm"
+                variant="secondary"
+                label={
+                  remainingWarnings > 0
+                    ? `${loadedWarnings === null ? "Ver mais" : "Carregar mais"} (${plural(remainingWarnings, "tarefa restante", "tarefas restantes")})`
+                    : "Carregar mais"
+                }
+                isLoading={isLoadingWarnings}
+                onClick={() => void loadWarnings(warningFilter, displayedWarnings.length, true)}
+              />
+            </HStack>
+          ) : null}
+          {loadedWarnings !== null && warningFilter === "all" && loadedWarnings.length > MAX_DEADLINE_BANNERS && !isLoadingWarnings ? (
+            <HStack hAlign="start">
+              <Button size="sm" variant="ghost" label="Mostrar menos" onClick={() => setLoadedWarnings(null)} />
+            </HStack>
+          ) : null}
+          {alerts.length === 0 && summary.warningCount === 0 ? <QuietBanner lastRun={lastRun} now={now} /> : null}
         </VStack>
       )}
       {!assistant ? (

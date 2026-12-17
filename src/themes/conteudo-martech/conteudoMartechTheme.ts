@@ -59,11 +59,11 @@ export const conteudoMartechTheme = defineTheme({
     "--color-text-cyan": ["#006494", "#6FD3FF"],
     "--color-icon-cyan": ["#0088CC", "#44C5FF"],
 
-    // Status (success: #70E38A, error: #E25555)
+    // Status (success: #70E38A, error: #B42318 / #C92A2A)
     "--color-success": ["#15803D", "#70E38A"],
     "--color-on-success": ["#FFFFFF", "#100A18"],
     "--color-success-muted": ["#70E38A33", "#70E38A26"],
-    "--color-error": ["#E25555", "#E25555"],
+    "--color-error": ["#B42318", "#C92A2A"],
     "--color-on-error": ["#FFFFFF", "#FFFFFF"],
     "--color-error-muted": ["#E2555524", "#E2555533"],
 

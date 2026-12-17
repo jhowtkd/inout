@@ -9,6 +9,7 @@ vi.mock("@/app/actions", () => ({
   setTaskStatusAction: vi.fn(async () => ({ ok: true as const, data: null })),
   getTaskAction: vi.fn(async () => ({ ok: false as const, error: "not mocked", fieldErrors: {} })),
   listTaskGroupAction: vi.fn(async () => ({ ok: true as const, data: { tasks: [], hasMore: false } })),
+  listDeadlineWarningsAction: vi.fn(async () => ({ ok: true as const, data: { warnings: [], total: 0, hasMore: false } })),
   listTaskEventsAction: vi.fn(async () => ({ ok: true as const, data: { events: [] } })),
   createTaskAction: vi.fn(async () => ({ ok: true as const, data: null })),
   updateTaskAction: vi.fn(async () => ({ ok: true as const, data: null })),

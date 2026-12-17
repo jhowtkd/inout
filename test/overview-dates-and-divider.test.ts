@@ -11,6 +11,7 @@ vi.mock("@/app/actions", () => ({
     ok: true as const,
     data: { alert: null, task: { code: "IN-101" } },
   })),
+  listDeadlineWarningsAction: vi.fn(async () => ({ ok: true as const, data: { warnings: [], total: 0, hasMore: false } })),
 }));
 vi.mock("@/app/assistant-actions", () => ({ askAction: vi.fn(), newChatAction: vi.fn() }));
 

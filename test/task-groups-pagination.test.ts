@@ -25,6 +25,7 @@ vi.mock("@/app/actions", () => ({
   setTaskStatusAction: vi.fn(async () => ({ ok: true as const, data: {} })),
   listTaskEventsAction: (...args: unknown[]) => hoisted.listTaskEventsAction(...(args as [])),
   listTaskGroupAction: (...args: unknown[]) => hoisted.listTaskGroupAction(...(args as [])),
+  listDeadlineWarningsAction: vi.fn(async () => ({ ok: true as const, data: { warnings: [], total: 0, hasMore: false } })),
   getTaskAction: (...args: unknown[]) => hoisted.getTaskAction(...(args as [])),
 }));
 

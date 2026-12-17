@@ -21,6 +21,7 @@ import {
   getTask,
   isDataError,
   listAgentAlerts,
+  listDeadlineWarningsPage,
   listTaskEventsPage,
   listTaskGroupPage,
   pgErrorCode,
@@ -43,6 +44,8 @@ import {
   type CreateClientInput,
   type CreateTaskInput,
   type CreateWorkstreamInput,
+  type DeadlineWarningsPage,
+  type DeadlineWarningsPageInput,
   type Task,
   type TaskActor,
   type TaskEventsPage,
@@ -191,6 +194,15 @@ export async function getTaskAction(id: string): Promise<ActionResult<TaskWithDe
   return run("getTask", async () => {
     await requireAuth();
     return getTask(id);
+  }, { readOnly: true });
+}
+
+export async function listDeadlineWarningsAction(
+  input: DeadlineWarningsPageInput = {},
+): Promise<ActionResult<DeadlineWarningsPage>> {
+  return run("listDeadlineWarnings", async () => {
+    await requireAuth();
+    return listDeadlineWarningsPage(input);
   }, { readOnly: true });
 }
 

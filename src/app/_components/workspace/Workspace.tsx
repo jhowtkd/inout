@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useTransition, type ComponentProps } from 
 import { flushSync } from "react-dom";
 import { useRouter } from "next/navigation";
 import { AppShell } from "@astryxdesign/core/AppShell";
+import { Badge } from "@astryxdesign/core/Badge";
 import { BottomSheet } from "@astryxdesign/core/BottomSheet";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
@@ -39,7 +40,7 @@ import { ClientFormDialog } from "./ClientFormDialog";
 import { CompanionPanel } from "./CompanionPanel";
 import { DirectorSummary } from "./DirectorSummary";
 import { NoClientsState, NoResultsState, NoTasksState } from "./EmptyStates";
-import { STATUS_OPTIONS, isTaskStatus } from "./labels";
+import { STATUS_OPTIONS, formatCount, isTaskStatus, plural } from "./labels";
 import { formatWorkspaceSubtitle } from "./workspaceSubtitle";
 import {
   filterClickRequest,
@@ -261,6 +262,17 @@ export function Workspace({
   const selectedClient = clients.find((client) => client.slug === filter.clientSlug) ?? null;
   const openTaskCount = summary.openRootTaskCount ?? summary.openTaskCount;
   const openAlerts = alerts.filter((alert) => alert.state === "open");
+  const noticeCount = openAlerts.length + summary.warningCount;
+  const noticeBreakdown = [
+    openAlerts.length > 0 ? plural(openAlerts.length, "alerta de mídia", "alertas de mídia") : null,
+    summary.warningCount > 0 ? plural(summary.warningCount, "prazo apertado", "prazos apertados") : null,
+  ]
+    .filter(Boolean)
+    .join(" e ");
+  const assistantTriggerLabel =
+    noticeCount > 0
+      ? `Abrir assistente (${plural(noticeCount, "aviso", "avisos")}: ${noticeBreakdown})`
+      : "Abrir assistente";
   const hasNarrowingFilter = Boolean(filter.status || filter.workstreamId || filter.search);
   const activeWorkstreams = workstreams.filter((front) => !front.archivedAt);
   const hasAnyTasks = statusCounts
@@ -455,25 +467,22 @@ export function Workspace({
                     />
                   </>
                 ) : null}
-                {isCompact ? (
+                {isCompact || !isDesktopCompanionOpen ? (
                   <Button
                     ref={companionTriggerRef}
                     size="sm"
-                    variant="primary"
-                    label={`Agente (${openAlerts.length})`}
-                    aria-expanded={isCompanionSheetOpen}
-                    onClick={() => setIsCompanionSheetOpen(true)}
-                  />
-                ) : !isDesktopCompanionOpen ? (
-                  <Button
-                    ref={companionTriggerRef}
-                    size="sm"
-                    variant="secondary"
-                    icon={<Icon icon="chevronsLeft" color="inherit" />}
-                    label={`Agente (${openAlerts.length})`}
-                    tooltip="Abrir painel do agente"
-                    aria-expanded={false}
-                    onClick={openDesktopCompanion}
+                    variant={isCompact ? "primary" : "secondary"}
+                    icon={isCompact ? undefined : <Icon icon="chevronsLeft" color="inherit" />}
+                    label="Assistente"
+                    endContent={
+                      noticeCount > 0 ? (
+                        <Badge variant={openAlerts.length > 0 ? "error" : "neutral"} label={formatCount(noticeCount)} />
+                      ) : undefined
+                    }
+                    tooltip={assistantTriggerLabel}
+                    aria-label={assistantTriggerLabel}
+                    aria-expanded={isCompact ? isCompanionSheetOpen : false}
+                    onClick={() => (isCompact ? setIsCompanionSheetOpen(true) : openDesktopCompanion())}
                   />
                 ) : null}
               </HStack>

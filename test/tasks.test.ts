@@ -703,6 +703,17 @@ describe("getCompanionSummary", () => {
     expect(paged.warnings.length).toBeLessThanOrEqual(3);
     expect(paged.warningCount).toBeGreaterThanOrEqual(5);
     expect(paged.openTaskCount).toBeGreaterThanOrEqual(8);
+    expect(paged.openRootTaskCount).toBeGreaterThanOrEqual(8);
+    expect(paged.openRootTaskCount).toBeLessThanOrEqual(paged.openTaskCount);
+
+    await insertTaskRow({
+      clientId: client.id,
+      parentId: overdue.id,
+      title: "Filha aberta",
+      status: "todo",
+    });
+    const withChild = await getCompanionSummary(NOW);
+    expect(withChild.openTaskCount).toBeGreaterThan(withChild.openRootTaskCount!);
   });
 });
 

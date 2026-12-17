@@ -91,9 +91,11 @@ export function dueState(dueAt: Date | null, today: string): DueState | null {
 }
 
 /** Due date as the task row shows it: "Hoje", "Amanhã", "Atrasada · 3 de dez.", "10 de dez." or "Sem prazo". */
-export function dueLabel(dueAt: Date | null, today: string): string {
+export function dueLabel(dueAt: Date | null, today: string, options?: { isDone?: boolean }): string {
+  if (!dueAt) return "Sem prazo";
+  if (options?.isDone) return formatDay(dueAt);
   const state = dueState(dueAt, today);
-  if (!dueAt || !state) return "Sem prazo";
+  if (!state) return "Sem prazo";
   if (state === "today") return "Hoje";
   if (state === "tomorrow") return "Amanhã";
   if (state === "overdue") return `Atrasada · ${formatDay(dueAt)}`;

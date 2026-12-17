@@ -10,7 +10,7 @@ import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { Table, pixel, proportional, type TableColumn } from "@astryxdesign/core/Table";
 import { Text } from "@astryxdesign/core/Text";
 import type { ClientSummary } from "@/data/types";
-import { CHANNEL_LABELS, HEALTH_DOT_VARIANT, HEALTH_LABELS, formatSla } from "./labels";
+import { CHANNEL_LABELS, HEALTH_DOT_VARIANT, HEALTH_LABELS, formatCount, formatSla } from "./labels";
 
 interface DirectorRow extends Record<string, unknown> {
   id: string;
@@ -46,7 +46,7 @@ const columns: TableColumn<DirectorRow>[] = [
     header: "Abertas",
     width: pixel(84),
     align: "center",
-    renderCell: ({ client }) => <Text hasTabularNumbers>{String(client.openTaskCount)}</Text>,
+    renderCell: ({ client }) => <Text hasTabularNumbers>{formatCount(client.openTaskCount)}</Text>,
   },
   {
     key: "sla",
@@ -84,7 +84,7 @@ export function DirectorSummary({ clients, onBack }: { clients: ClientSummary[];
     <VStack gap={5} paddingBlockEnd={6}>
       <HStack hAlign="between" vAlign="center" wrap="wrap" gap={2}>
         <Text type="body" color="secondary">
-          Consolidado por cliente · saúde, entregas em aberto e metas de SLA.
+          Consolidado por cliente · inclui tarefas principais, entregas e etapas.
         </Text>
         <Button size="sm" variant="secondary" label="Voltar às tarefas" onClick={onBack} />
       </HStack>
@@ -92,8 +92,8 @@ export function DirectorSummary({ clients, onBack }: { clients: ClientSummary[];
       <Grid columns={{ minWidth: 160, max: 4 }} gap={4}>
         <Metric label="Clientes em estado crítico" value={String(critical)} />
         <Metric label="Clientes em atenção" value={String(warning)} />
-        <Metric label="Tarefas em aberto" value={String(open)} />
-        <Metric label="Tarefas concluídas" value={`${total - open}/${total}`} />
+        <Metric label="Tarefas em aberto (com filhas)" value={formatCount(open)} />
+        <Metric label="Concluídas (com filhas)" value={`${formatCount(total - open)}/${formatCount(total)}`} />
       </Grid>
 
       {clients.length > 0 && clients.every((client) => client.connectedAdAccountCount === 0) && (

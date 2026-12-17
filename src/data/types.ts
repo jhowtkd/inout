@@ -77,6 +77,8 @@ export type AgentAlert = typeof agentAlerts.$inferSelect;
 /** A client with the counters shown in the workspace. */
 export interface ClientSummary extends Client {
   openTaskCount: number;
+  /** Open top-level tasks only; matches the task list groups. */
+  openRootTaskCount?: number;
   totalTaskCount: number;
   connectedAdAccountCount: number;
 }
@@ -168,6 +170,8 @@ export interface CompanionDeadlineWarning {
 /** Everything the Companion panel shows: the open count, the first warnings and how many warnings exist. */
 export interface CompanionSummary {
   openTaskCount: number;
+  /** Open top-level tasks across active clients. */
+  openRootTaskCount?: number;
   warnings: CompanionDeadlineWarning[];
   warningCount: number;
 }

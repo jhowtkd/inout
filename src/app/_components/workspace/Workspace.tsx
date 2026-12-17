@@ -37,7 +37,8 @@ import { ClientFormDialog } from "./ClientFormDialog";
 import { CompanionPanel } from "./CompanionPanel";
 import { DirectorSummary } from "./DirectorSummary";
 import { NoClientsState, NoResultsState, NoTasksState } from "./EmptyStates";
-import { CHANNEL_LABELS, HEALTH_LABELS, STATUS_OPTIONS, formatSla, isTaskStatus } from "./labels";
+import { STATUS_OPTIONS, isTaskStatus } from "./labels";
+import { formatWorkspaceSubtitle } from "./workspaceSubtitle";
 import {
   filterClickRequest,
   initialFilterSync,
@@ -253,7 +254,7 @@ export function Workspace({
   }, [searchText, filter, filterSync, router]);
 
   const selectedClient = clients.find((client) => client.slug === filter.clientSlug) ?? null;
-  const openTaskCount = summary.openTaskCount;
+  const openTaskCount = summary.openRootTaskCount ?? summary.openTaskCount;
   const openAlerts = alerts.filter((alert) => alert.state === "open");
   const hasNarrowingFilter = Boolean(filter.status || filter.workstreamId || filter.search);
   const activeWorkstreams = workstreams.filter((front) => !front.archivedAt);
@@ -293,19 +294,15 @@ export function Workspace({
         ? "Alertas Preventivos do Agente"
         : (selectedClient?.name ?? "Minhas Tarefas");
 
-  const headerSubtitle =
-    navView === "director"
-      ? "Consolidado por cliente com os dados do Inout"
-      : navView === "tasks" && selectedClient
-        ? [
-            CHANNEL_LABELS[selectedClient.channel],
-            HEALTH_LABELS[selectedClient.healthStatus],
-            selectedClient.slaTargetMinutes ? `SLA de ${formatSla(selectedClient.slaTargetMinutes)}` : null,
-            `${selectedClient.openTaskCount} abertas`,
-          ]
-            .filter(Boolean)
-            .join(" · ")
-        : `${openTaskCount} abertas · ${openAlerts.length} alerta(s) em mídia paga`;
+  const headerSubtitle = formatWorkspaceSubtitle({
+    navView,
+    selectedClient,
+    filter,
+    statusCounts,
+    tasks,
+    summary,
+    openAlertCount: openAlerts.length,
+  });
 
   const front = activeWorkstreams.find(f => f.id === filter.workstreamId);
   const assistant = useAssistant(initialChat, navView === "tasks" ? {

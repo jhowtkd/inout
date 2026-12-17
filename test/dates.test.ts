@@ -34,6 +34,14 @@ describe("toDayKey", () => {
     expect(dueLabel(due, "0099-12-01")).toBe("Hoje");
   });
 
+  it("suppresses overdue, today and tomorrow tags when the task is done", () => {
+    expect(dueLabel(new Date("2026-12-01T12:00:00.000Z"), "2026-12-09", { isDone: true })).toBe("1 de dez.");
+    expect(dueLabel(new Date("2026-12-09T12:00:00.000Z"), "2026-12-09", { isDone: true })).toBe("9 de dez.");
+    expect(dueLabel(new Date("2026-12-10T12:00:00.000Z"), "2026-12-09", { isDone: true })).toBe("10 de dez.");
+    expect(dueLabel(new Date("2026-12-20T12:00:00.000Z"), "2026-12-09", { isDone: true })).toBe("20 de dez.");
+    expect(dueLabel(null, "2026-12-09", { isDone: true })).toBe("Sem prazo");
+  });
+
   it("keeps modern years unchanged", () => {
     expect(toDayKey(new Date("2027-01-15T15:00:00.000Z"))).toBe("2027-01-15");
   });

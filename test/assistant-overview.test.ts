@@ -612,22 +612,28 @@ it.each([
   const check = checkWhilePending(controller, pending, () => db.transaction(async tx => {
     const [holder] = await tx.update(users).set({ role: "manager" }).where(eq(users.id, owner))
       .returning({ pid: sql<number>`pg_backend_pid()` });
-    await release();
-    // Wait for the retry to block inside prepare, not just between attempts.
-    const waiting = await vi.waitFor(async () => {
-      const result = await db.execute(sql`
-        select pg_blocking_pids(pid) as blockers from pg_stat_activity
-        where datname = current_database() and wait_event_type = 'Lock'
-          and query ilike '%users%for share%'
-      `);
-      expect(result.rows).toHaveLength(1);
-      return result.rows;
-    }, { timeout: 2000 });
-    expect(waiting).toEqual([{ blockers: [holder.pid] }]);
+    try {
+      await release();
+      // Wait for the retry to block inside prepare, not just between attempts.
+      const waiting = await vi.waitFor(async () => {
+        const result = await db.execute(sql`
+          select pg_blocking_pids(pid) as blockers from pg_stat_activity
+          where datname = current_database() and wait_event_type = 'Lock'
+            and query ilike '%users%for share%'
+        `);
+        expect(result.rows).toHaveLength(1);
+        return result.rows;
+      }, { timeout: 2000 });
+      expect(waiting).toEqual([{ blockers: [holder.pid] }]);
 
-    if (reason === "falha na conferência") throw failure;
-    if (reason === "cancelamento") controller.abort();
-    else vi.setSystemTime(Date.now() + 90_001);
+      if (reason === "falha na conferência") throw failure;
+      if (reason === "cancelamento") controller.abort();
+      else vi.setSystemTime(Date.now() + 90_001);
+    } catch (error) {
+      // Signal cancellation while the role is still locked; only await the request after rollback.
+      controller.abort();
+      throw error;
+    }
   }));
 
   if (reason === "falha na conferência") {

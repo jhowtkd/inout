@@ -5,9 +5,11 @@ import { useRouter } from "next/navigation";
 import { AppShell } from "@astryxdesign/core/AppShell";
 import { BottomSheet } from "@astryxdesign/core/BottomSheet";
 import { Button } from "@astryxdesign/core/Button";
+import { Card } from "@astryxdesign/core/Card";
 import { Heading } from "@astryxdesign/core/Heading";
 import { HStack, Layout, LayoutContent, LayoutHeader, LayoutPanel, VStack } from "@astryxdesign/core/Layout";
 import { Selector } from "@astryxdesign/core/Selector";
+import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
@@ -57,6 +59,102 @@ const ALL_OPTION = "all";
 const SEARCH_DEBOUNCE_MS = 300;
 
 type ClientDialog = { mode: "create" } | { mode: "edit"; client: Client } | null;
+
+/**
+ * Central task area rendered on the home view: keeps QuickCreateBar always responsive and communicates
+ * route transitions in the task region without flashing empty states.
+ */
+export function WorkspaceTaskArea({
+  clients,
+  selectedClient,
+  pageClientSlug,
+  workstreams,
+  tasks,
+  statusCounts,
+  filter,
+  activityTypes,
+  today,
+  hasAnyTasks,
+  hasNarrowingFilter,
+  isNavigating,
+  isSearching,
+  onCreateClient,
+  onClearFilters,
+}: {
+  clients: ClientSummary[];
+  selectedClient: ClientSummary | null;
+  pageClientSlug: string | null;
+  workstreams: Workstream[];
+  tasks: WorkspaceTask[];
+  statusCounts?: Partial<Record<TaskStatus, number>>;
+  filter: WorkspaceFilter;
+  activityTypes: ActivityType[];
+  today: string;
+  hasAnyTasks: boolean;
+  hasNarrowingFilter: boolean;
+  isNavigating: boolean;
+  isSearching: boolean;
+  onCreateClient: () => void;
+  onClearFilters: () => void;
+}) {
+  return (
+    <VStack gap={5} paddingBlockEnd={6}>
+      <QuickCreateBar
+        clients={clients}
+        selectedClient={selectedClient}
+        pageClientSlug={pageClientSlug}
+        workstreams={workstreams}
+      />
+      {clients.length === 0 ? (
+        <NoClientsState onCreateClient={onCreateClient} />
+      ) : (
+        <VStack gap={3} aria-busy={isNavigating || undefined}>
+          {isNavigating ? (
+            <HStack gap={2} vAlign="center" role="status" aria-live="polite">
+              <Spinner size="sm" aria-label={isSearching ? "Buscando tarefas" : "Carregando tarefas"} />
+              <Text type="supporting" color="secondary">
+                {isSearching ? "Buscando tarefas…" : "Carregando tarefas…"}
+              </Text>
+            </HStack>
+          ) : null}
+          {isNavigating && !hasAnyTasks ? (
+            <Card padding={3}>
+              <VStack gap={2}>
+                <Skeleton height={52} radius={2} index={0} />
+                <Skeleton height={52} radius={2} index={1} />
+                <Skeleton height={52} radius={2} index={2} />
+              </VStack>
+            </Card>
+          ) : hasAnyTasks ? (
+            <VStack
+              gap={0}
+              style={
+                isNavigating
+                  ? { opacity: 0.55, transition: "opacity 150ms ease", pointerEvents: "none" }
+                  : undefined
+              }
+            >
+              <TaskGroups
+                tasks={tasks}
+                clients={clients}
+                today={today}
+                activityTypes={activityTypes}
+                workstreams={workstreams}
+                statusCounts={statusCounts}
+                filter={filter}
+                selectedClientId={selectedClient?.id ?? null}
+              />
+            </VStack>
+          ) : hasNarrowingFilter ? (
+            <NoResultsState onClear={onClearFilters} />
+          ) : (
+            <NoTasksState />
+          )}
+        </VStack>
+      )}
+    </VStack>
+  );
+}
 
 /**
  * The work area at "/" (approved prototype, three regions): dark SideNav, central task list and Companion panel.
@@ -231,33 +329,31 @@ export function Workspace({
   // The bar stays mounted even with no active client: unmounting it would drop the typed title when the
   // last client is archived elsewhere. With an empty list it has no destination, so it blocks the send
   // until a client exists and is picked for the draft.
+  const pendingFilter = filterSync.requested[filterSync.requested.length - 1] ?? null;
+  const isSearching =
+    isNavigating &&
+    pendingFilter !== null &&
+    pendingFilter.search !== filter.search &&
+    pendingFilter.search !== "";
+
   const taskArea = (
-    <VStack gap={5} paddingBlockEnd={6}>
-      <QuickCreateBar
-        clients={clients}
-        selectedClient={selectedClient}
-        pageClientSlug={pageClientSlug}
-        workstreams={activeWorkstreams}
-      />
-      {clients.length === 0 ? (
-        <NoClientsState onCreateClient={() => setClientDialog({ mode: "create" })} />
-      ) : hasAnyTasks ? (
-        <TaskGroups
-          tasks={tasks}
-          clients={clients}
-          today={today}
-          activityTypes={activityTypes}
-          workstreams={activeWorkstreams}
-          statusCounts={statusCounts}
-          filter={filter}
-          selectedClientId={selectedClient?.id ?? null}
-        />
-      ) : hasNarrowingFilter ? (
-        <NoResultsState onClear={showAllTasks} />
-      ) : (
-        <NoTasksState />
-      )}
-    </VStack>
+    <WorkspaceTaskArea
+      clients={clients}
+      selectedClient={selectedClient}
+      pageClientSlug={pageClientSlug}
+      workstreams={activeWorkstreams}
+      tasks={tasks}
+      statusCounts={statusCounts}
+      filter={filter}
+      activityTypes={activityTypes}
+      today={today}
+      hasAnyTasks={hasAnyTasks}
+      hasNarrowingFilter={hasNarrowingFilter}
+      isNavigating={isNavigating}
+      isSearching={isSearching}
+      onCreateClient={() => setClientDialog({ mode: "create" })}
+      onClearFilters={showAllTasks}
+    />
   );
 
   return (

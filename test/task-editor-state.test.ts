@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   buildTaskChanges,
+  clearAllEditorDrafts,
+  clearTaskEditorDrafts,
+  editorDraftKey,
+  loadEditorDraft,
+  saveEditorDraft,
   snapshotTask,
   type TaskEditorField,
   type TaskEditorValues,
@@ -184,5 +189,23 @@ describe("snapshotTask", () => {
       creativeUrl: "",
       landingPageUrl: "",
     });
+  });
+});
+
+describe("clearTaskEditorDrafts", () => {
+  it("clears standalone, row and editor draft keys for a task without affecting other tasks", () => {
+    clearAllEditorDrafts();
+    saveEditorDraft(editorDraftKey("task-a"), ORIGINAL, touched("title"));
+    saveEditorDraft(editorDraftKey("task-a", "row"), ORIGINAL, touched("title"));
+    saveEditorDraft(editorDraftKey("task-a", "editor"), ORIGINAL, touched("title"));
+    saveEditorDraft(editorDraftKey("task-b", "row"), ORIGINAL, touched("title"));
+
+    clearTaskEditorDrafts("task-a");
+
+    expect(loadEditorDraft("task-a")).toBeNull();
+    expect(loadEditorDraft("row:task-a")).toBeNull();
+    expect(loadEditorDraft("editor:task-a")).toBeNull();
+    expect(loadEditorDraft("row:task-b")).not.toBeNull();
+    clearAllEditorDrafts();
   });
 });

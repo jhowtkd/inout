@@ -105,6 +105,13 @@ export function clearEditorDraft(key: string): void {
   editorDrafts.delete(key);
 }
 
+/** Clears every draft slot a task may hold (standalone, row list and parent editor list). */
+export function clearTaskEditorDrafts(taskId: string): void {
+  editorDrafts.delete(editorDraftKey(taskId));
+  editorDrafts.delete(editorDraftKey(taskId, "row"));
+  editorDrafts.delete(editorDraftKey(taskId, "editor"));
+}
+
 /** Empties the draft store. Tests only: every suite starts with no drafts. */
 export function clearAllEditorDrafts(): void {
   editorDrafts.clear();

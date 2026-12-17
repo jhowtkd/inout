@@ -299,8 +299,10 @@ daemon="hubcheck-daemon-$$"
 CHECK_CONTAINERS+=("$daemon")
 # A time 6 hours ahead: the latest slot is yesterday's, with no success since it, so the first start backs up at once
 slot=$(TZ=America/Sao_Paulo date -d "@$(($(date +%s) + 6 * 3600))" +%H:%M)
+# Keep the line count stable: a small local rotation limit could move the final stop before the cutoff.
 docker run -d --name "$daemon" --init --network "$NET" --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp \
   --cap-drop ALL --security-opt no-new-privileges:true \
+  --log-driver json-file --log-opt max-size=10m \
   --health-cmd healthcheck.sh --health-interval 2s --health-retries 1 --health-start-period 1s \
   -e PGHOST=db -e PGUSER=hubcheck -e PGPASSWORD="$PGPASS" -e PGDATABASE=app \
   -e BACKUP_TIME="$slot" -e BACKUP_TICK_SECONDS=2 -v "$dir:/backups" "$BACKUP_IMAGE" >/dev/null
@@ -316,6 +318,9 @@ expect_equal "$(dump_count "$dir")" 1 "reiniciar o contêiner não faz outro bac
 # The restart already logged a stop. Only lines added by the final stop count.
 read_daemon_log
 before_stop=$(wc -l <"$WORK/last.log")
+log_contains_after 0 'parada solicitada' || check_fail "o log não registra a parada do docker restart"
+log_contains_after "$before_stop" 'parada solicitada' && check_fail "a parada do docker restart contou como nova"
+check_ok "a armadilha está armada: a parada do restart já está no log, mas não conta como nova"
 started=$(date +%s)
 docker stop "$daemon" >/dev/null
 elapsed=$(($(date +%s) - started))
@@ -323,7 +328,7 @@ elapsed=$(($(date +%s) - started))
 check_ok "docker stop leva ${elapsed}s (o laço atende o sinal na hora)"
 expect_equal "$(docker inspect -f '{{.State.ExitCode}}' "$daemon")" 0 "e sai com status 0"
 read_daemon_log
-awk -v start="$before_stop" 'NR > start && /parada solicitada/ { seen = 1 } END { exit !seen }' "$WORK/last.log" || check_fail "o log não registra a parada do docker stop final"
+log_contains_after "$before_stop" 'parada solicitada' || check_fail "o log não registra a parada do docker stop final"
 check_ok "registrando a parada no log"
 
 # ---------------------------------------------------------------------------------------------------------------------

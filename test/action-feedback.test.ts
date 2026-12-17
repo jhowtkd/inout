@@ -59,7 +59,7 @@ afterEach(async () => {
   clearAllEditorDrafts();
 });
 
-async function render(element: ReactElement) {
+async function render(element: ReactElement | null) {
   await act(async () => root.render(createElement(ToastViewport, { isTopLayer: false }, element)));
 }
 
@@ -83,7 +83,8 @@ function messages() {
   // happy-dom runs no CSS transitions. Let Astryx finish exits; open rows just settle.
   act(() => {
     for (const row of toastRows()) {
-      row.dispatchEvent(Object.assign(new Event("transitionend", { bubbles: true }), { propertyName: "grid-template-rows" }));
+      const event = new Event("transitionend", { bubbles: true });
+      row.dispatchEvent(Object.assign(event, { propertyName: "grid-template-rows" }));
     }
   });
   return toastRows().map((row) => row.textContent.trim());
@@ -123,12 +124,15 @@ async function failHiddenClient(error: string) {
 
 describe("action feedback", () => {
   it("does not group errors without an ID", async () => {
+    const action = vi.fn().mockResolvedValue(failure);
     function UnkeyedAction() {
       const run = useActionFeedback();
-      return createElement("button", { onClick: () => run(Promise.resolve(failure)) }, "Tentar");
+      return createElement("button", { onClick: () => run(action()) }, "Tentar");
     }
     await render(createElement(UnkeyedAction));
     await press("Tentar");
+    await press("Tentar");
+    action.mockResolvedValueOnce({ ok: true, data: null });
     await press("Tentar");
     expect(messages()).toEqual([failure.error, failure.error]);
   });
@@ -157,7 +161,7 @@ describe("action feedback", () => {
     await press("Excluir", currentDialog());
   }
 
-  it("replaces three failed deletions with the latest error and keeps the success separate", async () => {
+  it("replaces repeated deletion errors and leaves only the success", async () => {
     await render(editor());
     for (const error of ["Primeiro", "Segundo", "Último"]) {
       actions.deleteTaskAction.mockResolvedValueOnce({ ...failure, error });
@@ -166,7 +170,21 @@ describe("action feedback", () => {
     }
     actions.deleteTaskAction.mockResolvedValueOnce({ ok: true, data: null });
     await deleteTask();
-    expect(messages().sort()).toEqual(["IN-1 excluída.", "Último"]);
+    expect(messages()).toEqual(["IN-1 excluída."]);
+  });
+
+  it("clears the deletion error after reopening the editor", async () => {
+    await render(editor());
+    // Deletion has no inline fields, so even field errors need a toast.
+    actions.deleteTaskAction.mockResolvedValueOnce({ ...failure, fieldErrors: { id: failure.error } });
+    await deleteTask();
+    expect(messages()).toEqual([failure.error]);
+    await render(null);
+    expect(messages()).toEqual([failure.error]);
+    await render(editor());
+    actions.deleteTaskAction.mockResolvedValueOnce({ ok: true, data: null });
+    await deleteTask();
+    expect(messages()).toEqual(["IN-1 excluída."]);
   });
 
   it("keeps deletion errors for different tasks separate", async () => {
@@ -176,6 +194,9 @@ describe("action feedback", () => {
       await deleteTask();
     }
     expect(messages().sort()).toEqual(["task-a", "task-b"]);
+    actions.deleteTaskAction.mockResolvedValueOnce({ ok: true, data: null });
+    await deleteTask();
+    expect(messages().sort()).toEqual(["IN-1 excluída.", "task-a"]);
   });
 
   it("replaces a refused deletion with the archive error only for that client", async () => {
@@ -193,6 +214,18 @@ describe("action feedback", () => {
     await press("Mais ações para Loja");
     await press("Arquivar cliente");
     expect(buttonLabels(currentDialog())).toContain("Arquivar");
+  });
+
+  it("clears a refused deletion when archiving the client succeeds", async () => {
+    await render(clientActions());
+    await press("Mais ações para Loja");
+    await press("Excluir cliente");
+    actions.deleteClientAction.mockResolvedValueOnce(failure);
+    await press("Excluir", currentDialog());
+    expect(messages()).toEqual([failure.error]);
+    actions.setClientArchivedAction.mockResolvedValueOnce({ ok: true, data: client });
+    await press("Arquivar cliente", currentDialog());
+    expect(messages()).toEqual(["Loja foi arquivado.Desfazer"]);
   });
 
   it("replaces errors when archiving directly from the menu", async () => {
@@ -251,9 +284,13 @@ describe("other action feedback", () => {
     await press("Excluir tarefa");
     await press("Excluir", currentDialog());
     expect(messages().sort()).toEqual(["Não foi possível falar com o servidor. Tente de novo.", "Salvar"]);
+    actions.deleteTaskAction.mockResolvedValueOnce({ ok: true, data: null });
+    await press("Excluir tarefa");
+    await press("Excluir", currentDialog());
+    expect(messages().sort()).toEqual(["IN-1 excluída.", "Salvar"]);
   });
 
-  it("replaces errors from loading and paging the same task activity", async () => {
+  it("clears a loading error without a success toast and reports a later paging error", async () => {
     actions.listTaskEventsAction.mockResolvedValueOnce(failure);
     await render(activity(task.id, "1"));
     expect(messages()).toEqual([failure.error]);
@@ -262,9 +299,30 @@ describe("other action feedback", () => {
     }));
     actions.listTaskEventsAction.mockResolvedValueOnce({ ok: true, data: { events } });
     await render(activity(task.id, "2"));
+    expect(messages()).toEqual([]);
     actions.listTaskEventsAction.mockResolvedValueOnce({ ...failure, error: "Mais" });
     await press("Mostrar mais");
     expect(messages()).toEqual(["Mais"]);
+  });
+
+  it("removes a hidden error on success before the other rows close", async () => {
+    await failActivity("A");
+    expect(messages()).toEqual(["A"]);
+    await pushOutFirstError();
+    await render(activity("A"));
+    expect(messages()).toEqual(["B", "C", "D", "E", "F"]);
+    await closeVisibleErrors();
+    expect(messages()).toEqual([]);
+  });
+
+  it("keeps a newer activity error when an older request succeeds last", async () => {
+    const slow = Promise.withResolvers<unknown>();
+    actions.listTaskEventsAction.mockReturnValueOnce(slow.promise);
+    await render(activity("A", "first"));
+    await failActivity("A");
+    expect(messages()).toEqual(["A"]);
+    await act(async () => slow.resolve({ ok: true, data: { events: [] } }));
+    expect(messages()).toEqual(["A"]);
   });
 
   it("replaces status errors after the optimistic advance rolls back", async () => {
@@ -305,6 +363,17 @@ describe("other action feedback", () => {
     expect(messages()).toEqual(["C", "D", "E", "F", "Cliente indisponível"]);
     await closeVisibleErrors();
     expect(messages()).toEqual(["B"]);
+  });
+
+  it("keeps a hidden client notice on inline failure and clears it on success", async () => {
+    await failHiddenClient("Cliente indisponível");
+    expect(messages()).toEqual(["Cliente indisponível"]);
+    actions.createTaskAction.mockResolvedValueOnce({ ...failure, fieldErrors: { title: "Inválido" } });
+    await press("Adicionar");
+    expect(messages()).toEqual(["Cliente indisponível"]);
+    actions.createTaskAction.mockResolvedValueOnce({ ok: true, data: task });
+    await press("Adicionar");
+    expect(messages()).toEqual([]);
   });
 
   it("replaces client creation and edit errors independently", async () => {

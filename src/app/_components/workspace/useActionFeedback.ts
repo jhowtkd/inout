@@ -5,7 +5,8 @@ import { useToast, type ToastDismissFn } from "@astryxdesign/core/Toast";
 import type { ActionResult } from "@/app/action-result";
 
 // A retry can come from another component, even after the original one unmounts.
-const errorToasts = new Map<string, ToastDismissFn>();
+const errorToasts = new Map<string, { attempt: number; dismiss: ToastDismissFn }>();
+let nextAttempt = 0;
 
 /**
  * Runs a server action and reports a failure in an error toast. Field errors are left to the caller, which shows
@@ -27,6 +28,7 @@ export function useActionFeedback() {
         hiddenFieldNotice?: (errors: Record<string, string>) => string | null;
       } = {},
     ) => {
+      const attempt = ++nextAttempt;
       let result: ActionResult<T>;
       try {
         result = await action;
@@ -35,6 +37,13 @@ export function useActionFeedback() {
       }
       const { errorToastId } = options;
       if (result.ok) {
+        if (errorToastId) {
+          const previous = errorToasts.get(errorToastId);
+          if (previous && previous.attempt < attempt) {
+            previous.dismiss();
+            errorToasts.delete(errorToastId);
+          }
+        }
         if (options.success) showToast({ body: options.success });
       } else {
         const body = options.hasInlineFieldErrors && Object.keys(result.fieldErrors).length > 0
@@ -42,9 +51,9 @@ export function useActionFeedback() {
           : result.error;
         if (body) {
           // Astryx overwrites in place, even outside the five visible rows.
-          if (errorToastId) errorToasts.get(errorToastId)?.();
+          if (errorToastId) errorToasts.get(errorToastId)?.dismiss();
           const dismiss = showToast({ body, type: "error", uniqueID: errorToastId });
-          if (errorToastId) errorToasts.set(errorToastId, dismiss);
+          if (errorToastId) errorToasts.set(errorToastId, { attempt, dismiss });
         }
       }
       return result;

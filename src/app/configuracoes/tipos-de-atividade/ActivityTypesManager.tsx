@@ -1,14 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
 import { Heading } from "@astryxdesign/core/Heading";
 import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { Link } from "@astryxdesign/core/Link";
+import { List, ListItem } from "@astryxdesign/core/List";
 import { Selector } from "@astryxdesign/core/Selector";
-import { Table, pixel, proportional, type TableColumn } from "@astryxdesign/core/Table";
+import { Table, pixel, proportional, useTableStickyColumns, type TableColumn } from "@astryxdesign/core/Table";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import {
@@ -21,11 +22,15 @@ import { errorStatus, withoutError } from "@/app/_components/workspace/fieldErro
 import { AREA_LABELS, AREA_OPTIONS, isActivityArea } from "@/app/_components/workspace/labels";
 import { ResponsiveDialog } from "@/app/_components/workspace/ResponsiveDialog";
 import { useActionFeedback } from "@/app/_components/workspace/useActionFeedback";
+import { useIsPhone } from "@/app/_components/workspace/useViewport";
 
 interface TypeRow extends Record<string, unknown> {
   id: string;
   type: ActivityType;
 }
+
+const ACTIVITY_STICKY_START = ["name"];
+const ACTIVITY_STICKY_END = ["actions"];
 
 function TypeFormFields({
   name,
@@ -95,6 +100,12 @@ function TypeFormFields({
 
 /** Catalogue of activity types: create, rename, area and flags, reorder, archive and unarchive. */
 export function ActivityTypesManager({ types }: { types: ActivityType[] }) {
+  const isPhone = useIsPhone();
+  const stickyColumns = useTableStickyColumns<TypeRow>({
+    startKeys: ACTIVITY_STICKY_START,
+    endKeys: ACTIVITY_STICKY_END,
+  });
+  const tablePlugins = useMemo(() => ({ stickyColumns }), [stickyColumns]);
   const runAction = useActionFeedback();
   const [name, setName] = useState("");
   const [area, setArea] = useState<ActivityArea>("service");
@@ -172,6 +183,32 @@ export function ActivityTypesManager({ types }: { types: ActivityType[] }) {
 
   const columns: TableColumn<TypeRow>[] = [
     {
+      key: "name",
+      header: "Nome",
+      width: proportional(1.4, { minWidth: 130 }),
+      renderCell: ({ type }) => <Text weight="semibold">{type.name}</Text>,
+    },
+    {
+      key: "area",
+      header: "Área",
+      width: proportional(1, { minWidth: 100 }),
+      renderCell: ({ type }) => <Text>{AREA_LABELS[type.area]}</Text>,
+    },
+    {
+      key: "skips",
+      header: "Dispensa aprovação",
+      width: pixel(130),
+      align: "center",
+      renderCell: ({ type }) => <Text>{type.skipsInternalReview ? "Sim" : "Não"}</Text>,
+    },
+    {
+      key: "umbrella",
+      header: "Guarda-chuva",
+      width: pixel(110),
+      align: "center",
+      renderCell: ({ type }) => <Text>{type.isUmbrella ? "Sim" : "Não"}</Text>,
+    },
+    {
       key: "order",
       header: "Ordem",
       width: pixel(140),
@@ -183,35 +220,9 @@ export function ActivityTypesManager({ types }: { types: ActivityType[] }) {
       ),
     },
     {
-      key: "name",
-      header: "Nome",
-      width: proportional(1.4, { minWidth: 140 }),
-      renderCell: ({ type }) => <Text weight="semibold">{type.name}</Text>,
-    },
-    {
-      key: "area",
-      header: "Área",
-      width: proportional(1, { minWidth: 110 }),
-      renderCell: ({ type }) => <Text>{AREA_LABELS[type.area]}</Text>,
-    },
-    {
-      key: "skips",
-      header: "Dispensa aprovação",
-      width: pixel(150),
-      align: "center",
-      renderCell: ({ type }) => <Text>{type.skipsInternalReview ? "Sim" : "Não"}</Text>,
-    },
-    {
-      key: "umbrella",
-      header: "Guarda-chuva",
-      width: pixel(120),
-      align: "center",
-      renderCell: ({ type }) => <Text>{type.isUmbrella ? "Sim" : "Não"}</Text>,
-    },
-    {
       key: "actions",
       header: "Ações",
-      width: pixel(190),
+      width: pixel(176),
       align: "end",
       renderCell: ({ type }) => (
         <HStack gap={1} hAlign="end">
@@ -262,7 +273,7 @@ export function ActivityTypesManager({ types }: { types: ActivityType[] }) {
       </Card>
 
       <VStack gap={3}>
-        <HStack hAlign="between" vAlign="center">
+        <HStack hAlign="between" vAlign="center" gap={2} wrap="wrap">
           <Text weight="semibold">Ativos</Text>
           {orderDirty ? (
             <Button size="sm" variant="primary" label="Salvar ordem" isLoading={isSaving} onClick={saveOrder} />
@@ -270,13 +281,39 @@ export function ActivityTypesManager({ types }: { types: ActivityType[] }) {
         </HStack>
         {ordered.length > 0 ? (
           <Card padding={0}>
-            <Table
-              data={ordered.map((type) => ({ id: type.id, type }))}
-              columns={columns}
-              idKey="id"
-              hasHover
-              density="balanced"
-            />
+            {isPhone ? (
+              <List hasDividers edge="bleed" density="balanced">
+                {ordered.map((type) => (
+                  <ListItem
+                    key={type.id}
+                    align="start"
+                    label={<Text weight="semibold">{type.name}</Text>}
+                    description={
+                      <VStack gap={2}>
+                        <Text type="supporting" color="secondary">
+                          {`${AREA_LABELS[type.area]} · Dispensa aprovação: ${type.skipsInternalReview ? "Sim" : "Não"} · Guarda-chuva: ${type.isUmbrella ? "Sim" : "Não"}`}
+                        </Text>
+                        <HStack gap={1} wrap="wrap">
+                          <Button size="sm" variant="ghost" label="Subir" onClick={() => move(type.id, -1)} />
+                          <Button size="sm" variant="ghost" label="Descer" onClick={() => move(type.id, 1)} />
+                          <Button size="sm" variant="ghost" label="Editar" onClick={() => setEditing(type)} />
+                          <Button size="sm" variant="ghost" label="Arquivar" onClick={() => archive(type, true)} />
+                        </HStack>
+                      </VStack>
+                    }
+                  />
+                ))}
+              </List>
+            ) : (
+              <Table
+                data={ordered.map((type) => ({ id: type.id, type }))}
+                columns={columns}
+                idKey="id"
+                hasHover
+                density="balanced"
+                plugins={tablePlugins}
+              />
+            )}
           </Card>
         ) : (
           <Text type="supporting" color="secondary">
@@ -289,7 +326,7 @@ export function ActivityTypesManager({ types }: { types: ActivityType[] }) {
         <VStack gap={2}>
           <Text weight="semibold">Arquivados</Text>
           {archived.map((type) => (
-            <HStack key={type.id} gap={2} vAlign="center" hAlign="between">
+            <HStack key={type.id} gap={2} vAlign="center" hAlign="between" wrap="wrap">
               <Text color="secondary">
                 {type.name} · {AREA_LABELS[type.area]}
               </Text>

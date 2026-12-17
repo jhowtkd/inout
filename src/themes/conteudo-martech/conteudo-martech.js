@@ -152,7 +152,7 @@ export const conteudoMartechTheme = {
     "--color-icon-disabled": "light-dark(#919191, #525252)",
     "--color-success": "light-dark(#15803D, #70E38A)",
     "--color-warning": "#ffce2f",
-    "--color-error": "light-dark(#E25555, #E25555)",
+    "--color-error": "light-dark(#B42318, #C92A2A)",
     "--color-success-muted": "light-dark(#70E38A33, #70E38A26)",
     "--color-error-muted": "light-dark(#E2555524, #E2555533)",
     "--color-warning-muted": "light-dark(#fae19e, #e2b6233D)",

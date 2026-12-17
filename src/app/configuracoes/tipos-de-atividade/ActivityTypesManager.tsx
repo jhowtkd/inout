@@ -57,11 +57,12 @@ function TypeFormFields({
   onUmbrellaChange: (value: boolean) => void;
   onSave: () => void;
 }) {
+  const controlSize = useIsPhone() ? "md" : "sm";
   return (
     <HStack gap={3} wrap="wrap" vAlign="center">
       <TextInput
         label="Nome do tipo"
-        size="sm"
+        size={controlSize}
         placeholder="Ex.: Revisão final"
         value={name}
         onChange={onNameChange}
@@ -72,7 +73,7 @@ function TypeFormFields({
       />
       <Selector
         label="Área"
-        size="sm"
+        size={controlSize}
         value={area}
         options={AREA_OPTIONS}
         onChange={onAreaChange}
@@ -82,14 +83,14 @@ function TypeFormFields({
       />
       <CheckboxInput
         label="Dispensa aprovação interna"
-        size="sm"
+        size={controlSize}
         value={skipsInternalReview}
         onChange={onSkipsChange}
         isDisabled={isDisabled}
       />
       <CheckboxInput
         label="Tarefa guarda-chuva"
-        size="sm"
+        size={controlSize}
         value={isUmbrella}
         onChange={onUmbrellaChange}
         isDisabled={isDisabled}
@@ -107,6 +108,7 @@ export function ActivityTypesManager({
   showHeader?: boolean;
 }) {
   const isPhone = useIsPhone();
+  const controlSize = isPhone ? "md" : "sm";
   const stickyColumns = useTableStickyColumns<TypeRow>({
     startKeys: ACTIVITY_STICKY_START,
     endKeys: ACTIVITY_STICKY_END,
@@ -221,10 +223,22 @@ export function ActivityTypesManager({
       renderCell: ({ type }) => (
         <HStack gap={1.5}>
           <StackItem size="static">
-            <Button size="sm" variant="ghost" label="Subir" onClick={() => move(type.id, -1)} />
+            <Button
+              size="sm"
+              variant="ghost"
+              label="Subir"
+              aria-label={`Subir ${type.name}`}
+              onClick={() => move(type.id, -1)}
+            />
           </StackItem>
           <StackItem size="static">
-            <Button size="sm" variant="ghost" label="Descer" onClick={() => move(type.id, 1)} />
+            <Button
+              size="sm"
+              variant="ghost"
+              label="Descer"
+              aria-label={`Descer ${type.name}`}
+              onClick={() => move(type.id, 1)}
+            />
           </StackItem>
         </HStack>
       ),
@@ -237,10 +251,22 @@ export function ActivityTypesManager({
       renderCell: ({ type }) => (
         <HStack gap={1.5} hAlign="end">
           <StackItem size="static">
-            <Button size="sm" variant="ghost" label="Editar" onClick={() => setEditing(type)} />
+            <Button
+              size="sm"
+              variant="ghost"
+              label="Editar"
+              aria-label={`Editar ${type.name}`}
+              onClick={() => setEditing(type)}
+            />
           </StackItem>
           <StackItem size="static">
-            <Button size="sm" variant="ghost" label="Arquivar" onClick={() => archive(type, true)} />
+            <Button
+              size="sm"
+              variant="ghost"
+              label="Arquivar"
+              aria-label={`Arquivar ${type.name}`}
+              onClick={() => archive(type, true)}
+            />
           </StackItem>
         </HStack>
       ),
@@ -283,7 +309,7 @@ export function ActivityTypesManager({
             onSave={create}
           />
           <HStack hAlign="end">
-            <Button size="sm" variant="primary" label="Criar tipo" isLoading={isSaving} onClick={create} />
+            <Button size={controlSize} variant="primary" label="Criar tipo" isLoading={isSaving} onClick={create} />
           </HStack>
         </VStack>
       </Card>
@@ -292,7 +318,7 @@ export function ActivityTypesManager({
         <HStack hAlign="between" vAlign="center" gap={2} wrap="wrap">
           <Text weight="semibold">Ativos</Text>
           {orderDirty ? (
-            <Button size="sm" variant="primary" label="Salvar ordem" isLoading={isSaving} onClick={saveOrder} />
+            <Button size={controlSize} variant="primary" label="Salvar ordem" isLoading={isSaving} onClick={saveOrder} />
           ) : null}
         </HStack>
         {ordered.length > 0 ? (
@@ -309,11 +335,35 @@ export function ActivityTypesManager({
                         <Text type="supporting" color="secondary">
                           {`${AREA_LABELS[type.area]} · Dispensa aprovação: ${type.skipsInternalReview ? "Sim" : "Não"} · Guarda-chuva: ${type.isUmbrella ? "Sim" : "Não"}`}
                         </Text>
-                        <HStack gap={1} wrap="wrap">
-                          <Button size="sm" variant="ghost" label="Subir" onClick={() => move(type.id, -1)} />
-                          <Button size="sm" variant="ghost" label="Descer" onClick={() => move(type.id, 1)} />
-                          <Button size="sm" variant="ghost" label="Editar" onClick={() => setEditing(type)} />
-                          <Button size="sm" variant="ghost" label="Arquivar" onClick={() => archive(type, true)} />
+                        <HStack gap={2} wrap="wrap">
+                          <Button
+                            size={controlSize}
+                            variant="ghost"
+                            label="Subir"
+                            aria-label={`Subir ${type.name}`}
+                            onClick={() => move(type.id, -1)}
+                          />
+                          <Button
+                            size={controlSize}
+                            variant="ghost"
+                            label="Descer"
+                            aria-label={`Descer ${type.name}`}
+                            onClick={() => move(type.id, 1)}
+                          />
+                          <Button
+                            size={controlSize}
+                            variant="ghost"
+                            label="Editar"
+                            aria-label={`Editar ${type.name}`}
+                            onClick={() => setEditing(type)}
+                          />
+                          <Button
+                            size={controlSize}
+                            variant="ghost"
+                            label="Arquivar"
+                            aria-label={`Arquivar ${type.name}`}
+                            onClick={() => archive(type, true)}
+                          />
                         </HStack>
                       </VStack>
                     }
@@ -346,7 +396,13 @@ export function ActivityTypesManager({
               <Text color="secondary">
                 {type.name} · {AREA_LABELS[type.area]}
               </Text>
-              <Button size="sm" variant="ghost" label="Desarquivar" onClick={() => archive(type, false)} />
+              <Button
+                size={controlSize}
+                variant="ghost"
+                label="Desarquivar"
+                aria-label={`Desarquivar ${type.name}`}
+                onClick={() => archive(type, false)}
+              />
             </HStack>
           ))}
         </VStack>

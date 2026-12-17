@@ -9,6 +9,7 @@ import { useToast } from "@astryxdesign/core/Toast";
 import { deleteClientAction, setClientArchivedAction } from "@/app/actions";
 import type { ClientSummary, Workstream } from "@/data/types";
 import { useActionFeedback } from "./useActionFeedback";
+import { useIsPhone } from "./useViewport";
 import { WorkstreamDialog } from "./WorkstreamDialog";
 
 type PendingConfirm = "archive" | "delete" | "deleteBlocked" | null;
@@ -30,6 +31,7 @@ export function ClientActions({
   onManageAccounts: () => void;
 }) {
   const runAction = useActionFeedback();
+  const controlSize = useIsPhone() ? "md" : "sm";
   const showToast = useToast();
   const [confirm, setConfirm] = useState<PendingConfirm>(null);
   const [blockedMessage, setBlockedMessage] = useState("");
@@ -89,11 +91,11 @@ export function ClientActions({
 
   return (
     <HStack gap={2} vAlign="center">
-      <Button size="sm" label="Editar cliente" variant="secondary" onClick={onEdit} />
+      <Button size={controlSize} label="Editar cliente" variant="secondary" onClick={onEdit} />
       <MoreMenu
         label={`Mais ações para ${client.name}`}
         variant="secondary"
-        size="sm"
+        size={controlSize}
         alignment="end"
         items={[
           { label: "Contas de anúncio", onClick: onManageAccounts },

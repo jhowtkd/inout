@@ -20,6 +20,7 @@ import { PLATFORM_LABELS } from "./labels";
 import { ResponsiveDialog } from "./ResponsiveDialog";
 import { errorStatus, withoutError } from "./fieldErrors";
 import { useActionFeedback } from "./useActionFeedback";
+import { useIsPhone } from "./useViewport";
 
 type FormState = { account: AdAccountWithBudgets | null } | null;
 
@@ -90,6 +91,8 @@ export function AdAccountsDialog({
 
 function AdAccountRow({ account, onEdit }: { account: AdAccountWithBudgets; onEdit: () => void }) {
   const runAction = useActionFeedback();
+  const isPhone = useIsPhone();
+  const controlSize = isPhone ? "md" : "sm";
   const [isBusy, setIsBusy] = useState(false);
   const current = currentMonthKey();
   const currentBudget = budgetOf(account, current);
@@ -118,12 +121,19 @@ function AdAccountRow({ account, onEdit }: { account: AdAccountWithBudgets; onEd
       label={account.name}
       description={<Text type="supporting">{parts.join(" · ")}</Text>}
       endContent={
-        <HStack gap={1.5}>
-          <Button size="sm" variant="ghost" label="Editar" onClick={onEdit} />
+        <HStack gap={isPhone ? 2 : 1.5}>
           <Button
-            size="sm"
+            size={controlSize}
+            variant="ghost"
+            label="Editar"
+            aria-label={`Editar conta ${account.name}`}
+            onClick={onEdit}
+          />
+          <Button
+            size={controlSize}
             variant="ghost"
             label={account.active ? "Desativar" : "Ativar"}
+            aria-label={`${account.active ? "Desativar" : "Ativar"} conta ${account.name}`}
             isLoading={isBusy}
             onClick={toggleActive}
           />

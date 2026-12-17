@@ -19,7 +19,7 @@ const actions = vi.hoisted(() => ({
 }));
 vi.mock("@/app/actions", () => actions);
 const router = { refresh: vi.fn() };
-const toast = vi.fn(() => vi.fn());
+const toast = vi.fn((_options: { onHide?: (reason: "manual") => void }) => vi.fn());
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 vi.mock("@astryxdesign/core/Toast", () => ({ useToast: () => toast }));
 
@@ -110,6 +110,21 @@ describe.each([
   });
 
   if (name === "archive client") {
+    it("ignores a delayed onHide from a replaced error", async () => {
+      action.mockResolvedValueOnce(failure);
+      await press(label, currentDialog());
+      const [old] = toast.mock.calls.at(-1)!;
+      await openConfirmation();
+      action.mockResolvedValueOnce(failure);
+      await press(label, currentDialog());
+      const dismiss = toast.mock.results.at(-1)!.value;
+      old.onHide!("manual");
+      await openConfirmation();
+      action.mockResolvedValueOnce({ ok: true, data: client });
+      await press(label, currentDialog());
+      expect(dismiss).toHaveBeenCalledOnce();
+    });
+
     it("stops calling the error dismiss function after a successful retry", async () => {
       const dismiss = vi.fn();
       toast.mockReturnValueOnce(dismiss);

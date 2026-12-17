@@ -137,6 +137,47 @@ describe("action feedback", () => {
     expect(messages()).toEqual([failure.error, failure.error]);
   });
 
+  it("updates a visible error on the same row without moving focus", async () => {
+    await failHiddenClient("Primeiro");
+    const [row] = toastRows();
+    const close = row.querySelector("button")!;
+    const retry = Promise.withResolvers<unknown>();
+    actions.createTaskAction.mockReturnValueOnce(retry.promise);
+    await press("Adicionar");
+    close.focus();
+    expect(document.activeElement).toBe(close);
+    await act(async () => retry.resolve({ ...failure, fieldErrors: { clientId: "Segundo" } }));
+    const rows = toastRows();
+    expect(rows).toHaveLength(1);
+    expect(rows[0].textContent).toBe("Segundo");
+    expect(rows[0]).toBe(row);
+    expect(document.activeElement).toBe(close);
+  });
+
+  it("announces each failure once, even when the same text replaces itself", async () => {
+    const nextFrame = () => new Promise(requestAnimationFrame);
+    await nextFrame();
+    const announcements: string[] = [];
+    const observer = new MutationObserver((records) => {
+      for (const record of records) {
+        if (record.target instanceof Element && record.target.matches('[aria-live="assertive"]')) {
+          for (const node of record.addedNodes) announcements.push(node.textContent!);
+        }
+      }
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    try {
+      for (const message of ["Falhou", "Falhou", "Outro"]) {
+        await failActivity("announce", message);
+        await nextFrame();
+        await nextFrame();
+        expect(announcements.splice(0)).toEqual([message]);
+      }
+    } finally {
+      observer.disconnect();
+    }
+  });
+
   it("brings a repeated hidden error back into view exactly once", async () => {
     await failActivity("A");
     expect(messages()).toEqual(["A"]);
@@ -313,6 +354,41 @@ describe("other action feedback", () => {
     expect(messages()).toEqual(["B", "C", "D", "E", "F"]);
     await closeVisibleErrors();
     expect(messages()).toEqual([]);
+  });
+
+  async function pendingActivity(key: string) {
+    const pending = Promise.withResolvers<unknown>();
+    actions.listTaskEventsAction.mockReturnValueOnce(pending.promise);
+    await render(activity("race", key));
+    return pending;
+  }
+
+  it("keeps the third error when the first fails and the second succeeds", async () => {
+    const first = await pendingActivity("first");
+    const second = await pendingActivity("second");
+    await failActivity("race", "Terceira");
+    await act(async () => first.resolve({ ...failure, error: "Primeira" }));
+    expect(messages()).toEqual(["Terceira"]);
+    await act(async () => second.resolve({ ok: true, data: { events: [] } }));
+    expect(messages()).toEqual(["Terceira"]);
+  });
+
+  it("shows a late failure after manual dismissal of a newer error", async () => {
+    const first = await pendingActivity("first");
+    await failActivity("race", "Segunda");
+    expect(messages()).toEqual(["Segunda"]);
+    await closeVisibleErrors();
+    expect(messages()).toEqual([]);
+    await act(async () => first.resolve(failure));
+    expect(messages()).toEqual([failure.error]);
+  });
+
+  it("shows a late failure after a newer activity request succeeds", async () => {
+    const first = await pendingActivity("first");
+    await render(activity("race", "second"));
+    expect(messages()).toEqual([]);
+    await act(async () => first.resolve(failure));
+    expect(messages()).toEqual([failure.error]);
   });
 
   it("keeps a newer activity error when an older request succeeds last", async () => {

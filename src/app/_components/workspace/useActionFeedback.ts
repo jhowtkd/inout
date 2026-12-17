@@ -1,12 +1,38 @@
 "use client";
 
-import { useCallback } from "react";
-import { useToast, type ToastDismissFn } from "@astryxdesign/core/Toast";
+import { createElement, createRef, useCallback, type RefObject } from "react";
+import { Text } from "@astryxdesign/core/Text";
+import { useToast, type ShowToastFn, type ToastDismissFn } from "@astryxdesign/core/Toast";
 import type { ActionResult } from "@/app/action-result";
 
+type OpenError = {
+  attempt: number;
+  text: RefObject<HTMLElement | null>;
+  dismiss: ToastDismissFn;
+};
+
 // A retry can come from another component, even after the original one unmounts.
-const errorToasts = new Map<string, { attempt: number; dismiss: ToastDismissFn }>();
+const errorToasts = new Map<string, OpenError>();
 let nextAttempt = 0;
+
+function showError(showToast: ShowToastFn, id: string, attempt: number, body: string) {
+  const previous = errorToasts.get(id);
+  if (previous && previous.attempt > attempt) return;
+
+  // Astryx overwrites in place. Only remove an off-screen entry so it rejoins at the end.
+  if (previous && !previous.text.current) previous.dismiss();
+
+  const text = createRef<HTMLElement>();
+  const dismiss = showToast({
+    body: createElement(Text, { ref: text, type: "inherit", color: "inherit", children: body }),
+    type: "error",
+    uniqueID: id,
+    onHide: () => {
+      if (errorToasts.get(id)?.attempt === attempt) errorToasts.delete(id);
+    },
+  });
+  errorToasts.set(id, { attempt, text, dismiss });
+}
 
 /**
  * Runs a server action and reports a failure in an error toast. Field errors are left to the caller, which shows
@@ -50,10 +76,8 @@ export function useActionFeedback() {
           ? options.hiddenFieldNotice?.(result.fieldErrors)
           : result.error;
         if (body) {
-          // Astryx overwrites in place, even outside the five visible rows.
-          if (errorToastId) errorToasts.get(errorToastId)?.dismiss();
-          const dismiss = showToast({ body, type: "error", uniqueID: errorToastId });
-          if (errorToastId) errorToasts.set(errorToastId, { attempt, dismiss });
+          if (errorToastId) showError(showToast, errorToastId, attempt, body);
+          else showToast({ body, type: "error" });
         }
       }
       return result;

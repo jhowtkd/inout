@@ -91,11 +91,14 @@ describe("QuickCreateBar", () => {
     expect(submitButtonTag(missing)).toContain(DISABLED);
     expect(missing.split(DISABLED)).toHaveLength(2);
 
-    // The home view still targets the first client shown, and a listed client page still hides the selector and
-    // submits there: the block above only answers a page client that left the list
+    // The home view requires an explicit client pick before enabling submission, while a listed client page
+    // still hides the selector and submits there: no automatic client is guessed on home
     const home = barHtml({ clients: [CLINICA], selectedClient: null, pageClientSlug: null });
-    expect(clientSelectorSlice(home)).toContain(`>${CLINICA.name}</span>`);
-    expect(home).not.toContain(DISABLED);
+    const homeSelector = clientSelectorSlice(home);
+    expect(homeSelector).toContain('role="combobox"');
+    expect(homeSelector).toContain(">Cliente</span>");
+    expect(homeSelector).not.toContain(CLINICA.name);
+    expect(submitButtonTag(home)).toContain(DISABLED);
 
     const page = barHtml({ clients: [LOJA, CLINICA], selectedClient: LOJA, pageClientSlug: LOJA.slug });
     expect(page).not.toContain(">Cliente<");

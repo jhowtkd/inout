@@ -3,8 +3,9 @@
 import { useState } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
-import { HStack, StackItem } from "@astryxdesign/core/Layout";
+import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { Selector } from "@astryxdesign/core/Selector";
+import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { createTaskAction } from "@/app/actions";
 import type { ClientSummary, TaskPriority, Workstream } from "@/data/types";
@@ -17,6 +18,7 @@ import {
   quickCreateReducer,
 } from "./quickCreateClient";
 import { useActionFeedback } from "./useActionFeedback";
+import { useIsPhone } from "./useViewport";
 
 /**
  * One-line task creation (prototype): title, client (only when no client is selected), front (optional, of
@@ -36,6 +38,7 @@ export function QuickCreateBar({
   workstreams: Workstream[];
 }) {
   const runAction = useActionFeedback();
+  const isPhone = useIsPhone();
   const [title, setTitle] = useState("");
   const [destination, setDestination] = useState(() =>
     createQuickCreateState({
@@ -108,78 +111,93 @@ export function QuickCreateBar({
 
   return (
     <Card padding={4}>
-      <HStack gap={3} wrap="wrap" vAlign="start">
-        <StackItem size="fill">
-          <TextInput
-            label="Nova tarefa"
-            isLabelHidden
-            size="md"
-            placeholder="+ Nova tarefa e tecle Enter..."
-            value={title}
-            onChange={(value) => {
-              setTitle(value);
-              setDestination((state) => quickCreateReducer(state, { type: "titleChanged", title: value }));
-              setFieldErrors((errors) => withoutError(errors, "title"));
-            }}
-            onEnter={create}
-            enterKeyHint="done"
-            width="100%"
-            status={errorStatus(fieldErrors.title)}
-          />
-        </StackItem>
-        {showClientSelector ? (
+      <VStack gap={2}>
+        <HStack gap={3} wrap="wrap" vAlign="start">
+          <StackItem size="fill">
+            <TextInput
+              label="Nova tarefa"
+              isLabelHidden
+              size="md"
+              placeholder="Nova tarefa"
+              value={title}
+              onChange={(value) => {
+                setTitle(value);
+                setDestination((state) => quickCreateReducer(state, { type: "titleChanged", title: value }));
+                setFieldErrors((errors) => withoutError(errors, "title"));
+              }}
+              onEnter={create}
+              enterKeyHint="done"
+              width="100%"
+              status={errorStatus(fieldErrors.title)}
+            />
+          </StackItem>
+          {showClientSelector ? (
+            <Selector
+              label="Cliente"
+              isLabelHidden
+              size="md"
+              placeholder="Cliente"
+              options={clients.map((client) => ({ value: client.id, label: client.name }))}
+              value={clientId ?? undefined}
+              onChange={(value) => {
+                setDestination((state) => quickCreateReducer(state, { type: "clientChosen", clientId: value }));
+                setFieldErrors((errors) => withoutError(errors, "clientId"));
+              }}
+              width={170}
+              status={errorStatus(fieldErrors.clientId)}
+            />
+          ) : null}
+          {destinationFronts.length > 0 ? (
+            <Selector
+              label="Frente"
+              isLabelHidden
+              size="md"
+              placeholder="Frente"
+              hasClear
+              options={destinationFronts.map((candidate) => ({ value: candidate.id, label: candidate.name }))}
+              value={front?.id ?? null}
+              onChange={(value) => {
+                setWorkstreamId(value);
+                setFieldErrors((errors) => withoutError(errors, "workstreamId"));
+              }}
+              width={170}
+              status={errorStatus(fieldErrors.workstreamId)}
+            />
+          ) : null}
           <Selector
-            label="Cliente"
+            label="Prioridade"
             isLabelHidden
             size="md"
-            placeholder="Cliente"
-            options={clients.map((client) => ({ value: client.id, label: client.name }))}
-            value={clientId ?? undefined}
+            options={PRIORITY_OPTIONS}
+            value={priority}
             onChange={(value) => {
-              setDestination((state) => quickCreateReducer(state, { type: "clientChosen", clientId: value }));
-              setFieldErrors((errors) => withoutError(errors, "clientId"));
+              if (isTaskPriority(value)) setPriority(value);
             }}
-            width={170}
-            status={errorStatus(fieldErrors.clientId)}
+            width={130}
           />
-        ) : null}
-        {destinationFronts.length > 0 ? (
-          <Selector
-            label="Frente"
-            isLabelHidden
-            size="md"
-            placeholder="Frente"
-            hasClear
-            options={destinationFronts.map((candidate) => ({ value: candidate.id, label: candidate.name }))}
-            value={front?.id ?? null}
-            onChange={(value) => {
-              setWorkstreamId(value);
-              setFieldErrors((errors) => withoutError(errors, "workstreamId"));
-            }}
-            width={170}
-            status={errorStatus(fieldErrors.workstreamId)}
-          />
-        ) : null}
-        <Selector
-          label="Prioridade"
-          isLabelHidden
-          size="md"
-          options={PRIORITY_OPTIONS}
-          value={priority}
-          onChange={(value) => {
-            if (isTaskPriority(value)) setPriority(value);
-          }}
-          width={130}
-        />
-        <Button
-          size="md"
-          variant="primary"
-          label="Adicionar"
-          isLoading={isSaving}
-          isDisabled={!clientId}
-          onClick={create}
-        />
-      </HStack>
+          <StackItem size="static">
+            <Button
+              size="md"
+              variant="primary"
+              label="Adicionar"
+              isLoading={isSaving}
+              isDisabled={!clientId}
+              onClick={create}
+            />
+          </StackItem>
+        </HStack>
+        <Text type="supporting" color="secondary">
+          {!clientId && showClientSelector
+            ? clients.length === 0
+              ? "Cadastre um cliente para adicionar tarefas."
+              : isPhone
+                ? "Escolha um cliente e toque em Adicionar."
+                : "Escolha um cliente e tecle Enter ou clique em Adicionar."
+            : isPhone
+              ? "Toque em Adicionar para criar a tarefa."
+              : "Tecle Enter para adicionar."}
+        </Text>
+      </VStack>
     </Card>
   );
 }

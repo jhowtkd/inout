@@ -227,8 +227,15 @@ describe("TaskEditor draft cleanup on delete (#41)", () => {
     );
 
     try {
-      const deleteBtn = [...container.querySelectorAll("button")].find(
-        (button) => button.textContent === "Excluir tarefa",
+      const moreBtn = container.querySelector<HTMLButtonElement>(`button[aria-label="Mais ações para ${target.code}"]`);
+      expect(moreBtn).not.toBeNull();
+      await click(moreBtn!);
+
+      const menuId = moreBtn!.getAttribute("aria-controls");
+      const menu = menuId ? document.getElementById(menuId) : null;
+      expect(menu).not.toBeNull();
+      const deleteBtn = [...menu!.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+        (button) => button.textContent?.trim() === "Excluir tarefa",
       );
       expect(deleteBtn).toBeDefined();
       await click(deleteBtn!);

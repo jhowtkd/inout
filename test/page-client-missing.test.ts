@@ -28,7 +28,7 @@ const DISABLED = 'aria-disabled="true"';
 function clientSelectorSlice(html: string): string {
   const submit = html.indexOf(">Adicionar<");
   if (submit < 0) throw new Error("submit button not found");
-  const barStart = html.indexOf("+ Nova tarefa");
+  const barStart = html.indexOf('placeholder="Nova tarefa"');
   if (barStart < 0 || barStart > submit) throw new Error("quick create bar not found");
   const start = html.indexOf(">Cliente<", barStart);
   if (start < 0 || start > submit) throw new Error("client selector not found");

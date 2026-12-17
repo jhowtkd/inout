@@ -12,6 +12,7 @@ import {
   deleteTask,
   getCompanionSummary,
   getTask,
+  listDeadlineWarningsPage,
   listTasks,
   pgErrorCode,
   setTaskPriority,
@@ -714,6 +715,53 @@ describe("getCompanionSummary", () => {
     });
     const withChild = await getCompanionSummary(NOW);
     expect(withChild.openTaskCount).toBeGreaterThan(withChild.openRootTaskCount!);
+  });
+
+  it("pages and filters deadline warnings deterministically by all, overdue, and today", async () => {
+    const client = await newClient();
+    const sameDue = "2026-06-08T15:00:00.000Z";
+    const overdueA = await insertTaskRow({ clientId: client.id, title: "Atrasada A", dueAt: sameDue });
+    const overdueB = await insertTaskRow({ clientId: client.id, title: "Atrasada B", dueAt: sameDue });
+    const todayUrgent = await insertTaskRow({
+      clientId: client.id,
+      title: "Urgente hoje",
+      dueAt: "2026-06-10T14:00:00.000Z",
+      priority: "urgent",
+    });
+    const todayNormal = await insertTaskRow({
+      clientId: client.id,
+      title: "Normal hoje",
+      dueAt: "2026-06-10T14:00:00.000Z",
+      priority: "normal",
+    });
+
+    const first = await listDeadlineWarningsPage({ filter: "all", limit: 1, offset: 0 }, NOW);
+    const second = await listDeadlineWarningsPage({ filter: "all", limit: 1, offset: 1 }, NOW);
+    expect(first.warnings).toHaveLength(1);
+    expect(first.hasMore).toBe(true);
+    expect(first.total).toBeGreaterThanOrEqual(3);
+    expect(second.warnings).toHaveLength(1);
+    expect(second.warnings[0]?.id).not.toBe(first.warnings[0]?.id);
+
+    const overduePage = await listDeadlineWarningsPage({ filter: "overdue", limit: 100, offset: 0 }, NOW);
+    expect(overduePage.warnings.every((warning) => warning.state === "overdue")).toBe(true);
+    const overdueIds = overduePage.warnings.map((warning) => warning.id);
+    expect(overdueIds).toEqual(expect.arrayContaining([overdueA.id, overdueB.id]));
+    const posA = overdueIds.indexOf(overdueA.id);
+    const posB = overdueIds.indexOf(overdueB.id);
+    expect(overdueA.id < overdueB.id ? posA < posB : posB < posA).toBe(true);
+    expect(overdueIds).not.toContain(todayUrgent.id);
+    expect(overdueIds).not.toContain(todayNormal.id);
+
+    const todayPage = await listDeadlineWarningsPage({ filter: "today", limit: 100, offset: 0 }, NOW);
+    expect(todayPage.warnings.every((warning) => warning.state === "today")).toBe(true);
+    const todayIds = todayPage.warnings.map((warning) => warning.id);
+    expect(todayIds).toContain(todayUrgent.id);
+    expect(todayIds).not.toContain(overdueA.id);
+    expect(todayIds).not.toContain(todayNormal.id);
+
+    await expect(listDeadlineWarningsPage({ filter: "done" }, NOW)).rejects.toThrow();
+    await expect(listDeadlineWarningsPage({ limit: 0 }, NOW)).rejects.toThrow();
   });
 });
 

@@ -8,6 +8,7 @@ import {
   createWorkstreamAction,
   deleteClientAction,
   deleteTaskAction,
+  listDeadlineWarningsAction,
   listTaskEventsAction,
   reorderActivityTypesAction,
   setClientArchivedAction,
@@ -244,5 +245,22 @@ describe("server actions", () => {
     } finally {
       consoleError.mockRestore();
     }
+  });
+
+  it("lists deadline warnings without refreshing the route and refuses unauthenticated calls", async () => {
+    const client = expectOk(await createClientAction({ name: fx.name(), slug: fx.slug() }));
+    const overdue = expectOk(
+      await createTaskAction({ clientId: client.id, title: "Atrasada action", dueAt: "2020-01-02T12:00:00.000Z" }),
+    );
+    vi.mocked(refresh).mockClear();
+
+    const page = expectOk(await listDeadlineWarningsAction({ filter: "overdue", limit: 100, offset: 0 }));
+    expect(page.total).toBeGreaterThanOrEqual(1);
+    expect(typeof page.hasMore).toBe("boolean");
+    expect(page.warnings.some((warning) => warning.id === overdue.id)).toBe(true);
+    expect(refresh).not.toHaveBeenCalled();
+
+    cookieJar.sessionToken = undefined;
+    await expect(listDeadlineWarningsAction()).resolves.toMatchObject({ ok: false });
   });
 });

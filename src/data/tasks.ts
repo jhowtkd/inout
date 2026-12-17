@@ -7,6 +7,8 @@ import { DataError, pgErrorCode } from "./errors";
 import { writeTaskEvent } from "./task-events";
 import { STATUS_ORDER, canTransition, transitionErrorMessage } from "./transitions";
 import {
+  DEADLINE_WARNING_FILTERS,
+  DEADLINE_WARNINGS_PAGE_SIZE,
   OPEN_TASK_STATUSES,
   TASK_GROUP_PAGE_SIZE,
   TASK_PRIORITIES,
@@ -14,6 +16,7 @@ import {
   TASK_STATUSES,
   type ActivityType,
   type CompanionSummary,
+  type DeadlineWarningsPage,
   type Task,
   type TaskActor,
   type TaskEventKind,
@@ -1187,6 +1190,17 @@ export function setTaskPriority(id: unknown, priority: unknown, actor?: TaskActo
 const COMPANION_TIME_ZONE = "America/Sao_Paulo";
 const COMPANION_WARNING_LIMIT = 3;
 
+function companionWarningParts(now: Date) {
+  const dueDay = sql`(${tasks.dueAt} at time zone ${COMPANION_TIME_ZONE})::date`;
+  const today = sql`(${now.toISOString()}::timestamptz at time zone ${COMPANION_TIME_ZONE})::date`;
+  const open = taskOpenCondition();
+  const activeClient = isNull(clients.archivedAt);
+  const overdue = sql`${dueDay} < ${today}`;
+  const dueTodayUrgent = and(sql`${dueDay} = ${today}`, eq(tasks.priority, "urgent"))!;
+  const warning = or(overdue, dueTodayUrgent)!;
+  return { dueDay, today, open, activeClient, overdue, dueTodayUrgent, warning };
+}
+
 /**
  * What the Companion panel shows, without sending the open tasks themselves: the open count plus the first
  * deadline warnings (overdue open tasks, and urgent ones due today), oldest first, with the total warning
@@ -1194,11 +1208,7 @@ const COMPANION_WARNING_LIMIT = 3;
  */
 export async function getCompanionSummary(now: Date = new Date(), limit = COMPANION_WARNING_LIMIT): Promise<CompanionSummary> {
   const { db } = getDb();
-  const dueDay = sql`(${tasks.dueAt} at time zone ${COMPANION_TIME_ZONE})::date`;
-  const today = sql`(${now.toISOString()}::timestamptz at time zone ${COMPANION_TIME_ZONE})::date`;
-  const open = taskOpenCondition();
-  const activeClient = isNull(clients.archivedAt);
-  const warning = or(sql`${dueDay} < ${today}`, and(sql`${dueDay} = ${today}`, eq(tasks.priority, "urgent")))!;
+  const { dueDay, today, open, activeClient, warning } = companionWarningParts(now);
 
   const openTasks = db
     .select({
@@ -1229,13 +1239,68 @@ export async function getCompanionSummary(now: Date = new Date(), limit = COMPAN
     .innerJoin(clients, eq(tasks.clientId, clients.id))
     .leftJoin(activityTypes, eq(tasks.activityTypeId, activityTypes.id))
     .where(and(open, activeClient, warning))
-    .orderBy(asc(tasks.dueAt))
+    .orderBy(asc(tasks.dueAt), asc(tasks.id))
     .limit(limit);
   return {
     openTaskCount: openRow.value,
     openRootTaskCount: openRow.rootValue,
     warningCount: warningRow.value,
     warnings: warnings.map((row) => ({ ...row, dueAt: row.dueAt! })),
+  };
+}
+
+/**
+ * Paginated deadline warnings for the Companion panel's notices view, filtered by `"all"`,
+ * `"overdue"`, or `"today"` (urgent tasks due today), ordered deterministically by due date and id.
+ */
+export async function listDeadlineWarningsPage(
+  input: unknown = {},
+  now: Date = new Date(),
+): Promise<DeadlineWarningsPage> {
+  const reader = new InputReader(input ?? {}, ["filter", "limit", "offset"]);
+  const filter = reader.has("filter") ? reader.oneOf("filter", DEADLINE_WARNING_FILTERS, "Filtro")! : "all";
+  const limit = reader.has("limit")
+    ? reader.int("limit", { min: 1, max: 100, label: "Limite" })!
+    : DEADLINE_WARNINGS_PAGE_SIZE;
+  const offset = reader.has("offset")
+    ? reader.int("offset", { min: 0, max: 100000, label: "Deslocamento" })!
+    : 0;
+  reader.done();
+
+  const { db } = getDb();
+  const { dueDay, today, open, activeClient, overdue, dueTodayUrgent, warning } = companionWarningParts(now);
+  const filterCondition = filter === "overdue" ? overdue : filter === "today" ? dueTodayUrgent : warning;
+  const where = and(open, activeClient, filterCondition);
+
+  const [totalRow] = await db
+    .select({ value: sql<number>`count(*)::int` })
+    .from(tasks)
+    .innerJoin(clients, eq(tasks.clientId, clients.id))
+    .leftJoin(activityTypes, eq(tasks.activityTypeId, activityTypes.id))
+    .where(where);
+  const rows = await db
+    .select({
+      id: tasks.id,
+      code: tasks.code,
+      title: tasks.title,
+      clientName: clients.name,
+      dueAt: tasks.dueAt,
+      state: sql<"overdue" | "today">`case when ${dueDay} < ${today} then 'overdue' else 'today' end`,
+    })
+    .from(tasks)
+    .innerJoin(clients, eq(tasks.clientId, clients.id))
+    .leftJoin(activityTypes, eq(tasks.activityTypeId, activityTypes.id))
+    .where(where)
+    .orderBy(asc(tasks.dueAt), asc(tasks.id))
+    .limit(limit + 1)
+    .offset(offset);
+
+  const hasMore = rows.length > limit;
+  const pageRows = hasMore ? rows.slice(0, limit) : rows;
+  return {
+    warnings: pageRows.map((row) => ({ ...row, dueAt: row.dueAt! })),
+    total: totalRow.value,
+    hasMore,
   };
 }
 

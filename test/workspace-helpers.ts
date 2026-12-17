@@ -13,6 +13,7 @@ export const client: ClientSummary = {
   updatedAt: new Date(),
   openTaskCount: 0,
   totalTaskCount: 0,
+  connectedAdAccountCount: 0,
 };
 
 export const task: TaskWithDetails = {

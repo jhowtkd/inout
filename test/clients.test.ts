@@ -1,6 +1,8 @@
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
-import { closeSharedDb } from "@/db/client";
+import { eq } from "drizzle-orm";
+import { closeSharedDb, getDb } from "@/db/client";
+import { adAccounts } from "@/db/schema";
 import {
   createClient,
   createTask,
@@ -141,6 +143,38 @@ describe("listClients", () => {
     expect(mine).toHaveLength(2);
     expect(mine.find((client) => client.id === busy.id)).toMatchObject({ openTaskCount: 5, totalTaskCount: 7 });
     expect(mine.find((client) => client.id === idle.id)).toMatchObject({ openTaskCount: 0, totalTaskCount: 0 });
+  });
+
+  it("counts only connected accounts per client without multiplying tasks", async () => {
+    const busy = await createClient({ name: fx.name(), slug: fx.slug() });
+    const idle = await createClient({ name: fx.name(), slug: fx.slug() });
+    await insertTaskRow({ clientId: busy.id, title: "Aberta" });
+    await insertTaskRow({ clientId: busy.id, title: "Em andamento", status: "in_progress" });
+    await insertTaskRow({ clientId: busy.id, title: "Concluída", status: "done" });
+
+    const { db } = getDb();
+    const account = (nektSourceSlug: string | null, active = true) => ({
+      clientId: busy.id,
+      platform: "meta" as const,
+      externalAccountId: String(randomInt(1e12, 1e13)),
+      name: fx.name(),
+      nektSourceSlug,
+      active,
+    });
+    await db.insert(adAccounts).values([
+      account("demo"), account("demo"), account("demo", false), account(null), account(""),
+    ]);
+    try {
+      const clients = await listClients();
+      expect(clients.find((c) => c.id === busy.id)).toMatchObject({
+        connectedAdAccountCount: 2,
+        openTaskCount: 2,
+        totalTaskCount: 3,
+      });
+      expect(clients.find((c) => c.id === idle.id)?.connectedAdAccountCount).toBe(0);
+    } finally {
+      await db.delete(adAccounts).where(eq(adAccounts.clientId, busy.id));
+    }
   });
 
   it("orders clients by name", async () => {

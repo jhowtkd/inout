@@ -74,10 +74,11 @@ export type AdAccountBalance = typeof adAccountBalance.$inferSelect;
 export type AgentRun = typeof agentRuns.$inferSelect;
 export type AgentAlert = typeof agentAlerts.$inferSelect;
 
-/** A client with the counters shown in the side navigation. */
+/** A client with the counters shown in the workspace. */
 export interface ClientSummary extends Client {
   openTaskCount: number;
   totalTaskCount: number;
+  connectedAdAccountCount: number;
 }
 
 /**

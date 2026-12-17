@@ -30,12 +30,14 @@ const columns: TableColumn<DirectorRow>[] = [
     ),
   },
   {
-    key: "channel",
-    header: "Mídia no ar",
-    width: proportional(1.6, { minWidth: 160 }),
-    renderCell: ({ client }) => (
+    key: "adAccounts",
+    header: "Contas de anúncio",
+    width: proportional(1.4, { minWidth: 160 }),
+    renderCell: ({ client: { channel, connectedAdAccountCount: count } }) => (
       <Text type="supporting" color="secondary">
-        {CHANNEL_LABELS[client.channel]} · não conectada
+        {count > 0
+          ? `Meta Ads · ${count} ${count === 1 ? "conta" : "contas"}`
+          : `${CHANNEL_LABELS[channel]} · sem conta conectada`}
       </Text>
     ),
   },
@@ -71,7 +73,7 @@ function Metric({ label, value }: { label: string; value: string }) {
   );
 }
 
-/** "Resumo Diretoria" view (prototype frame) with what the database already knows; ads data comes in PR 4/5. */
+/** "Resumo Diretoria" shows client health, tasks, connected ad accounts and SLA targets. */
 export function DirectorSummary({ clients, onBack }: { clients: ClientSummary[]; onBack: () => void }) {
   const total = clients.reduce((sum, client) => sum + client.totalTaskCount, 0);
   const open = clients.reduce((sum, client) => sum + client.openTaskCount, 0);
@@ -94,12 +96,14 @@ export function DirectorSummary({ clients, onBack }: { clients: ClientSummary[];
         <Metric label="Tarefas concluídas" value={`${total - open}/${total}`} />
       </Grid>
 
-      <Banner
-        status="info"
-        title="Conecte Meta Ads no próximo passo"
-        description="CPA ao vivo, saldo e campanhas no ar entram neste resumo quando as contas de anúncio forem conectadas."
-        collapsible={false}
-      />
+      {clients.length > 0 && clients.every((client) => client.connectedAdAccountCount === 0) && (
+        <Banner
+          status="info"
+          title="Nenhuma conta de anúncio conectada"
+          description="Cadastre as contas em cada cliente para o agente conferir o gasto."
+          collapsible={false}
+        />
+      )}
 
       <Card padding={0}>
         <Table

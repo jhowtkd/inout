@@ -1,7 +1,7 @@
-import { asc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, ne, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { getDb, type Database } from "@/db/client";
-import { activityTypes, clients, tasks } from "@/db/schema";
+import { activityTypes, adAccounts, clients, tasks } from "@/db/schema";
 import { resolveClientAlerts } from "./agentAlerts";
 import { DataError, pgErrorCode } from "./errors";
 import { taskOpenCondition } from "./tasks";
@@ -58,6 +58,14 @@ export async function listClients(options: ListClientsOptions = {}): Promise<Cli
       client: clients,
       totalTaskCount: sql<number>`count(${tasks.id})::int`,
       openTaskCount: sql<number>`(count(${tasks.id}) filter (where ${open}))::int`,
+      connectedAdAccountCount: db.$count(
+        adAccounts,
+        and(
+          eq(adAccounts.clientId, clients.id),
+          eq(adAccounts.active, true),
+          ne(adAccounts.nektSourceSlug, ""),
+        ),
+      ),
     })
     .from(clients)
     .leftJoin(tasks, eq(tasks.clientId, clients.id))
@@ -65,7 +73,7 @@ export async function listClients(options: ListClientsOptions = {}): Promise<Cli
     .where(options.includeArchived ? undefined : isNull(clients.archivedAt))
     .groupBy(clients.id)
     .orderBy(asc(clients.name), asc(clients.slug));
-  return rows.map((row) => ({ ...row.client, totalTaskCount: row.totalTaskCount, openTaskCount: row.openTaskCount }));
+  return rows.map(({ client, ...counts }) => ({ ...client, ...counts }));
 }
 
 export async function getClient(id: unknown): Promise<Client> {

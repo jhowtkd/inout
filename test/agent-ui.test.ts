@@ -43,6 +43,7 @@ import { formatMonthKey, monthKeyOf, nextMonthKey, toAgentDayKey } from "@/agent
 import { createAdAccountAction, updateAdAccountAction } from "@/app/actions";
 import { AdAccountsDialog } from "@/app/_components/workspace/AdAccountsDialog";
 import { AgentAlertsView } from "@/app/_components/workspace/AgentAlertsView";
+import { DirectorSummary } from "@/app/_components/workspace/DirectorSummary";
 import { AppSideNav } from "@/app/_components/workspace/AppSideNav";
 import { useAssistant } from "@/app/_components/workspace/useAssistant";
 import { useOverview } from "@/app/_components/workspace/useOverview";
@@ -155,6 +156,7 @@ function client(overrides: Partial<ClientSummary> = {}): ClientSummary {
     updatedAt: new Date("2026-12-01T12:00:00.000Z"),
     openTaskCount: 2,
     totalTaskCount: 3,
+    connectedAdAccountCount: 0,
     ...overrides,
   };
 }
@@ -200,6 +202,59 @@ function click(label: string) {
   expect(button, `botão "${label}"`).toBeDefined();
   button!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
 }
+
+describe("DirectorSummary", () => {
+  const title = "Nenhuma conta de anúncio conectada";
+  const description = "Cadastre as contas em cada cliente para o agente conferir o gasto.";
+
+  function render(clients: ClientSummary[]) {
+    return renderToStaticMarkup(createElement(DirectorSummary, { clients, onBack: vi.fn() }));
+  }
+
+  it("shows Meta account counts even for other channels and hides the notice in a mixed list", () => {
+    const html = render([
+      client(),
+      client({ id: "cliente-2", channel: "google_ads", connectedAdAccountCount: 1 }),
+      client({ id: "cliente-3", channel: "both", connectedAdAccountCount: 3 }),
+    ]);
+    expect(html).toContain("Contas de anúncio");
+    expect(html).toContain("Meta Ads · sem conta conectada");
+    expect(html).toContain("Meta Ads · 1 conta<");
+    expect(html).toContain("Meta Ads · 3 contas<");
+    expect(html).not.toContain(title);
+    expect(html).not.toContain(description);
+  });
+
+  it("shows the notice and each channel when no client has a connected account", () => {
+    const html = render([
+      client(),
+      client({ id: "cliente-2", channel: "google_ads" }),
+      client({ id: "cliente-3", channel: "both" }),
+      client({ id: "cliente-4", channel: "other" }),
+    ]);
+    for (const label of ["Meta Ads", "Google Ads", "Meta Ads + Google Ads", "Outro"]) {
+      expect(html).toContain(`>${label} · sem conta conectada<`);
+    }
+    expect(html).toContain(title);
+    expect(html).toContain(description);
+    expect(html).not.toContain("Mídia no ar");
+    expect(html).not.toContain("não conectada");
+    expect(html).not.toContain("Conecte Meta Ads no próximo passo");
+    expect(html).not.toContain("CPA ao vivo");
+  });
+
+  it("hides the notice when all clients have connected accounts", () => {
+    const html = render([client({ connectedAdAccountCount: 1 })]);
+    expect(html).not.toContain(title);
+    expect(html).not.toContain(description);
+  });
+
+  it("hides the notice for an empty list", () => {
+    const html = render([]);
+    expect(html).not.toContain(title);
+    expect(html).not.toContain(description);
+  });
+});
 
 describe("CompanionPanel", () => {
   it("adia a virada do dia na aba oculta, cancela esperas antigas e não repete ao voltar", async () => {

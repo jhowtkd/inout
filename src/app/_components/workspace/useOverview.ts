@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Overview } from "@/assistant/overview";
 import { COMPACT_QUERY } from "./useViewport";
 
-export function useOverview(today: string, compact: boolean, sheetOpen: boolean) {
+export function useOverview(today: string, compact: boolean, sheetOpen: boolean, panelOpen = true) {
   const [snapshot, setSnapshot] = useState<Overview | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -34,7 +34,7 @@ export function useOverview(today: string, compact: boolean, sheetOpen: boolean)
 
   useEffect(() => {
     // The first hydrated layout is wide even on a phone. Wait for a real opening.
-    if (!sheetOpen && (compact || window.matchMedia(COMPACT_QUERY).matches)) return;
+    if (!panelOpen || (!sheetOpen && (compact || window.matchMedia(COMPACT_QUERY).matches))) return;
     let timer: ReturnType<typeof setTimeout>;
     function schedule() {
       timer = setTimeout(() => {
@@ -50,7 +50,7 @@ export function useOverview(today: string, compact: boolean, sheetOpen: boolean)
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", schedule);
     };
-  }, [compact, sheetOpen, today, load]);
+  }, [compact, sheetOpen, panelOpen, today, load]);
 
   return { snapshot, busy, error, refresh: () => load(true) };
 }

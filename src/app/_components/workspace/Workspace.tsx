@@ -7,6 +7,7 @@ import { BottomSheet } from "@astryxdesign/core/BottomSheet";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { Heading } from "@astryxdesign/core/Heading";
+import { Icon } from "@astryxdesign/core/Icon";
 import { HStack, Layout, LayoutContent, LayoutHeader, LayoutPanel, VStack } from "@astryxdesign/core/Layout";
 import { Selector } from "@astryxdesign/core/Selector";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
@@ -52,6 +53,7 @@ import { initialSearchSync, markSearchSubmitted, resolveSearchSync } from "./sea
 import { TaskGroups } from "./TaskGroups";
 import type { Chat } from "@/assistant/history";
 import { useAssistant } from "./useAssistant";
+import { useDesktopCompanionOpen } from "./useDesktopCompanion";
 import { useOverview } from "./useOverview";
 import { useToday } from "./useToday";
 import { useIsCompact } from "./useViewport";
@@ -207,6 +209,7 @@ export function Workspace({
   const [clientDialog, setClientDialog] = useState<ClientDialog>(null);
   const [accountsClient, setAccountsClient] = useState<ClientSummary | null>(null);
   const [isCompanionSheetOpen, setIsCompanionSheetOpen] = useState(false);
+  const [isDesktopCompanionOpen, setDesktopCompanionOpen] = useDesktopCompanionOpen();
   const companionTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   // Search text is typed locally and reaches the URL after a short pause; only a URL change from outside
@@ -309,7 +312,11 @@ export function Workspace({
     client: selectedClient?.slug ?? clients.find(c => c.id === front?.clientId)?.slug ?? null,
     front: front?.id ?? null,
   } : { client: null, front: null });
-  const overview = useOverview(today, isCompact, isCompanionSheetOpen);
+  const overview = useOverview(today, isCompact, isCompanionSheetOpen, isCompact || isDesktopCompanionOpen);
+  const collapseDesktopCompanion = () => {
+    setDesktopCompanionOpen(false);
+    window.requestAnimationFrame(() => companionTriggerRef.current?.focus());
+  };
   const companion = (
     <CompanionPanel
       overview={overview}
@@ -319,7 +326,9 @@ export function Workspace({
       lastRun={agentRun}
       today={today}
       onOpenClient={openClient}
-      onClose={isCompact ? () => setIsCompanionSheetOpen(false) : undefined}
+      onClose={isCompact ? () => setIsCompanionSheetOpen(false) : collapseDesktopCompanion}
+      closeLabel={isCompact ? "Fechar agente" : "Recolher painel do agente"}
+      closeIcon={isCompact ? "close" : "chevronsRight"}
     />
   );
 
@@ -447,6 +456,17 @@ export function Workspace({
                     aria-expanded={isCompanionSheetOpen}
                     onClick={() => setIsCompanionSheetOpen(true)}
                   />
+                ) : !isDesktopCompanionOpen ? (
+                  <Button
+                    ref={companionTriggerRef}
+                    size="sm"
+                    variant="secondary"
+                    icon={<Icon icon="chevronsLeft" color="inherit" />}
+                    label={`Agente (${openAlerts.length})`}
+                    tooltip="Abrir painel do agente"
+                    aria-expanded={false}
+                    onClick={() => setDesktopCompanionOpen(true)}
+                  />
                 ) : null}
               </HStack>
             </HStack>
@@ -469,7 +489,7 @@ export function Workspace({
           </LayoutContent>
         }
         end={
-          isCompact ? undefined : (
+          isCompact || !isDesktopCompanionOpen ? undefined : (
             <LayoutPanel width={408} hasDivider padding={0} isScrollable={false} label="Agente Pessoal">
               {companion}
             </LayoutPanel>

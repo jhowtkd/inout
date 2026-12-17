@@ -18,9 +18,11 @@ import {
   DataError,
   deleteClient,
   deleteTask,
+  getTask,
   isDataError,
   listAgentAlerts,
   listTaskEventsPage,
+  listTaskGroupPage,
   pgErrorCode,
   reorderActivityTypes,
   setTaskPriority,
@@ -44,8 +46,11 @@ import {
   type Task,
   type TaskActor,
   type TaskEventsPage,
+  type TaskGroupPage,
+  type TaskGroupPageInput,
   type TaskPriority,
   type TaskStatus,
+  type TaskWithDetails,
   type UpdateActivityTypeInput,
   type UpdateAdAccountInput,
   type UpdateClientInput,
@@ -70,7 +75,11 @@ async function run<T>(
     // Only the operation and the Postgres code: the raw message carries the query parameters (title,
     // description), which are client data and do not belong in the logs
     console.error("server action failed:", operation, pgErrorCode(error).code ?? "unknown");
-    return { ok: false, error: "Não foi possível salvar agora. Tente de novo.", fieldErrors: {} };
+    return {
+      ok: false,
+      error: readOnly ? "Não foi possível carregar agora. Tente de novo." : "Não foi possível salvar agora. Tente de novo.",
+      fieldErrors: {},
+    };
   }
 }
 
@@ -168,6 +177,20 @@ export async function listTaskEventsAction(
       ...(cursor === undefined ? {} : { cursor }),
       ...(limit === undefined ? {} : { limit }),
     });
+  }, { readOnly: true });
+}
+
+export async function listTaskGroupAction(input: TaskGroupPageInput): Promise<ActionResult<TaskGroupPage>> {
+  return run("listTaskGroup", async () => {
+    await requireAuth();
+    return listTaskGroupPage(input);
+  }, { readOnly: true });
+}
+
+export async function getTaskAction(id: string): Promise<ActionResult<TaskWithDetails>> {
+  return run("getTask", async () => {
+    await requireAuth();
+    return getTask(id);
   }, { readOnly: true });
 }
 

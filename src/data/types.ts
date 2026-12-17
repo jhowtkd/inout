@@ -106,6 +106,52 @@ export interface TaskWithDetails extends Task {
   events: TaskEventWithAuthor[];
 }
 
+/** Editor-only fields omitted from the workspace list projection and loaded on demand via getTask. */
+export type TaskEditorOnlyField =
+  | "description"
+  | "copyUrl"
+  | "kvUrl"
+  | "creativeUrl"
+  | "landingPageUrl"
+  | "externalRef"
+  | "externalSyncedAt";
+
+/** Lean task row shipped to the workspace list (two child levels, no description, links, or events). */
+export interface TaskListItem extends Omit<TaskWithDetails, TaskEditorOnlyField | "children" | "events"> {
+  children: TaskListItem[];
+  detailsLoaded: false;
+}
+
+/** Task accepted by the workspace list: lean rows from the page, or full TaskWithDetails (e.g. in tests). */
+export type WorkspaceTask = TaskWithDetails | TaskListItem;
+
+export type TaskStatusCounts = Record<TaskStatus, number>;
+
+export interface WorkspaceTaskGroups {
+  tasks: TaskListItem[];
+  statusCounts: TaskStatusCounts;
+}
+
+export interface TaskGroupPage {
+  tasks: TaskListItem[];
+  hasMore: boolean;
+}
+
+export const TASK_GROUP_PAGE_SIZE = 50;
+
+export interface TaskGroupPageInput {
+  clientId?: string;
+  workstreamId?: string;
+  search?: string;
+  status: TaskStatus;
+  limit?: number;
+  offset?: number;
+}
+
+export function hasTaskDetails(task: WorkspaceTask): task is TaskWithDetails {
+  return !("detailsLoaded" in task) || task.detailsLoaded !== false;
+}
+
 /** Statuses counted as open (not finished) everywhere: side navigation counters and the Companion panel. */
 export const OPEN_TASK_STATUSES: readonly TaskStatus[] = TASK_STATUSES.filter(isOpenStatus);
 

@@ -1,4 +1,13 @@
-import { getCompanionSummary, getLastAgentRun, listActivityTypes, listAdAccounts, listAgentAlerts, listClients, listTasks, listWorkstreams } from "@/data";
+import {
+  getCompanionSummary,
+  getLastAgentRun,
+  listActivityTypes,
+  listAdAccounts,
+  listAgentAlerts,
+  listClients,
+  listWorkspaceTaskGroups,
+  listWorkstreams,
+} from "@/data";
 import type {
   ActivityType,
   AdAccountWithBudgets,
@@ -7,7 +16,8 @@ import type {
   AgentRun,
   ClientSummary,
   CompanionSummary,
-  TaskWithDetails,
+  TaskStatusCounts,
+  WorkspaceTask,
   Workstream,
 } from "@/data/types";
 import { parseWorkspaceFilter, type WorkspaceFilter } from "./workspace-filter";
@@ -15,7 +25,8 @@ import { parseWorkspaceFilter, type WorkspaceFilter } from "./workspace-filter";
 /** The props the home page hands to the workspace, built from the address and the database. */
 export interface WorkspaceProps {
   clients: ClientSummary[];
-  tasks: TaskWithDetails[];
+  tasks: WorkspaceTask[];
+  statusCounts: TaskStatusCounts;
   summary: CompanionSummary;
   activityTypes: ActivityType[];
   /** Every front, including archived ones (the client menu offers to unarchive them). */
@@ -50,8 +61,8 @@ export async function getWorkspaceProps(
   const clients = await listClients();
   const selectedClient = filter.clientSlug ? (clients.find((client) => client.slug === filter.clientSlug) ?? null) : null;
 
-  const [tasks, summary, activityTypes, workstreams, alerts, agentRun, adAccounts] = await Promise.all([
-    listTasks({
+  const [taskGroups, summary, activityTypes, workstreams, alerts, agentRun, adAccounts] = await Promise.all([
+    listWorkspaceTaskGroups({
       ...(selectedClient ? { clientId: selectedClient.id } : {}),
       ...(filter.status ? { status: filter.status } : {}),
       ...(filter.workstreamId ? { workstreamId: filter.workstreamId } : {}),
@@ -77,7 +88,8 @@ export async function getWorkspaceProps(
 
   return {
     clients,
-    tasks,
+    tasks: taskGroups.tasks,
+    statusCounts: taskGroups.statusCounts,
     summary,
     activityTypes,
     workstreams,

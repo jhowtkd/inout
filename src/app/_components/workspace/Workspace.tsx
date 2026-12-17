@@ -23,7 +23,8 @@ import type {
   Client,
   ClientSummary,
   CompanionSummary,
-  TaskWithDetails,
+  TaskStatus,
+  WorkspaceTask,
   Workstream,
 } from "@/data/types";
 import { AdAccountsDialog } from "./AdAccountsDialog";
@@ -67,6 +68,7 @@ export function Workspace({
   initialChat = null,
   clients,
   tasks,
+  statusCounts,
   summary,
   activityTypes,
   workstreams,
@@ -80,7 +82,8 @@ export function Workspace({
   user: AuthUser;
   initialChat?: Chat | null;
   clients: ClientSummary[];
-  tasks: TaskWithDetails[];
+  tasks: WorkspaceTask[];
+  statusCounts?: Partial<Record<TaskStatus, number>>;
   summary: CompanionSummary;
   activityTypes: ActivityType[];
   workstreams: Workstream[];
@@ -156,6 +159,9 @@ export function Workspace({
   const openAlerts = alerts.filter((alert) => alert.state === "open");
   const hasNarrowingFilter = Boolean(filter.status || filter.workstreamId || filter.search);
   const activeWorkstreams = workstreams.filter((front) => !front.archivedAt);
+  const hasAnyTasks = statusCounts
+    ? Object.values(statusCounts).some((count) => (count ?? 0) > 0)
+    : tasks.length > 0;
 
   const showAllTasks = () => {
     setNavView("tasks");
@@ -235,13 +241,16 @@ export function Workspace({
       />
       {clients.length === 0 ? (
         <NoClientsState onCreateClient={() => setClientDialog({ mode: "create" })} />
-      ) : tasks.length > 0 ? (
+      ) : hasAnyTasks ? (
         <TaskGroups
           tasks={tasks}
           clients={clients}
           today={today}
           activityTypes={activityTypes}
           workstreams={activeWorkstreams}
+          statusCounts={statusCounts}
+          filter={filter}
+          selectedClientId={selectedClient?.id ?? null}
         />
       ) : hasNarrowingFilter ? (
         <NoResultsState onClear={showAllTasks} />

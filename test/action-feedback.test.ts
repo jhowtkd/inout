@@ -39,6 +39,8 @@ const actions = vi.hoisted(() => ({
   createActivityTypeAction: vi.fn(),
   updateActivityTypeAction: vi.fn(),
   reorderActivityTypesAction: vi.fn(),
+  listTaskGroupAction: vi.fn(async () => ({ ok: true, data: { tasks: [], hasMore: false } })),
+  getTaskAction: vi.fn(async () => ({ ok: false, error: "not mocked", fieldErrors: {} })),
 }));
 vi.mock("@/app/actions", () => actions);
 const router = { refresh: vi.fn() };

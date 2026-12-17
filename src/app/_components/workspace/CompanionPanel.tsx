@@ -155,7 +155,7 @@ export function CompanionPanel({
         <VStack gap={1.5}>
           <HStack hAlign="between" vAlign="center" gap={2}>
             <HStack gap={2} vAlign="center" wrap="wrap" style={{ minWidth: 0 }}>
-              <Heading level={3}>Seu Agente Pessoal</Heading>
+              <Heading level={2}>Seu Agente Pessoal</Heading>
               <StackItem size="static">
                 <Badge variant="purple" label="Agente IA" />
               </StackItem>
@@ -368,7 +368,7 @@ function DailySummary({ state, hasChat, today }: { state: ReturnType<typeof useO
     <VStack paddingInline={5} paddingBlock={3} gap={2} style={{ maxHeight: hasChat ? "40%" : undefined, minHeight: 0, overflowWrap: "anywhere" }}>
       <HStack hAlign="between" vAlign="center" gap={2}>
         <VStack gap={0.5}>
-          <Heading level={4}>Resumo do dia</Heading>
+          <Heading level={3}>Resumo do dia</Heading>
           {snapshot && generatedDay && (
             <Text type="supporting" color="secondary">
               {generatedDay === today

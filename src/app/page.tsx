@@ -6,6 +6,10 @@ import { assistantEnabled } from "@/assistant/openai";
 import { Workspace } from "./_components/workspace/Workspace";
 import { getWorkspaceProps } from "./workspace-props";
 
+export const metadata = {
+  title: "Minhas Tarefas · Inout",
+};
+
 export default async function Home({
   searchParams,
 }: {

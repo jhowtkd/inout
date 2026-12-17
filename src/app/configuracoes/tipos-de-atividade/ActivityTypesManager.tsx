@@ -252,7 +252,7 @@ export function ActivityTypesManager({
       {showHeader ? (
         <HStack hAlign="between" vAlign="center" gap={3} wrap="wrap">
           <VStack gap={0.5}>
-            <Heading level={2}>Tipos de atividade</Heading>
+            <Heading level={1}>Tipos de atividade</Heading>
             <Text type="supporting" color="secondary">
               O catálogo do que uma tarefa pode ser. Arquivar esconde dos seletores sem perder o histórico.
             </Text>

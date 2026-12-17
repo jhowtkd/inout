@@ -19,7 +19,7 @@ const actions = vi.hoisted(() => ({
 }));
 vi.mock("@/app/actions", () => actions);
 const router = { refresh: vi.fn() };
-const toast = vi.fn();
+const toast = vi.fn(() => vi.fn());
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 vi.mock("@astryxdesign/core/Toast", () => ({ useToast: () => toast }));
 
@@ -108,6 +108,23 @@ describe.each([
     expect(buttonLabels(dialog)).toContain("Cancelar");
     expect(onRemoved).toHaveBeenCalledOnce();
   });
+
+  if (name === "archive client") {
+    it("stops calling the error dismiss function after a successful retry", async () => {
+      const dismiss = vi.fn();
+      toast.mockReturnValueOnce(dismiss);
+      action.mockResolvedValueOnce(failure);
+      await press(label, currentDialog());
+      expect(dismiss).not.toHaveBeenCalled();
+
+      for (let i = 0; i < 2; i++) {
+        await openConfirmation();
+        action.mockResolvedValueOnce({ ok: true, data: client });
+        await press(label, currentDialog());
+        expect(dismiss).toHaveBeenCalledOnce();
+      }
+    });
+  }
 
   const failureScenario = name === "delete client"
     ? "offers archiving instead of deletion on failure"

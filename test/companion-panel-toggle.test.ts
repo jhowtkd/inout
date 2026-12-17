@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { DetachedWindowAPI } from "happy-dom";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -91,17 +92,13 @@ const openAlert: AgentAlertListItem = {
   accountName: "Aurora · Meta",
 };
 
-function desktopMatchMedia(): typeof window.matchMedia {
-  return ((query: string) => ({
-    matches: false,
-    media: query,
-    onchange: null,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    addListener: () => {},
-    removeListener: () => {},
-    dispatchEvent: () => false,
-  })) as typeof window.matchMedia;
+const { happyDOM } = window as typeof window & { happyDOM: DetachedWindowAPI };
+const collapseSelector = 'button[aria-label="Recolher painel do agente"]';
+
+async function nextFrame() {
+  await act(async () => {
+    await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+  });
 }
 
 function findHeaderAgentButton(scope: HTMLElement): HTMLButtonElement | undefined {
@@ -125,7 +122,7 @@ function buildWorkspaceElement() {
 }
 
 describe("Desktop collapsible Companion panel", () => {
-  const originalMatchMedia = window.matchMedia;
+  const originalWidth = window.innerWidth;
   const originalFetch = globalThis.fetch;
   let container: HTMLElement | null = null;
   let root: Root | null = null;
@@ -135,7 +132,7 @@ describe("Desktop collapsible Companion panel", () => {
     window.localStorage.clear();
     setDesktopCompanionOpen(true);
     window.localStorage.clear();
-    window.matchMedia = desktopMatchMedia();
+    happyDOM.setViewport({ width: 1280 });
     fetchMock = vi.fn(async () => Response.json({ overview: null }));
     globalThis.fetch = fetchMock as unknown as typeof fetch;
     container = document.createElement("div");
@@ -154,9 +151,37 @@ describe("Desktop collapsible Companion panel", () => {
     window.localStorage.clear();
     setDesktopCompanionOpen(true);
     window.localStorage.clear();
-    window.matchMedia = originalMatchMedia;
+    happyDOM.setViewport({ width: originalWidth });
     globalThis.fetch = originalFetch;
     vi.clearAllMocks();
+  });
+
+  it.each([true, false])("preserves focus on mount with desktop open=%s", async (open) => {
+    if (!open) setDesktopCompanionOpen(false);
+    container!.tabIndex = -1;
+    container!.focus();
+    await act(async () => root!.render(buildWorkspaceElement()));
+    await nextFrame();
+
+    expect(Boolean(container!.querySelector(collapseSelector))).toBe(open);
+    expect(document.activeElement).toBe(container);
+  });
+
+  it("keeps focus outside the panel when crossing the compact breakpoint both ways", async () => {
+    await act(async () => root!.render(buildWorkspaceElement()));
+    expect(container!.querySelector(collapseSelector)).not.toBeNull();
+    container!.tabIndex = -1;
+    container!.focus();
+
+    await act(async () => happyDOM.setViewport({ width: 900 }));
+    await nextFrame();
+    expect(container!.querySelector(collapseSelector)).toBeNull();
+    expect(document.activeElement).toBe(container);
+
+    await act(async () => happyDOM.setViewport({ width: 1280 }));
+    await nextFrame();
+    expect(container!.querySelector(collapseSelector)).not.toBeNull();
+    expect(document.activeElement).toBe(container);
   });
 
   it("starts open on desktop with collapse button and hides the header trigger", async () => {
@@ -165,7 +190,7 @@ describe("Desktop collapsible Companion panel", () => {
     });
 
     expect(container!.textContent).toContain("Seu Agente Pessoal");
-    expect(container!.querySelector('button[aria-label="Recolher painel do agente"]')).not.toBeNull();
+    expect(container!.querySelector(collapseSelector)).not.toBeNull();
     expect(findHeaderAgentButton(container!)).toBeUndefined();
   });
 
@@ -174,18 +199,13 @@ describe("Desktop collapsible Companion panel", () => {
       root!.render(buildWorkspaceElement());
     });
 
-    const collapseButton = container!.querySelector<HTMLButtonElement>(
-      'button[aria-label="Recolher painel do agente"]',
-    );
+    const collapseButton = container!.querySelector<HTMLButtonElement>(collapseSelector);
     expect(collapseButton).not.toBeNull();
 
     await act(async () => {
       collapseButton!.click();
     });
-    await act(async () => {
-      await new Promise((resolve) => window.requestAnimationFrame(() => resolve(undefined)));
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    });
+    await nextFrame();
 
     expect(container!.textContent).not.toContain("Seu Agente Pessoal");
     expect(window.localStorage.getItem(DESKTOP_COMPANION_STORAGE_KEY)).toBe("0");
@@ -195,28 +215,38 @@ describe("Desktop collapsible Companion panel", () => {
     expect(document.activeElement).toBe(triggerButton);
   });
 
-  it("reopens the desktop panel when clicking the header trigger and persists 1", async () => {
-    await act(async () => {
-      root!.render(buildWorkspaceElement());
-    });
+  it("reopens from the header trigger, focuses the collapse button and persists 1", async () => {
+    await act(async () => root!.render(buildWorkspaceElement()));
+    await act(async () => container!.querySelector<HTMLButtonElement>(collapseSelector)!.click());
+    await nextFrame();
 
-    const collapseButton = container!.querySelector<HTMLButtonElement>(
-      'button[aria-label="Recolher painel do agente"]',
-    );
-    await act(async () => {
-      collapseButton!.click();
-    });
+    const triggerButton = findHeaderAgentButton(container!)!;
+    expect(document.activeElement).toBe(triggerButton);
+    await act(async () => triggerButton.click());
+    await nextFrame();
 
-    const triggerButton = findHeaderAgentButton(container!);
-    expect(triggerButton).toBeDefined();
-
-    await act(async () => {
-      triggerButton!.click();
-    });
-
+    expect(document.activeElement).toBe(container!.querySelector(collapseSelector));
     expect(container!.textContent).toContain("Seu Agente Pessoal");
     expect(window.localStorage.getItem(DESKTOP_COMPANION_STORAGE_KEY)).toBe("1");
     expect(findHeaderAgentButton(container!)).toBeUndefined();
+  });
+
+  it("skips pending focus if the desktop panel disappears before the frame", async () => {
+    setDesktopCompanionOpen(false);
+    await act(async () => root!.render(buildWorkspaceElement()));
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+    try {
+      await act(async () => findHeaderAgentButton(container!)!.click());
+      expect(container!.querySelector(collapseSelector)).not.toBeNull();
+      await act(async () => happyDOM.setViewport({ width: 900 }));
+      expect(container!.querySelector(collapseSelector)).toBeNull();
+      container!.tabIndex = -1;
+      container!.focus();
+      await act(async () => vi.advanceTimersToNextFrame());
+      expect(document.activeElement).toBe(container);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("mounts collapsed when 0 is stored and defers overview fetch until reopened", async () => {

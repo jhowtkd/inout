@@ -210,6 +210,7 @@ export function Workspace({
   const [accountsClient, setAccountsClient] = useState<ClientSummary | null>(null);
   const [isCompanionSheetOpen, setIsCompanionSheetOpen] = useState(false);
   const [isDesktopCompanionOpen, setDesktopCompanionOpen] = useDesktopCompanionOpen();
+  const companionCollapseRef = useRef<HTMLButtonElement | null>(null);
   const companionTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   // Search text is typed locally and reaches the URL after a short pause; only a URL change from outside
@@ -313,6 +314,10 @@ export function Workspace({
     front: front?.id ?? null,
   } : { client: null, front: null });
   const overview = useOverview(today, isCompact, isCompanionSheetOpen, isCompact || isDesktopCompanionOpen);
+  const openDesktopCompanion = () => {
+    setDesktopCompanionOpen(true);
+    window.requestAnimationFrame(() => companionCollapseRef.current?.focus());
+  };
   const collapseDesktopCompanion = () => {
     setDesktopCompanionOpen(false);
     window.requestAnimationFrame(() => companionTriggerRef.current?.focus());
@@ -327,6 +332,7 @@ export function Workspace({
       today={today}
       onOpenClient={openClient}
       onClose={isCompact ? () => setIsCompanionSheetOpen(false) : collapseDesktopCompanion}
+      closeButtonRef={isCompact ? undefined : companionCollapseRef}
       closeLabel={isCompact ? "Fechar agente" : "Recolher painel do agente"}
       closeIcon={isCompact ? "close" : "chevronsRight"}
     />
@@ -465,7 +471,7 @@ export function Workspace({
                     label={`Agente (${openAlerts.length})`}
                     tooltip="Abrir painel do agente"
                     aria-expanded={false}
-                    onClick={() => setDesktopCompanionOpen(true)}
+                    onClick={openDesktopCompanion}
                   />
                 ) : null}
               </HStack>

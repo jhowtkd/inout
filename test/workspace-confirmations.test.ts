@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import type { ShowToastFn } from "@astryxdesign/core/Toast";
 import type { ActionResult } from "@/app/action-result";
 import type { ClientSummary } from "@/data/types";
 import { ClientActions } from "@/app/_components/workspace/ClientActions";
@@ -19,7 +20,7 @@ const actions = vi.hoisted(() => ({
 }));
 vi.mock("@/app/actions", () => actions);
 const router = { refresh: vi.fn() };
-const toast = vi.fn((_options: { onHide?: (reason: "manual") => void }) => vi.fn());
+const toast = vi.fn<ShowToastFn>(() => vi.fn());
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 vi.mock("@astryxdesign/core/Toast", () => ({ useToast: () => toast }));
 
@@ -117,12 +118,14 @@ describe.each([
       await openConfirmation();
       action.mockResolvedValueOnce(failure);
       await press(label, currentDialog());
+      const [current] = toast.mock.calls.at(-1)!;
       const dismiss = toast.mock.results.at(-1)!.value;
       old.onHide!("manual");
       await openConfirmation();
       action.mockResolvedValueOnce({ ok: true, data: client });
       await press(label, currentDialog());
       expect(dismiss).toHaveBeenCalledOnce();
+      expect(() => current.onHide!("manual")).not.toThrow();
     });
 
     it("stops calling the error dismiss function after a successful retry", async () => {

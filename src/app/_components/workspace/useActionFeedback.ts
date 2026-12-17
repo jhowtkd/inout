@@ -1,7 +1,7 @@
 "use client";
 
 import { createElement, createRef, useCallback, type RefObject } from "react";
-import { Text } from "@astryxdesign/core/Text";
+import { Text, type TextProps } from "@astryxdesign/core/Text";
 import { useToast, type ShowToastFn, type ToastDismissFn } from "@astryxdesign/core/Toast";
 import type { ActionResult } from "@/app/action-result";
 
@@ -23,8 +23,9 @@ function showError(showToast: ShowToastFn, id: string, attempt: number, body: st
   if (previous && !previous.text.current) previous.dismiss();
 
   const text = createRef<HTMLElement>();
+  const textProps: TextProps = { ref: text, type: "inherit", color: "inherit", children: body };
   const dismiss = showToast({
-    body: createElement(Text, { ref: text, type: "inherit", color: "inherit", children: body }),
+    body: createElement(Text, textProps),
     type: "error",
     uniqueID: id,
     onHide: () => {

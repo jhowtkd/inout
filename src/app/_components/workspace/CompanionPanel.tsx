@@ -24,6 +24,8 @@ import {
   type DeadlineWarningFilter,
 } from "@/data/types";
 import { AlertActions } from "./AlertActions";
+import { presentAlert } from "./alertCopy";
+import { AlertTechnicalDetails } from "./AlertDetails";
 import { dueLabel, formatDateTime, formatDayKeyBR, formatDayKeyShort, toDayKey } from "./dates";
 import { plural, timeAgo, formatCount } from "./labels";
 import { quietState } from "./quietState";
@@ -207,17 +209,25 @@ export function CompanionPanel({
               {`${plural(alerts.length, "alerta de mídia", "alertas de mídia")} · ${plural(summary.warningCount, "prazo apertado", "prazos apertados")}`}
             </Text>
           ) : null}
-          {alerts.map((alert) => (
-            <Banner
-              key={alert.id}
-              status={ALERT_BANNER_STATUS[alert.severity]}
-              title={alert.title}
-              description={`${alert.clientName ?? "Todas as contas"}${alert.accountName ? ` · ${alert.accountName}` : ""} — ${alert.detail}`}
-              collapsible={false}
-            >
-              <AlertActions alert={alert} onOpenClient={onOpenClient} />
-            </Banner>
-          ))}
+          {alerts.map((alert) => {
+            const presented = presentAlert(alert);
+            const accountPrefix = `${alert.clientName ?? "Todas as contas"}${alert.accountName ? ` · ${alert.accountName}` : ""}`;
+            const bannerDescription = `${accountPrefix} — ${presented.summary}${presented.action ? ` ${presented.action}` : ""}`;
+            return (
+              <Banner
+                key={alert.id}
+                status={ALERT_BANNER_STATUS[alert.severity]}
+                title={presented.title}
+                description={bannerDescription}
+                collapsible={false}
+              >
+                <VStack gap={2}>
+                  <AlertActions alert={alert} onOpenClient={onOpenClient} />
+                  <AlertTechnicalDetails lines={presented.technical} />
+                </VStack>
+              </Banner>
+            );
+          })}
           {summary.warningCount > 0 ? (
             <HStack gap={1} wrap="wrap">
               {WARNING_FILTER_OPTIONS.map((option) => (

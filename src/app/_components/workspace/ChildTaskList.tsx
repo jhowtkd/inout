@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
@@ -47,7 +47,7 @@ export function useChildEditors(): ChildEditors {
   const collapseAll = useCallback(() => {
     setOpenIds((current) => (current.size === 0 ? current : new Set()));
   }, []);
-  return { openIds, setExpanded, collapseAll };
+  return useMemo(() => ({ openIds, setExpanded, collapseAll }), [openIds, setExpanded, collapseAll]);
 }
 
 type ChildEditor<T extends WorkspaceTask> = (child: T, origin: DraftOrigin, onClose: () => void) => ReactNode;

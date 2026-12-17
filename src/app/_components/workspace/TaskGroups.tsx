@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
@@ -21,9 +21,10 @@ import {
   type WorkspaceTask,
   type Workstream,
 } from "@/data/types";
-import { useChildEditors } from "./ChildTaskList";
+import { useChildEditors, type ChildEditorTask, type ChildEditors } from "./ChildTaskList";
 import { STATUS_DOT_VARIANT, STATUS_GROUP_ORDER, STATUS_LABELS } from "./labels";
 import { TaskItem } from "./TaskItem";
+import type { DraftOrigin } from "./taskEditorState";
 
 interface ExtraGroupPage {
   items: WorkspaceTask[];
@@ -32,6 +33,73 @@ interface ExtraGroupPage {
 }
 
 const MAX_REFRESH_LIMIT = 100;
+const EMPTY_IDS: ReadonlySet<string> = new Set();
+const noop = () => {};
+
+const TaskGroupRow = memo(function TaskGroupRow({
+  task,
+  clientChannel,
+  today,
+  isExpanded,
+  onToggleExpanded,
+  isChildrenExpanded,
+  onToggleChildrenExpanded,
+  openRowChildIds,
+  onSetRowChildExpanded,
+  editorChildren,
+  activityTypes,
+  workstreams,
+  clients,
+}: {
+  task: WorkspaceTask;
+  clientChannel: ClientChannel | null;
+  today: string;
+  isExpanded: boolean;
+  onToggleExpanded: (taskId: string, expanded: boolean) => void;
+  isChildrenExpanded: boolean;
+  onToggleChildrenExpanded: (taskId: string, expanded: boolean) => void;
+  openRowChildIds: ReadonlySet<string>;
+  onSetRowChildExpanded: (rootId: string, child: ChildEditorTask, origin: DraftOrigin, expanded: boolean) => void;
+  editorChildren: ChildEditors | undefined;
+  activityTypes: ActivityType[];
+  workstreams: Workstream[];
+  clients: ClientSummary[];
+}) {
+  const rowEditors = useMemo<ChildEditors>(
+    () => ({
+      openIds: openRowChildIds,
+      setExpanded: (child, origin, expanded) => onSetRowChildExpanded(task.id, child, origin, expanded),
+      collapseAll: noop,
+    }),
+    [openRowChildIds, onSetRowChildExpanded, task.id],
+  );
+  const onExpandedChange = useCallback(
+    (expanded: boolean) => onToggleExpanded(task.id, expanded),
+    [onToggleExpanded, task.id],
+  );
+  const onChildrenExpandedChange = useCallback(
+    (expanded: boolean) => onToggleChildrenExpanded(task.id, expanded),
+    [onToggleChildrenExpanded, task.id],
+  );
+
+  return (
+    <TaskItem
+      task={task}
+      clientChannel={clientChannel}
+      today={today}
+      isExpanded={isExpanded}
+      onExpandedChange={onExpandedChange}
+      isChildrenExpanded={isChildrenExpanded}
+      onChildrenExpandedChange={onChildrenExpandedChange}
+      activityTypes={activityTypes}
+      workstreams={workstreams}
+      clients={clients}
+      rowChildren={rowEditors}
+      editorChildren={editorChildren}
+      depth={0}
+    />
+  );
+});
 
 /** Tasks grouped by status (prototype): a collapsible header with a count, and the rows inside a Card. */
 export function TaskGroups({
@@ -57,10 +125,14 @@ export function TaskGroups({
   // A deletion can finish after the user has switched editors.
   const expandedTaskRef = useRef<string | null>(null);
   const [expandedRowChildrenIds, setExpandedRowChildrenIds] = useState<ReadonlySet<string>>(() => new Set());
-  // Keep the row and editor lists independent, even when a group move remounts both.
-  const rowChildren = useChildEditors();
+  // Keep row children isolated per root task so opening a delivery only re-renders its campaign row.
+  const [rowChildIdsByRoot, setRowChildIdsByRoot] = useState<ReadonlyMap<string, ReadonlySet<string>>>(() => new Map());
   const editorChildren = useChildEditors();
-  const channelByClient = new Map<string, ClientChannel>(clients.map((client) => [client.id, client.channel]));
+  const collapseEditorChildren = editorChildren.collapseAll;
+  const channelByClient = useMemo(
+    () => new Map<string, ClientChannel>(clients.map((client) => [client.id, client.channel])),
+    [clients],
+  );
 
   const filterKey = JSON.stringify({
     clientId: selectedClientId ?? null,
@@ -214,7 +286,35 @@ export function TaskGroups({
     }
   }, [filterKey, tasks, filter?.status, statusCounts, fetchGroupPage]);
 
-  const setRowChildrenExpanded = (taskId: string, expanded: boolean) => {
+  const setRowChildExpanded = useCallback(
+    (rootId: string, child: ChildEditorTask, _origin: DraftOrigin, expanded: boolean) => {
+      setRowChildIdsByRoot((current) => {
+        const existing = current.get(rootId);
+        const hasChild = existing?.has(child.id) ?? false;
+        if (hasChild === expanded) return current;
+        const nextRoot = new Set(existing);
+        if (expanded) nextRoot.add(child.id);
+        else nextRoot.delete(child.id);
+        const next = new Map(current);
+        if (nextRoot.size === 0) next.delete(rootId);
+        else next.set(rootId, nextRoot);
+        return next;
+      });
+    },
+    [],
+  );
+
+  const handleToggleExpanded = useCallback(
+    (taskId: string, expanded: boolean) => {
+      if (!expanded && expandedTaskRef.current !== taskId) return;
+      expandedTaskRef.current = expanded ? taskId : null;
+      setExpandedTaskId(expandedTaskRef.current);
+      collapseEditorChildren();
+    },
+    [collapseEditorChildren],
+  );
+
+  const handleToggleChildrenExpanded = useCallback((taskId: string, expanded: boolean) => {
     setExpandedRowChildrenIds((current) => {
       const has = current.has(taskId);
       if (has === expanded) return current;
@@ -223,7 +323,7 @@ export function TaskGroups({
       else next.delete(taskId);
       return next;
     });
-  };
+  }, []);
 
   return (
     <VStack gap={5}>
@@ -265,29 +365,27 @@ export function TaskGroups({
                 {visible.length > 0 ? (
                   <Card padding={0}>
                     <List hasDividers edge="bleed" density="balanced">
-                      {visible.map((task) => (
-                        <TaskItem
-                          key={task.id}
-                          task={task}
-                          clientChannel={channelByClient.get(task.clientId) ?? null}
-                          today={today}
-                          isExpanded={expandedTaskId === task.id}
-                          onExpandedChange={(expanded) => {
-                            if (!expanded && expandedTaskRef.current !== task.id) return;
-                            expandedTaskRef.current = expanded ? task.id : null;
-                            setExpandedTaskId(expandedTaskRef.current);
-                            editorChildren.collapseAll();
-                          }}
-                          isChildrenExpanded={expandedRowChildrenIds.has(task.id)}
-                          onChildrenExpandedChange={(expanded) => setRowChildrenExpanded(task.id, expanded)}
-                          activityTypes={activityTypes}
-                          workstreams={workstreams}
-                          clients={clients}
-                          rowChildren={rowChildren}
-                          editorChildren={editorChildren}
-                          depth={0}
-                        />
-                      ))}
+                      {visible.map((task) => {
+                        const rowExpanded = expandedTaskId === task.id;
+                        return (
+                          <TaskGroupRow
+                            key={task.id}
+                            task={task}
+                            clientChannel={channelByClient.get(task.clientId) ?? null}
+                            today={today}
+                            isExpanded={rowExpanded}
+                            onToggleExpanded={handleToggleExpanded}
+                            isChildrenExpanded={expandedRowChildrenIds.has(task.id)}
+                            onToggleChildrenExpanded={handleToggleChildrenExpanded}
+                            openRowChildIds={rowChildIdsByRoot.get(task.id) ?? EMPTY_IDS}
+                            onSetRowChildExpanded={setRowChildExpanded}
+                            editorChildren={rowExpanded ? editorChildren : undefined}
+                            activityTypes={activityTypes}
+                            workstreams={workstreams}
+                            clients={clients}
+                          />
+                        );
+                      })}
                     </List>
                   </Card>
                 ) : isLoading ? (

@@ -41,6 +41,7 @@ import {
   applyStoredDraft,
   buildTaskChanges,
   clearEditorDraft,
+  clearTaskEditorDrafts,
   editorDraftKey,
   type DraftOrigin,
   loadEditorDraft,
@@ -413,8 +414,10 @@ export function TaskEditor({
   const [isSaving, setIsSaving] = useState(false);
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const isDeletedRef = useRef(false);
   // Every change lands in the draft store, so a remount (group move, server refresh) restores it.
   useEffect(() => {
+    if (isDeletedRef.current) return;
     saveEditorDraft(
       draftKey,
       { title, description, dueDay, status, priority, activityTypeId, workstreamId, ...links },
@@ -517,7 +520,8 @@ export function TaskEditor({
     setIsDeleting(false);
     setIsConfirmingDelete(false);
     if (result.ok) {
-      clearEditorDraft(draftKey);
+      isDeletedRef.current = true;
+      clearTaskEditorDrafts(task.id);
       onClose();
     }
   };

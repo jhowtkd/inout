@@ -34,7 +34,7 @@ export function useAssistant(initial: Chat | null, screen: { client: string | nu
         setDraft(question);
         return;
       }
-      const turn = { question, answer: result.answer, error: result.error };
+      const turn = { question, answer: result.answer, error: result.error, createdAt: new Date() };
       setChat({ id: result.id, turns: [...chat.turns, turn].slice(-50) });
     } catch {
       setError(offline);

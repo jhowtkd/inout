@@ -75,8 +75,50 @@ function clientActions(item = client) {
   });
 }
 
+function toastRows() {
+  return [...document.querySelectorAll<HTMLElement>("[data-toast-id]")];
+}
+
 function messages() {
-  return [...document.querySelectorAll("[data-toast-id]")].map((row) => row.textContent.trim());
+  // happy-dom runs no CSS transitions. Let Astryx finish exits; open rows just settle.
+  act(() => {
+    for (const row of toastRows()) {
+      row.dispatchEvent(Object.assign(new Event("transitionend", { bubbles: true }), { propertyName: "grid-template-rows" }));
+    }
+  });
+  return toastRows().map((row) => row.textContent.trim());
+}
+
+async function closeVisibleErrors() {
+  await act(async () => {
+    for (const row of toastRows()) row.querySelector("button")!.click();
+  });
+}
+
+function activity(taskId: string, key = taskId) {
+  return createElement(TaskActivity, { key, taskId, onVersion: vi.fn() });
+}
+
+async function failActivity(id: string, error = id) {
+  actions.listTaskEventsAction.mockResolvedValueOnce({ ...failure, error });
+  await render(activity(id));
+}
+
+async function pushOutFirstError() {
+  for (const id of ["B", "C", "D", "E", "F"]) await failActivity(id);
+  expect(messages()).toEqual(["B", "C", "D", "E", "F"]);
+}
+
+function quickCreate() {
+  return createElement(QuickCreateBar, {
+    clients: [client], selectedClient: client, pageClientSlug: client.slug, workstreams: [],
+  });
+}
+
+async function failHiddenClient(error: string) {
+  await render(quickCreate());
+  actions.createTaskAction.mockResolvedValueOnce({ ...failure, fieldErrors: { clientId: error } });
+  await press("Adicionar");
 }
 
 describe("action feedback", () => {
@@ -89,6 +131,25 @@ describe("action feedback", () => {
     await press("Tentar");
     await press("Tentar");
     expect(messages()).toEqual([failure.error, failure.error]);
+  });
+
+  it("brings a repeated hidden error back into view exactly once", async () => {
+    await failActivity("A");
+    expect(messages()).toEqual(["A"]);
+    await pushOutFirstError();
+    await failActivity("A", "A2");
+    expect(messages()).toEqual(["C", "D", "E", "F", "A2"]);
+    await closeVisibleErrors();
+    expect(messages()).toEqual(["B"]);
+  });
+
+  it("shows another failure after manual dismissal", async () => {
+    await failActivity("A");
+    expect(messages()).toEqual(["A"]);
+    await closeVisibleErrors();
+    expect(messages()).toEqual([]);
+    await failActivity("A", "A2");
+    expect(messages()).toEqual(["A2"]);
   });
 
   async function deleteTask() {
@@ -193,15 +254,14 @@ describe("other action feedback", () => {
   });
 
   it("replaces errors from loading and paging the same task activity", async () => {
-    const activity = (key: number) => createElement(TaskActivity, { key, taskId: task.id, onVersion: vi.fn() });
     actions.listTaskEventsAction.mockResolvedValueOnce(failure);
-    await render(activity(1));
+    await render(activity(task.id, "1"));
     expect(messages()).toEqual([failure.error]);
     const events = Array.from({ length: TASK_ACTIVITY_PAGE_SIZE }, (_, id) => ({
       id, kind: "created", actorType: "system", createdAt: new Date(),
     }));
     actions.listTaskEventsAction.mockResolvedValueOnce({ ok: true, data: { events } });
-    await render(activity(2));
+    await render(activity(task.id, "2"));
     actions.listTaskEventsAction.mockResolvedValueOnce({ ...failure, error: "Mais" });
     await press("Mostrar mais");
     expect(messages()).toEqual(["Mais"]);
@@ -231,13 +291,20 @@ describe("other action feedback", () => {
   });
 
   it("replaces quick creation errors including an error for the hidden client selector", async () => {
-    await render(createElement(QuickCreateBar, {
-      clients: [client], selectedClient: client, pageClientSlug: client.slug, workstreams: [],
-    }));
+    await render(quickCreate());
     await retry(actions.createTaskAction, "Adicionar", "title");
-    actions.createTaskAction.mockResolvedValueOnce({ ...failure, fieldErrors: { clientId: "Cliente indisponível" } });
-    await press("Adicionar");
+    await failHiddenClient("Cliente indisponível");
     expect(messages()).toEqual(["Cliente indisponível"]);
+  });
+
+  it("brings a repeated hidden client notice back into view exactly once", async () => {
+    await failHiddenClient("Cliente");
+    expect(messages()).toEqual(["Cliente"]);
+    await pushOutFirstError();
+    await failHiddenClient("Cliente indisponível");
+    expect(messages()).toEqual(["C", "D", "E", "F", "Cliente indisponível"]);
+    await closeVisibleErrors();
+    expect(messages()).toEqual(["B"]);
   });
 
   it("replaces client creation and edit errors independently", async () => {

@@ -6,7 +6,6 @@ import { Card } from "@astryxdesign/core/Card";
 import { HStack, StackItem } from "@astryxdesign/core/Layout";
 import { Selector } from "@astryxdesign/core/Selector";
 import { TextInput } from "@astryxdesign/core/TextInput";
-import { useToast } from "@astryxdesign/core/Toast";
 import { createTaskAction } from "@/app/actions";
 import type { ClientSummary, TaskPriority, Workstream } from "@/data/types";
 import { PRIORITY_OPTIONS, isTaskPriority } from "./labels";
@@ -37,7 +36,6 @@ export function QuickCreateBar({
   workstreams: Workstream[];
 }) {
   const runAction = useActionFeedback();
-  const showToast = useToast();
   const [title, setTitle] = useState("");
   const [destination, setDestination] = useState(() =>
     createQuickCreateState({
@@ -92,7 +90,11 @@ export function QuickCreateBar({
         priority,
         ...(current && current.clientId === clientId ? { workstreamId: current.id } : {}),
       }),
-      { hasInlineFieldErrors: true, errorToastId },
+      {
+        hasInlineFieldErrors: true,
+        errorToastId,
+        hiddenFieldNotice: (errors) => hiddenClientErrorNotice(showClientSelector, errors),
+      },
     );
     setIsSaving(false);
     if (result.ok) {
@@ -102,8 +104,6 @@ export function QuickCreateBar({
       return;
     }
     setFieldErrors(result.fieldErrors);
-    const notice = hiddenClientErrorNotice(showClientSelector, result.fieldErrors);
-    if (notice) showToast({ body: notice, type: "error", uniqueID: errorToastId });
   };
 
   return (

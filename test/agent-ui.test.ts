@@ -449,6 +449,46 @@ describe("CompanionPanel", () => {
     expect(host!.textContent).toContain("Nunca rodou");
     expect(host!.textContent).toContain("O agente ainda não rodou");
   });
+
+  it("renders a close button in the header when onClose is provided and keeps badge and status readable", async () => {
+    const onClose = vi.fn();
+    await act(async () => {
+      root!.render(
+        createElement(CompanionPanel, {
+          summary: SUMMARY,
+          alerts: [],
+          lastRun: run(),
+          today: "2026-12-10",
+          onOpenClient: () => undefined,
+          onClose,
+        }),
+      );
+    });
+    expect(host!.textContent).toContain("Agente IA");
+    expect(host!.textContent).toContain("Online · rodada há");
+
+    const closeButton = host!.querySelector<HTMLButtonElement>('button[aria-label="Fechar agente"]');
+    expect(closeButton, 'botão "Fechar agente"').not.toBeNull();
+    await act(async () => {
+      closeButton!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("omits the header close button when onClose is not provided", async () => {
+    await act(async () => {
+      root!.render(
+        createElement(CompanionPanel, {
+          summary: SUMMARY,
+          alerts: [],
+          lastRun: run(),
+          today: "2026-12-10",
+          onOpenClient: () => undefined,
+        }),
+      );
+    });
+    expect(host!.querySelector('button[aria-label="Fechar agente"]')).toBeNull();
+  });
 });
 
 describe("AgentAlertsView", () => {

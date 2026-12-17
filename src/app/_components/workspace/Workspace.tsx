@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition, type ComponentProps } from "react";
+import { useEffect, useRef, useState, useTransition, type ComponentProps } from "react";
 import { useRouter } from "next/navigation";
 import { AppShell } from "@astryxdesign/core/AppShell";
 import { BottomSheet } from "@astryxdesign/core/BottomSheet";
@@ -105,6 +105,7 @@ export function Workspace({
   const [clientDialog, setClientDialog] = useState<ClientDialog>(null);
   const [accountsClient, setAccountsClient] = useState<ClientSummary | null>(null);
   const [isCompanionSheetOpen, setIsCompanionSheetOpen] = useState(false);
+  const companionTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   // Search text is typed locally and reaches the URL after a short pause; only a URL change from outside
   // (clearing the filters, back/forward) rewrites the field, never one of our own late landings
@@ -209,7 +210,16 @@ export function Workspace({
   } : { client: null, front: null });
   const overview = useOverview(today, isCompact, isCompanionSheetOpen);
   const companion = (
-    <CompanionPanel overview={overview} assistant={assistant} summary={summary} alerts={openAlerts} lastRun={agentRun} today={today} onOpenClient={openClient} />
+    <CompanionPanel
+      overview={overview}
+      assistant={assistant}
+      summary={summary}
+      alerts={openAlerts}
+      lastRun={agentRun}
+      today={today}
+      onOpenClient={openClient}
+      onClose={isCompact ? () => setIsCompanionSheetOpen(false) : undefined}
+    />
   );
 
   // The bar stays mounted even with no active client: unmounting it would drop the typed title when the
@@ -328,9 +338,11 @@ export function Workspace({
                 ) : null}
                 {isCompact ? (
                   <Button
+                    ref={companionTriggerRef}
                     size="sm"
                     variant="primary"
                     label={`Agente (${openAlerts.length})`}
+                    aria-expanded={isCompanionSheetOpen}
                     onClick={() => setIsCompanionSheetOpen(true)}
                   />
                 ) : null}
@@ -367,6 +379,7 @@ export function Workspace({
         <BottomSheet
           isOpen={isCompanionSheetOpen}
           onOpenChange={setIsCompanionSheetOpen}
+          finalFocusRef={companionTriggerRef}
           label="Seu Agente Pessoal"
           height="tall"
           padding={0}

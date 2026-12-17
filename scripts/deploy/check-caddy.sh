@@ -131,7 +131,7 @@ wire_cleanup() {
 }
 trap wire_cleanup EXIT
 
-STATUS="" HEADERS="" PORT_HTTPS="" PORT_HTTP=""
+STATUS="" HEADERS="" PROXY_LOG="" PORT_HTTPS="" PORT_HTTP=""
 # Sets STATUS and HEADERS (one "name: value" per line, names in lower case) for a request through the proxy
 fetch() { # <http|https> <path>
   local port=$PORT_HTTPS
@@ -157,9 +157,11 @@ has_contract() { # <label>
 
 await_log() { # <label> <grep -E pattern that must show up in the log of the proxy> <what its absence means>
   local tries=0
-  until docker logs "$WIRE_ID-proxy" 2>&1 | grep -Eq -- "$2"; do
+  while :; do
+    PROXY_LOG=$(docker logs "$WIRE_ID-proxy" 2>&1) || fail "$1: não consegui ler o log do Caddy"
+    grep -Eq -- "$2" <<<"$PROXY_LOG" && return 0
     tries=$((tries + 1))
-    ((tries < 20)) || { docker logs "$WIRE_ID-proxy" 2>&1 | tail -5 >&2; fail "$1: o log do Caddy não traz /$2/ ($3)"; }
+    ((tries < 20)) || { tail -5 <<<"$PROXY_LOG" >&2; fail "$1: o log do Caddy não traz /$2/ ($3)"; }
     sleep 0.5
   done
 }
@@ -191,8 +193,8 @@ wire_check() { # <own|host>
       "$CADDY_IMAGE" caddy run --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null
     proxy=$WIRE_ID-net
   fi
-  PORT_HTTPS=$(docker port "$proxy" 443/tcp | head -n 1 | sed 's/.*://')
-  PORT_HTTP=$(docker port "$proxy" 80/tcp | head -n 1 | sed 's/.*://')
+  PORT_HTTPS=$(docker port "$proxy" 443/tcp | sed -n '1s/.*://p') || fail "$mode: não consegui consultar a porta HTTPS"
+  PORT_HTTP=$(docker port "$proxy" 80/tcp | sed -n '1s/.*://p') || fail "$mode: não consegui consultar a porta HTTP"
 
   local tries=0
   until fetch https /api/health && [[ $STATUS == 200 ]]; do
@@ -210,7 +212,7 @@ wire_check() { # <own|host>
   await_log "$mode" '"logger":"tls.obtain","msg":"certificate obtained successfully","identifier":"hub.localhost"' "$why_default"
   echo "ok: $mode: o log do Caddy traz \"certificate obtained successfully\" de hub.localhost (emissor local)"
   if [[ $mode == own ]]; then
-    ! docker logs "$WIRE_ID-proxy" 2>&1 | grep -q 'Caddyfile input is not formatted' || fail "own: o Caddy avisa que o Caddyfile não está formatado"
+    [[ $PROXY_LOG != *'Caddyfile input is not formatted'* ]] || fail "own: o Caddy avisa que o Caddyfile não está formatado"
   else
     # The other site of the same Caddy: it answers, its certificate is in the log and so is its access log
     local other
@@ -235,13 +237,9 @@ wire_check() { # <own|host>
   echo "ok: $mode, web parada: 502 com os ${#CONTRACT[@]} cabeçalhos de segurança (HSTS e nosniff entre eles), sem Server nem Via"
   # The cause of the 502 must still be in the log of the proxy: the line of the error logger, with the status and the
   # reason (connection refused on the loopback of the host; the name of a stopped container no longer resolves)
-  tries=0
-  until docker logs "$WIRE_ID-proxy" 2>&1 | grep -q '"logger":"http.log.error".*"status":502'; do
-    tries=$((tries + 1))
-    ((tries < 20)) || { docker logs "$WIRE_ID-proxy" 2>&1 | tail -5 >&2; fail "$mode, web parada: o log do Caddy não registra o 502 nem o motivo (handle_errors sozinho o deixaria só em nível debug)"; }
-    sleep 0.5
-  done
-  echo "ok: $mode, web parada: o log do Caddy registra o 502 e o motivo: $(docker logs "$WIRE_ID-proxy" 2>&1 | grep '"logger":"http.log.error"' | grep '"status":502' | head -n 1 | sed 's/.*"msg":"\([^"]*\)".*/\1/')"
+  local error_502='"logger":"http.log.error".*"status":502'
+  await_log "$mode, web parada" "$error_502" "sem o motivo do 502; handle_errors sozinho o deixaria só em nível debug"
+  echo "ok: $mode, web parada: o log do Caddy registra o 502 e o motivo: $(grep -m1 -E "$error_502" <<<"$PROXY_LOG" | sed 's/.*"msg":"\([^"]*\)".*/\1/')"
   wire_stop
 }
 

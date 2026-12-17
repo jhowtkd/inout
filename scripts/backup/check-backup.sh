@@ -41,6 +41,15 @@ health() { # <backups dir> [docker flags...]
   in_image -v "$dir:/backups:ro" "$@" -- healthcheck.sh >"$WORK/last.log" 2>&1
 }
 
+# Let the producer finish before searching: grep -q on a pipe can give it SIGPIPE under pipefail.
+expect_notes() { # <dump name> <failure message>
+  in_image -v "$dir:/backups:ro" -- pg_restore --list "/backups/$1" >"$WORK/list.out" || check_fail "pg_restore --list falhou para $1"
+  grep -q 'TABLE DATA public notes' "$WORK/list.out" || check_fail "$2"
+}
+read_daemon_log() {
+  docker logs "$daemon" >"$WORK/last.log" 2>&1 || check_fail "não consegui ler o log de $daemon"
+}
+
 check_section "um backup"
 dir=$(new_dir one)
 status=0
@@ -61,8 +70,7 @@ sp_hour=$((10#$(TZ=America/Sao_Paulo date +%H)))
 name_hour=$((10#${name:13:2}))
 ((name_hour == sp_hour || (name_hour + 1) % 24 == sp_hour)) || check_fail "a hora de $name não é a de São Paulo ($sp_hour h)"
 check_ok "a data e a hora do nome são de America/Sao_Paulo"
-in_image -v "$dir:/backups:ro" -- pg_restore --list "/backups/$name" | grep -q 'TABLE DATA public notes' \
-  || check_fail "pg_restore --list não enxerga a tabela notes no backup"
+expect_notes "$name" "pg_restore --list não enxerga a tabela notes no backup"
 check_ok "o arquivo é um dump legível (pg_restore --list vê a tabela e os dados)"
 expect_equal "$(partial_count "$dir")" 0 "não sobra arquivo parcial"
 
@@ -80,8 +88,7 @@ printed=$(<"$WORK/name.out")
 [[ $printed =~ ^hub-[0-9]{8}-[0-9]{6}\.dump$ ]] || check_fail "o que once --print-name imprimiu não é um nome de backup: '$printed'"
 expect_equal "$(wc -l <"$WORK/name.out" | tr -d ' ')" 1 "a saída padrão é uma linha só: o nome do arquivo"
 [[ $printed != "$decoy" && -s $dir/$printed ]] || check_fail "o nome impresso ($printed) não é o do arquivo que esta execução gravou"
-in_image -v "$dir:/backups:ro" -- pg_restore --list "/backups/$printed" | grep -q 'TABLE DATA public notes' \
-  || check_fail "o arquivo $printed não é o dump que esta execução acabou de gravar"
+expect_notes "$printed" "o arquivo $printed não é o dump que esta execução acabou de gravar"
 check_ok "o nome impresso ($printed) é o de um dump legível, gravado agora"
 expect_equal "$(newest_by_mtime "$dir")" "$decoy" "a armadilha está armada: o arquivo mais novo por data de modificação é o OUTRO"
 expect_log "backup: gravado $printed" "o log foi para a saída de erro e continua à vista (a saída padrão ficou só com o nome)"
@@ -292,8 +299,10 @@ daemon="hubcheck-daemon-$$"
 CHECK_CONTAINERS+=("$daemon")
 # A time 6 hours ahead: the latest slot is yesterday's, with no success since it, so the first start backs up at once
 slot=$(TZ=America/Sao_Paulo date -d "@$(($(date +%s) + 6 * 3600))" +%H:%M)
+# Keep the line count stable: a small local rotation limit could move the final stop before the cutoff.
 docker run -d --name "$daemon" --init --network "$NET" --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp \
   --cap-drop ALL --security-opt no-new-privileges:true \
+  --log-driver json-file --log-opt max-size=10m \
   --health-cmd healthcheck.sh --health-interval 2s --health-retries 1 --health-start-period 1s \
   -e PGHOST=db -e PGUSER=hubcheck -e PGPASSWORD="$PGPASS" -e PGDATABASE=app \
   -e BACKUP_TIME="$slot" -e BACKUP_TICK_SECONDS=2 -v "$dir:/backups" "$BACKUP_IMAGE" >/dev/null
@@ -306,13 +315,20 @@ check_ok "e o contêiner fica healthy"
 docker restart "$daemon" >/dev/null
 sleep 8
 expect_equal "$(dump_count "$dir")" 1 "reiniciar o contêiner não faz outro backup (o de hoje já existe)"
+# The restart already logged a stop. Only lines added by the final stop count.
+read_daemon_log
+before_stop=$(wc -l <"$WORK/last.log")
+log_contains_after 0 'parada solicitada' || check_fail "o log não registra a parada do docker restart"
+log_contains_after "$before_stop" 'parada solicitada' && check_fail "a parada do docker restart contou como nova"
+check_ok "a armadilha está armada: a parada do restart já está no log, mas não conta como nova"
 started=$(date +%s)
 docker stop "$daemon" >/dev/null
 elapsed=$(($(date +%s) - started))
 ((elapsed <= 3)) || check_fail "docker stop levou ${elapsed}s"
 check_ok "docker stop leva ${elapsed}s (o laço atende o sinal na hora)"
 expect_equal "$(docker inspect -f '{{.State.ExitCode}}' "$daemon")" 0 "e sai com status 0"
-docker logs "$daemon" 2>&1 | grep -q 'parada solicitada' || check_fail "o log não registra a parada"
+read_daemon_log
+log_contains_after "$before_stop" 'parada solicitada' || check_fail "o log não registra a parada do docker stop final"
 check_ok "registrando a parada no log"
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -630,8 +646,8 @@ check_ok "com a configuração do rclone ainda sem o remote, o backup local acon
 is_unhealthy() { [[ $(docker inspect -f '{{.State.Health.Status}}' "$daemon") == unhealthy ]]; }
 wait_for "o serviço ficar unhealthy" 30 is_unhealthy
 check_ok "e o contêiner fica unhealthy por causa da cópia externa"
-docker logs "$daemon" 2>&1 | grep -q 'cópia externa FALHOU' || check_fail "o log do serviço não registra a falha da cópia"
-check_ok "com a falha no log do serviço"
+read_daemon_log
+expect_log 'cópia externa FALHOU' "falha da cópia externa no log do serviço"
 # The remote gets created in the config file the container already has mounted
 printf '[offsite]\ntype = local\n' >"$daemon_conf"
 has_sent_file() { [[ -n $(find "$remote" -name 'hub-*.dump.age' 2>/dev/null) ]]; }

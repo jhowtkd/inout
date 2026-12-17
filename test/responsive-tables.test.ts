@@ -167,6 +167,23 @@ describe("Responsive tables on desktop and phone", () => {
       expect(table!.textContent).toContain("Criar tarefa corretiva");
     });
 
+    it("fits all alert columns at 1280px with the desktop agent open", async () => {
+      const host = await mount(view, false);
+      const table = host.querySelector("table")!;
+      // Measured in Chrome: sidebar, agent, content padding and card borders.
+      const available = 1280 - 260 - 408 - 2 * 24 - 2;
+      expect(parseFloat(table.style.minWidth)).toBeLessThanOrEqual(available);
+      for (const header of table.querySelectorAll("th")) {
+        expect(header.style.width).toMatch(/%$/);
+        const allocated = available * parseFloat(header.style.width) / 100;
+        expect(allocated, header.textContent).toBeGreaterThanOrEqual(parseFloat(header.style.minWidth));
+        if (header.dataset.columnKey === "actions") {
+          // Widest button in Chrome ("Criar tarefa corretiva") plus cell padding.
+          expect(allocated).toBeGreaterThanOrEqual(164 + 2 * 12);
+        }
+      }
+    });
+
     it("renders a vertical list without table on phone while preserving alert info and actions", async () => {
       const host = await mount(view, true);
       expect(host.querySelector("table")).toBeNull();

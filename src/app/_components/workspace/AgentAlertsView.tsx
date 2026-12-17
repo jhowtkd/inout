@@ -13,7 +13,8 @@ import { Text } from "@astryxdesign/core/Text";
 import { listAgentAlertsAction } from "@/app/actions";
 import type { AgentAlertListItem, AgentAlertState, AgentRun } from "@/data/types";
 import { AlertActions } from "./AlertActions";
-import { describeAlertSource } from "./alertSource";
+import { presentAlert } from "./alertCopy";
+import { AlertTechnicalDetails } from "./AlertDetails";
 import { AgentAlertsEmptyState } from "./EmptyStates";
 import {
   ALERT_STATE_LABELS,
@@ -142,20 +143,22 @@ export function AgentAlertsView({
       key: "alert",
       header: "Aviso",
       width: proportional(2, { minWidth: 200 }),
-      renderCell: ({ alert }) => (
-        <HStack gap={2} vAlign="start">
-          <StatusDot variant={SEVERITY_DOT_VARIANT[alert.severity]} label={SEVERITY_LABELS[alert.severity]} />
-          <VStack gap={1} style={{ minWidth: 0 }}>
-            <Text weight="semibold">{alert.title}</Text>
-            <Text type="supporting" color="secondary">
-              {alert.detail}
-            </Text>
-            <Text type="supporting" color="secondary">
-              {describeAlertSource(alert)}
-            </Text>
-          </VStack>
-        </HStack>
-      ),
+      renderCell: ({ alert }) => {
+        const presented = presentAlert(alert);
+        return (
+          <HStack gap={2} vAlign="start">
+            <StatusDot variant={SEVERITY_DOT_VARIANT[alert.severity]} label={SEVERITY_LABELS[alert.severity]} />
+            <VStack gap={1} style={{ minWidth: 0 }}>
+              <Text weight="semibold">{presented.title}</Text>
+              <Text type="supporting" color="secondary">
+                {presented.summary}
+              </Text>
+              {presented.action ? <Text type="supporting">{presented.action}</Text> : null}
+              <AlertTechnicalDetails lines={presented.technical} />
+            </VStack>
+          </HStack>
+        );
+      },
     },
     {
       key: "client",
@@ -224,36 +227,39 @@ export function AgentAlertsView({
         <Card padding={0}>
           {isPhone ? (
             <List hasDividers edge="bleed" density="balanced">
-              {visible.map((alert) => (
-                <ListItem
-                  key={alert.id}
-                  align="start"
-                  startContent={
-                    <StatusDot variant={SEVERITY_DOT_VARIANT[alert.severity]} label={SEVERITY_LABELS[alert.severity]} />
-                  }
-                  label={
-                    <HStack gap={2} hAlign="between" vAlign="center" wrap="wrap">
-                      <Text weight="semibold">{alert.title}</Text>
-                      <Text type="supporting" color="secondary">
-                        {ALERT_STATE_LABELS[alert.state]}
-                      </Text>
-                    </HStack>
-                  }
-                  description={
-                    <VStack gap={2}>
-                      <Text type="supporting" color="secondary">
-                        {alert.detail}
-                      </Text>
-                      <Text type="supporting" color="secondary">
-                        {[alert.clientName ?? "Todas as contas", alert.accountName, describeAlertSource(alert)]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </Text>
-                      <AlertActions alert={alert} onOpenClient={onOpenClient} onActionDone={reloadAfterAction} />
-                    </VStack>
-                  }
-                />
-              ))}
+              {visible.map((alert) => {
+                const presented = presentAlert(alert);
+                return (
+                  <ListItem
+                    key={alert.id}
+                    align="start"
+                    startContent={
+                      <StatusDot variant={SEVERITY_DOT_VARIANT[alert.severity]} label={SEVERITY_LABELS[alert.severity]} />
+                    }
+                    label={
+                      <HStack gap={2} hAlign="between" vAlign="center" wrap="wrap">
+                        <Text weight="semibold">{presented.title}</Text>
+                        <Text type="supporting" color="secondary">
+                          {ALERT_STATE_LABELS[alert.state]}
+                        </Text>
+                      </HStack>
+                    }
+                    description={
+                      <VStack gap={2}>
+                        <Text type="supporting" color="secondary">
+                          {[alert.clientName ?? "Todas as contas", alert.accountName].filter(Boolean).join(" · ")}
+                        </Text>
+                        <Text type="supporting" color="secondary">
+                          {presented.summary}
+                        </Text>
+                        {presented.action ? <Text type="supporting">{presented.action}</Text> : null}
+                        <AlertActions alert={alert} onOpenClient={onOpenClient} onActionDone={reloadAfterAction} />
+                        <AlertTechnicalDetails lines={presented.technical} />
+                      </VStack>
+                    }
+                  />
+                );
+              })}
             </List>
           ) : (
             <Table

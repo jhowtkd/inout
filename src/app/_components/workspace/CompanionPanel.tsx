@@ -39,6 +39,8 @@ export function CompanionPanel({
   today,
   onOpenClient,
   onClose,
+  closeLabel = "Fechar agente",
+  closeIcon = "close",
 }: {
   overview?: ReturnType<typeof useOverview>;
   assistant?: ReturnType<typeof useAssistant>;
@@ -48,6 +50,8 @@ export function CompanionPanel({
   today: string;
   onOpenClient: (slug: string) => void;
   onClose?: () => void;
+  closeLabel?: string;
+  closeIcon?: "close" | "chevronRight" | "chevronsRight";
 }) {
   const [showNotices, setShowNotices] = useState(false);
   const noticeCount = alerts.length + summary.warningCount;
@@ -72,9 +76,9 @@ export function CompanionPanel({
                 <Button
                   size="sm"
                   variant="ghost"
-                  label="Fechar agente"
-                  tooltip="Fechar agente"
-                  icon={<Icon icon="close" color="inherit" />}
+                  label={closeLabel}
+                  tooltip={closeLabel}
+                  icon={<Icon icon={closeIcon} color="inherit" />}
                   isIconOnly
                   onClick={onClose}
                 />

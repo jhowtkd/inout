@@ -5,7 +5,7 @@ import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
 import { Heading } from "@astryxdesign/core/Heading";
-import { HStack, VStack } from "@astryxdesign/core/Layout";
+import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { Link } from "@astryxdesign/core/Link";
 import { List, ListItem } from "@astryxdesign/core/List";
 import { Selector } from "@astryxdesign/core/Selector";
@@ -99,7 +99,13 @@ function TypeFormFields({
 }
 
 /** Catalogue of activity types: create, rename, area and flags, reorder, archive and unarchive. */
-export function ActivityTypesManager({ types }: { types: ActivityType[] }) {
+export function ActivityTypesManager({
+  types,
+  showHeader = true,
+}: {
+  types: ActivityType[];
+  showHeader?: boolean;
+}) {
   const isPhone = useIsPhone();
   const stickyColumns = useTableStickyColumns<TypeRow>({
     startKeys: ACTIVITY_STICKY_START,
@@ -211,39 +217,49 @@ export function ActivityTypesManager({ types }: { types: ActivityType[] }) {
     {
       key: "order",
       header: "Ordem",
-      width: pixel(140),
+      width: pixel(176),
       renderCell: ({ type }) => (
-        <HStack gap={1}>
-          <Button size="sm" variant="ghost" label="Subir" onClick={() => move(type.id, -1)} />
-          <Button size="sm" variant="ghost" label="Descer" onClick={() => move(type.id, 1)} />
+        <HStack gap={1.5}>
+          <StackItem size="static">
+            <Button size="sm" variant="ghost" label="Subir" onClick={() => move(type.id, -1)} />
+          </StackItem>
+          <StackItem size="static">
+            <Button size="sm" variant="ghost" label="Descer" onClick={() => move(type.id, 1)} />
+          </StackItem>
         </HStack>
       ),
     },
     {
       key: "actions",
       header: "Ações",
-      width: pixel(176),
+      width: pixel(196),
       align: "end",
       renderCell: ({ type }) => (
-        <HStack gap={1} hAlign="end">
-          <Button size="sm" variant="ghost" label="Editar" onClick={() => setEditing(type)} />
-          <Button size="sm" variant="ghost" label="Arquivar" onClick={() => archive(type, true)} />
+        <HStack gap={1.5} hAlign="end">
+          <StackItem size="static">
+            <Button size="sm" variant="ghost" label="Editar" onClick={() => setEditing(type)} />
+          </StackItem>
+          <StackItem size="static">
+            <Button size="sm" variant="ghost" label="Arquivar" onClick={() => archive(type, true)} />
+          </StackItem>
         </HStack>
       ),
     },
   ];
 
   return (
-    <VStack gap={5} padding={6} paddingBlockEnd={6}>
-      <HStack hAlign="between" vAlign="center" gap={3} wrap="wrap">
-        <VStack gap={0.5}>
-          <Heading level={2}>Tipos de atividade</Heading>
-          <Text type="supporting" color="secondary">
-            O catálogo do que uma tarefa pode ser. Arquivar esconde dos seletores sem perder o histórico.
-          </Text>
-        </VStack>
-        <Link href="/">Voltar às tarefas</Link>
-      </HStack>
+    <VStack gap={5} padding={showHeader ? 6 : 0} paddingBlockEnd={6}>
+      {showHeader ? (
+        <HStack hAlign="between" vAlign="center" gap={3} wrap="wrap">
+          <VStack gap={0.5}>
+            <Heading level={2}>Tipos de atividade</Heading>
+            <Text type="supporting" color="secondary">
+              O catálogo do que uma tarefa pode ser. Arquivar esconde dos seletores sem perder o histórico.
+            </Text>
+          </VStack>
+          <Link href="/">Voltar às tarefas</Link>
+        </HStack>
+      ) : null}
 
       <Card padding={4}>
         <VStack gap={3}>

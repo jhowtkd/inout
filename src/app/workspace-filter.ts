@@ -4,6 +4,8 @@ import { TASK_STATUSES, type TaskStatus } from "@/data/types";
  * Filters of the work area live in the URL (?cliente=<slug>&status=<status>&frente=<id>&busca=<texto>), so a
  * filtered view can be reloaded and shared. Invalid values are dropped, never passed on to the data layer.
  */
+export type WorkspaceView = "tasks" | "alerts" | "director";
+
 export interface WorkspaceFilter {
   clientSlug: string | null;
   status: TaskStatus | null;
@@ -12,6 +14,7 @@ export interface WorkspaceFilter {
 }
 
 export const FILTER_PARAMS = { client: "cliente", status: "status", workstream: "frente", search: "busca" } as const;
+export const VIEW_PARAM = "visao";
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -36,6 +39,13 @@ export function normalizeSearch(value: string): string {
     if (last >= 0xd800 && last <= 0xdbff) cut = cut.slice(0, -1);
   }
   return cut.trimEnd();
+}
+
+export function parseWorkspaceView(params: SearchParams): WorkspaceView {
+  const view = first(params[VIEW_PARAM])?.trim();
+  if (view === "alertas") return "alerts";
+  if (view === "diretoria") return "director";
+  return "tasks";
 }
 
 export function parseWorkspaceFilter(params: SearchParams): WorkspaceFilter {

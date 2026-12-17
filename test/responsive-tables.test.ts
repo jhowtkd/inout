@@ -20,6 +20,7 @@ vi.mock("@/app/actions", () => ({
 }));
 
 import { AgentAlertsView } from "@/app/_components/workspace/AgentAlertsView";
+import { DESKTOP_COMPANION_WIDTH } from "@/app/_components/workspace/useDesktopCompanion";
 import { DirectorSummary } from "@/app/_components/workspace/DirectorSummary";
 import { ActivityTypesManager } from "@/app/configuracoes/tipos-de-atividade/ActivityTypesManager";
 import type { ActivityType, AgentAlertListItem, ClientSummary } from "@/data/types";
@@ -171,7 +172,7 @@ describe("Responsive tables on desktop and phone", () => {
       const host = await mount(view, false);
       const table = host.querySelector("table")!;
       // Measured in Chrome: sidebar, agent, content padding and card borders.
-      const available = 1280 - 260 - 408 - 2 * 24 - 2;
+      const available = 1280 - 260 - DESKTOP_COMPANION_WIDTH - 2 * 24 - 2;
       expect(parseFloat(table.style.minWidth)).toBeLessThanOrEqual(available);
       for (const header of table.querySelectorAll("th")) {
         expect(header.style.width).toMatch(/%$/);

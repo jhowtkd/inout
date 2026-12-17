@@ -202,50 +202,47 @@ describe("Desktop collapsible Companion panel", () => {
     const collapseButton = container!.querySelector<HTMLButtonElement>(collapseSelector);
     expect(collapseButton).not.toBeNull();
 
-    await act(async () => {
+    // Synchronous: focus has to move in the click itself, not on a later frame.
+    let focused: Element | null = null;
+    act(() => {
       collapseButton!.click();
+      focused = document.activeElement;
     });
-    await nextFrame();
 
     expect(container!.textContent).not.toContain("Seu Agente Pessoal");
     expect(window.localStorage.getItem(DESKTOP_COMPANION_STORAGE_KEY)).toBe("0");
     const triggerButton = findHeaderAgentButton(container!);
     expect(triggerButton).toBeDefined();
     expect(triggerButton!.getAttribute("aria-expanded")).toBe("false");
-    expect(document.activeElement).toBe(triggerButton);
+    expect(focused).toBe(triggerButton);
   });
 
   it("reopens from the header trigger, focuses the collapse button and persists 1", async () => {
     await act(async () => root!.render(buildWorkspaceElement()));
     await act(async () => container!.querySelector<HTMLButtonElement>(collapseSelector)!.click());
-    await nextFrame();
 
     const triggerButton = findHeaderAgentButton(container!)!;
-    expect(document.activeElement).toBe(triggerButton);
-    await act(async () => triggerButton.click());
-    await nextFrame();
+    let focused: Element | null = null;
+    act(() => {
+      triggerButton.click();
+      focused = document.activeElement;
+    });
 
-    expect(document.activeElement).toBe(container!.querySelector(collapseSelector));
+    expect(focused).toBe(container!.querySelector(collapseSelector));
     expect(container!.textContent).toContain("Seu Agente Pessoal");
     expect(window.localStorage.getItem(DESKTOP_COMPANION_STORAGE_KEY)).toBe("1");
     expect(findHeaderAgentButton(container!)).toBeUndefined();
   });
 
-  it("skips pending focus if the desktop panel disappears before the frame", async () => {
-    setDesktopCompanionOpen(false);
+  it("never pulls focus back after the person moves on", async () => {
     await act(async () => root!.render(buildWorkspaceElement()));
-    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
-    try {
-      await act(async () => findHeaderAgentButton(container!)!.click());
-      expect(container!.querySelector(collapseSelector)).not.toBeNull();
-      await act(async () => happyDOM.setViewport({ width: 900 }));
-      expect(container!.querySelector(collapseSelector)).toBeNull();
-      container!.tabIndex = -1;
+    container!.tabIndex = -1;
+    for (const next of [collapseSelector, null]) {
+      const button = next ? container!.querySelector<HTMLButtonElement>(next)! : findHeaderAgentButton(container!)!;
+      act(() => button.click());
       container!.focus();
-      await act(async () => vi.advanceTimersToNextFrame());
+      await nextFrame();
       expect(document.activeElement).toBe(container);
-    } finally {
-      vi.useRealTimers();
     }
   });
 

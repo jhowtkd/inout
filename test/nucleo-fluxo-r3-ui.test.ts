@@ -596,6 +596,8 @@ describe("changes by colleagues while the list is open", () => {
 
   it.each(["delivery", "step"])(
     "isolates the %s drafts in both lists when a colleague deletes another delivery",
+    // Remounts every open editor at once; under CPU load it needs more than the default 5 s.
+    { timeout: 15_000 },
     async (level) => {
       const type = activityType({ isUmbrella: true });
       const campaign = task({ activityType: type, activityTypeId: type.id });

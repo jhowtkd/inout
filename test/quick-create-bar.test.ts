@@ -43,6 +43,7 @@ function summary(id: string, name: string, slug: string): ClientSummary {
     updatedAt: new Date("2027-01-10T12:00:00.000Z"),
     openTaskCount: 1,
     totalTaskCount: 1,
+    connectedAdAccountCount: 0,
   };
 }
 

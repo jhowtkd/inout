@@ -155,6 +155,7 @@ function client(overrides: Partial<ClientSummary> = {}): ClientSummary {
     updatedAt: new Date("2026-12-01T12:00:00.000Z"),
     openTaskCount: 2,
     totalTaskCount: 3,
+    connectedAdAccountCount: 0,
     ...overrides,
   };
 }

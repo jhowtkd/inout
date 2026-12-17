@@ -1,13 +1,12 @@
 "use client";
 
 import { createElement, createRef, useCallback, type RefObject } from "react";
-import { Text, type TextProps } from "@astryxdesign/core/Text";
 import { useToast, type ShowToastFn, type ToastDismissFn } from "@astryxdesign/core/Toast";
 import type { ActionResult } from "@/app/action-result";
 
 type OpenError = {
   attempt: number;
-  text: RefObject<HTMLElement | null>;
+  marker: RefObject<HTMLSpanElement | null>;
   dismiss: ToastDismissFn;
 };
 
@@ -20,19 +19,20 @@ function showError(showToast: ShowToastFn, id: string, attempt: number, body: st
   if (previous && previous.attempt > attempt) return;
 
   // Astryx overwrites in place. Only remove an off-screen entry so it rejoins at the end.
-  if (previous && !previous.text.current) previous.dismiss();
+  if (previous && !previous.marker.current) previous.dismiss();
 
-  const text = createRef<HTMLElement>();
-  const textProps: TextProps = { ref: text, type: "inherit", color: "inherit", children: body };
+  // Astryx announces plain text on dispatch, but announces an element again on remount.
+  const marker = createRef<HTMLSpanElement>();
   const dismiss = showToast({
-    body: createElement(Text, textProps),
+    body,
+    endContent: createElement("span", { ref: marker, hidden: true }),
     type: "error",
     uniqueID: id,
     onHide: () => {
       if (errorToasts.get(id)?.attempt === attempt) errorToasts.delete(id);
     },
   });
-  errorToasts.set(id, { attempt, text, dismiss });
+  errorToasts.set(id, { attempt, marker, dismiss });
 }
 
 /**
@@ -68,7 +68,7 @@ export function useActionFeedback() {
           const previous = errorToasts.get(errorToastId);
           if (previous && previous.attempt < attempt) {
             // Moving out of a closing dialog can cancel the collapse before Astryx sees transitionend.
-            const row = previous.text.current?.closest<HTMLElement>("[data-toast-id]");
+            const row = previous.marker.current?.closest<HTMLElement>("[data-toast-id]");
             if (row?.closest("dialog")) row.style.transition = "none";
             previous.dismiss();
             errorToasts.delete(errorToastId);

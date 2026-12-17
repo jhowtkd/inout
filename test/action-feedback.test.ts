@@ -140,6 +140,7 @@ describe("action feedback", () => {
   it("updates a visible error on the same row without moving focus", async () => {
     await failHiddenClient("Primeiro");
     const [row] = toastRows();
+    expect(row.querySelector("span[hidden]")?.textContent).toBe("");
     const close = row.querySelector("button")!;
     const retry = Promise.withResolvers<unknown>();
     actions.createTaskAction.mockReturnValueOnce(retry.promise);
@@ -166,13 +167,22 @@ describe("action feedback", () => {
       }
     });
     observer.observe(document.body, { childList: true, subtree: true });
+    async function expectAnnouncement(id: string, message = id) {
+      await failActivity(id, message);
+      await nextFrame();
+      await nextFrame();
+      expect(announcements.splice(0)).toEqual([message]);
+    }
     try {
-      for (const message of ["Falhou", "Falhou", "Outro"]) {
-        await failActivity("announce", message);
-        await nextFrame();
-        await nextFrame();
-        expect(announcements.splice(0)).toEqual([message]);
-      }
+      await expectAnnouncement("A", "Falhou");
+      await expectAnnouncement("A", "Falhou");
+      for (const id of ["A", "B", "C", "D", "E", "F", "A"]) await expectAnnouncement(id);
+      expect(messages()).toEqual(["C", "D", "E", "F", "A"]);
+      await closeVisibleErrors();
+      expect(messages()).toEqual(["B"]);
+      await nextFrame();
+      await nextFrame();
+      expect(announcements).toEqual([]);
     } finally {
       observer.disconnect();
     }

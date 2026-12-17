@@ -1,27 +1,45 @@
 "use client";
 
+import { useMemo } from "react";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { Grid } from "@astryxdesign/core/Grid";
 import { Heading } from "@astryxdesign/core/Heading";
 import { HStack, VStack } from "@astryxdesign/core/Layout";
+import { List, ListItem } from "@astryxdesign/core/List";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
-import { Table, pixel, proportional, type TableColumn } from "@astryxdesign/core/Table";
+import { Table, pixel, proportional, useTableStickyColumns, type TableColumn } from "@astryxdesign/core/Table";
 import { Text } from "@astryxdesign/core/Text";
 import type { ClientSummary } from "@/data/types";
 import { CHANNEL_LABELS, HEALTH_DOT_VARIANT, HEALTH_LABELS, formatCount, formatSla } from "./labels";
+import { useIsPhone } from "./useViewport";
 
 interface DirectorRow extends Record<string, unknown> {
   id: string;
   client: ClientSummary;
 }
 
+const DIRECTOR_STICKY_START = ["name"];
+
+function adAccountsLabel({
+  channel,
+  connectedAdAccountCount: count,
+}: Pick<ClientSummary, "channel" | "connectedAdAccountCount">): string {
+  return count > 0
+    ? `Meta Ads · ${count} ${count === 1 ? "conta" : "contas"}`
+    : `${CHANNEL_LABELS[channel]} · sem conta conectada`;
+}
+
+function slaLabel(slaTargetMinutes: number | null): string {
+  return slaTargetMinutes ? `Meta de ${formatSla(slaTargetMinutes)}` : "Sem meta";
+}
+
 const columns: TableColumn<DirectorRow>[] = [
   {
     key: "name",
     header: "Cliente",
-    width: proportional(1.4, { minWidth: 140 }),
+    width: proportional(1.4, { minWidth: 120 }),
     renderCell: ({ client }) => (
       <HStack gap={2} vAlign="center">
         <StatusDot variant={HEALTH_DOT_VARIANT[client.healthStatus]} label={HEALTH_LABELS[client.healthStatus]} />
@@ -32,12 +50,10 @@ const columns: TableColumn<DirectorRow>[] = [
   {
     key: "adAccounts",
     header: "Contas de anúncio",
-    width: proportional(1.4, { minWidth: 160 }),
-    renderCell: ({ client: { channel, connectedAdAccountCount: count } }) => (
+    width: proportional(1.4, { minWidth: 130 }),
+    renderCell: ({ client }) => (
       <Text type="supporting" color="secondary">
-        {count > 0
-          ? `Meta Ads · ${count} ${count === 1 ? "conta" : "contas"}`
-          : `${CHANNEL_LABELS[channel]} · sem conta conectada`}
+        {adAccountsLabel(client)}
       </Text>
     ),
   },
@@ -51,10 +67,10 @@ const columns: TableColumn<DirectorRow>[] = [
   {
     key: "sla",
     header: "SLA",
-    width: proportional(1, { minWidth: 120 }),
+    width: proportional(1, { minWidth: 96 }),
     renderCell: ({ client }) => (
       <Text type="supporting" color="secondary">
-        {client.slaTargetMinutes ? `Meta de ${formatSla(client.slaTargetMinutes)}` : "Sem meta"}
+        {slaLabel(client.slaTargetMinutes)}
       </Text>
     ),
   },
@@ -75,6 +91,9 @@ function Metric({ label, value }: { label: string; value: string }) {
 
 /** "Resumo Diretoria" shows client health, tasks, connected ad accounts and SLA targets. */
 export function DirectorSummary({ clients, onBack }: { clients: ClientSummary[]; onBack: () => void }) {
+  const isPhone = useIsPhone();
+  const stickyColumns = useTableStickyColumns<DirectorRow>({ startKeys: DIRECTOR_STICKY_START });
+  const tablePlugins = useMemo(() => ({ stickyColumns }), [stickyColumns]);
   const total = clients.reduce((sum, client) => sum + client.totalTaskCount, 0);
   const open = clients.reduce((sum, client) => sum + client.openTaskCount, 0);
   const critical = clients.filter((client) => client.healthStatus === "critical").length;
@@ -106,13 +125,44 @@ export function DirectorSummary({ clients, onBack }: { clients: ClientSummary[];
       )}
 
       <Card padding={0}>
-        <Table
-          data={clients.map((client) => ({ id: client.id, client }))}
-          columns={columns}
-          idKey="id"
-          hasHover
-          density="balanced"
-        />
+        {isPhone ? (
+          <List hasDividers edge="bleed" density="balanced">
+            {clients.map((client) => (
+              <ListItem
+                key={client.id}
+                align="start"
+                startContent={
+                  <StatusDot variant={HEALTH_DOT_VARIANT[client.healthStatus]} label={HEALTH_LABELS[client.healthStatus]} />
+                }
+                label={<Text weight="semibold">{client.name}</Text>}
+                description={
+                  <Text type="supporting" color="secondary">
+                    {`${adAccountsLabel(client)} · ${slaLabel(client.slaTargetMinutes)}`}
+                  </Text>
+                }
+                endContent={
+                  <VStack gap={0} hAlign="end">
+                    <Text weight="semibold" hasTabularNumbers>
+                      {formatCount(client.openTaskCount)}
+                    </Text>
+                    <Text type="supporting" color="secondary">
+                      abertas
+                    </Text>
+                  </VStack>
+                }
+              />
+            ))}
+          </List>
+        ) : (
+          <Table
+            data={clients.map((client) => ({ id: client.id, client }))}
+            columns={columns}
+            idKey="id"
+            hasHover
+            density="balanced"
+            plugins={tablePlugins}
+          />
+        )}
       </Card>
     </VStack>
   );

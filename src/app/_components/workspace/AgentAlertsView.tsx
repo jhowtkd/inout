@@ -1,13 +1,14 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { HStack, VStack } from "@astryxdesign/core/Layout";
+import { List, ListItem } from "@astryxdesign/core/List";
 import { Selector } from "@astryxdesign/core/Selector";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
-import { Table, proportional, type TableColumn } from "@astryxdesign/core/Table";
+import { Table, proportional, useTableStickyColumns, type TableColumn } from "@astryxdesign/core/Table";
 import { Text } from "@astryxdesign/core/Text";
 import { listAgentAlertsAction } from "@/app/actions";
 import type { AgentAlertListItem, AgentAlertState, AgentRun } from "@/data/types";
@@ -22,6 +23,7 @@ import {
   isAlertState,
   plural,
 } from "./labels";
+import { useIsPhone } from "./useViewport";
 
 interface AlertRow extends Record<string, unknown> {
   id: string;
@@ -29,6 +31,7 @@ interface AlertRow extends Record<string, unknown> {
 }
 
 const ALL_STATES = "all";
+const ALERT_STICKY_END = ["actions"];
 
 /** History page size for the non-open states (the open alerts ship with the page). */
 export const ALERTS_PAGE_LIMIT = 50;
@@ -48,6 +51,10 @@ export function AgentAlertsView({
   onBack: () => void;
   onOpenClient: (slug: string) => void;
 }) {
+  const isPhone = useIsPhone();
+  const stickyColumns = useTableStickyColumns<AlertRow>({ endKeys: ALERT_STICKY_END });
+  const tablePlugins = useMemo(() => ({ stickyColumns }), [stickyColumns]);
+
   const [stateFilter, setStateFilter] = useState<AgentAlertState | typeof ALL_STATES>("open");
   const [fetched, setFetched] = useState<AgentAlertListItem[]>([]);
   const [fetchedOffset, setFetchedOffset] = useState(0);
@@ -134,14 +141,17 @@ export function AgentAlertsView({
     {
       key: "alert",
       header: "Aviso",
-      width: proportional(2.4, { minWidth: 260 }),
+      width: proportional(2.4, { minWidth: 200 }),
       renderCell: ({ alert }) => (
         <HStack gap={2} vAlign="start">
           <StatusDot variant={SEVERITY_DOT_VARIANT[alert.severity]} label={SEVERITY_LABELS[alert.severity]} />
-          <VStack gap={1}>
+          <VStack gap={1} style={{ minWidth: 0 }}>
             <Text weight="semibold">{alert.title}</Text>
             <Text type="supporting" color="secondary">
               {alert.detail}
+            </Text>
+            <Text type="supporting" color="secondary">
+              {describeAlertSource(alert)}
             </Text>
           </VStack>
         </HStack>
@@ -149,39 +159,26 @@ export function AgentAlertsView({
     },
     {
       key: "client",
-      header: "Cliente",
-      width: proportional(1, { minWidth: 140 }),
+      header: "Cliente e estado",
+      width: proportional(1.2, { minWidth: 120 }),
       renderCell: ({ alert }) => (
-        <VStack gap={0.5}>
+        <VStack gap={0.5} style={{ minWidth: 0 }}>
           <Text>{alert.clientName ?? "Todas as contas"}</Text>
           {alert.accountName ? (
             <Text type="supporting" color="secondary">
               {alert.accountName}
             </Text>
           ) : null}
+          <Text type="supporting" color="secondary">
+            {ALERT_STATE_LABELS[alert.state]}
+          </Text>
         </VStack>
       ),
     },
     {
-      key: "data",
-      header: "Fonte e dados",
-      width: proportional(1, { minWidth: 140 }),
-      renderCell: ({ alert }) => (
-        <Text type="supporting" color="secondary">
-          {describeAlertSource(alert)}
-        </Text>
-      ),
-    },
-    {
-      key: "state",
-      header: "Estado",
-      width: proportional(0.7, { minWidth: 90 }),
-      renderCell: ({ alert }) => <Text type="supporting">{ALERT_STATE_LABELS[alert.state]}</Text>,
-    },
-    {
       key: "actions",
       header: "Ações",
-      width: proportional(1.4, { minWidth: 220 }),
+      width: proportional(1.3, { minWidth: 160 }),
       renderCell: ({ alert }) => (
         <AlertActions alert={alert} onOpenClient={onOpenClient} onActionDone={reloadAfterAction} />
       ),
@@ -225,13 +222,50 @@ export function AgentAlertsView({
         />
       ) : (
         <Card padding={0}>
-          <Table
-            data={visible.map((alert) => ({ id: alert.id, alert }))}
-            columns={columns}
-            idKey="id"
-            hasHover
-            density="balanced"
-          />
+          {isPhone ? (
+            <List hasDividers edge="bleed" density="balanced">
+              {visible.map((alert) => (
+                <ListItem
+                  key={alert.id}
+                  align="start"
+                  startContent={
+                    <StatusDot variant={SEVERITY_DOT_VARIANT[alert.severity]} label={SEVERITY_LABELS[alert.severity]} />
+                  }
+                  label={
+                    <HStack gap={2} hAlign="between" vAlign="center" wrap="wrap">
+                      <Text weight="semibold">{alert.title}</Text>
+                      <Text type="supporting" color="secondary">
+                        {ALERT_STATE_LABELS[alert.state]}
+                      </Text>
+                    </HStack>
+                  }
+                  description={
+                    <VStack gap={2}>
+                      <Text type="supporting" color="secondary">
+                        {alert.detail}
+                      </Text>
+                      <Text type="supporting" color="secondary">
+                        {[alert.clientName ?? "Todas as contas", alert.accountName, describeAlertSource(alert)]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </Text>
+                      <AlertActions alert={alert} onOpenClient={onOpenClient} onActionDone={reloadAfterAction} />
+                    </VStack>
+                  }
+                />
+              ))}
+            </List>
+          ) : (
+            <Table
+              data={visible.map((alert) => ({ id: alert.id, alert }))}
+              columns={columns}
+              idKey="id"
+              hasHover
+              density="balanced"
+              verticalAlign="top"
+              plugins={tablePlugins}
+            />
+          )}
         </Card>
       )}
       {isLoading ? (

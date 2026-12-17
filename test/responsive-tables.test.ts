@@ -1,0 +1,286 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, createElement, type ReactElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
+
+const router = { refresh: vi.fn(), replace: vi.fn() };
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
+vi.mock("@astryxdesign/core/Toast", () => ({ useToast: () => vi.fn() }));
+vi.mock("@/app/actions", () => ({
+  acknowledgeAlertAction: vi.fn(async () => ({ ok: true as const, data: null })),
+  createCorrectiveTaskAction: vi.fn(async () => ({
+    ok: true as const,
+    data: { alert: null, task: { code: "IN-201" } },
+  })),
+  listAgentAlertsAction: vi.fn(async () => ({ ok: true as const, data: [] })),
+  createActivityTypeAction: vi.fn(async () => ({ ok: true as const, data: null })),
+  updateActivityTypeAction: vi.fn(async () => ({ ok: true as const, data: null })),
+  reorderActivityTypesAction: vi.fn(async () => ({ ok: true as const, data: null })),
+}));
+
+import { AgentAlertsView } from "@/app/_components/workspace/AgentAlertsView";
+import { DirectorSummary } from "@/app/_components/workspace/DirectorSummary";
+import { ActivityTypesManager } from "@/app/configuracoes/tipos-de-atividade/ActivityTypesManager";
+import type { ActivityType, AgentAlertListItem, ClientSummary } from "@/data/types";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+function createAlert(overrides: Partial<AgentAlertListItem> = {}): AgentAlertListItem {
+  return {
+    id: "alerta-1",
+    agent: "meta_ads",
+    clientId: "cliente-1",
+    adAccountId: "conta-1",
+    kind: "overspend_month",
+    severity: "critical",
+    state: "open",
+    title: "Gasto acima do planejado",
+    detail: "A conta gastou acima do limite mensal previsto.",
+    metrics: {},
+    dataAsOf: "2027-01-09",
+    dedupeKey: "conta-1:overspend_month:2027-01",
+    lastNotifiedAt: new Date("2027-01-10T12:00:00.000Z"),
+    createdTaskId: null,
+    acknowledgedBy: null,
+    createdAt: new Date("2027-01-10T12:00:00.000Z"),
+    updatedAt: new Date("2027-01-10T12:00:00.000Z"),
+    clientName: "Cliente Aurora",
+    clientSlug: "cliente-aurora",
+    accountName: "Aurora · Meta Principal",
+    ...overrides,
+  };
+}
+
+function createClient(overrides: Partial<ClientSummary> = {}): ClientSummary {
+  return {
+    id: "cliente-1",
+    name: "Cliente Aurora",
+    slug: "cliente-aurora",
+    channel: "meta_ads",
+    healthStatus: "warning",
+    slaTargetMinutes: 120,
+    archivedAt: null,
+    createdAt: new Date("2027-01-10T12:00:00.000Z"),
+    updatedAt: new Date("2027-01-10T12:00:00.000Z"),
+    openTaskCount: 1200,
+    totalTaskCount: 1500,
+    connectedAdAccountCount: 2,
+    ...overrides,
+  };
+}
+
+function createActivityType(overrides: Partial<ActivityType> = {}): ActivityType {
+  return {
+    id: "tipo-1",
+    name: "Planejamento de Mídia",
+    area: "traffic",
+    skipsInternalReview: true,
+    isUmbrella: false,
+    position: 0,
+    archivedAt: null,
+    createdAt: new Date("2027-01-10T12:00:00.000Z"),
+    updatedAt: new Date("2027-01-10T12:00:00.000Z"),
+    ...overrides,
+  };
+}
+
+describe("Responsive tables on desktop and phone", () => {
+  const originalMatchMedia = window.matchMedia;
+  let container: HTMLElement | null = null;
+  let root: Root | null = null;
+
+  function setViewport(isPhone: boolean) {
+    window.matchMedia = ((query: string) => ({
+      matches: query === "(max-width: 767px)" || query === "(max-width: 1023px)" ? isPhone : false,
+      media: query,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    })) as typeof window.matchMedia;
+  }
+
+  async function mount(element: ReactElement, isPhone: boolean): Promise<HTMLElement> {
+    await unmount();
+    setViewport(isPhone);
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(element);
+    });
+    return container;
+  }
+
+  async function unmount(): Promise<void> {
+    if (root) {
+      const mounted = root;
+      await act(async () => mounted.unmount());
+      root = null;
+    }
+    container?.remove();
+    container = null;
+  }
+
+  function clickButton(scope: ParentNode, label: string) {
+    const button = [...scope.querySelectorAll("button")].find(
+      (element) => (element.textContent ?? "").trim() === label,
+    );
+    expect(button, `button "${label}"`).toBeDefined();
+    button!.click();
+  }
+
+  beforeEach(() => {
+    setViewport(false);
+    vi.clearAllMocks();
+  });
+
+  afterEach(async () => {
+    await unmount();
+    document.body.innerHTML = "";
+    window.matchMedia = originalMatchMedia;
+  });
+
+  describe("AgentAlertsView", () => {
+    const alerts = [createAlert()];
+    const view = createElement(AgentAlertsView, {
+      alerts,
+      lastRun: null,
+      onBack: vi.fn(),
+      onOpenClient: vi.fn(),
+    });
+
+    it("renders 3 consolidated columns on desktop and preserves SSR rendering", async () => {
+      const html = renderToStaticMarkup(view);
+      expect(html).toContain("<table");
+
+      const host = await mount(view, false);
+      const table = host.querySelector("table");
+      expect(table).not.toBeNull();
+      const headers = [...table!.querySelectorAll("th")].map((th) => (th.textContent ?? "").trim());
+      expect(headers).toEqual(["Aviso", "Cliente e estado", "Ações"]);
+      expect(table!.textContent).toContain("Meta Ads · 9 de jan.");
+      expect(table!.textContent).toContain("Aberto");
+      expect(table!.textContent).toContain("Criar tarefa corretiva");
+    });
+
+    it("renders a vertical list without table on phone while preserving alert info and actions", async () => {
+      const host = await mount(view, true);
+      expect(host.querySelector("table")).toBeNull();
+      const text = host.textContent ?? "";
+      expect(text).toContain("Gasto acima do planejado");
+      expect(text).toContain("A conta gastou acima do limite mensal previsto.");
+      expect(text).toContain("Cliente Aurora");
+      expect(text).toContain("Aurora · Meta Principal");
+      expect(text).toContain("Meta Ads · 9 de jan.");
+      expect(text).toContain("Aberto");
+      expect(text).toContain("Criar tarefa corretiva");
+      expect(text).toContain("Marcar como visto");
+      expect(text).toContain("Abrir conta");
+    });
+  });
+
+  describe("DirectorSummary", () => {
+    const clients = [
+      createClient(),
+      createClient({
+        id: "cliente-2",
+        name: "Cliente Brisa",
+        slug: "cliente-brisa",
+        channel: "google_ads",
+        healthStatus: "ok",
+        slaTargetMinutes: null,
+        openTaskCount: 5,
+        totalTaskCount: 10,
+        connectedAdAccountCount: 0,
+      }),
+    ];
+    const summaryView = createElement(DirectorSummary, { clients, onBack: vi.fn() });
+
+    it("renders the 4-column table on desktop", async () => {
+      const host = await mount(summaryView, false);
+      const table = host.querySelector("table");
+      expect(table).not.toBeNull();
+      const headers = [...table!.querySelectorAll("th")].map((th) => (th.textContent ?? "").trim());
+      expect(headers).toEqual(["Cliente", "Contas de anúncio", "Abertas", "SLA"]);
+      expect(table!.textContent).toContain("1.200");
+      expect(table!.textContent).toContain("Meta Ads · 2 contas");
+    });
+
+    it("renders a vertical list without table on phone while preserving metrics and labels", async () => {
+      const host = await mount(summaryView, true);
+      expect(host.querySelector("table")).toBeNull();
+      const text = host.textContent ?? "";
+      expect(text).toContain("Cliente Aurora");
+      expect(text).toContain("Meta Ads · 2 contas");
+      expect(text).toContain("Meta de 2 h");
+      expect(text).toContain("1.200");
+      expect(text).toContain("abertas");
+      expect(text).toContain("Cliente Brisa");
+      expect(text).toContain("Google Ads · sem conta conectada");
+      expect(text).toContain("Sem meta");
+    });
+  });
+
+  describe("ActivityTypesManager", () => {
+    const types: ActivityType[] = [
+      createActivityType(),
+      createActivityType({
+        id: "tipo-2",
+        name: "Criação de Anúncio",
+        area: "creative",
+        skipsInternalReview: false,
+        isUmbrella: true,
+        position: 1,
+      }),
+      createActivityType({
+        id: "tipo-3",
+        name: "Formato Legado",
+        area: "service",
+        position: 2,
+        archivedAt: new Date("2027-01-05T12:00:00.000Z"),
+      }),
+    ];
+    const managerView = createElement(ActivityTypesManager, { types });
+
+    it("renders Nome first and Ações last on desktop and preserves SSR rendering", async () => {
+      const html = renderToStaticMarkup(managerView);
+      expect(html).toContain("<table");
+
+      const host = await mount(managerView, false);
+      const table = host.querySelector("table");
+      expect(table).not.toBeNull();
+      expect(table!.querySelector("th:first-child")?.textContent?.trim()).toBe("Nome");
+      expect(table!.querySelector("th:last-child")?.textContent?.trim()).toBe("Ações");
+    });
+
+    it("renders a vertical list on phone with reorder and edit interactions working", async () => {
+      const host = await mount(managerView, true);
+      expect(host.querySelector("table")).toBeNull();
+
+      const text = host.textContent ?? "";
+      expect(text).toContain("Planejamento de Mídia");
+      expect(text).toContain("Tráfego · Dispensa aprovação: Sim · Guarda-chuva: Não");
+      expect(text).toContain("Criação de Anúncio");
+      expect(text).toContain("Criação · Dispensa aprovação: Não · Guarda-chuva: Sim");
+      expect(text).toContain("Subir");
+      expect(text).toContain("Descer");
+      expect(text).toContain("Editar");
+      expect(text).toContain("Arquivar");
+      expect(text).not.toContain("Salvar ordem");
+
+      await act(async () => {
+        clickButton(host, "Descer");
+      });
+      expect(host.textContent).toContain("Salvar ordem");
+
+      await act(async () => {
+        clickButton(host, "Editar");
+      });
+      expect(document.body.textContent).toContain("Editar tipo");
+    });
+  });
+});

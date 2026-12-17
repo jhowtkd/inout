@@ -60,6 +60,16 @@ export function dayKeyToDueAt(dayKey: string): string {
   return `${dayKey}T12:00:00.000Z`;
 }
 
+/** "2026-12-17" -> "17/12". */
+export function formatDayKeyShort(dayKey: string): string {
+  return `${dayKey.slice(8, 10)}/${dayKey.slice(5, 7)}`;
+}
+
+/** "2026-12-17" -> "17/12/2026". */
+export function formatDayKeyBR(dayKey: string): string {
+  return `${dayKey.slice(8, 10)}/${dayKey.slice(5, 7)}/${dayKey.slice(0, 4)}`;
+}
+
 /** "10 de dez." */
 export function formatDay(date: Date): string {
   return shortDateFormat.format(date);

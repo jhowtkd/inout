@@ -92,6 +92,7 @@ export function simpleOverview(p: OverviewPacket) {
   const task = (t: OverviewPacket["overdue"]["items"][number]) => `${t.due} · ${t.client}: ${t.title} (${t.code})`;
   const severity = { critical: "Crítico", warning: "Atenção", info: "Informação" };
   return [
+    `Referente a ${p.today.slice(8, 10)}/${p.today.slice(5, 7)}/${p.today.slice(0, 4)} (fuso America/Sao_Paulo).`,
     section("Atrasadas", p.overdue, task),
     section("Até domingo", p.thisWeek, task),
     section("Alertas abertos", p.alerts, a =>

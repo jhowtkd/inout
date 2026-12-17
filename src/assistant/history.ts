@@ -8,17 +8,27 @@ async function latest(userId: string, db: Pick<DbTransaction, "select">): Promis
   return row?.id ?? null;
 }
 
-export async function currentChat(userId: string) {
+export interface ChatTurn {
+  question: string;
+  answer: string | null;
+  error: string | null;
+  createdAt?: Date | string;
+}
+
+export interface Chat {
+  id: string | null;
+  turns: ChatTurn[];
+}
+
+export async function currentChat(userId: string): Promise<Chat> {
   const { db } = getDb();
   const id = await latest(userId, db);
   const turns = id ? await db.select({
-    question: messages.question, answer: messages.answer, error: messages.error,
+    question: messages.question, answer: messages.answer, error: messages.error, createdAt: messages.createdAt,
   }).from(messages).where(eq(messages.conversationId, id))
     .orderBy(desc(messages.createdAt), desc(messages.id)).limit(50) : [];
   return { id, turns: turns.reverse() };
 }
-
-export type Chat = Awaited<ReturnType<typeof currentChat>>;
 
 export async function startChat(userId: string) {
   const [row] = await getDb().db.insert(conversations).values({ userId }).returning({ id: conversations.id });

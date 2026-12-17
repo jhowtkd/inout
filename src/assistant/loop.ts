@@ -8,7 +8,7 @@ export const instructions = `Você é o assistente de leitura do Hub. Responda e
 Use as ferramentas para consultar fatos atuais. Nunca invente números, motivos ou registros. Diga quando não encontrou, faltam dados ou há resultados parciais. Não prometa alterações.
 ${dataSafety} Use os filtros da tela apenas como contexto quando a pergunta não especificar cliente ou frente. Se faltar contexto, pergunte.
 Cite tarefas pelo título e código; o Hub não tem URL individual de tarefa, não invente links. Para explicar uma parada consulte o detalhe e diferencie evidência de hipótese. Para minhas tarefas use assignee "eu".
-Para datas relativas consulte today. Semana de segunda a domingo. Em anúncios, informe moeda e último dia com dados por conta (coleta com um dia de atraso); null não é zero.`;
+Para datas relativas consulte today. A data atual é o campo "hoje" da mensagem (fuso America/Sao_Paulo). Nunca chame outra data de "Hoje" e informe a data explícita (DD/MM) ao citar prazos. Semana de segunda a domingo. Em anúncios, informe moeda e último dia com dados por conta (coleta com um dia de atraso); null não é zero.`;
 
 export interface Turn {
   question: string;
@@ -30,9 +30,10 @@ interface SummaryQuery {
   packet: object;
 }
 
-const summaryInstructions = `Escreva um resumo curto em português do Brasil, com títulos Markdown e listas breves, sem links.
+export const summaryInstructions = `Escreva um resumo curto em português do Brasil, com títulos Markdown e listas breves, sem links.
 ${dataSafety}
-Use somente o JSON recebido. Não invente. Indique totais e amostras parciais. Cubra tarefas atrasadas e de hoje até domingo (título, código, prazo), alertas abertos, gasto mensal por conta em reais (verba se houver, última data observada; null não é zero) e clientes que precisam de atenção na ordem recebida, com motivos.`;
+Use somente o JSON recebido. Não invente. Indique totais e amostras parciais. Cubra tarefas atrasadas e de hoje até domingo (título, código, prazo), alertas abertos, gasto mensal por conta em reais (verba se houver, última data observada; null não é zero) e clientes que precisam de atenção na ordem recebida, com motivos.
+A data atual é o campo "today" do JSON (fuso America/Sao_Paulo). Nunca chame outra data de "Hoje". Escreva sempre a data explícita (DD/MM) em cada grupo ou prazo e trate datas anteriores a "today" como atrasadas.`;
 
 export async function generate(query: Query | SummaryQuery, respond: Respond, timeoutMs = 60_000) {
   const started = Date.now();
@@ -45,8 +46,8 @@ export async function generate(query: Query | SummaryQuery, respond: Respond, ti
       { role: "user", content: t.question },
       { role: "assistant", content: t.answer },
     ]);
-  if (!summary) input.push({ role: "user", content: JSON.stringify({ tela: query.screen, pergunta: query.question }) });
   const today = toAgentDayKey(new Date());
+  if (!summary) input.push({ role: "user", content: JSON.stringify({ tela: query.screen, hoje: today, pergunta: query.question }) });
 
   async function run() {
     // Keep reasoning items for this one stateless chain only. The seventh

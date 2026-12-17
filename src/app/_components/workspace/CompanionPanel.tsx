@@ -53,7 +53,7 @@ export function CompanionPanel({
   onClose?: () => void;
   closeButtonRef?: Ref<HTMLButtonElement>;
   closeLabel?: string;
-  closeIcon?: "close" | "chevronRight" | "chevronsRight";
+  closeIcon?: "close" | "chevronsRight";
 }) {
   const [showNotices, setShowNotices] = useState(false);
   const noticeCount = alerts.length + summary.warningCount;

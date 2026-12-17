@@ -7,6 +7,7 @@ import { Markdown, type MarkdownProps } from "@astryxdesign/core/Markdown";
 import { useState } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { Heading } from "@astryxdesign/core/Heading";
+import { Icon } from "@astryxdesign/core/Icon";
 import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { Section } from "@astryxdesign/core/Section";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
@@ -37,6 +38,7 @@ export function CompanionPanel({
   lastRun,
   today,
   onOpenClient,
+  onClose,
 }: {
   overview?: ReturnType<typeof useOverview>;
   assistant?: ReturnType<typeof useAssistant>;
@@ -45,6 +47,7 @@ export function CompanionPanel({
   lastRun: AgentRun | null;
   today: string;
   onOpenClient: (slug: string) => void;
+  onClose?: () => void;
 }) {
   const [showNotices, setShowNotices] = useState(false);
   const noticeCount = alerts.length + summary.warningCount;
@@ -56,18 +59,37 @@ export function CompanionPanel({
   return (
     <VStack height="100%" gap={0}>
       <Section paddingInline={5} paddingBlock={4} dividers={["bottom"]}>
-        <HStack hAlign="between" vAlign="center" gap={3}>
-          <VStack gap={0.5}>
-            <Heading level={3}>Seu Agente Pessoal</Heading>
+        <VStack gap={1.5}>
+          <HStack hAlign="between" vAlign="center" gap={2}>
+            <HStack gap={2} vAlign="center" wrap="wrap" style={{ minWidth: 0 }}>
+              <Heading level={3}>Seu Agente Pessoal</Heading>
+              <StackItem size="static">
+                <Badge variant="purple" label="Agente IA" />
+              </StackItem>
+            </HStack>
+            {onClose ? (
+              <StackItem size="static">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  label="Fechar agente"
+                  tooltip="Fechar agente"
+                  icon={<Icon icon="close" color="inherit" />}
+                  isIconOnly
+                  onClick={onClose}
+                />
+              </StackItem>
+            ) : null}
+          </HStack>
+          <HStack hAlign="between" vAlign="center" gap={2} wrap="wrap">
             <Text type="supporting" color="secondary">
               {plural(summary.openTaskCount, "tarefa em aberto", "tarefas em aberto")}
             </Text>
-          </VStack>
-          <HStack gap={1.5} vAlign="center">
-            <Badge variant="purple" label="Agente IA" />
-            <AgentStatus lastRun={lastRun} now={now} />
+            <HStack gap={1.5} vAlign="center" style={{ whiteSpace: "nowrap", flexShrink: 0 }}>
+              <AgentStatus lastRun={lastRun} now={now} />
+            </HStack>
           </HStack>
-        </HStack>
+        </VStack>
       </Section>
 
       {assistant || overview ? (

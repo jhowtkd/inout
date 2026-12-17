@@ -2,11 +2,11 @@
 
 Gerenciador de tarefas para times de agência em que cada pessoa tem um agente que cruza as tarefas com o que está no ar e avisa antes da falha. Vai substituir o ClickUp do time e roda em uma VPS com Docker Compose. O repositório é público: nada de dado de cliente nem de segredo aqui.
 
-Hoje o repositório tem só a fundação: web em Next.js (App Router), worker em Node para a fila dos agentes, Postgres e o módulo de banco compartilhado em `src/db` (Drizzle).
+Hoje o repositório tem a fundação (web em Next.js com App Router, worker em Node para a fila dos agentes, Postgres e o módulo de banco compartilhado em `src/db`, com Drizzle), o gerenciador de clientes e tarefas na rota `/`, o login com Google (OpenID Connect do Workspace da agência, sem senha local) e o agente de Meta Ads, que roda no worker e lê as contas pela Nekt (veja "Agente de Meta Ads").
 
 ## Pré-requisitos
 
-- Node 24 e pnpm 12 (o campo `packageManager` fixa a versão)
+- Node 24 e pnpm 12. O campo `packageManager` fixa o pnpm; o Node é exato: o `.node-version` (que o CI instala) e o `ARG NODE_IMAGE` do `Dockerfile` (versão e digest) têm a mesma versão, e o `test/node-version.test.ts` reprova se divergirem. Como subir: `docs/deploy.md`, seção 8
 - Docker com Compose v2
 
 ## Instalar e rodar
@@ -18,6 +18,8 @@ docker compose up --build
 ```
 
 O Compose sobe `db`, aplica as migrações no job `migrate` e depois sobe `web` (http://localhost:3000) e `worker`. `GET /api/health` responde 200 com o banco conectado e 503 com o banco fora.
+
+Publicar: a web exige sessão do Google para tudo, exceto `GET /api/health` (o healthcheck do Compose depende dele), as rotas `/api/auth/*` e a tela `/login`. O `ports` da web ouve só o host (`127.0.0.1`) de propósito; para publicar, siga o roteiro `docs/deploy.md`: a sobreposição `docker-compose.prod.yml` (que monta `APP_URL` como `https://${APP_DOMAIN}`, não publica o banco e traz o serviço de backup) e um proxy com TLS na frente, que pode ser o Caddy do próprio servidor ou o do Compose (`--profile proxy`). O cookie de sessão só ganha `Secure` e o prefixo `__Host-` quando `APP_URL` é https.
 
 Para desenvolver com recarregamento automático, deixe só o banco do Compose de pé (`docker compose up -d db`) e rode:
 
@@ -32,15 +34,186 @@ pnpm worker:dev   # worker
 pnpm verify
 ```
 
-Roda tipos, lint, testes e build, exatamente o que o CI roda em pull request e em push na `main`. Os testes precisam de um Postgres acessível pelas variáveis `PGHOST`, `PGUSER`, `PGPASSWORD` e `PGDATABASE` (o do Compose serve) e de um usuário que possa criar papéis; nunca aponte essas variáveis para produção.
+Roda tipos, lint, testes e build, exatamente o que o CI roda em pull request e em push na `main`. O teste `test/prod-compose.test.ts` confere o Compose de produção (portas, redes, variáveis obrigatórias, versões) e precisa do Docker Compose 2.24.4 ou mais novo (a 2.24.0 repete a porta da web): sem ele, é pulado fora do CI e falha no CI. Os testes precisam de um Postgres acessível pelas variáveis `PGHOST`, `PGUSER`, `PGPASSWORD` e `PGDATABASE` (o do Compose serve) e de um usuário que possa criar papéis; nunca aponte essas variáveis para produção.
+
+## Login com Google
+
+Fluxo OpenID Connect (Authorization Code com PKCE), todo do lado do servidor, sem senha local. A lógica fica em `src/auth/` (testável, fora dos componentes); as rotas são `GET /api/auth/google/login` e `GET /api/auth/google/callback`.
+
+Para configurar, crie um cliente OAuth do tipo "Web application" no Google Cloud (APIs & Services > Credentials) com o URI de redirecionamento autorizado exatamente igual a `${APP_URL}/api/auth/google/callback` (esse caminho nunca muda) e preencha no `.env`:
+
+- `APP_URL`: URL pública da web, sem barra no final (ex.: `https://inout.exemplo.com`)
+- `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET`: os do cliente OAuth
+- `GOOGLE_ALLOWED_DOMAIN`: o domínio do Workspace da agência (só contas dele entram) ou, se o Workspace tem mais de um domínio, a lista deles separada por vírgula (veja "Mais de um domínio do mesmo Workspace")
+
+Sem alguma dessas variáveis, ou com um `GOOGLE_ALLOWED_DOMAIN` inválido, ninguém entra e a tela de login diz que o login não está configurado (falha fechado; não existe modo sem login nem usuário padrão).
+
+O que o login cobre: a página `/` redireciona para `/login` sem sessão válida; cada Server Action de `src/app/actions.ts` verifica a sessão no próprio corpo antes de gravar; a sessão (token aleatório no cookie HttpOnly, só o hash no Postgres, validade fixa de 7 dias) é conferida no banco a cada uso; o claim `hd` do ID token é comparado exatamente com um dos domínios de `GOOGLE_ALLOWED_DOMAIN`. O que ele não cobre: `GET /api/health` é público de propósito; worker, seed, migrações e scripts falam com o banco direto, sem sessão; não há papéis nem permissões — qualquer conta do Workspace entra com acesso total — e "Minhas Tarefas" continua mostrando tudo, sem filtro por responsável.
+
+### Mais de um domínio do mesmo Workspace
+
+`GOOGLE_ALLOWED_DOMAIN` aceita um domínio (`example.com`, o valor de sempre) ou uma lista explícita separada por vírgulas (`example.com,example.org`). Espaços e maiúsculas são normalizados e repetições somem. Valor vazio, item vazio (vírgula sobrando), curinga (`*`, `*.example.com`) ou item que não é um nome de domínio simples (`@example.com`, `https://example.com`, acento: use a forma punycode) deixam o login desligado, como uma variável faltando.
+
+- A dica `hd` da URL do Google só vai com um domínio. Com vários ela é omitida (o Google oferece todas as contas) e a verificação é a mesma.
+- O `hd` que o Google confirma no ID token tem de ser **igual** a um dos domínios (subdomínio, sufixo e prefixo não valem). O domínio do e-mail não substitui o `hd`; as demais verificações (emissor, público, validade, nonce, e-mail verificado) seguem como estavam.
+- A sessão guarda o `hd` com que nasceu e só vale enquanto esse domínio está na lista: tirar um domínio da lista invalida na hora as sessões dele, e as dos outros domínios seguem. As linhas não são apagadas, então devolver o domínio à lista devolve as sessões que ainda não venceram.
+
+### Primeiro acesso de quem já tem usuário
+
+Há usuários que existem antes do primeiro login: a importação do ClickUp cria um por pessoa, só com e-mail e nome, para que as tarefas dela tenham responsável. No primeiro login com Google essa linha é **vinculada** à identidade do Google (a linha mantém o `id`, então as tarefas continuam dela) quando todas estas condições valem:
+
+- o Google confirma o e-mail (`email_verified`);
+- o domínio do e-mail é, por igualdade exata, um dos domínios de `GOOGLE_ALLOWED_DOMAIN`;
+- existe exatamente uma linha ainda sem identidade do Google com esse mesmo endereço (maiúsculas e minúsculas não contam).
+
+Nada é inferido: nem alias (`+etiqueta`, pontos), nem o mesmo texto antes do `@` em outro domínio da lista, nem prefixo, nem o nome da pessoa. Duas linhas sem identidade com o mesmo endereço são ambíguas e nada é vinculado (a pessoa entra com uma linha nova). Uma linha que já tem identidade do Google nunca é revinculada, e o vínculo não mexe no papel (`users.role`) de ninguém: quem já era `admin` continua `admin`, e quem veio da importação segue como `member`.
+
+No desligamento de uma pessoa, siga estes passos — sem a revogação, a sessão continua valendo até vencer (7 dias):
+
+1. Suspenda a conta no Google Workspace e confirme que a suspensão está valendo.
+2. Apague as sessões dela no Inout:
+
+```bash
+pnpm auth:revoke <google_sub_ou_email>
+```
+
+3. Espere um minuto e rode o mesmo comando de novo.
+4. O procedimento só termina quando uma execução bem-sucedida informar zero sessões apagadas (`revoked 0 session(s)`); se informar mais que zero, repita o passo 3; se o comando falhar (sai com erro, por exemplo `auth:revoke failed`), corrija a causa e repita o passo 3.
+
+Depois da suspensão o Google não aprova login novo, então só um login já aprovado e ainda em andamento pode criar sessão depois da primeira revogação, e a repetição o alcança.
+
+Com o banco do Compose de pé (`docker compose up -d db`), o mesmo comando no host alcança o banco pela porta mapeada. O comando apaga só as sessões (`sessions`); o cadastro em `users` e tudo que a pessoa criou (clientes, tarefas, subtarefas e o responsável das tarefas) ficam no banco. O e-mail ignora maiúsculas e minúsculas e, se pertencer a mais de uma conta, revoga as sessões de todas e diz quantas encontrou.
+
+Na imagem de produção (sem tsx nem fonte), o CLI vai empacotado junto com a migração e roda dentro do contêiner pelo serviço `migrate`, que já leva as variáveis do banco:
+
+```bash
+docker compose run --rm migrate node dist/auth/revoke-cli.js <google_sub_ou_email>
+```
+
+## Assistente
+
+O chat de "Seu Agente Pessoal" roda só na web, independente do status do worker. Configure no `.env` do servidor:
+`OPENAI_API_KEY` (opcional), `OPENAI_MODEL` (padrão `gpt-6-luna`) e `OPENAI_REASONING_EFFORT` (padrão `medium`).
+Para desligar o chat, esvazie a chave e recrie a web. O painel indica "Assistente não configurado" e o resumo continua disponível sem IA.
+
+- As ações em `src/app/assistant-actions.ts` exigem sessão. Os dados operacionais têm a mesma visibilidade da área de trabalho; "eu" é o ID da sessão. Histórico privado por usuário, não por e-mail.
+- `src/assistant/tools.ts`: somente leitura de tarefas, filhas, eventos e responsáveis, clientes e frentes, alertas abertos, contas e verbas. Gasto Meta Ads só de `ad_account_daily`, até ontem, com o último dia observado; sem Nekt. Datas em America/Sao_Paulo.
+- Ao habilitar, a web envia à OpenAI (Responses, `store: false`) pergunta, cliente/frente em tela, até 10 mensagens anteriores e resultados das ferramentas, inclusive trechos de descrições. Não inclua segredos nas perguntas nem nas tarefas. Sem links individuais de tarefa: o assistente cita título e código.
+- 2.000 caracteres por pergunta, 30 perguntas por pessoa em uma hora móvel (inclusive falhas e em andamento), 60 s para o laço, até 6 rodadas de ferramentas. Até 50 tarefas por busca, descrição de até 4.000 caracteres, 20 eventos recentes e teto de 48.000 caracteres por resultado.
+- `assistant_conversations` guarda o dono; `assistant_messages`, um par pergunta/resposta por linha, datas de criação, ferramentas (nomes e argumentos, não os resultados), tokens de entrada/saída, modelo, duração e erro amigável. O painel carrega até 50 pares da conversa atual. "Nova conversa" troca o contexto sem apagar o anterior. Sem expurgo automático; o histórico entra nos backups. Excluir o usuário apaga suas conversas em cascata.
+- Testes: use apenas transporte falso e banco descartável, como em `test/assistant*.test.ts`. Nunca use uma chave real nos testes.
+
+### Resumo diário do Companion
+
+- Na primeira abertura do painel visível (no celular, ao abrir a folha), a web gera um resumo por usuário e dia de America/Sao_Paulo. A aba oculta espera voltar ao primeiro plano. O pedido usa `POST /api/assistant/overview` (com `?refresh=1` para atualizar), fora da fila de ações, com sessão, origem igual à de `APP_URL` e resposta `no-store`. Aberturas seguintes leem o retrato salvo. `ASSISTANT_DAILY_OVERVIEW=off` na web desliga a geração automática, não a leitura nem o botão **Atualizar**. Recrie a web após alterar o ambiente.
+- A geração automática não consome a cota. **Atualizar** refaz a coleta e substitui o resumo, reservando uma das 30 perguntas por hora, inclusive sem chave ou em caso de falha. As reservas ficam em `assistant_refreshes`, fora da conversa.
+- Escopo do resumo no momento da coleta: admin vê todos os clientes não arquivados e alertas globais. Os demais veem só suas tarefas (inclusive filhas) e os alertas e contas dos clientes em que têm alguma tarefa, mesmo concluída ou sem prazo. Mudar de papel entre admin e não admin ou alterar o conjunto de clientes acessíveis invalida o retrato; a recomposição automática usa só dados locais para não chamar a IA duas vezes no dia. Para membros e managers, se uma tarefa (inclusive filha) entra ou sai das atribuições da pessoa, mesmo sem mudar os clientes, a próxima abertura refaz o resumo localmente, sem IA nem consumo de cota.
+- `src/assistant/overview-packet.ts`: até 10 tarefas abertas atrasadas, 10 de hoje até domingo, 10 alertas abertos, 20 contas (gasto do mês até ontem, último dado observado, verba mensal se houver; sem dado não é zero) e 10 clientes que precisam de atenção. Mantém os totais. Antes dos cortes, cada alerta crítico soma 3 pontos, cada tarefa atrasada 2 e cada outro alerta 1. Só entram pontuações positivas, em ordem decrescente, com desempate por nome. Ritmo e falta de gasto já geram alertas; não somam de novo.
+- Com chave, a web envia só esse pacote (sem descrições, com termos contendo `@` ocultos antes dos cortes) em uma chamada sem ferramentas, mesmo modelo e esforço do chat, `store: false`. Sem chave usa texto determinístico; se a IA falhar, salva essa versão com aviso e erro amigável. O Markdown segue as mesmas proteções do chat.
+- A migração aditiva `0008` cria também `assistant_overviews`: pacote, texto, horário, tokens, modelo, duração e erro, por usuário e data. A `0009` acrescenta a assinatura dos IDs de clientes e cria `assistant_overview_leases`. Uma trava curta protege a coleta e a reserva por pessoa/dia. A IA (limite de 60 s) e a espera das outras abas não ocupam conexão. A reserva vence em dois minutos; uma nova transação confere o token da reserva e o escopo antes de gravar. As tabelas entram nos backups e são apagadas em cascata ao excluir o usuário.
+
+## Agente de Meta Ads
+
+O agente roda no worker em dias úteis às 8h30 (São Paulo), confere as contas de anúncio contra a verba planejada e abre avisos no painel do agente (Companion e "Alertas do Agente"). **Toda leitura passa pela Nekt**, a plataforma de dados da agência, que sincroniza as contas do Meta todo dia de madrugada num lakehouse. Não existe chamada direta ao Meta: não há token do Meta em lugar nenhum.
+
+### Configurar a chave da Nekt
+
+Preencha no `.env` (o Compose entrega só ao serviço `worker`; a web nunca lê):
+
+- `NEKT_API_KEY`: a chave de API da Nekt. **Use a chave de uma conta de serviço só com leitura**, nunca a de uma pessoa, para o pior caso de um vazamento ser só leitura. Sem ela, a rodada não chama a API, registra a falha de configuração e abre **um** aviso `collection_failed` global ("Coleta do Meta Ads sem chave da Nekt"). A chave vai só no cabeçalho `x-api-key` das chamadas à Nekt; nunca aparece em log, erro, banco nem resposta.
+- `NEKT_MAX_SCAN_BYTES` (opcional): teto de leitura de uma consulta, em bytes; vazio vale 50 MB. A Nekt só informa o volume depois de rodar a consulta, então o teto serve para falhar a conta da rodada com uma mensagem clara e suspender as consultas seguintes daquela rodada. O teto vale assim que o volume é lido, antes de olhar o estado: uma consulta que terminou `FAILED` (ou cancelada) depois de ler acima dele também suspende as seguintes. Cada consulta registra no log `data_scanned_in_bytes`, só como número.
+
+`pnpm agent:run meta_ads` roda uma rodada manual pelo mesmo caminho (mesma configuração, mesma regra sem a chave). Rodada manual não segura o horário agendado nem resolve os avisos dele.
+
+### Cadastrar a fonte de cada conta
+
+Cada conta de anúncio guarda a **Fonte na Nekt** (`ad_accounts.nekt_source_slug`, só letras, números, hífen e sublinhado): a fonte do Meta Ads de onde a conta é lida. O ID da conta segue sendo só os dígitos. Várias contas, de clientes diferentes, podem dividir a mesma fonte (a fonte traz tudo que o login do Meta enxerga; o agente sempre filtra pelo ID da conta). Conta ativa sem fonte não é coletada e abre um `collection_failed` que diz o que falta ("Conta sem fonte na Nekt"). Esse aviso fecha assim que a conta tem uma fonte cadastrada: a rodada o encerra antes de consultar a Nekt, qualquer que seja a resposta dela. Se a fonte nova falhar, o que fica aberto é a falha verdadeira (`collection_failed` da coleta, `source_failed` ou `source_stale`); só o aviso de "sem fonte" fecha, e os outros avisos da conta ficam como estavam.
+
+Não é preciso ajustar o prefixo no cadastro. Para cada stream, o agente procura na pasta da fonte primeiro o nome literal `{table_prefix}{stream}` e só depois `{table_prefix}_{stream}`. Por exemplo, `facebook_ads_abc1` dá preferência a `facebook_ads_abc1adsinsights`, e `facebook_ads_abc1_` a `facebook_ads_abc1_adsinsights`. Se nenhum dos dois nomes existir, o stream está ausente.
+
+Sem `adsinsights`, a coleta da conta falha: "A fonte da Nekt não tem a tabela de gasto (adsinsights)." Sem `adaccounts`, o agente coleta o gasto com **BRL presumida** e explica na linha de fonte dos avisos que a fonte não sincroniza a tabela de contas. O log registra a presunção sem identificar a conta. Se a tabela existe, a moeda precisa ser lida: conta ausente continua sendo falha ("Conta não encontrada na fonte da Nekt.") e moeda diferente de BRL gera `unsupported_currency`, sem gravar ou comparar o gasto. Falha ao listar as tabelas ou consultar a moeda nunca vale como ausência da tabela.
+
+Trocar a fonte de uma conta (cadastrar a primeira, trocar por outra ou limpar) faz o Hub esquecer as marcas de dias coletados da janela que a próxima coleta vai julgar: o mês avaliado e, nos primeiros dias do mês, também o anterior. O gasto já salvo não é apagado; a próxima coleta relê toda essa janela na fonte nova e substitui o intervalo antes de avaliar, então o total do mês nunca mistura as duas fontes. Uma conta que fica sem nenhum dia marcado (a troca esquece a janela inteira quando a conta só foi coletada dentro dela, por exemplo a partir do mês anterior) é lida a partir do começo dessa mesma janela (`collectionWindowStart`, em `src/agent/calendar.ts`) e não só dos últimos 3 dias; vale também para a primeira coleta de uma conta nova. Nos primeiros dias do mês isso inclui o mês anterior inteiro, e o fechamento dele nunca soma gasto que a fonte antiga deixou salvo. Se a fonte nova não puder ser lida, a conta não é avaliada e os avisos ficam como estavam. Reenviar a mesma fonte não conta como troca.
+
+A rodada também confere o cadastro antes de gravar: o que a Nekt devolveu só entra se a conta ainda tem o mesmo ID e a mesma fonte com que foi consultada. A conferência e a gravação dos dias e das marcas são uma única transação que começa travando a linha da conta (`SELECT … FOR UPDATE`, `storeCollectedRange` em `src/data/adAccounts.ts`), então uma edição concorrente ou vem antes da conferência (e a resposta, que veio do cadastro antigo, é descartada sem gravar nada) ou espera a gravação terminar. A conta descartada falha nessa rodada com um `collection_failed` que diz o motivo e é lida de novo, pelo cadastro novo, na próxima.
+
+### O que o agente lê
+
+A lista fechada de requisições está em `src/ads/nekt.ts` e é testada. Só HTTPS, sem seguir redirecionamentos:
+
+- **Platform API** em `api.nekt.ai`: `GET /api/v1/sources/{slug}/?expand[]=output_layer&expand[]=last_run` (prefixo, pasta de saída `output_folder`, dataset, status e última execução). O campo `connector_config`, que pode ter credenciais, nunca é lido nem guardado.
+- **Platform API** no mesmo host: `GET /api/v1/tables/?folder={output_folder}&page_size=100`, com `&page=N` da segunda página em diante. A lista de nomes da pasta (ou a falha) fica guardada por fonte até o fim da rodada. Só após a listagem completa o agente escolhe cada tabela pelo nome literal ou, em segunda opção, com um sublinhado extra.
+- **Data API** no mesmo host: `POST /api/v1/sql-query/` com SQL só de leitura (um `SELECT`, sem `;`, valores validados antes de entrar no texto), sempre filtrado pelo `account_id` da conta. Lê a moeda de `adaccounts` quando disponível e o gasto, as impressões, os cliques e os leads por dia de `adsinsights`. Não procura moeda no gasto: sem a tabela de contas, presume BRL.
+- **Resultados:** `GET` dos links assinados de CSV em `storage.googleapis.com`, sem a chave da Nekt.
+
+O dia de hoje chega parcial e nunca entra na avaliação: os dados valem "até ontem".
+
+Um resultado só é aceito se **cada parte** dele (cada link de `presigned_urls`) tem cabeçalho e o cabeçalho traz todas as colunas que a consulta pede (`account_id`, `day`, `spend`, `impressions`, `clicks` e `leads` no gasto; `account_id` e `currency` na moeda). Faltando uma, a coleta da conta falha com `Resposta da Nekt inválida (coluna … ausente)`, nada é gravado e os dias já salvos ficam como estavam: uma coluna renomeada nunca vale como "conta sem gasto". Parte sem nenhum cabeçalho (zero bytes, só linhas em branco, gzip vazio) também é falha (`arquivo sem cabeçalho`), **mesmo ao lado de partes que têm cabeçalho**: a consulta sempre nomeia as colunas, e uma parte vazia junto de uma parte só com o cabeçalho faria o resultado valer como "sem linhas" e apagaria o gasto salvo do intervalo. Os cabeçalhos das partes têm de ser iguais, nome por nome e na mesma posição (senão, `Resposta da Nekt inválida (CSV)`), e todo nome de coluna, até o das colunas extras, é um identificador simples (`^[a-z_][a-z0-9_]*$`: sem quebra de linha, espaço, maiúscula nem hífen; senão, `Resposta da Nekt inválida (nome de coluna)`). O nome vale exatamente como veio, sem aparar. "Sem linhas" é um resultado sem arquivos (`presigned_urls: []`) ou só com o cabeçalho, que é o que a Nekt devolve para um intervalo sem gasto.
+
+### Frescor dos dados
+
+Antes de avaliar uma conta, o agente lê o estado da fonte (`decideFreshness`, em `src/agent/freshness.ts`):
+
+| Última execução da fonte | O que o agente faz |
+| --- | --- |
+| Sucesso (ou sucesso parcial, com observação no aviso) que terminou hoje em America/Sao_Paulo | Coleta e avalia. Os avisos trazem "Fonte: Nekt, sincronizado em 11/12 às 06:05" |
+| Sucesso de antes de hoje, nunca rodou, cancelada | Aviso `source_stale` ("Dados atrasados", atenção) com a data e a hora da última sincronização; a conta não é avaliada |
+| Falhou, ou fonte inativa | Aviso `source_failed` ("Fonte com falha", crítico); a conta não é avaliada |
+| Rodando ou na fila | Espera 5 minutos, uma única vez para a rodada inteira, e olha de novo; se ainda não terminou, `source_stale` |
+| Sucesso que terminou num dia depois do dia de referência da rodada (a espera passou da meia-noite) | A conta não é lida nesta rodada e abre um `collection_failed` que explica; a próxima rodada, com a data nova, lê. Não é `source_stale`: os dados não estão atrasados |
+
+"Hoje" é sempre o mesmo dia de America/Sao_Paulo da data de referência da rodada, fixada quando ela começa: não vale "esse dia ou um maior".
+
+O que a Nekt responde sobre uma fonte fica guardado até o fim da rodada, **a falha também**: várias contas que dividem uma fonte que deu erro (um 429, por exemplo) fazem uma única chamada, e todas dizem o motivo no próprio aviso. A única releitura é a segunda olhada explícita, e só de uma fonte que estava rodando ou na fila; o que ela encontra, inclusive uma falha, também fica guardado. A próxima rodada começa com um cliente novo e pergunta de novo.
+
+Uma conta deixada de fora não é avaliada com dados velhos e os avisos de verba e ritmo dela ficam como estavam. Os dois avisos seguem o antirruído: uma `dedupe_key` por conta, tipo e dia; um dia novo substitui o aviso do dia anterior; e a fonte em dia resolve o aviso sozinha.
+
+### Saldo pré-pago
+
+O saldo pré-pago não está disponível pela Nekt: na tabela de contas, `balance` é a fatura a pagar, não o saldo. `fetchBalance` devolve sempre `null`, então conta pré-paga abre "Saldo não conferido" (`balance_unknown`). É uma dívida da issue #15; `balance`, `amount_spent` e `spend_cap` nunca são lidos como saldo.
+
+### Testes
+
+Nenhum teste chama a rede: `test/setup-no-network.ts` troca o `fetch` global por um que recusa tudo, e cada teste injeta o `fetch` simulado (`test/nekt-fake.ts`). Não há chave da Nekt nos testes nem no repositório.
+
+## Papéis de usuário
+
+Toda conta tem um papel (`users.role`): `admin`, `manager` ou `member` (padrão). Por enquanto só o `admin` abre portas: configurar tipos de atividade e gerenciar frentes. A verificação é no servidor, em cada Server Action (`requireAdmin` em `src/app/actions.ts`); a interface só esconde os atalhos.
+
+Para dar ou tirar o papel de alguém:
+
+```bash
+pnpm user:role <email> <admin|manager|member>
+```
+
+O e-mail ignora maiúsculas e minúsculas. Um endereço reaproveitado pelo Google Workspace pode pertencer a mais de uma conta: nesse caso o comando não altera nenhuma e lista as contas (só `id` e `google_sub`) para o operador escolher uma com `--sub`:
+
+```bash
+pnpm user:role <email> <admin|manager|member> --sub <google_sub>
+```
+
+Em produção, dentro do contêiner pelo serviço `migrate`:
+
+```bash
+docker compose run --rm migrate node dist/auth/role-cli.js <email> <admin|manager|member> [--sub <google_sub>]
+```
 
 ## Banco e migrações
+
+Para importar um export local do ClickUp, veja [ensaio, corte e reimportação](docs/importacao-clickup.md).
 
 - A conexão vem de `PGHOST`, `PGUSER`, `PGPASSWORD` e `PGDATABASE`, lidas pelo `pg`; a senha não passa por URL.
 - Esquema em `src/db/schema.ts`; migrações geradas em `drizzle/`.
 - `pnpm db:generate nome` gera a migração a partir do esquema, sem precisar de banco.
 - `pnpm db:migrate` aplica as migrações.
+- `pnpm db:seed` cria clientes e tarefas fictícios (slug `demo-*`) para desenvolver. Só para desenvolvimento: recusa rodar com `NODE_ENV=production`, e rodar de novo não duplica nada (cliente com o mesmo slug é mantido como está).
+- A web e a camada de dados usam um único pool por processo (`getDb()` em `src/db/client.ts`); `createDb()` abre um pool próprio, que quem chamou fecha (migração, worker, scripts).
 - Migração é aditiva e compatível com a versão que está no ar: primeiro adiciona, depois migra, por último remove.
+- Em produção, o serviço `backup` faz o `pg_dump` diário (às 03:00 de São Paulo) e `scripts/backup/restore.sh` restaura num banco novo; o CI prova a restauração com o seed (`scripts/backup/check-restore.sh`). Há uma cópia externa cifrada (age + rclone) opcional. Tudo está em `docs/deploy.md`.
+
+### Migrações que exigem parada
+
+A `drizzle/0003_nucleo_fluxo.sql` é a exceção: ela quebra a versão anterior (remove `subtasks` e troca os status), então o deploy é com parada — parar a web e o worker, migrar, subir a versão nova. A migração trava as tabelas antigas (`LOCK TABLE ... IN ACCESS EXCLUSIVE MODE`) antes de copiar o checklist, na mesma transação, para nenhuma edição confirmada se perder na cópia; voltar só a imagem da web não recupera o serviço (o banco já não tem `subtasks`).
 
 ## Dependências
 
@@ -57,12 +230,20 @@ Roda tipos, lint, testes e build, exatamente o que o CI roda em pull request e e
 ## Estrutura
 
 ```
-src/app       web (Next.js, App Router)
+src/app       web (Next.js, App Router): page.tsx lê os dados, actions.ts tem as Server Actions
+src/app/_components/workspace   interface da rota / (só apresentação; chama as actions)
+src/data      camada de dados: clientes, tarefas e subtarefas, com validação estrita e DataError
+src/ads       leitura das plataformas de anúncio: NektAdsClient (Nekt), leitor de CSV e o cliente fictício
+src/agent     regras do agente de Meta Ads: avaliação, frescor da fonte, antirruído e a rodada
 src/worker    worker em Node
-src/db        cliente, esquema e migração do banco, compartilhado pela web e pelo worker
+src/db        cliente, esquema, migração e seed do banco, compartilhado pela web e pelo worker
 drizzle/      migrações geradas pelo drizzle-kit
-scripts/      build do worker e da migração (esbuild)
-test/         testes (Vitest)
+scripts/      build do worker, da migração e do auth:revoke (esbuild)
+scripts/backup   serviço de backup diário, restore.sh e as provas check-*.sh (rodam no CI com Docker)
+scripts/deploy   validação da configuração do Caddy e dos cabeçalhos que ele manda (Caddy de verdade, sem emitir certificado) e do roteiro (os blocos de comandos de docs/deploy.md são executados com comandos de mentira)
+deploy/       Caddyfile do proxy do Compose de produção e o bloco de exemplo para o Caddy do host
+docs/         roteiro de deploy na VPS (deploy.md)
+test/         testes (Vitest); os de integração usam o Postgres e apagam o que criam
 ```
 
 <!-- BEGIN:nextjs-agent-rules -->
@@ -82,3 +263,37 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
 
 <!-- END:nextjs-agent-upgrade -->
+
+<!-- ASTRYX:START -->
+Astryx v0.7.20 · 178 components
+CLI: run every command as `pnpm exec astryx <cmd>` (shown below as `astryx ...`).
+
+SETUP (once, in app entry e.g. main.tsx) — without these, components render unstyled:
+  import "@astryxdesign/core/reset.css";
+  import "@astryxdesign/core/astryx.css";
+
+WORKFLOW — start every page from a template, never from scratch:
+1. `astryx build "<idea>"` — names the template to scaffold from and the parts it lacks.
+2. `astryx template <name> <path>` — scaffold it; keep its frame, gap and padding; replace the content.
+3. `astryx component <Name>` to read props before using one; `astryx template <Block>` prints a block example to read for a part it lacks. Astryx names differ from other libraries: buttons, badges, tokens and tabs take their text in `label` (Text, Heading and Link take children), booleans start with `is` or `has` (`isOpen`, `isDisabled`), and every input takes `value` and `onChange`.
+Changing an existing page? Keep it: skip step 2 and add components inside its sections; read a block example when it helps.
+Before you deliver a build, run `astryx doctor --built <dir>`; don't deliver it if it fails.
+When asked to share a page as one file, run `astryx experimental export <page.tsx>`: the file opens anywhere and its controls work; `--reverse` gets the source back.
+
+RULES:
+- No <div> — components handle all layout and spacing.
+- Read `astryx docs layout` before changing a template's frame.
+- Dense data = rows (Table, List/Item), not Card-wrapped lists. Badge = counts only.
+- Style with component props first, then tokens (var(--color-*|--spacing-*|--radius-*)). No raw hex/px. No StyleX/Tailwind compiler here — don't use xstyle/utility classes directly. Some templates use StyleX and need a compiler plugin; see `astryx docs styling-overview`.
+- Palettes and custom colors go through the theme, never :root overrides; so does a denser or roomier app, never gap and padding changes page by page. A change to one kind of part (the sidebar, its selected item, the gaps in a form) is a theme change too, not props on one page. Run `astryx theme add <slug>` to import; in code, extend an imported theme to customize it; `theme eject <slug>` only forks source. See `astryx docs theme`.
+- SELF-CHECK: re-read the file; replace any raw <div>/<span>, imported .css/@apply, or hardcoded #hex/px with the component or a token.
+
+`astryx help` lists every command. Key ones beyond the workflow:
+  search "<query>"   find any component / hook / doc / template
+  discover <words>   integrations you could add
+  docs <topic>       getting-started, principles, tokens, theme … (`astryx docs` lists all)
+  docs cli           commands and API reference
+  docs authoring     build an integration package, and every field it holds
+  upgrade --from <old version> --apply   run after a dependency bump
+To remove this block, run `astryx init --remove-agents`, which removes it from the agent files at the project root and in the folder you run it in; from any other file it leaves, delete everything from ASTRYX:START to ASTRYX:END.
+<!-- ASTRYX:END -->

@@ -7,23 +7,35 @@
   "scripts": {
     "dev": "next dev",
     "worker:dev": "tsx watch --env-file-if-exists=.env src/worker/index.ts",
+    "agent:run": "tsx --env-file-if-exists=.env src/worker/run-agent-cli.ts",
     "build": "next build && pnpm build:node",
     "build:node": "node scripts/build-node.mjs",
     "db:generate": "drizzle-kit generate --name",
     "db:migrate": "tsx --env-file-if-exists=.env src/db/migrate.ts",
+    "db:seed": "tsx --env-file-if-exists=.env src/db/seed.ts",
+    "auth:revoke": "tsx --env-file-if-exists=.env src/auth/revoke-cli.ts",
+    "user:role": "tsx --env-file-if-exists=.env src/auth/role-cli.ts",
+    "import:clickup": "tsx --env-file-if-exists=.env src/import/clickup-cli.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint",
     "test": "vitest run",
-    "verify": "pnpm typecheck && pnpm lint && pnpm test && pnpm build"
+    "verify": "pnpm typecheck && pnpm lint && pnpm test && pnpm build",
+    "theme:build": "astryx theme build src/themes/conteudo-martech/conteudoMartechTheme.ts"
   },
   "dependencies": {
+    "@astryxdesign/core": "^0.7.20",
+    "@astryxdesign/theme-neutral": "^0.7.20",
+    "@fontsource-variable/inter": "^5.3.1",
+    "@stylexjs/stylex": "^0.19.2",
     "drizzle-orm": "^0.45.4",
     "next": "16.5.0",
     "pg": "^8.23.1",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "zod": "4.6.7"
   },
   "devDependencies": {
+    "@astryxdesign/cli": "^0.7.20",
     "@types/node": "^24",
     "@types/pg": "^8.23.1",
     "@types/react": "^19",
@@ -32,8 +44,10 @@
     "esbuild": "^0.28.2",
     "eslint": "^10",
     "eslint-config-next": "16.5.0",
+    "happy-dom": "^21.0.4",
     "tsx": "^4.23.15",
     "typescript": "^5",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "yaml": "^2.9.1"
   }
 }

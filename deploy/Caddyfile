@@ -1,0 +1,57 @@
+# Caddy do modo "proxy próprio" (docker compose --profile proxy). Roteiro em docs/deploy.md.
+# Variáveis, entregues pelo Compose:
+#   APP_DOMAIN  domínio público, sem https:// (ex.: hub.example.com)
+#   CADDY_TLS   e-mail da conta ACME (vem de ACME_EMAIL) ou "internal", só em ensaio local
+#
+# O Caddy emite e renova o certificado deste domínio. Os cabeçalhos de segurança têm de ser os mesmos de
+# deploy/Caddyfile.host.example (confere: scripts/deploy/check-caddy.sh).
+{
+	# Um erro tratado pelo handle_errors (mais abaixo) só é registrado pelo Caddy em nível debug. Este registro leva só
+	# essa categoria ao log do contêiner, para o motivo de um 502 ("connection refused", web parada) continuar aparecendo.
+	# O registro TEM de ter nome (hub_errors): um "log" sem nome não acrescenta um registro, troca o registro padrão do
+	# Caddy, e com ele some do log tudo o que não é erro HTTP, a mensagem "certificate obtained successfully" inclusive
+	log hub_errors {
+		include http.log.error
+		level DEBUG
+	}
+}
+
+# Redirecionamento de HTTP para HTTPS (308, mantendo caminho e query). Explícito, e não o automático do Caddy,
+# só para a resposta também sair sem o cabeçalho Server: o automático não passa pelos blocos do site
+http://{$APP_DOMAIN} {
+	header -Server
+	redir https://{$APP_DOMAIN}{uri} 308
+}
+
+{$APP_DOMAIN} {
+	tls {$CADDY_TLS}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Frame-Options "DENY"
+		Content-Security-Policy "frame-ancestors 'none'"
+		-Server
+		-Via
+	}
+
+	reverse_proxy web:3000 {
+		header_down -X-Powered-By
+	}
+
+	# Numa resposta de erro do próprio Caddy (o 502 de quando a web está parada) os cabeçalhos do bloco acima não
+	# valem: sem este bloco o 502 sairia com "Server: Caddy" e sem nenhum cabeçalho de segurança.
+	# As linhas são as mesmas do bloco acima (confere: scripts/deploy/check-caddy.sh)
+	handle_errors {
+		header {
+			Strict-Transport-Security "max-age=31536000; includeSubDomains"
+			X-Content-Type-Options "nosniff"
+			Referrer-Policy "strict-origin-when-cross-origin"
+			X-Frame-Options "DENY"
+			Content-Security-Policy "frame-ancestors 'none'"
+			-Server
+			-Via
+		}
+	}
+}

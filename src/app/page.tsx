@@ -1,8 +1,23 @@
-export default function Home() {
-  return (
-    <main>
-      <h1>Inout</h1>
-      <p>Fundação do repositório. O produto começa aqui.</p>
-    </main>
-  );
+import { connection } from "next/server";
+import { redirect } from "next/navigation";
+import { getCurrentSession } from "@/auth/session";
+import { currentChat } from "@/assistant/history";
+import { assistantEnabled } from "@/assistant/openai";
+import { Workspace } from "./_components/workspace/Workspace";
+import { getWorkspaceProps } from "./workspace-props";
+
+export default async function Home({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  // Always rendered per request: the page reads the database
+  await connection();
+  const session = await getCurrentSession();
+  if (!session) redirect("/login");
+
+  const props = await getWorkspaceProps(await searchParams);
+
+  const chat = assistantEnabled() ? await currentChat(session.user.id) : null;
+  return <Workspace key={session.user.id} initialChat={chat} user={session.user} {...props} />;
 }

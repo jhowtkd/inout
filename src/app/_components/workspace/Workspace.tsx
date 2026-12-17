@@ -1,0 +1,403 @@
+"use client";
+
+import { useEffect, useState, useTransition, type ComponentProps } from "react";
+import { useRouter } from "next/navigation";
+import { AppShell } from "@astryxdesign/core/AppShell";
+import { BottomSheet } from "@astryxdesign/core/BottomSheet";
+import { Button } from "@astryxdesign/core/Button";
+import { Heading } from "@astryxdesign/core/Heading";
+import { HStack, Layout, LayoutContent, LayoutHeader, LayoutPanel, VStack } from "@astryxdesign/core/Layout";
+import { Selector } from "@astryxdesign/core/Selector";
+import { Spinner } from "@astryxdesign/core/Spinner";
+import { Text } from "@astryxdesign/core/Text";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { useToast } from "@astryxdesign/core/Toast";
+import { normalizeSearch, workspaceFilterQuery, type WorkspaceFilter } from "@/app/workspace-filter";
+import type { AuthUser } from "@/auth/users";
+import type {
+  ActivityType,
+  AdAccountWithBudgets,
+  AgentAlertListItem,
+  AgentAlertSeverity,
+  AgentRun,
+  Client,
+  ClientSummary,
+  CompanionSummary,
+  TaskWithDetails,
+  Workstream,
+} from "@/data/types";
+import { AdAccountsDialog } from "./AdAccountsDialog";
+import { AgentAlertsView } from "./AgentAlertsView";
+import { AppSideNav, type NavView } from "./AppSideNav";
+import { ClientActions } from "./ClientActions";
+import { ClientFormDialog } from "./ClientFormDialog";
+import { CompanionPanel } from "./CompanionPanel";
+import { DirectorSummary } from "./DirectorSummary";
+import { NoClientsState, NoResultsState, NoTasksState } from "./EmptyStates";
+import { CHANNEL_LABELS, HEALTH_LABELS, STATUS_OPTIONS, formatSla, isTaskStatus } from "./labels";
+import {
+  filterClickRequest,
+  initialFilterSync,
+  markFilterRequested,
+  navigationBase,
+  resolveFilterLanding,
+  sameWorkspaceFilter,
+} from "./filterSync";
+import { QuickCreateBar } from "./QuickCreateBar";
+import { initialSearchSync, markSearchSubmitted, resolveSearchSync } from "./searchSync";
+import { TaskGroups } from "./TaskGroups";
+import type { Chat } from "@/assistant/history";
+import { useAssistant } from "./useAssistant";
+import { useOverview } from "./useOverview";
+import { useToday } from "./useToday";
+import { useIsCompact } from "./useViewport";
+
+const ALL_OPTION = "all";
+const SEARCH_DEBOUNCE_MS = 300;
+
+type ClientDialog = { mode: "create" } | { mode: "edit"; client: Client } | null;
+
+/**
+ * The work area at "/" (approved prototype, three regions): dark SideNav, central task list and Companion panel.
+ * Data comes from the server page as props; filters live in the URL; mutations are server actions that refresh
+ * the page. This component only arranges the regions and keeps view state.
+ */
+export function Workspace({
+  user,
+  initialChat = null,
+  clients,
+  tasks,
+  summary,
+  activityTypes,
+  workstreams,
+  alerts = [],
+  agentRun = null,
+  adAccounts = [],
+  clientAlertSeverity = {},
+  filter,
+  pageClientSlug,
+}: {
+  user: AuthUser;
+  initialChat?: Chat | null;
+  clients: ClientSummary[];
+  tasks: TaskWithDetails[];
+  summary: CompanionSummary;
+  activityTypes: ActivityType[];
+  workstreams: Workstream[];
+  /** Every agent alert; defaulted so tests focused elsewhere omit the agent. */
+  alerts?: AgentAlertListItem[];
+  /** Latest Meta Ads round; defaulted so tests focused elsewhere omit the agent. */
+  agentRun?: AgentRun | null;
+  /** Every ad account; defaulted so tests focused elsewhere omit the agent. */
+  adAccounts?: AdAccountWithBudgets[];
+  /** Worst open alert severity per client; defaulted so tests focused elsewhere omit the agent. */
+  clientAlertSeverity?: Partial<Record<string, AgentAlertSeverity>>;
+  filter: WorkspaceFilter;
+  /** The client slug from the address, even when that client is no longer listed. */
+  pageClientSlug: string | null;
+}) {
+  const router = useRouter();
+  const showToast = useToast();
+  const isCompact = useIsCompact();
+  const [isNavigating, startNavigation] = useTransition();
+  const today = useToday();
+  const [navView, setNavView] = useState<NavView>("tasks");
+  const [clientDialog, setClientDialog] = useState<ClientDialog>(null);
+  const [accountsClient, setAccountsClient] = useState<ClientSummary | null>(null);
+  const [isCompanionSheetOpen, setIsCompanionSheetOpen] = useState(false);
+
+  // Search text is typed locally and reaches the URL after a short pause; only a URL change from outside
+  // (clearing the filters, back/forward) rewrites the field, never one of our own late landings
+  const [searchText, setSearchText] = useState(filter.search);
+  const [syncState, setSyncState] = useState(() => initialSearchSync(filter.search));
+  if (filter.search !== syncState.syncedSearch) {
+    const { state, fieldText } = resolveSearchSync(syncState, filter.search);
+    setSyncState(state);
+    if (fieldText !== null) setSearchText(fieldText);
+  }
+
+  // Navigations base on the last filter asked for, never on the last one that landed: while a navigation is
+  // still in flight, the next one builds on the newest request instead of the stale URL
+  const [filterSync, setFilterSync] = useState(() => initialFilterSync(filter));
+  if (!sameWorkspaceFilter(filter, filterSync.syncedFilter)) {
+    setFilterSync(resolveFilterLanding(filterSync, filter));
+  }
+
+  const navigate = (next: WorkspaceFilter) => {
+    setFilterSync((state) => markFilterRequested(state, next));
+    startNavigation(() => router.replace(`/${workspaceFilterQuery(next)}`, { scroll: false }));
+  };
+
+  // A filter click carries the current search text, so the click never drops what was typed, and submits it
+  // like the debounced send, so the click response never rewrites text typed after it; the navigation it sends
+  // restarts this effect, which cancels the debounced send the click supersedes
+  const navigateFilter = (patch: Partial<WorkspaceFilter>) => {
+    const { next, submittedSearch } = filterClickRequest(navigationBase(filterSync, filter), patch, searchText);
+    setSyncState((state) => markSearchSubmitted(state, submittedSearch));
+    navigate(next);
+  };
+
+  useEffect(() => {
+    const base = navigationBase(filterSync, filter);
+    const search = normalizeSearch(searchText);
+    if (search === base.search) return;
+    const timer = setTimeout(() => {
+      setSyncState((state) => markSearchSubmitted(state, search));
+      const next = { ...navigationBase(filterSync, filter), search };
+      setFilterSync((state) => markFilterRequested(state, next));
+      startNavigation(() => router.replace(`/${workspaceFilterQuery(next)}`, { scroll: false }));
+    }, SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [searchText, filter, filterSync, router]);
+
+  const selectedClient = clients.find((client) => client.slug === filter.clientSlug) ?? null;
+  const openTaskCount = summary.openTaskCount;
+  const openAlerts = alerts.filter((alert) => alert.state === "open");
+  const hasNarrowingFilter = Boolean(filter.status || filter.workstreamId || filter.search);
+  const activeWorkstreams = workstreams.filter((front) => !front.archivedAt);
+
+  const showAllTasks = () => {
+    setNavView("tasks");
+    // Clear the field at once: our own late landing must not resurrect the search being cleared
+    setSearchText("");
+    navigate({ clientSlug: null, status: null, workstreamId: null, search: "" });
+  };
+
+  // A front belongs to one client: switching clients drops a front of the previous one
+  const openClient = (slug: string) => {
+    setNavView("tasks");
+    navigateFilter({ clientSlug: slug, workstreamId: null });
+  };
+
+  // The front filter lists the selected client's fronts, or every client's grouped, when none is selected
+  const frontOptions: ComponentProps<typeof Selector>["options"] = selectedClient
+    ? activeWorkstreams
+        .filter((front) => front.clientId === selectedClient.id)
+        .map((front) => ({ value: front.id, label: front.name }))
+    : clients.flatMap((client) => {
+        const fronts = activeWorkstreams
+          .filter((front) => front.clientId === client.id)
+          .map((front) => ({ value: front.id, label: front.name }));
+        return fronts.length === 0 ? [] : [{ type: "section" as const, title: client.name, options: fronts }];
+      });
+
+  const headerTitle =
+    navView === "director"
+      ? "Resumo Executivo · Diretoria"
+      : navView === "alerts"
+        ? "Alertas Preventivos do Agente"
+        : (selectedClient?.name ?? "Minhas Tarefas");
+
+  const headerSubtitle =
+    navView === "director"
+      ? "Consolidado por cliente com os dados do Inout"
+      : navView === "tasks" && selectedClient
+        ? [
+            CHANNEL_LABELS[selectedClient.channel],
+            HEALTH_LABELS[selectedClient.healthStatus],
+            selectedClient.slaTargetMinutes ? `SLA de ${formatSla(selectedClient.slaTargetMinutes)}` : null,
+            `${selectedClient.openTaskCount} abertas`,
+          ]
+            .filter(Boolean)
+            .join(" · ")
+        : `${openTaskCount} abertas · ${openAlerts.length} alerta(s) em mídia paga`;
+
+  const front = activeWorkstreams.find(f => f.id === filter.workstreamId);
+  const assistant = useAssistant(initialChat, navView === "tasks" ? {
+    client: selectedClient?.slug ?? clients.find(c => c.id === front?.clientId)?.slug ?? null,
+    front: front?.id ?? null,
+  } : { client: null, front: null });
+  const overview = useOverview(today, isCompact, isCompanionSheetOpen);
+  const companion = (
+    <CompanionPanel overview={overview} assistant={assistant} summary={summary} alerts={openAlerts} lastRun={agentRun} today={today} onOpenClient={openClient} />
+  );
+
+  // The bar stays mounted even with no active client: unmounting it would drop the typed title when the
+  // last client is archived elsewhere. With an empty list it has no destination, so it blocks the send
+  // until a client exists and is picked for the draft.
+  const taskArea = (
+    <VStack gap={5} paddingBlockEnd={6}>
+      <QuickCreateBar
+        clients={clients}
+        selectedClient={selectedClient}
+        pageClientSlug={pageClientSlug}
+        workstreams={activeWorkstreams}
+      />
+      {clients.length === 0 ? (
+        <NoClientsState onCreateClient={() => setClientDialog({ mode: "create" })} />
+      ) : tasks.length > 0 ? (
+        <TaskGroups
+          tasks={tasks}
+          clients={clients}
+          today={today}
+          activityTypes={activityTypes}
+          workstreams={activeWorkstreams}
+        />
+      ) : hasNarrowingFilter ? (
+        <NoResultsState onClear={showAllTasks} />
+      ) : (
+        <NoTasksState />
+      )}
+    </VStack>
+  );
+
+  return (
+    <AppShell
+      height="fill"
+      variant="elevated"
+      mobileNav={{ breakpoint: "md" }}
+      sideNav={
+        <AppSideNav
+          user={user}
+          clients={clients}
+          openTaskCount={openTaskCount}
+          alertCount={openAlerts.length}
+          clientAlertSeverity={clientAlertSeverity}
+          navView={navView}
+          selectedSlug={selectedClient?.slug ?? null}
+          isAdmin={user.role === "admin"}
+          onNavigate={(view) => {
+            if (view === "tasks") showAllTasks();
+            else setNavView(view);
+          }}
+          onSelectClient={openClient}
+          onCreateClient={() => setClientDialog({ mode: "create" })}
+        />
+      }
+    >
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader hasDivider padding={6} paddingBlockEnd={5}>
+            <HStack hAlign="between" vAlign="center" gap={3} wrap="wrap" width="100%">
+              <VStack gap={0.5}>
+                <HStack gap={2} vAlign="center">
+                  <Heading level={2}>{headerTitle}</Heading>
+                  {isNavigating ? <Spinner size="sm" aria-label="Carregando" /> : null}
+                </HStack>
+                <Text type="supporting" color="secondary">
+                  {headerSubtitle}
+                </Text>
+              </VStack>
+              <HStack gap={2} vAlign="center" wrap="wrap">
+                {navView === "tasks" && selectedClient ? (
+                  <ClientActions
+                    client={selectedClient}
+                    workstreams={workstreams}
+                    isAdmin={user.role === "admin"}
+                    onEdit={() => setClientDialog({ mode: "edit", client: selectedClient })}
+                    onRemoved={showAllTasks}
+                    onManageAccounts={() => setAccountsClient(selectedClient)}
+                  />
+                ) : null}
+                {navView === "tasks" ? (
+                  <>
+                    <Selector
+                      label="Filtrar por status"
+                      isLabelHidden
+                      size="md"
+                      options={[{ value: ALL_OPTION, label: "Todos os status" }, ...STATUS_OPTIONS]}
+                      value={filter.status ?? ALL_OPTION}
+                      onChange={(value) => navigateFilter({ status: isTaskStatus(value) ? value : null })}
+                      width={170}
+                    />
+                    {frontOptions.length > 0 ? (
+                      <Selector
+                        label="Filtrar por frente"
+                        isLabelHidden
+                        size="md"
+                        options={[{ value: ALL_OPTION, label: "Todas as frentes" }, ...frontOptions]}
+                        value={filter.workstreamId ?? ALL_OPTION}
+                        onChange={(value) => navigateFilter({ workstreamId: value === ALL_OPTION ? null : value })}
+                        width={170}
+                      />
+                    ) : null}
+                    <TextInput
+                      label="Buscar tarefa"
+                      isLabelHidden
+                      type="search"
+                      size="md"
+                      startIcon="search"
+                      placeholder="Buscar tarefa..."
+                      hasClear
+                      width={240}
+                      value={searchText}
+                      onChange={setSearchText}
+                    />
+                  </>
+                ) : null}
+                {isCompact ? (
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    label={`Agente (${openAlerts.length})`}
+                    onClick={() => setIsCompanionSheetOpen(true)}
+                  />
+                ) : null}
+              </HStack>
+            </HStack>
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={6} isScrollable>
+            {navView === "director" ? (
+              <DirectorSummary clients={clients} onBack={() => setNavView("tasks")} />
+            ) : navView === "alerts" ? (
+              <AgentAlertsView
+                alerts={alerts}
+                lastRun={agentRun}
+                onBack={() => setNavView("tasks")}
+                onOpenClient={openClient}
+              />
+            ) : (
+              taskArea
+            )}
+          </LayoutContent>
+        }
+        end={
+          isCompact ? undefined : (
+            <LayoutPanel width={408} hasDivider padding={0} isScrollable={false} label="Agente Pessoal">
+              {companion}
+            </LayoutPanel>
+          )
+        }
+      />
+
+      {isCompact ? (
+        <BottomSheet
+          isOpen={isCompanionSheetOpen}
+          onOpenChange={setIsCompanionSheetOpen}
+          label="Seu Agente Pessoal"
+          height="tall"
+          padding={0}
+        >
+          {companion}
+        </BottomSheet>
+      ) : null}
+
+      {clientDialog ? (
+        <ClientFormDialog
+          client={clientDialog.mode === "edit" ? clientDialog.client : undefined}
+          onClose={() => setClientDialog(null)}
+          onSaved={(client, isNew) => {
+            setClientDialog(null);
+            showToast({ body: isNew ? `${client.name} cadastrado.` : `${client.name} atualizado.` });
+            if (isNew || client.slug !== filter.clientSlug) {
+              setNavView("tasks");
+              setSearchText("");
+              navigate({ clientSlug: client.slug, status: null, workstreamId: null, search: "" });
+            }
+          }}
+        />
+      ) : null}
+
+      {accountsClient ? (
+        <AdAccountsDialog
+          client={accountsClient}
+          accounts={adAccounts.filter((account) => account.clientId === accountsClient.id)}
+          onClose={() => setAccountsClient(null)}
+        />
+      ) : null}
+    </AppShell>
+  );
+}

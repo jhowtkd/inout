@@ -1,0 +1,186 @@
+"use client";
+
+import { useState, type ReactNode } from "react";
+import { Button } from "@astryxdesign/core/Button";
+import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
+import { StatusDot } from "@astryxdesign/core/StatusDot";
+import { Text } from "@astryxdesign/core/Text";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { createTaskAction } from "@/app/actions";
+import { isOpenStatus } from "@/data/transitions";
+import type { TaskWithDetails } from "@/data/types";
+import { errorStatus, withoutError } from "./fieldErrors";
+import { STATUS_DOT_VARIANT, STATUS_LABELS } from "./labels";
+import { clearEditorDraft, editorDraftKey, type DraftOrigin } from "./taskEditorState";
+import { useActionFeedback } from "./useActionFeedback";
+
+function shownStatus(task: TaskWithDetails) {
+  return task.derivedStatus ?? task.status;
+}
+
+export function useChildEditors() {
+  const [openIds, setOpenIds] = useState(() => new Set<string>());
+  function setExpanded(child: TaskWithDetails, origin: DraftOrigin, expanded: boolean) {
+    setOpenIds((current) => {
+      const next = new Set(current);
+      if (expanded) {
+        next.add(child.id);
+      } else {
+        next.delete(child.id);
+        if (origin === "editor") {
+          for (const subtask of child.children) next.delete(subtask.id);
+        }
+      }
+      return next;
+    });
+  }
+  function collapseAll() {
+    setOpenIds(new Set());
+  }
+  return { openIds, setExpanded, collapseAll };
+}
+
+export type ChildEditors = ReturnType<typeof useChildEditors>;
+
+type ChildEditor = (child: TaskWithDetails, origin: DraftOrigin, onClose: () => void) => ReactNode;
+
+/** One child row: status, code + title, type, and its own inline editor behind "Editar". */
+export function ChildTaskRow({
+  child,
+  editors,
+  origin,
+  editor,
+}: {
+  child: TaskWithDetails;
+  origin: DraftOrigin;
+  editors: ChildEditors;
+  /** The child's own editor, rendered by the parent so this list stays free of import cycles. */
+  editor: ChildEditor;
+}) {
+  const isExpanded = editors.openIds.has(child.id);
+  const status = shownStatus(child);
+  const isDone = !isOpenStatus(status);
+
+  return (
+    <VStack gap={1}>
+      <HStack gap={2} vAlign="center" hAlign="between">
+        <HStack gap={2} vAlign="center" wrap="wrap">
+          <StatusDot variant={STATUS_DOT_VARIANT[status]} label={STATUS_LABELS[status]} />
+          <Text type="code" color="secondary">
+            {child.code}
+          </Text>
+          <Text weight="medium" hasStrikethrough={isDone}>
+            {child.title}
+          </Text>
+          {child.activityType ? (
+            <Text type="supporting" color="secondary">
+              {child.activityType.name}
+            </Text>
+          ) : null}
+        </HStack>
+        <Button
+          size="sm"
+          variant="ghost"
+          label={isExpanded ? "Fechar" : "Editar"}
+          onClick={() => {
+            // An explicit close drops the draft; a remount (server refresh) keeps it.
+            if (isExpanded) clearEditorDraft(editorDraftKey(child.id, origin));
+            editors.setExpanded(child, origin, !isExpanded);
+          }}
+        />
+      </HStack>
+      {isExpanded ? editor(child, origin, () => editors.setExpanded(child, origin, false)) : null}
+    </VStack>
+  );
+}
+
+/** The children under a task row: each with title, status and type, opening its own editor. */
+export function ChildTaskList({
+  childTasks,
+  editors,
+  origin,
+  editor,
+}: {
+  childTasks: TaskWithDetails[];
+  origin: DraftOrigin;
+  editors?: ChildEditors;
+  editor: ChildEditor;
+}) {
+  const localEditors = useChildEditors();
+  if (childTasks.length === 0) return null;
+  return (
+    <VStack gap={2} paddingBlockStart={1} paddingInlineStart={1}>
+      {childTasks.map((child) => (
+        <ChildTaskRow
+          key={child.id}
+          child={child}
+          origin={origin}
+          editors={editors ?? localEditors}
+          editor={editor}
+        />
+      ))}
+    </VStack>
+  );
+}
+
+/** One-line child creation of the task editor: a title is enough, the rest is inherited. */
+export function AddChildInput({
+  parentId,
+  placeholder,
+  isDisabled,
+}: {
+  parentId: string;
+  placeholder: string;
+  isDisabled: boolean;
+}) {
+  const runAction = useActionFeedback();
+  const [title, setTitle] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [isSaving, setIsSaving] = useState(false);
+
+  const add = async () => {
+    if (isSaving || isDisabled) return;
+    setIsSaving(true);
+    const result = await runAction(createTaskAction({ parentId, title }), {
+      errorToastId: `task:add-child:${parentId}`,
+      hasInlineFieldErrors: true,
+    });
+    setIsSaving(false);
+    if (result.ok) {
+      setTitle("");
+      setFieldErrors({});
+    } else {
+      setFieldErrors(result.fieldErrors);
+    }
+  };
+
+  return (
+    <HStack gap={3} vAlign="start">
+      <StackItem size="fill">
+        <TextInput
+          label="Adicionar filha"
+          isLabelHidden
+          size="sm"
+          placeholder={placeholder}
+          value={title}
+          onChange={(value) => {
+            setTitle(value);
+            setFieldErrors((errors) => withoutError(errors, "title"));
+          }}
+          onEnter={add}
+          width="100%"
+          status={errorStatus(fieldErrors.title)}
+          isDisabled={isDisabled}
+        />
+      </StackItem>
+      <Button
+        size="sm"
+        variant="secondary"
+        label="Adicionar"
+        isLoading={isSaving}
+        isDisabled={isDisabled}
+        onClick={add}
+      />
+    </HStack>
+  );
+}

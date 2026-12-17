@@ -8,6 +8,69 @@
       "when": 1796664947011,
       "tag": "0000_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796754776908,
+      "tag": "0001_clientes_e_tarefas",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796759460048,
+      "tag": "0002_sessoes_e_identidade_google",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796922915620,
+      "tag": "0003_nucleo_fluxo",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796948863453,
+      "tag": "0004_agente_meta_ads",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796993842342,
+      "tag": "0005_leitor_nekt",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797032539051,
+      "tag": "0006_importacao_clickup",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797253121267,
+      "tag": "0007_assistente",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797270454727,
+      "tag": "0008_resumo_diario",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797273417582,
+      "tag": "0009_reserva_resumo",
+      "breakpoints": true
     }
   ]
 }

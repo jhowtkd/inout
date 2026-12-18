@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { getDb, type Database } from "@/db/client";
 import { activityTypes, adAccounts, clients, tasks } from "@/db/schema";
@@ -63,8 +63,9 @@ export async function listClients(options: ListClientsOptions = {}): Promise<Cli
         adAccounts,
         and(
           eq(adAccounts.clientId, clients.id),
+          eq(adAccounts.platform, "meta"),
           eq(adAccounts.active, true),
-          ne(adAccounts.nektSourceSlug, ""),
+          sql`btrim(${adAccounts.nektSourceSlug}) <> ''`,
         ),
       ),
     })

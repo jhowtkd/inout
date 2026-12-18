@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
@@ -13,6 +13,7 @@ import { Table, pixel, proportional, useTableStickyColumns, type TableColumn } f
 import { Text } from "@astryxdesign/core/Text";
 import type { ClientSummary } from "@/data/types";
 import { CHANNEL_LABELS, HEALTH_DOT_VARIANT, HEALTH_LABELS, formatCount, formatSla } from "./labels";
+import { ResponsiveDialog } from "./ResponsiveDialog";
 import { useIsPhone } from "./useViewport";
 
 interface DirectorRow extends Record<string, unknown> {
@@ -90,8 +91,17 @@ function Metric({ label, value }: { label: string; value: string }) {
 }
 
 /** "Resumo Diretoria" shows client health, tasks, connected ad accounts and SLA targets. */
-export function DirectorSummary({ clients, onBack }: { clients: ClientSummary[]; onBack: () => void }) {
+export function DirectorSummary({
+  clients,
+  onBack,
+  onManageAccounts,
+}: {
+  clients: ClientSummary[];
+  onBack: () => void;
+  onManageAccounts?: (client: ClientSummary) => void;
+}) {
   const isPhone = useIsPhone();
+  const [isPickingClient, setIsPickingClient] = useState(false);
   const stickyColumns = useTableStickyColumns<DirectorRow>({ startKeys: DIRECTOR_STICKY_START });
   const tablePlugins = useMemo(() => ({ stickyColumns }), [stickyColumns]);
   const total = clients.reduce((sum, client) => sum + client.totalTaskCount, 0);
@@ -121,8 +131,59 @@ export function DirectorSummary({ clients, onBack }: { clients: ClientSummary[];
           title="Nenhuma conta de anúncio conectada"
           description="Cadastre as contas em cada cliente para o agente conferir o gasto."
           collapsible={false}
+          endContent={
+            onManageAccounts ? (
+              <Button
+                size="sm"
+                variant="primary"
+                label="Conectar Meta Ads"
+                onClick={() => {
+                  if (clients.length === 1) onManageAccounts(clients[0]!);
+                  else setIsPickingClient(true);
+                }}
+              />
+            ) : undefined
+          }
         />
       )}
+
+      {isPickingClient && onManageAccounts ? (
+        <ResponsiveDialog
+          isOpen
+          onOpenChange={(isOpen) => {
+            if (!isOpen) setIsPickingClient(false);
+          }}
+          title="Conectar Meta Ads"
+          subtitle="Escolha o cliente para gerenciar as contas de anúncio."
+          footer={
+            <HStack gap={2} hAlign="end" wrap="wrap">
+              <Button label="Cancelar" variant="secondary" onClick={() => setIsPickingClient(false)} />
+            </HStack>
+          }
+        >
+          <List hasDividers>
+            {clients.map((client) => (
+              <ListItem
+                key={client.id}
+                label={client.name}
+                description={CHANNEL_LABELS[client.channel]}
+                endContent={
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    label="Escolher"
+                    aria-label={`Escolher ${client.name}`}
+                    onClick={() => {
+                      setIsPickingClient(false);
+                      onManageAccounts(client);
+                    }}
+                  />
+                }
+              />
+            ))}
+          </List>
+        </ResponsiveDialog>
+      ) : null}
 
       <Card padding={0}>
         {isPhone ? (

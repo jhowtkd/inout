@@ -174,7 +174,16 @@ describe("applyDraft in a round", () => {
       const { pending, resolved } = await db.transaction(async (tx) => {
         await tx.select().from(agentAlerts).where(sameKey).for("update");
         const pending = runMetaAdsRound(platform, now);
-        await vi.waitFor(() => expect(write).toHaveBeenCalledWith(agentAlerts));
+        // Wait for the update applyDraft itself issues (after it read the live alert), not for the earlier
+        // zero-row resolve updates of the collection: committing before applyDraft reads the row would make
+        // it open a fresh alert instead of trying a silent renotification.
+        await vi.waitFor(() => {
+          const applyOrder = apply.mock.invocationCallOrder[0];
+          expect(applyOrder).toBeGreaterThan(0);
+          const renotification = write.mock.calls.some(([table], index) =>
+            table === agentAlerts && write.mock.invocationCallOrder[index] > applyOrder);
+          expect(renotification).toBe(true);
+        });
         const [resolved] = await tx
           .update(agentAlerts)
           .set({ state: "resolved", acknowledgedBy: viewer.id })

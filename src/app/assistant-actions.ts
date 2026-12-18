@@ -36,6 +36,7 @@ export async function newChatAction(): Promise<Refusal | { id: string }> {
 export async function askAction(input: z.infer<typeof request>): Promise<
   Refusal | { id: string; answer: string | null; error: string | null }
 > {
+  let reserved: string | null = null;
   try {
     const { user } = await requireAuth();
     const key = process.env.OPENAI_API_KEY?.trim();
@@ -46,12 +47,16 @@ export async function askAction(input: z.infer<typeof request>): Promise<
     const { model, effort } = modelSettings();
     const turn = await reserve(user.id, id, question, model);
     if (turn.error) return { error: turn.error };
+    reserved = turn.id;
     const result = await generate({
       userId: user.id, history: turn.history, question, model, effort, screen,
     }, responsesClient(key));
     await getDb().db.update(assistantMessages).set(result).where(eq(assistantMessages.id, turn.messageId));
     return { id: turn.id, answer: result.answer, error: result.error };
   } catch (error) {
-    return failure(error);
+    if (error instanceof UnauthenticatedError) return { error: error.message };
+    if (!reserved) return failure(error);
+    console.error("assistant: action failed");
+    return { id: reserved, answer: null, error: "Não consegui responder agora. Tente de novo." };
   }
 }

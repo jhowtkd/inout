@@ -60,7 +60,8 @@ export function parsePeopleCsv(text: string): PeopleFile {
     }
     const name = cleanText(row[nameColumn] ?? "").replace(/\s+/g, " ").trim();
     const email = row[emailColumn].trim().toLowerCase();
-    if (name === "") {
+    const key = nameKey(name);
+    if (name === "" || key === "") {
       refused.push({ record: index, reason: "nome vazio" });
       continue;
     }
@@ -68,7 +69,6 @@ export function parsePeopleCsv(text: string): PeopleFile {
       refused.push({ record: index, reason: "e-mail inválido" });
       continue;
     }
-    const key = nameKey(name);
     if (!firstRecord.has(key)) firstRecord.set(key, index);
     const addresses = addressesOfName.get(key) ?? new Set<string>();
     addresses.add(email);

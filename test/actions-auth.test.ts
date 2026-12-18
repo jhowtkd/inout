@@ -91,7 +91,6 @@ describe("server actions without a session", () => {
       "createTaskAction",
       "updateTaskAction",
       "setTaskStatusAction",
-      "setTaskPriorityAction",
       "deleteTaskAction",
       "createActivityTypeAction",
       "updateActivityTypeAction",

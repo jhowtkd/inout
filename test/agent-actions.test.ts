@@ -6,6 +6,7 @@ import {
   createAdAccountAction,
   createClientAction,
   createCorrectiveTaskAction,
+  listAdAccountsAction,
   listAgentAlertsAction,
   updateAdAccountAction,
 } from "@/app/actions";
@@ -159,6 +160,40 @@ describe("agent server actions", () => {
 
     const empty = await listAgentAlertsAction({ state: "resolved", limit: 1, offset: 100000 });
     expect(empty).toMatchObject({ ok: true, data: [] });
+  });
+
+  it("caps the alert page at 100 and never refreshes on a read", async () => {
+    await newAlert();
+    vi.mocked(refresh).mockClear();
+    const capped = await listAgentAlertsAction({ state: "all", limit: 500, offset: 0 });
+    expect(capped.ok).toBe(true);
+    if (capped.ok) expect(capped.data.length).toBeLessThanOrEqual(100);
+    expect(refresh).not.toHaveBeenCalled();
+
+    const defaults = await listAgentAlertsAction(undefined as never);
+    expect(defaults.ok).toBe(true);
+    expect(refresh).not.toHaveBeenCalled();
+
+    expect((await listAgentAlertsAction({ limit: 0 })).ok).toBe(false);
+  });
+
+  it("lists only the accounts of the requested client and refuses a missing client", async () => {
+    const { client: first, account: firstAccount } = await newAlert();
+    const second = expectOk(await createClientAction({ name: fx.name(), slug: fx.slug() }));
+    expectOk(await createAdAccountAction({
+      clientId: second.id, platform: "meta", externalAccountId: String(530000000000001 + externalSeq++), name: "Conta do segundo",
+    }));
+
+    vi.mocked(refresh).mockClear();
+    const listed = expectOk(await listAdAccountsAction(first.id));
+    expect(listed.map((account) => account.id)).toEqual([firstAccount.id]);
+    expect(refresh).not.toHaveBeenCalled();
+
+    for (const missing of [undefined, "", "   "]) {
+      const result = await listAdAccountsAction(missing as never);
+      expect(result).toMatchObject({ ok: false, fieldErrors: { clientId: "Cliente: obrigatório." } });
+    }
+    expect((await listAdAccountsAction("nao-e-uuid")).ok).toBe(false);
   });
 
   it("refuses Google accounts while only Meta is supported", async () => {

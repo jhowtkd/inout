@@ -156,3 +156,14 @@ it("rejects unknown fields, missing identifiers and impossible dates", async () 
   expect((await call("search_tasks", { from: "2026-02-30" })).error).toBeTruthy();
   expect((await call("ad_spend", { from: ctx.today, to: ctx.today })).error).toBeTruthy();
 });
+
+it("hides tasks and accounts of archived clients", async () => {
+  const { db } = getDb();
+  const [archived] = await db.insert(clients).values({ name: "Beta Arquivado", slug: "beta-arquivado", archivedAt: new Date() }).returning();
+  const [hidden] = await db.insert(tasks).values({ clientId: archived.id, title: "Tarefa oculta" }).returning();
+  await db.insert(adAccounts).values({ clientId: archived.id, platform: "meta", externalAccountId: "99", name: "Conta oculta" });
+  expect(await call("task_detail", { id: hidden.id })).toEqual({ error: "Tarefa não encontrada" });
+  expect(await call("search_tasks", { client: "beta-arquivado" })).toMatchObject({ error: "Cliente não encontrado" });
+  expect(await call("client_summary", { client: "beta-arquivado" })).toMatchObject({ error: "Cliente não encontrado" });
+  expect(await call("ad_spend", { account: "99", from: "2026-06-01", to: "2026-06-07" })).toMatchObject({ error: "Conta não encontrada" });
+});

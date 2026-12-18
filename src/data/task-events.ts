@@ -143,5 +143,3 @@ export async function listTaskEventsPage(
     version: taskEditorVersion(task.updatedAt, task.type, task.archivedAt !== null, task.childIds),
   };
 }
-
-export { withAuthor as withEventAuthor };

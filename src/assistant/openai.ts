@@ -16,7 +16,10 @@ const completed = z.object({
     }),
     z.looseObject({
       type: z.literal("message"),
-      content: z.array(z.looseObject({ type: z.literal("output_text"), text: z.string() })),
+      content: z.array(z.union([
+        z.looseObject({ type: z.literal("output_text"), text: z.string() }),
+        z.looseObject({ type: z.literal("refusal"), refusal: z.string() }),
+      ])),
     }),
   ])),
   usage,

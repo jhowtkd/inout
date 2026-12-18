@@ -20,8 +20,10 @@ export default async function Home({
   const session = await getCurrentSession();
   if (!session) redirect("/login");
 
-  const props = await getWorkspaceProps(await searchParams);
-
-  const chat = assistantEnabled() ? await currentChat(session.user.id) : null;
+  const params = await searchParams;
+  const [props, chat] = await Promise.all([
+    getWorkspaceProps(params),
+    assistantEnabled() ? currentChat(session.user.id) : null,
+  ]);
   return <Workspace key={session.user.id} initialChat={chat} user={session.user} {...props} />;
 }

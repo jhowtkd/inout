@@ -7,20 +7,6 @@ import type { TaskStatus } from "./types";
 /** The pipeline order, shared with the database enum: advancing means moving to the next entry. */
 export const STATUS_ORDER: readonly TaskStatus[] = TASK_STATUSES;
 
-/** Which team owns a status. Exported as data for the rule-based assignment of the next delivery. */
-export type TaskPhase = "service" | "execution" | "review";
-
-export const STATUS_PHASE: Record<TaskStatus, TaskPhase | null> = {
-  not_started: "service",
-  briefing: "service",
-  todo: "execution",
-  in_progress: "execution",
-  internal_review: "review",
-  client_review: "service",
-  awaiting_client: "service",
-  done: null,
-};
-
 export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
   not_started: "Não iniciado",
   briefing: "Briefing",
@@ -41,12 +27,6 @@ export function isOpenStatus(status: TaskStatus): boolean {
 export function nextPipelineStatus(from: TaskStatus): TaskStatus | null {
   const next = STATUS_ORDER[STATUS_ORDER.indexOf(from) + 1];
   return next ?? null;
-}
-
-/** The previous status in the pipeline order, or null before the start. */
-export function previousPipelineStatus(from: TaskStatus): TaskStatus | null {
-  const index = STATUS_ORDER.indexOf(from);
-  return index > 0 ? STATUS_ORDER[index - 1]! : null;
 }
 
 export interface TransitionContext {

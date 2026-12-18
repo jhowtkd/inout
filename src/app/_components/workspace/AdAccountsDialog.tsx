@@ -5,6 +5,7 @@ import { Button } from "@astryxdesign/core/Button";
 import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { List, ListItem } from "@astryxdesign/core/List";
 import { NumberInput } from "@astryxdesign/core/NumberInput";
+import { Spinner } from "@astryxdesign/core/Spinner";
 import { Switch } from "@astryxdesign/core/Switch";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
@@ -40,10 +41,21 @@ export function AdAccountsDialog({
   client,
   accounts,
   onClose,
+  isLoading = false,
+  loadError = false,
+  onRetry,
+  onChanged,
 }: {
   client: ClientSummary;
   accounts: AdAccountWithBudgets[];
   onClose: () => void;
+  /** True while the parent fetches the accounts of this client. */
+  isLoading?: boolean;
+  /** True when the parent could not fetch the accounts. */
+  loadError?: boolean;
+  onRetry?: () => void;
+  /** Called after a save or toggle so the parent reloads the accounts. */
+  onChanged?: () => void;
 }) {
   const [form, setForm] = useState<FormState>(null);
 
@@ -55,6 +67,7 @@ export function AdAccountsDialog({
         account={form.account}
         onBack={() => setForm(null)}
         onClose={onClose}
+        onChanged={onChanged}
       />
     );
   }
@@ -74,22 +87,54 @@ export function AdAccountsDialog({
         </HStack>
       }
     >
-      {accounts.length === 0 ? (
-        <Text type="supporting" color="secondary">
-          Nenhuma conta cadastrada. Cadastre a primeira para o agente acompanhar o gasto dela.
-        </Text>
-      ) : (
-        <List hasDividers>
-          {accounts.map((account) => (
-            <AdAccountRow key={account.id} account={account} onEdit={() => setForm({ account })} />
-          ))}
-        </List>
-      )}
+      <VStack gap={2}>
+        {loadError ? (
+          <VStack gap={2}>
+            <Text type="supporting" color="secondary">
+              Não foi possível carregar as contas agora. Tente de novo.
+            </Text>
+            {onRetry ? <Button size="sm" variant="secondary" label="Tentar de novo" onClick={onRetry} /> : null}
+          </VStack>
+        ) : null}
+        {isLoading && accounts.length === 0 ? (
+          <HStack gap={2} vAlign="center" role="status" aria-live="polite">
+            <Spinner size="sm" aria-label="Carregando contas de anúncio" />
+            <Text type="supporting" color="secondary">
+              Carregando contas de anúncio…
+            </Text>
+          </HStack>
+        ) : accounts.length === 0 ? (
+          loadError ? null : (
+            <Text type="supporting" color="secondary">
+              Nenhuma conta cadastrada. Cadastre a primeira para o agente acompanhar o gasto dela.
+            </Text>
+          )
+        ) : (
+          <List hasDividers>
+            {accounts.map((account) => (
+              <AdAccountRow
+                key={account.id}
+                account={account}
+                onEdit={() => setForm({ account })}
+                onChanged={onChanged}
+              />
+            ))}
+          </List>
+        )}
+      </VStack>
     </ResponsiveDialog>
   );
 }
 
-function AdAccountRow({ account, onEdit }: { account: AdAccountWithBudgets; onEdit: () => void }) {
+function AdAccountRow({
+  account,
+  onEdit,
+  onChanged,
+}: {
+  account: AdAccountWithBudgets;
+  onEdit: () => void;
+  onChanged?: () => void;
+}) {
   const runAction = useActionFeedback();
   const isPhone = useIsPhone();
   const controlSize = isPhone ? "md" : "sm";
@@ -109,11 +154,12 @@ function AdAccountRow({ account, onEdit }: { account: AdAccountWithBudgets; onEd
   const toggleActive = async () => {
     if (isBusy) return;
     setIsBusy(true);
-    await runAction(setAdAccountActiveAction(account.id, !account.active), {
+    const result = await runAction(setAdAccountActiveAction(account.id, !account.active), {
       errorToastId: `account:active:${account.id}:${!account.active}`,
       success: account.active ? `${account.name} desativada.` : `${account.name} ativada.`,
     });
     setIsBusy(false);
+    if (result.ok) onChanged?.();
   };
 
   return (
@@ -149,12 +195,14 @@ function AdAccountForm({
   account,
   onBack,
   onClose,
+  onChanged,
 }: {
   clientId: string;
   clientName: string;
   account: AdAccountWithBudgets | null;
   onBack: () => void;
   onClose: () => void;
+  onChanged?: () => void;
 }) {
   const isNew = !account;
   const runAction = useActionFeedback();
@@ -226,6 +274,7 @@ function AdAccountForm({
     });
     setIsSaving(false);
     if (result.ok) {
+      onChanged?.();
       onBack();
       return;
     }

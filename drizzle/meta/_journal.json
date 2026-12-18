@@ -71,6 +71,13 @@
       "when": 1797273417582,
       "tag": "0009_reserva_resumo",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797596574079,
+      "tag": "0010_indices_alertas_e_prazos",
+      "breakpoints": true
     }
   ]
 }

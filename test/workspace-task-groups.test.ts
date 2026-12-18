@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { closeSharedDb, getDb } from "@/db/client";
 import { tasks } from "@/db/schema";
@@ -9,8 +9,8 @@ import {
   createClient,
   createTask,
   createWorkstream,
+  getTask,
   listTaskGroupPage,
-  listTasks,
   listWorkspaceTaskGroups,
   updateClient,
   updateTask,
@@ -30,7 +30,7 @@ async function advanceThrough(taskId: string, path: readonly TaskStatus[]) {
 }
 
 describe("listWorkspaceTaskGroups and listTaskGroupPage", () => {
-  it("matches listTasks displayed status for plain and nested umbrella tasks while omitting done rows by default", async () => {
+  it("matches getTask displayed status for plain and nested umbrella tasks while omitting done rows by default", async () => {
     const client = await createClient({ name: fx.name(), slug: fx.slug() });
     const plainType = await createActivityType({ name: fx.name("Design"), area: "creative" });
     const umbrellaType = await createActivityType({
@@ -141,10 +141,12 @@ describe("listWorkspaceTaskGroups and listTaskGroupPage", () => {
       activityTypeId: umbrellaType.id,
     });
 
-    const fullAll = await listTasks({ clientId: client.id });
+    const rootRows = await getDb().db.select({ id: tasks.id }).from(tasks)
+      .where(and(eq(tasks.clientId, client.id), isNull(tasks.parentId)));
+    const fullAll = await Promise.all(rootRows.map((row) => getTask(row.id)));
     const groups = await listWorkspaceTaskGroups({ clientId: client.id });
 
-    // Status counts agree with listTasks() across every pipeline status.
+    // Status counts agree with each root task's displayed status across every pipeline status.
     for (const status of TASK_STATUSES) {
       const expected = fullAll.filter((task) => (task.derivedStatus ?? task.status) === status);
       expect(groups.statusCounts[status]).toBe(expected.length);

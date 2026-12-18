@@ -1,6 +1,6 @@
 import type { AgentAlertKind, AgentAlertSeverity } from "@/data/types";
 import type { AgentAlertMetrics } from "@/db/schema";
-import { daysInMonth, lastDayKeyOfMonth, monthKeyOf, parseDayKey, previousDayKey, toAgentDayKey } from "./calendar";
+import { addDaysKey, daysInMonth, lastDayKeyOfMonth, monthKeyOf, parseDayKey, previousDayKey, toAgentDayKey } from "./calendar";
 import { formatCentsBRL, formatDayKey, formatMonthKey, formatSyncStamp } from "./format";
 
 export interface EvaluateAccountInput {
@@ -225,7 +225,7 @@ export function evaluateAccount(
   if (elapsed >= 1) {
     let daysWithoutSpend = 0;
     for (let back = 0; back < elapsed; back += 1) {
-      const key = addDaysSafe(dataAsOf, -back);
+      const key = addDaysKey(dataAsOf, -back);
       if ((monthSpend.get(key) ?? 0) > 0) break;
       daysWithoutSpend += 1;
     }
@@ -293,10 +293,4 @@ export function evaluateClosedMonth(
       dedupeKey: `${account.id}:overspend_month:${monthKey}`,
     },
   ];
-}
-
-// addDaysKey on keys already known valid (derived from today), avoiding a re-parse per step.
-function addDaysSafe(dayKey: string, days: number): string {
-  const [year, month, day] = dayKey.split("-").map(Number);
-  return new Date(Date.UTC(year, month - 1, day + days, 12)).toISOString().slice(0, 10);
 }

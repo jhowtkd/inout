@@ -1,4 +1,4 @@
-import { and, count, desc, eq, sql } from "drizzle-orm";
+import { and, count, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { getDb, type DbTransaction } from "@/db/client";
 import { assistantConversations as conversations, assistantMessages as messages, assistantRefreshes as refreshes, users } from "@/db/schema";
 
@@ -66,7 +66,8 @@ export function reserve(userId: string, requested: string | null, question: stri
       id = row.id;
     }
     const history = await tx.select({ question: messages.question, answer: messages.answer })
-      .from(messages).where(eq(messages.conversationId, id)).orderBy(desc(messages.createdAt), desc(messages.id)).limit(5);
+      .from(messages).where(and(eq(messages.conversationId, id), isNotNull(messages.answer)))
+      .orderBy(desc(messages.createdAt), desc(messages.id)).limit(5);
     const [message] = await tx.insert(messages).values({ conversationId: id, question, model }).returning({ id: messages.id });
     return { id, history: history.reverse(), messageId: message.id };
   });

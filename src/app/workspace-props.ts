@@ -2,7 +2,6 @@ import {
   getCompanionSummary,
   getLastAgentRun,
   listActivityTypes,
-  listAdAccounts,
   listAgentAlerts,
   listClients,
   listWorkspaceTaskGroups,
@@ -10,7 +9,6 @@ import {
 } from "@/data";
 import type {
   ActivityType,
-  AdAccountWithBudgets,
   AgentAlertListItem,
   AgentAlertSeverity,
   AgentRun,
@@ -35,8 +33,6 @@ export interface WorkspaceProps {
   alerts: AgentAlertListItem[];
   /** Latest Meta Ads round, or null when the agent never ran. */
   agentRun: AgentRun | null;
-  /** Every ad account; the client dialog filters its own. */
-  adAccounts: AdAccountWithBudgets[];
   /** Worst open alert severity per client, for the side navigation dots. */
   clientAlertSeverity: Partial<Record<string, AgentAlertSeverity>>;
   /** The effective filter: the client slug is kept only when that client is still listed. */
@@ -78,7 +74,7 @@ export async function getWorkspaceProps(
   const clients = await listClients();
   const selectedClient = filter.clientSlug ? (clients.find((client) => client.slug === filter.clientSlug) ?? null) : null;
 
-  const [taskGroups, summary, activityTypes, workstreams, alerts, agentRun, adAccounts] = await Promise.all([
+  const [taskGroups, summary, activityTypes, workstreams, alerts, agentRun] = await Promise.all([
     listWorkspaceTaskGroups({
       ...(selectedClient ? { clientId: selectedClient.id } : {}),
       ...(filter.status ? { status: filter.status } : {}),
@@ -91,7 +87,6 @@ export async function getWorkspaceProps(
     listWorkstreams(undefined, { includeArchived: true }),
     listAgentAlerts({ state: "open" }),
     getLastAgentRun("meta_ads"),
-    listAdAccounts(),
   ]);
 
   const clientAlertSeverity = buildClientAlertSeverity(alerts);
@@ -105,7 +100,6 @@ export async function getWorkspaceProps(
     workstreams,
     alerts,
     agentRun,
-    adAccounts,
     clientAlertSeverity,
     filter: { ...filter, clientSlug: selectedClient?.slug ?? null },
     pageClientSlug: filter.clientSlug,

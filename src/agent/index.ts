@@ -12,8 +12,6 @@ export { recordMisconfiguredRun, runMetaAdsRound, SOURCE_RETRY_DELAY_MS } from "
 export { sourceAlertDraft } from "./source-alerts";
 export type { RoundOptions, RoundResult } from "./run";
 export {
-  AGENT_RUN_HOUR,
-  AGENT_RUN_MINUTE,
   lastSlotBefore,
   MISSED_RUN_GRACE_MINUTES,
   shouldRunNow,

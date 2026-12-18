@@ -325,6 +325,12 @@ describe("the people file", () => {
     expect(parsed.people.map((person) => person.name)).toEqual(["Pessoa Um"]);
   });
 
+  it("refuses a name made only of invisible marks as empty", () => {
+    const parsed = parsePeopleCsv("nome,email\n\u200b\u200b,pessoa@example.com\nPessoa Um,um@example.com\n");
+    expect(parsed.refused).toEqual([{ record: 1, reason: "nome vazio" }]);
+    expect(parsed.people.map((person) => person.name)).toEqual(["Pessoa Um"]);
+  });
+
   it("treats the same name with two different addresses as ambiguous: nobody gets tasks by that name", () => {
     const parsed = parsePeopleCsv("nome,email\nPessoa Um,um@example.com\nPessoa Dois,dois@example.com\npessoa um,outro@example.com\n");
     expect(parsed.byName.has("pessoa um")).toBe(false);

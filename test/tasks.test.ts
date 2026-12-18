@@ -13,14 +13,12 @@ import {
   getCompanionSummary,
   getTask,
   listDeadlineWarningsPage,
-  listTasks,
+  listWorkspaceTaskGroups,
   pgErrorCode,
-  setTaskPriority,
   setTaskStatus,
   updateClient,
   updateTask,
   type TaskStatus,
-  type TaskWithDetails,
 } from "@/data";
 import { createFixtures, insertTaskRow } from "./fixtures";
 
@@ -35,11 +33,6 @@ function newClient() {
 
 function newType() {
   return createActivityType({ name: fx.name("Tipo"), area: "creative" });
-}
-
-function ids(list: TaskWithDetails[], own: { id: string }[]) {
-  const wanted = own.map((task) => task.id);
-  return list.filter((task) => wanted.includes(task.id)).map((task) => task.id);
 }
 
 async function maxPosition(status: TaskStatus) {
@@ -327,7 +320,7 @@ describe("client archiving during a write", () => {
         code: "invalid_input",
         fieldErrors: { clientId: expect.any(String) },
       });
-      expect(await listTasks({ clientId: client.id, includeArchivedClients: true })).toEqual([]);
+      expect(await getDb().db.select().from(tasks).where(eq(tasks.clientId, client.id))).toEqual([]);
     } finally {
       await releaseHolder(holder);
     }
@@ -419,7 +412,7 @@ describe("status and priority", () => {
   it("changes the priority only", async () => {
     const client = await newClient();
     const task = await createTask({ clientId: client.id, title: "Prioridade" });
-    await expect(setTaskPriority(task.id, "urgent")).resolves.toMatchObject({
+    await expect(updateTask(task.id, { priority: "urgent" })).resolves.toMatchObject({
       priority: "urgent",
       status: "not_started",
       position: task.position,
@@ -433,13 +426,13 @@ describe("status and priority", () => {
       code: "invalid_input",
       fieldErrors: { status: expect.any(String) },
     });
-    await expect(setTaskPriority(task.id, "HIGH")).rejects.toMatchObject({
+    await expect(updateTask(task.id, { priority: "HIGH" })).rejects.toMatchObject({
       code: "invalid_input",
       fieldErrors: { priority: expect.any(String) },
     });
     await expect(setTaskStatus(task.id, null)).rejects.toMatchObject({ code: "invalid_input" });
     await expect(setTaskStatus(randomUUID(), "done")).rejects.toMatchObject({ code: "not_found" });
-    await expect(setTaskPriority("nao-e-uuid", "low")).rejects.toMatchObject({
+    await expect(updateTask("nao-e-uuid", { priority: "low" })).rejects.toMatchObject({
       code: "invalid_input",
       fieldErrors: { id: expect.any(String) },
     });
@@ -479,6 +472,17 @@ describe("updateTask", () => {
     });
   });
 
+  it("does not record title or description changes when the values are the same", async () => {
+    const client = await newClient();
+    const task = await createTask({ clientId: client.id, title: "Sem mudança", description: "Texto" });
+    const events = () => getDb().db.select().from(taskEvents).where(eq(taskEvents.taskId, task.id));
+    await updateTask(task.id, { title: "  Sem mudança  ", description: "Texto" });
+    expect((await events()).map((event) => event.kind)).toEqual(["created"]);
+    await updateTask(task.id, { title: "Outro título", description: "Texto" });
+    const changed = (await events()).filter((event) => event.kind === "field_changed").map((event) => event.to);
+    expect(changed).toEqual([{ field: "title" }]);
+  });
+
   it("returns the task unchanged for an empty update", async () => {
     const client = await newClient();
     const task = await createTask({ clientId: client.id, title: "Sem mudança" });
@@ -504,54 +508,21 @@ describe("updateTask", () => {
   });
 });
 
-describe("listTasks", () => {
-  it("filters by client, by one status and by a list of statuses", async () => {
-    const a = await newClient();
-    const b = await newClient();
-    const aTodo = await insertTaskRow({ clientId: a.id, title: "A a fazer", status: "todo" });
-    const aDoing = await insertTaskRow({ clientId: a.id, title: "A fazendo", status: "in_progress" });
-    const aDone = await insertTaskRow({ clientId: a.id, title: "A concluída", status: "done" });
-    const bTodo = await insertTaskRow({ clientId: b.id, title: "B a fazer", status: "todo" });
-    const own = [aTodo, aDoing, aDone, bTodo];
-
-    // Every task of client A was created here, so the whole result can be compared
-    expect((await listTasks({ clientId: a.id })).map((task) => task.id)).toEqual([aTodo.id, aDoing.id, aDone.id]);
-    expect(ids(await listTasks({ status: "todo" }), own)).toEqual([aTodo.id, bTodo.id]);
-    expect(ids(await listTasks({ status: ["todo", "done"] }), own)).toEqual([aTodo.id, bTodo.id, aDone.id]);
-    expect((await listTasks({ clientId: b.id, status: "done" })).map((task) => task.id)).toEqual([]);
-    expect(ids(await listTasks(), own)).toEqual([aTodo.id, bTodo.id, aDoing.id, aDone.id]);
-  });
-
-  it("orders by status, then position", async () => {
-    const client = await newClient();
-    const done = await insertTaskRow({ clientId: client.id, title: "Concluída", status: "done" });
-    const todo1 = await insertTaskRow({ clientId: client.id, title: "A fazer 1", status: "todo" });
-    const review = await insertTaskRow({ clientId: client.id, title: "Aprovação", status: "internal_review" });
-    const todo2 = await insertTaskRow({ clientId: client.id, title: "A fazer 2", status: "todo" });
-    const doing = await insertTaskRow({ clientId: client.id, title: "Fazendo", status: "in_progress" });
-    const fresh = await createTask({ clientId: client.id, title: "Não iniciada" });
-
-    const order = (await listTasks({ clientId: client.id })).map((task) => task.id);
-    expect(order).toEqual([fresh.id, todo1.id, todo2.id, doing.id, review.id, done.id]);
-
-    await setTaskStatus(todo1.id, "in_progress");
-    const reordered = (await listTasks({ clientId: client.id })).map((task) => task.id);
-    expect(reordered).toEqual([fresh.id, todo2.id, doing.id, todo1.id, review.id, done.id]);
-  });
-
+describe("workspace task search", () => {
   it("searches title, description and code case-insensitively", async () => {
     const client = await newClient();
     const token = `Marcador${randomUUID().slice(0, 8)}`;
     const inTitle = await createTask({ clientId: client.id, title: `Ajustar ${token} no título` });
     const inDescription = await createTask({ clientId: client.id, title: "Outra", description: `Ver ${token}` });
     const other = await createTask({ clientId: client.id, title: "Sem marcador" });
-    const own = [inTitle, inDescription, other];
 
-    expect(ids(await listTasks({ search: token.toUpperCase() }), own)).toEqual([inTitle.id, inDescription.id]);
-    expect(ids(await listTasks({ search: `  ${token.toLowerCase()}  ` }), own)).toEqual([inTitle.id, inDescription.id]);
-    expect(ids(await listTasks({ clientId: client.id, search: other.code.toLowerCase() }), own)).toEqual([other.id]);
+    const search = async (text: string) =>
+      (await listWorkspaceTaskGroups({ clientId: client.id, search: text })).tasks.map((task) => task.id);
+    expect(await search(token.toUpperCase())).toEqual([inTitle.id, inDescription.id]);
+    expect(await search(`  ${token.toLowerCase()}  `)).toEqual([inTitle.id, inDescription.id]);
+    expect(await search(other.code.toLowerCase())).toEqual([other.id]);
     // A blank search does not filter
-    expect(ids(await listTasks({ clientId: client.id, search: "   " }), own)).toHaveLength(3);
+    expect((await search("   ")).length).toBe(3);
   });
 
   it("treats % and _ in the search as literal characters", async () => {
@@ -563,7 +534,7 @@ describe("listTasks", () => {
     const backslash = await createTask({ clientId: client.id, title: "Pasta c:\\artes" });
 
     const search = async (text: string) =>
-      (await listTasks({ clientId: client.id, search: text })).map((task) => task.id);
+      (await listWorkspaceTaskGroups({ clientId: client.id, search: text })).tasks.map((task) => task.id);
     expect(await search("50%")).toEqual([percent.id]);
     expect(await search("%")).toEqual([percent.id]);
     expect(await search("banner_final")).toEqual([underscore.id]);
@@ -571,74 +542,6 @@ describe("listTasks", () => {
     expect(await search("\\")).toEqual([backslash.id]);
     expect(await search("bannerXfinal")).toEqual([letter.id]);
     expect(await search("500")).toEqual([digits.id]);
-  });
-
-  it("hides tasks of archived clients unless asked for them", async () => {
-    const active = await newClient();
-    const archived = await newClient();
-    const visible = await createTask({ clientId: active.id, title: "Visível" });
-    const hidden = await createTask({ clientId: archived.id, title: "Oculta" });
-    await updateClient(archived.id, { archived: true });
-    const own = [visible, hidden];
-
-    expect(ids(await listTasks(), own)).toEqual([visible.id]);
-    expect(await listTasks({ clientId: archived.id })).toEqual([]);
-    expect(ids(await listTasks({ includeArchivedClients: true }), own)).toEqual([visible.id, hidden.id]);
-  });
-
-  it("lists only top-level tasks by default, and the children of one parent on request", async () => {
-    const client = await newClient();
-    const top = await createTask({ clientId: client.id, title: "Mãe" });
-    const child = await createTask({ parentId: top.id, title: "Filha" });
-
-    expect((await listTasks({ clientId: client.id })).map((task) => task.id)).toEqual([top.id]);
-    expect((await listTasks({ parentId: top.id })).map((task) => task.id)).toEqual([child.id]);
-    expect((await listTasks({ parentId: null })).map((task) => task.id)).toContain(top.id);
-  });
-
-  it("filters by workstream", async () => {
-    const client = await newClient();
-    const varejo = await createWorkstream({ clientId: client.id, name: "Varejo" });
-    const atacado = await createWorkstream({ clientId: client.id, name: "Atacado" });
-    const inVarejo = await createTask({ clientId: client.id, title: "Na frente", workstreamId: varejo.id });
-    await createTask({ clientId: client.id, title: "Outra frente", workstreamId: atacado.id });
-    await createTask({ clientId: client.id, title: "Sem frente" });
-
-    expect((await listTasks({ workstreamId: varejo.id })).map((task) => task.id)).toEqual([inVarejo.id]);
-  });
-
-  it.each([
-    ["an unknown key", { cliente: "x" }, "cliente"],
-    ["a status outside the enum", { status: "blocked" }, "status"],
-    ["an empty status list", { status: [] }, "status"],
-    ["a list with an invalid status", { status: ["todo", "blocked"] }, "status"],
-    ["a malformed client id", { clientId: "demo" }, "clientId"],
-    ["a malformed workstream id", { workstreamId: "varejo" }, "workstreamId"],
-    ["a malformed parent id", { parentId: "mae" }, "parentId"],
-    ["a non-boolean includeArchivedClients", { includeArchivedClients: "sim" }, "includeArchivedClients"],
-    ["a non-text search", { search: 42 }, "search"],
-  ])("rejects a filter with %s", async (_case, filter, field) => {
-    await expect(listTasks(filter)).rejects.toMatchObject({
-      code: "invalid_input",
-      fieldErrors: { [field]: expect.any(String) },
-    });
-  });
-
-  it("returns each task with its client, type, front and children, but no events", async () => {
-    const client = await newClient();
-    const type = await newType();
-    const front = await createWorkstream({ clientId: client.id, name: "Varejo" });
-    const task = await createTask({ clientId: client.id, title: "Com detalhes", activityTypeId: type.id, workstreamId: front.id });
-    const child = await createTask({ parentId: task.id, title: "Entrega" });
-    const [listed] = await listTasks({ clientId: client.id });
-    expect(listed.client).toEqual({ id: client.id, name: client.name, slug: client.slug, healthStatus: "ok" });
-    expect(listed.activityType).toMatchObject({ id: type.id, name: type.name });
-    expect(listed.workstream).toEqual({ id: front.id, name: front.name });
-    expect(listed.children.map((entry) => entry.id)).toEqual([child.id]);
-    expect(listed.derivedStatus).toBeNull();
-    // The list never loads the history: the editor reads one task's activity on demand.
-    expect(listed.events).toEqual([]);
-    expect(task).toMatchObject({ id: listed.id });
   });
 });
 

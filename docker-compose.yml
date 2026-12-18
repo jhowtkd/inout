@@ -76,6 +76,9 @@ services:
       context: .
       target: node
     restart: unless-stopped
+    # O desligamento espera a rodada ativa terminar (até 15s) antes de fechar o banco; o padrão do Docker (10s)
+    # mataria o processo antes disso e deixaria o agent_runs.status travado em running
+    stop_grace_period: 25s
     environment:
       <<: *database
       # Nekt (leitura do Meta Ads): só o worker lê; sem a chave, a rodada registra falha de configuração

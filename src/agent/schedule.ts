@@ -1,9 +1,5 @@
 import { isBusinessDay, previousDayKey, toAgentDayKey } from "./calendar";
 
-/** Business days at 8:30 in the agency zone. */
-export const AGENT_RUN_HOUR = 8;
-export const AGENT_RUN_MINUTE = 30;
-
 /**
  * Small allowance after the slot: the first beat past 8:30 runs the round instead of crying
  * missed, and a round starting inside it still counts as on time.

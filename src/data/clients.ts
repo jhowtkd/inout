@@ -78,6 +78,15 @@ export async function listClients(options: ListClientsOptions = {}): Promise<Cli
   return rows.map(({ client, ...counts }) => ({ ...client, ...counts }));
 }
 
+/** Minimal active-client projection for name/slug lookup by the assistant tools. */
+export async function listActiveClientRefs(db: Pick<Database, "select"> = getDb().db) {
+  return db
+    .select({ id: clients.id, name: clients.name, slug: clients.slug })
+    .from(clients)
+    .where(isNull(clients.archivedAt))
+    .orderBy(asc(clients.name), asc(clients.id));
+}
+
 export async function getClient(id: unknown): Promise<Client> {
   const clientId = parseId(id, "Cliente");
   const { db } = getDb();
@@ -141,10 +150,12 @@ export async function updateClient(id: unknown, input: unknown): Promise<Client>
 
   const { db } = getDb();
   try {
-    const [client] = await db.update(clients).set(changes).where(eq(clients.id, clientId)).returning();
-    if (!client) throw new DataError("not_found", "Cliente não encontrado.");
-    if (archived === true) await resolveClientAlerts(client.id);
-    return client;
+    return await db.transaction(async (tx) => {
+      const [client] = await tx.update(clients).set(changes).where(eq(clients.id, clientId)).returning();
+      if (!client) throw new DataError("not_found", "Cliente não encontrado.");
+      if (archived === true) await resolveClientAlerts(client.id, tx);
+      return client;
+    });
   } catch (error) {
     rethrowConflict(error);
   }

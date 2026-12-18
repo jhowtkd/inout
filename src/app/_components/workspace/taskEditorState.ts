@@ -77,7 +77,7 @@ function normalizedLink(value: string): string | null {
 // on each change, so a remount restores the typed fields; saving, deleting or explicitly closing the
 // editor clears it.
 
-export type DraftOrigin = "row" | "editor";
+export type DraftOrigin = "row" | "editor" | "panel";
 
 // The same child can be open in the campaign row and in its editor at the same time.
 export function editorDraftKey(taskId: string, origin?: DraftOrigin): string {
@@ -110,6 +110,7 @@ export function clearTaskEditorDrafts(taskId: string): void {
   editorDrafts.delete(editorDraftKey(taskId));
   editorDrafts.delete(editorDraftKey(taskId, "row"));
   editorDrafts.delete(editorDraftKey(taskId, "editor"));
+  editorDrafts.delete(editorDraftKey(taskId, "panel"));
 }
 
 /** Empties the draft store. Tests only: every suite starts with no drafts. */

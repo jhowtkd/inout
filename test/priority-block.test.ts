@@ -15,7 +15,7 @@ const hoisted = vi.hoisted(() => ({
 vi.mock("@/app/actions", () => ({ createCorrectiveTaskAction: hoisted.createCorrectiveTaskAction }));
 
 import { PriorityBlock } from "@/app/_components/workspace/PriorityBlock";
-import { priorityTone, priorityWhy } from "@/app/_components/workspace/priorityCopy";
+import { priorityContext, priorityReasons, priorityTone, priorityWhy } from "@/app/_components/workspace/priorityCopy";
 import type { PriorityAlertItem, PriorityItem, PriorityTaskItem } from "@/data/types";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -87,6 +87,19 @@ describe("priority copy", () => {
     );
   });
 
+  it("builds the highlighted item's context line and the reasons line", () => {
+    expect(priorityContext(taskItem())).toBe("Loja Aurora · IN-310 · Prazo 17 de dez.");
+    expect(priorityContext(taskItem({ code: "IN-350", rootCode: "IN-300" }))).toBe(
+      "Loja Aurora · IN-350 em IN-300 · Prazo 17 de dez.",
+    );
+    expect(priorityContext(taskItem({ dueAt: null }))).toBe("Loja Aurora · IN-310 · Sem prazo");
+    expect(priorityContext(alertItem())).toBe("Clínica Boreal · Aviso do agente");
+    expect(priorityContext(alertItem({ clientId: null, clientName: null, clientSlug: null }))).toBe(
+      "Agente · Aviso do agente",
+    );
+    expect(priorityReasons(taskItem())).toBe("Atrasada desde 17 de dez. · Urgente");
+  });
+
   it("is red for what already fails and amber for the rest", () => {
     expect(priorityTone(taskItem())).toBe("error");
     expect(priorityTone(taskItem({}, ["urgent", "client_critical_alert"]))).toBe("error");
@@ -143,20 +156,25 @@ describe("PriorityBlock", () => {
 
     const rows = Array.from(host!.querySelectorAll("li")).map((row) => row.textContent ?? "");
     expect(rows).toHaveLength(3);
-    expect(rows[0]).toContain("IN-310");
-    expect(rows[0]).toContain("Revisar criativos");
-    expect(rows[0]).toContain("Loja Aurora · Atrasada desde 17 de dez. · Urgente");
+    // The first item is highlighted: heading-sized title, context line (client, code, deadline) and reasons
+    const firstHeading = host!.querySelector("li h3");
+    expect(firstHeading?.textContent).toBe("Revisar criativos");
+    expect(rows[0]).toContain("Loja Aurora · IN-310 · Prazo 17 de dez.");
+    expect(rows[0]).toContain("Atrasada desde 17 de dez. · Urgente");
+    expect(rows[0]).not.toContain("Loja Aurora · Atrasada");
+    // The compact ones keep the client in front of the reason
     expect(rows[1]).toContain("Gasto acima da verba");
     expect(rows[1]).toContain("Clínica Boreal · Alerta crítico ainda sem tarefa");
     expect(rows[2]).toContain("Subir públicos");
     expect(rows[2]).toContain("Loja Aurora · Vence hoje · Prioridade alta");
+    expect(host!.querySelectorAll("li h3")).toHaveLength(1);
   });
 
-  it("opens a task in the list and files the corrective task of an alert", async () => {
+  it("opens a task in the detail panel and files the corrective task of an alert", async () => {
     const first = taskItem();
     const { onOpenTask, onOpenAlerts } = await render([first, alertItem()]);
 
-    await act(async () => button("Ver na lista: IN-310 — Revisar criativos")!.click());
+    await act(async () => button("Abrir: IN-310 — Revisar criativos")!.click());
     expect(onOpenTask).toHaveBeenCalledTimes(1);
     expect(onOpenTask).toHaveBeenCalledWith(first.task);
 

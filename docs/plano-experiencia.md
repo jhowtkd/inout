@@ -90,7 +90,7 @@ Cada uma tem um padrão. Sem resposta, vale o padrão.
 | D8 | Modo compacto? | Adiar | Não ajuda a priorizar. Só faz sentido se o time pedir. |
 | D9 | Criação rápida com prazo? | Acrescentar um campo de prazo opcional na barra; sem mudar o status inicial | Sem prazo a tarefa nunca pontua por data na fila de prioridades. |
 | D10 | "Reabrir aviso"? | Não fazer | O aviso fecha sozinho quando a fonte resolve; reabrir à mão cria um estado que o agente não entende. |
-| D11 | Alerta "visto" continua somando pontos nas tarefas do cliente? | Sim: contar aberto **e** visto enquanto não resolvido | Visto quer dizer "alguém olhou", não "resolvido". Hoje o cliente perde a prioridade no momento em que alguém age. Muda a regra validada, então precisa de um "sim" explícito. |
+| D11 | Alerta "visto" continua somando pontos nas tarefas do cliente? | Sim: contar aberto **e** visto enquanto não resolvido | Visto quer dizer "alguém olhou", não "resolvido". Hoje o cliente perde a prioridade no momento em que alguém age. Muda a regra validada, então precisa de um "sim" explícito. **Respondida: sim; aplicada na etapa 3.** |
 
 ## 4. Ordem e dependências
 
@@ -371,9 +371,12 @@ Vazios, carregando e falha de `Estados.dc.html` que ainda faltarem (`EmptyStates
 
 | Etapa | Estado |
 | --- | --- |
-| 0. Fila de prioridades | Feita nesta branch; falta abrir PR |
-| 1. Paleta | Mapeamento pronto neste documento; não aplicada |
-| 2 a 13 | Não iniciadas |
+| 0. Fila de prioridades | Feita (PR #87) |
+| 1. Paleta | Feita (PR #88) |
+| 2. Estados da linha de tarefa | Feita (PR #89; mergeado em `feat/paleta-grafite`, ainda não está na `main`) |
+| 3. Bloco de prioridades v2 | Feita na branch `feat/prioridades-e-painel`, junto com a etapa 4; D11 aplicada |
+| 4. Painel de detalhe com link direto | Feita na branch `feat/prioridades-e-painel` |
+| 5 a 13 | Não iniciadas |
 
 ## 10. Texto para iniciar a execução em outro ambiente
 

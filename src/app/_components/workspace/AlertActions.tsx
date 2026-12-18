@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { HStack } from "@astryxdesign/core/Layout";
+import { Text } from "@astryxdesign/core/Text";
 import { useToast } from "@astryxdesign/core/Toast";
 import { acknowledgeAlertAction, createCorrectiveTaskAction } from "@/app/actions";
 import type { AgentAlertListItem } from "@/data/types";
@@ -16,10 +17,13 @@ import { useActionFeedback } from "./useActionFeedback";
 export function AlertActions({
   alert,
   onOpenClient,
+  onOpenTask,
   onActionDone,
 }: {
   alert: AgentAlertListItem;
   onOpenClient: (slug: string) => void;
+  /** Opens the corrective task already linked to the alert in the detail panel. */
+  onOpenTask?: (taskCode: string) => void;
   /** Called after a successful action, so a locally fetched list can reload and show the result. */
   onActionDone?: () => void;
 }) {
@@ -56,7 +60,22 @@ export function AlertActions({
   return (
     <HStack gap={2} wrap="wrap">
       {alert.createdTaskId ? (
-        <Button size="sm" variant="ghost" label="Tarefa criada" isDisabled />
+        <HStack gap={1.5} vAlign="center">
+          {alert.createdTaskCode ? (
+            <Text type="code" color="secondary">
+              {alert.createdTaskCode}
+            </Text>
+          ) : null}
+          <Button
+            size="sm"
+            variant="secondary"
+            label="Abrir tarefa"
+            isDisabled={!alert.createdTaskCode || !onOpenTask}
+            onClick={() => {
+              if (alert.createdTaskCode) onOpenTask?.(alert.createdTaskCode);
+            }}
+          />
+        </HStack>
       ) : alert.state !== "resolved" && alert.clientId ? (
         <Button size="sm" variant="secondary" label="Criar tarefa corretiva" isLoading={busy === "task"} onClick={fileTask} />
       ) : null}

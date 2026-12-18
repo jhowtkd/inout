@@ -36,7 +36,7 @@ const USER: AuthUser = {
 };
 
 const EMPTY_COUNTS: TaskStatusCounts = Object.fromEntries(TASK_STATUSES.map((status) => [status, 0])) as TaskStatusCounts;
-const BASE_FILTER: WorkspaceFilter = { clientSlug: null, status: null, workstreamId: null, search: "" };
+const BASE_FILTER: WorkspaceFilter = { clientSlug: null, status: null, workstreamId: null, search: "", taskCode: null };
 
 function client(override: Partial<ClientSummary> = {}): ClientSummary {
   return {
@@ -174,7 +174,7 @@ describe("formatWorkspaceSubtitle (F-13)", () => {
       formatWorkspaceSubtitle({
         navView: "tasks",
         selectedClient: client(),
-        filter: { clientSlug: "loja-vento-sul", workstreamId: "w-1", status: "todo", search: "" },
+        filter: { clientSlug: "loja-vento-sul", workstreamId: "w-1", status: "todo", search: "", taskCode: null },
         statusCounts: { ...EMPTY_COUNTS, todo: 3 },
         tasks: [],
         summary,

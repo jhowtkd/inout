@@ -29,12 +29,31 @@ export function priorityReasonLabels(item: PriorityItem): string[] {
   });
 }
 
+/** The reasons alone, as one line: "Atrasada desde 17 de dez. · Urgente". */
+export function priorityReasons(item: PriorityItem): string {
+  return priorityReasonLabels(item).join(" · ");
+}
+
 /** Where the item belongs and why it is in the queue: "Cliente · motivo · motivo". */
 export function priorityWhy(item: PriorityItem): string {
   const owner = item.kind === "task" ? item.task.clientName : (item.alert.clientName ?? "Agente");
   // A child is found in the list under its top-level task
   const under = item.kind === "task" && item.task.rootCode ? `em ${item.task.rootCode}` : null;
   return [owner, under, ...priorityReasonLabels(item)].filter(Boolean).join(" · ");
+}
+
+/**
+ * The highlighted first item's context line: client, code (and the task it sits under, when it is a
+ * child) and deadline. An alert shows its owner and that it came from the agent.
+ */
+export function priorityContext(item: PriorityItem): string {
+  if (item.kind === "alert") {
+    return [item.alert.clientName ?? "Agente", "Aviso do agente"].join(" · ");
+  }
+  const task = item.task;
+  const code = task.rootCode ? `${task.code} em ${task.rootCode}` : task.code;
+  const due = task.dueAt ? `Prazo ${formatDay(task.dueAt)}` : "Sem prazo";
+  return [task.clientName, code, due].join(" · ");
 }
 
 /** Red for what is already failing (late, or a critical alert on the client), amber for the rest. */

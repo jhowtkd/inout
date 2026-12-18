@@ -60,16 +60,24 @@ export async function listAgentAlerts(
       clientName: clients.name,
       clientSlug: clients.slug,
       accountName: adAccounts.name,
+      createdTaskCode: tasks.code,
     })
     .from(agentAlerts)
     .leftJoin(clients, eq(agentAlerts.clientId, clients.id))
     .leftJoin(adAccounts, eq(agentAlerts.adAccountId, adAccounts.id))
+    .leftJoin(tasks, eq(agentAlerts.createdTaskId, tasks.id))
     .where(states ? inArray(agentAlerts.state, states) : undefined)
     .orderBy(SEVERITY_RANK, desc(agentAlerts.lastNotifiedAt), desc(agentAlerts.createdAt), asc(agentAlerts.id));
   if (limit !== undefined) query.limit(limit);
   if (offset !== undefined) query.offset(offset);
   const rows = await query;
-  return rows.map((row) => ({ ...row.alert, clientName: row.clientName, clientSlug: row.clientSlug, accountName: row.accountName }));
+  return rows.map((row) => ({
+    ...row.alert,
+    clientName: row.clientName,
+    clientSlug: row.clientSlug,
+    accountName: row.accountName,
+    createdTaskCode: row.createdTaskCode ?? null,
+  }));
 }
 
 export async function getAgentAlert(id: unknown): Promise<AgentAlert> {

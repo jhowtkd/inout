@@ -680,6 +680,24 @@ export async function getTask(id: unknown): Promise<TaskWithDetails> {
   return task;
 }
 
+const TASK_CODE_PATTERN = /^IN-\d{1,9}$/i;
+
+/**
+ * One task by its friendly code (IN-123), with the same children and details as getTask. The direct
+ * link of the detail panel uses it; an invalid code is refused like any other untrusted input.
+ */
+export async function getTaskByCode(code: unknown): Promise<TaskWithDetails> {
+  if (typeof code !== "string" || !TASK_CODE_PATTERN.test(code.trim())) {
+    throw new DataError("invalid_input", "Código de tarefa inválido.", { code: "Código de tarefa inválido." });
+  }
+  const normalized = code.trim().toUpperCase();
+  const { db } = getDb();
+  const rows = await joinedTaskQuery(db).where(eq(tasks.code, normalized));
+  if (rows.length === 0) throw new DataError("not_found", "Tarefa não encontrada.");
+  const [task] = await attachDetails(rows);
+  return task;
+}
+
 // ---- Writers (every change writes its events in the same transaction) ----
 
 type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];

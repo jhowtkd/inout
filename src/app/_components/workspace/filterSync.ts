@@ -15,7 +15,11 @@ export interface FilterSyncState {
 /** Whether two filters ask for the same view. */
 export function sameWorkspaceFilter(a: WorkspaceFilter, b: WorkspaceFilter): boolean {
   return (
-    a.clientSlug === b.clientSlug && a.status === b.status && a.workstreamId === b.workstreamId && a.search === b.search
+    a.clientSlug === b.clientSlug &&
+    a.status === b.status &&
+    a.workstreamId === b.workstreamId &&
+    a.search === b.search &&
+    a.taskCode === b.taskCode
   );
 }
 

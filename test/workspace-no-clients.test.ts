@@ -92,7 +92,7 @@ function workspaceHtml(args: {
       summary,
       activityTypes: [],
       workstreams: [],
-      filter: { clientSlug: args.filterClientSlug, status: null, workstreamId: null, search: "" },
+      filter: { clientSlug: args.filterClientSlug, status: null, workstreamId: null, search: "", taskCode: null },
       pageClientSlug: args.pageClientSlug,
     }),
   );
@@ -110,7 +110,7 @@ function workspaceElement(args: {
     summary,
     activityTypes: [],
     workstreams: [],
-    filter: { clientSlug: args.filterClientSlug, status: null, workstreamId: null, search: "" },
+    filter: { clientSlug: args.filterClientSlug, status: null, workstreamId: null, search: "", taskCode: null },
     pageClientSlug: args.pageClientSlug,
   });
 }

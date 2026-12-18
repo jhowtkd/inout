@@ -18,7 +18,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { useToast } from "@astryxdesign/core/Toast";
 import { listAdAccountsAction } from "@/app/actions";
-import { normalizeSearch, workspaceFilterQuery, type WorkspaceFilter } from "@/app/workspace-filter";
+import { normalizeSearch, VIEW_PARAM, workspaceFilterQuery, type WorkspaceFilter } from "@/app/workspace-filter";
 import type { AuthUser } from "@/auth/users";
 import type {
   ActivityType,
@@ -57,6 +57,7 @@ import {
 import { QuickCreateBar } from "./QuickCreateBar";
 import { initialSearchSync, markSearchSubmitted, resolveSearchSync } from "./searchSync";
 import { TaskGroups } from "./TaskGroups";
+import { TaskPanel, type TaskPanelData, type TaskPanelView } from "./TaskPanel";
 import type { Chat } from "@/assistant/history";
 import { useAssistant } from "./useAssistant";
 import { DESKTOP_COMPANION_WIDTH, useDesktopCompanionOpen } from "./useDesktopCompanion";
@@ -66,6 +67,14 @@ import { useIsCompact, useIsPhone } from "./useViewport";
 
 const ALL_OPTION = "all";
 const SEARCH_DEBOUNCE_MS = 300;
+
+/** Address for a panel open/close: the filters plus the view behind the panel (omitted on the task view). */
+function panelAddress(next: WorkspaceFilter, view: NavView): string {
+  const query = workspaceFilterQuery(next);
+  if (view === "tasks") return `/${query}`;
+  const viewQuery = `${VIEW_PARAM}=${view === "alerts" ? "alertas" : "diretoria"}`;
+  return `/${query ? `${query}&${viewQuery}` : `?${viewQuery}`}`;
+}
 
 type ClientDialog = { mode: "create" } | { mode: "edit"; client: Client } | null;
 
@@ -196,6 +205,7 @@ export function Workspace({
   filter,
   pageClientSlug,
   initialView = "tasks",
+  taskPanel = null,
 }: {
   user: AuthUser;
   initialChat?: Chat | null;
@@ -218,6 +228,8 @@ export function Workspace({
   pageClientSlug: string | null;
   /** Initial view requested in the URL (?visao=alertas|diretoria). */
   initialView?: NavView;
+  /** Task requested by the direct link (?tarefa=IN-123); defaulted so tests focused elsewhere omit it. */
+  taskPanel?: TaskPanelData | null;
 }) {
   const router = useRouter();
   const showToast = useToast();
@@ -297,6 +309,39 @@ export function Workspace({
     startNavigation(() => router.replace(`/${workspaceFilterQuery(next)}`, { scroll: false }));
   };
 
+  // The detail panel (?tarefa=) opens at once from a click, before the server sends the task, so a
+  // local override carries that optimistic open or close until the address lands. Direct links and
+  // browser back/forward have no override: the address is the single source of truth there.
+  const [panelOverride, setPanelOverride] = useState<{ code: string } | { closed: true } | null>(null);
+  const [syncedUrlTaskCode, setSyncedUrlTaskCode] = useState(filter.taskCode);
+  const panelOpenerRef = useRef<HTMLElement | null>(null);
+  if (filter.taskCode !== syncedUrlTaskCode) {
+    setSyncedUrlTaskCode(filter.taskCode);
+    setPanelOverride((current) => {
+      if (!current) return null;
+      if ("closed" in current) return filter.taskCode === null ? null : current;
+      return filter.taskCode === current.code ? null : current;
+    });
+  }
+  const panelCode =
+    panelOverride === null
+      ? filter.taskCode
+      : "closed" in panelOverride
+        ? null
+        : panelOverride.code;
+  const panel: TaskPanelView | null = panelCode
+    ? taskPanel && taskPanel.code === panelCode
+      ? { code: panelCode, task: taskPanel.task, isLoading: false }
+      : { code: panelCode, task: null, isLoading: true }
+    : null;
+
+  // Panel navigations do not fade the list: it stays usable while the drawer is open. The view behind
+  // the panel travels in the address so a reload keeps it and closing returns focus to the opener.
+  const navigatePanel = (next: WorkspaceFilter, view: NavView = navView) => {
+    setFilterSync((state) => markFilterRequested(state, next));
+    router.replace(panelAddress(next, view), { scroll: false });
+  };
+
   // A filter click carries the current search text, so the click never drops what was typed, and submits it
   // like the debounced send, so the click response never rewrites text typed after it; the navigation it sends
   // restarts this effect, which cancels the debounced send the click supersedes
@@ -341,9 +386,10 @@ export function Workspace({
 
   const showAllTasks = () => {
     setNavView("tasks");
+    if (panelCode) setPanelOverride({ closed: true });
     // Clear the field at once: our own late landing must not resurrect the search being cleared
     setSearchText("");
-    navigate({ clientSlug: null, status: null, workstreamId: null, search: "" });
+    navigate({ clientSlug: null, status: null, workstreamId: null, search: "", taskCode: null });
   };
 
   // A front belongs to one client: switching clients drops a front of the previous one
@@ -352,15 +398,42 @@ export function Workspace({
     navigateFilter({ clientSlug: slug, workstreamId: null });
   };
 
-  // A task of the priority block opens in the list, where its row and editor live: the client plus the code as
-  // the search bring that row (the block itself steps aside while a search is on). The list and its search only
-  // know top-level tasks, so a child is reached through the task it sits under.
+  const openTaskPanel = (code: string) => {
+    if (panelCode === code) return;
+    panelOpenerRef.current =
+      typeof document !== "undefined" && document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    setPanelOverride({ code });
+    navigatePanel({ ...navigationBase(filterSync, filter), taskCode: code });
+  };
+
+  // Takes no event: a button passing its click here would become the view argument.
+  const closeTaskPanelTo = (view: NavView) => {
+    if (panelCode === null) return;
+    setPanelOverride({ closed: true });
+    navigatePanel({ ...navigationBase(filterSync, filter), taskCode: null }, view);
+  };
+  const closeTaskPanel = () => closeTaskPanelTo(navView);
+
+  // A task of the priority block (or the Companion "Comece por") opens in the detail panel, including a child
+  // or grandchild; the list and its filters stay where they were.
   const openPriorityTask = (task: PriorityTaskItem["task"]) => {
-    const code = task.rootCode ?? task.code;
-    setNavView("tasks");
-    setSearchText(code);
-    setSyncState((state) => markSearchSubmitted(state, code));
-    navigate({ clientSlug: task.clientSlug, status: null, workstreamId: null, search: code });
+    openTaskPanel(task.code);
+  };
+
+  const openAlertsView = () => {
+    if (panelCode) closeTaskPanelTo("alerts");
+    setNavView("alerts");
+  };
+
+  const goToView = (view: NavView) => {
+    if (view === "tasks") {
+      showAllTasks();
+      return;
+    }
+    if (panelCode) closeTaskPanelTo(view);
+    setNavView(view);
   };
 
   // The front filter lists the selected client's fronts, or every client's grouped, when none is selected
@@ -432,7 +505,12 @@ export function Workspace({
       alerts={openAlerts}
       lastRun={agentRun}
       today={today}
+      priorities={priorities}
+      showFocus={navView !== "tasks"}
       onOpenClient={openClient}
+      onOpenTask={openTaskPanel}
+      onOpenPriorityTask={openPriorityTask}
+      onOpenAlerts={openAlertsView}
       onClose={isCompact ? () => setIsCompanionSheetOpen(false) : collapseDesktopCompanion}
       closeButtonRef={companionCollapseRef}
       closeLabel={isCompact ? "Fechar agente" : "Recolher painel do agente"}
@@ -469,7 +547,7 @@ export function Workspace({
       onCreateClient={() => setClientDialog({ mode: "create" })}
       onClearFilters={showAllTasks}
       onOpenPriorityTask={openPriorityTask}
-      onOpenAlerts={() => setNavView("alerts")}
+      onOpenAlerts={openAlertsView}
     />
   );
 
@@ -488,10 +566,7 @@ export function Workspace({
           navView={navView}
           selectedSlug={selectedClient?.slug ?? null}
           isAdmin={user.role === "admin"}
-          onNavigate={(view) => {
-            if (view === "tasks") showAllTasks();
-            else setNavView(view);
-          }}
+          onNavigate={goToView}
           onSelectClient={openClient}
           onCreateClient={() => setClientDialog({ mode: "create" })}
         />
@@ -594,6 +669,7 @@ export function Workspace({
                 lastRun={agentRun}
                 onBack={() => setNavView("tasks")}
                 onOpenClient={openClient}
+                onOpenTask={openTaskPanel}
               />
             ) : (
               taskArea
@@ -622,6 +698,16 @@ export function Workspace({
         </BottomSheet>
       ) : null}
 
+      <TaskPanel
+        isOpen={panel !== null}
+        panel={panel}
+        activityTypes={activityTypes}
+        workstreams={workstreams}
+        clients={clients}
+        returnFocusRef={panelOpenerRef}
+        onClose={closeTaskPanel}
+      />
+
       {clientDialog ? (
         <ClientFormDialog
           client={clientDialog.mode === "edit" ? clientDialog.client : undefined}
@@ -632,7 +718,7 @@ export function Workspace({
             if (isNew || client.slug !== filter.clientSlug) {
               setNavView("tasks");
               setSearchText("");
-              navigate({ clientSlug: client.slug, status: null, workstreamId: null, search: "" });
+              navigate({ clientSlug: client.slug, status: null, workstreamId: null, search: "", taskCode: null });
             }
           }}
         />

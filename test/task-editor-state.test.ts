@@ -193,11 +193,12 @@ describe("snapshotTask", () => {
 });
 
 describe("clearTaskEditorDrafts", () => {
-  it("clears standalone, row and editor draft keys for a task without affecting other tasks", () => {
+  it("clears standalone, row, editor and panel draft keys for a task without affecting other tasks", () => {
     clearAllEditorDrafts();
     saveEditorDraft(editorDraftKey("task-a"), ORIGINAL, touched("title"));
     saveEditorDraft(editorDraftKey("task-a", "row"), ORIGINAL, touched("title"));
     saveEditorDraft(editorDraftKey("task-a", "editor"), ORIGINAL, touched("title"));
+    saveEditorDraft(editorDraftKey("task-a", "panel"), ORIGINAL, touched("title"));
     saveEditorDraft(editorDraftKey("task-b", "row"), ORIGINAL, touched("title"));
 
     clearTaskEditorDrafts("task-a");
@@ -205,6 +206,7 @@ describe("clearTaskEditorDrafts", () => {
     expect(loadEditorDraft("task-a")).toBeNull();
     expect(loadEditorDraft("row:task-a")).toBeNull();
     expect(loadEditorDraft("editor:task-a")).toBeNull();
+    expect(loadEditorDraft("panel:task-a")).toBeNull();
     expect(loadEditorDraft("row:task-b")).not.toBeNull();
     clearAllEditorDrafts();
   });

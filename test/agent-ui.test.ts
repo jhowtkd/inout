@@ -658,15 +658,16 @@ describe("AgentAlertsView", () => {
 
     hoisted.listAgentAlertsAction.mockResolvedValueOnce({
       ok: true,
-      data: [alert({ state: "acknowledged", createdTaskId: "tarefa-1" })],
+      data: [alert({ state: "acknowledged", createdTaskId: "tarefa-1", createdTaskCode: "IN-101" })],
     });
     await act(async () => {
       click("Criar tarefa corretiva");
     });
     expect(hoisted.createCorrectiveTaskAction).toHaveBeenCalledWith("alerta-1");
     expect(hoisted.listAgentAlertsAction).toHaveBeenLastCalledWith(expect.objectContaining({ state: "all", offset: 0 }));
-    expect(buttonLabels()).toContain("Tarefa criada");
+    expect(buttonLabels()).toContain("Abrir tarefa");
     expect(buttonLabels()).not.toContain("Criar tarefa corretiva");
+    expect(host!.textContent).toContain("IN-101");
   });
 
   it("discards a stale page that arrives after the post-action reload", async () => {

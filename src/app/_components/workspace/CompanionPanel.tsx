@@ -10,6 +10,7 @@ import { Divider } from "@astryxdesign/core/Divider";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Icon } from "@astryxdesign/core/Icon";
 import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
+import { List, ListItem } from "@astryxdesign/core/List";
 import { Section } from "@astryxdesign/core/Section";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { Text } from "@astryxdesign/core/Text";
@@ -22,12 +23,15 @@ import {
   type CompanionDeadlineWarning,
   type CompanionSummary,
   type DeadlineWarningFilter,
+  type PriorityItem,
+  type PriorityTaskItem,
 } from "@/data/types";
 import { AlertActions } from "./AlertActions";
 import { presentAlert } from "./alertCopy";
 import { AlertTechnicalDetails } from "./AlertDetails";
 import { dueLabel, formatDateTime, formatDayKeyBR, formatDayKeyShort, toDayKey } from "./dates";
 import { plural, timeAgo, formatCount } from "./labels";
+import { priorityTone, priorityToneLabel, priorityWhy } from "./priorityCopy";
 import { quietState } from "./quietState";
 import type { useOverview } from "./useOverview";
 import type { useAssistant } from "./useAssistant";
@@ -60,7 +64,12 @@ export function CompanionPanel({
   alerts,
   lastRun,
   today,
+  priorities = [],
+  showFocus = false,
   onOpenClient,
+  onOpenTask,
+  onOpenPriorityTask,
+  onOpenAlerts,
   onClose,
   closeButtonRef,
   closeLabel = "Fechar agente",
@@ -72,7 +81,14 @@ export function CompanionPanel({
   alerts: AgentAlertListItem[];
   lastRun: AgentRun | null;
   today: string;
+  /** "Comece por aqui" items, shown while the person is away from the task view. */
+  priorities?: PriorityItem[];
+  showFocus?: boolean;
   onOpenClient: (slug: string) => void;
+  /** Opens the corrective task of an alert in the detail panel. */
+  onOpenTask?: (taskCode: string) => void;
+  onOpenPriorityTask?: (task: PriorityTaskItem["task"]) => void;
+  onOpenAlerts?: () => void;
   onClose?: () => void;
   closeButtonRef?: Ref<HTMLButtonElement>;
   closeLabel?: string;
@@ -204,6 +220,45 @@ export function CompanionPanel({
         </Section>
       ) : null}
       {overview && !showNotices && <DailySummary state={overview} hasChat={!!assistant} today={today} />}
+      {showFocus && priorities.length > 0 && !showNotices ? (
+        <Section paddingInline={5} paddingBlock={3} dividers={["bottom"]}>
+          <VStack gap={2}>
+            <Heading level={3}>Comece por</Heading>
+            <List density="compact" edge="flush">
+              {priorities.map((item) => {
+                const key = item.kind === "task" ? `task:${item.task.id}` : `alert:${item.alert.id}`;
+                const title = item.kind === "task" ? item.task.title : item.alert.title;
+                const tag = item.kind === "task" ? item.task.code : "AVISO";
+                return (
+                  <ListItem
+                    key={key}
+                    itemKey={key}
+                    align="start"
+                    startContent={<StatusDot variant={priorityTone(item)} label={priorityToneLabel(item)} />}
+                    label={
+                      <HStack gap={1.5} vAlign="center" wrap="wrap">
+                        <Text type="code" color="secondary">
+                          {tag}
+                        </Text>
+                        <Text weight="medium">{title}</Text>
+                      </HStack>
+                    }
+                    description={
+                      <Text type="supporting" color="secondary">
+                        {priorityWhy(item)}
+                      </Text>
+                    }
+                    onClick={() => {
+                      if (item.kind === "task") onOpenPriorityTask?.(item.task);
+                      else onOpenAlerts?.();
+                    }}
+                  />
+                );
+              })}
+            </List>
+          </VStack>
+        </Section>
+      ) : null}
       {overview && assistant && !showNotices ? <Divider label="Conversa" /> : null}
       {((!assistant && !overview) || showNotices) && (
         <VStack isScrollable style={{ minHeight: 0, flex: 1 }} paddingInline={5} paddingBlock={3} gap={3}>
@@ -225,7 +280,7 @@ export function CompanionPanel({
                 collapsible={false}
               >
                 <VStack gap={2}>
-                  <AlertActions alert={alert} onOpenClient={onOpenClient} />
+                  <AlertActions alert={alert} onOpenClient={onOpenClient} onOpenTask={onOpenTask} />
                   <AlertTechnicalDetails lines={presented.technical} />
                 </VStack>
               </Banner>

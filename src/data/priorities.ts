@@ -16,9 +16,9 @@ export const PRIORITY_WEIGHTS = {
   urgent: 3,
   high: 2,
   low: -1,
-  /** The client of the task has an open critical alert. */
+  /** The client of the task has an unresolved critical alert (open or seen). */
   clientCriticalAlert: 3,
-  /** The client of the task has an open warning (and no critical one). */
+  /** The client of the task has an unresolved warning alert (and no critical one). */
   clientWarningAlert: 1,
   fromAgent: 1,
   /** The next move is the client's, not ours. */
@@ -67,11 +67,11 @@ export async function listPriorityQueue(
 
   const dueDay = sql`(${tasks.dueAt} at time zone ${PRIORITY_TIME_ZONE})::date`;
   const today = sql`(${now.toISOString()}::timestamptz at time zone ${PRIORITY_TIME_ZONE})::date`;
-  // 0 critical, 1 warning, 2 info, null when the client has no open alert
+  // 0 critical, 1 warning, 2 info, null when the client has no unresolved alert (open or seen)
   const clientAlertRank = sql<number | null>`(
     select min(case live_alert.severity when 'critical' then 0 when 'warning' then 1 else 2 end)
     from ${agentAlerts} as live_alert
-    where live_alert.client_id = ${tasks.clientId} and live_alert.state = 'open'
+    where live_alert.client_id = ${tasks.clientId} and live_alert.state <> 'resolved'
   )`;
   const taskScore = sql<number>`(
     (case when ${dueDay} < ${today} then ${weight(W.overdue)} when ${dueDay} = ${today} then ${weight(W.dueToday)} else 0 end)

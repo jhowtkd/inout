@@ -11,14 +11,18 @@ export interface WorkspaceFilter {
   status: TaskStatus | null;
   workstreamId: string | null;
   search: string;
+  /** Code of the task open in the detail panel (?tarefa=IN-123); null when the panel is closed. */
+  taskCode: string | null;
 }
 
 export const FILTER_PARAMS = { client: "cliente", status: "status", workstream: "frente", search: "busca" } as const;
 export const VIEW_PARAM = "visao";
+export const TASK_PARAM = "tarefa";
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const TASK_CODE = /^IN-\d{1,9}$/i;
 
 function first(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
@@ -53,11 +57,13 @@ export function parseWorkspaceFilter(params: SearchParams): WorkspaceFilter {
   const status = first(params[FILTER_PARAMS.status]);
   const workstreamId = first(params[FILTER_PARAMS.workstream]);
   const search = normalizeSearch(first(params[FILTER_PARAMS.search]) ?? "");
+  const taskCode = first(params[TASK_PARAM])?.trim();
   return {
     clientSlug: clientSlug && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(clientSlug) ? clientSlug : null,
     status: (TASK_STATUSES as readonly string[]).includes(status ?? "") ? (status as TaskStatus) : null,
     workstreamId: workstreamId && UUID.test(workstreamId) ? workstreamId.toLowerCase() : null,
     search,
+    taskCode: taskCode && TASK_CODE.test(taskCode) ? taskCode.toUpperCase() : null,
   };
 }
 
@@ -68,6 +74,7 @@ export function workspaceFilterQuery(filter: WorkspaceFilter): string {
   if (filter.status) query.set(FILTER_PARAMS.status, filter.status);
   if (filter.workstreamId) query.set(FILTER_PARAMS.workstream, filter.workstreamId);
   if (filter.search) query.set(FILTER_PARAMS.search, filter.search);
+  if (filter.taskCode) query.set(TASK_PARAM, filter.taskCode);
   const text = query.toString();
   return text ? `?${text}` : "";
 }

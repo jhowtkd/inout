@@ -302,6 +302,62 @@ export interface AgentAlertFilter {
   state?: AgentAlertState | AgentAlertState[];
 }
 
+/** Who is looking at the priority queue: the scope depends on it, like the daily overview. */
+export interface PriorityViewer {
+  userId: string;
+  isAdmin: boolean;
+}
+
+/** Why an item is in the priority queue. The interface turns each one into a short phrase. */
+export const PRIORITY_REASONS = [
+  "overdue",
+  "due_today",
+  "urgent",
+  "high",
+  "client_critical_alert",
+  "client_warning_alert",
+  "from_agent",
+  "awaiting_client",
+  "alert_without_task",
+] as const;
+export type PriorityReason = (typeof PRIORITY_REASONS)[number];
+
+export interface PriorityTaskItem {
+  kind: "task";
+  score: number;
+  reasons: PriorityReason[];
+  task: {
+    id: string;
+    code: string;
+    title: string;
+    status: TaskStatus;
+    priority: TaskPriority;
+    dueAt: Date | null;
+    clientName: string;
+    clientSlug: string;
+    /** Code and title of the top-level task a child sits under; null when the task is top-level itself. */
+    rootCode: string | null;
+    rootTitle: string | null;
+  };
+}
+
+export interface PriorityAlertItem {
+  kind: "alert";
+  score: number;
+  reasons: PriorityReason[];
+  alert: {
+    id: string;
+    title: string;
+    severity: AgentAlertSeverity;
+    /** Null for an alert that belongs to no client (a missed round, a missing key). */
+    clientId: string | null;
+    clientName: string | null;
+    clientSlug: string | null;
+  };
+}
+
+export type PriorityItem = PriorityTaskItem | PriorityAlertItem;
+
 export interface CreateActivityTypeInput {
   name: string;
   area: ActivityArea;

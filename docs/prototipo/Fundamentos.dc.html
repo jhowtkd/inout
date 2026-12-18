@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Inout — fundamentos visuais</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap">
+<style>
+body{margin:0}
+a{color:#56C2FF}a:hover{color:#FFFFFF}
+.b{font:400 13px/1.45 Inter,system-ui,sans-serif;color:#FFFFFF;background:#07080A}
+.b,.b *{box-sizing:border-box}
+:where(.b) :is(h1,h2,h3,p){margin:0}
+.card{background:#111214;border:1px solid rgba(255,255,255,.07);border-radius:16px;padding:20px;display:flex;flex-direction:column;gap:14px;min-width:0}
+.card h2{font-size:14px;font-weight:600}
+.cap{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#87888A}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;color:#87888A}
+.sw{display:flex;flex-direction:column;gap:6px;min-width:0;font-size:12px}
+.sw i{display:block;height:56px;border-radius:8px;border:1px solid rgba(255,255,255,.1)}
+.sw span{color:#9C9C9D}
+.rule{display:grid;grid-template-columns:14px minmax(0,1fr);gap:10px;align-items:baseline}
+.rule i{width:10px;height:10px;border-radius:50%;display:block;transform:translateY(1px)}
+.ty{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:12px}
+</style>
+</helmet>
+<div class="b" style="width: 1440px; height: 900px; padding: 44px 40px; display: flex; flex-direction: column; gap: 24px">
+  <header style="display: flex; align-items: baseline; gap: 20px">
+    <h1 style="font-size: 28px; font-weight: 600; letter-spacing: -0.02em">Fundamentos</h1>
+    <p style="color: #9C9C9D; font-size: 14px">Paleta do Raycast, medida no site deles: tons de cinza para tudo, cor só para dizer o estado de alguma coisa.</p>
+  </header>
+
+  <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px">
+    <section class="card" style="grid-column: span 2">
+      <h2>Cor</h2>
+      <div style="display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 8px">
+        <div class="sw"><i style="background: #07080A"></i><b>Fundo</b><span class="mono">#07080A</span></div>
+        <div class="sw"><i style="background: #111214"></i><b>Painel</b><span class="mono">#111214</span></div>
+        <div class="sw"><i style="background: #1B1C1E"></i><b>Elevado</b><span class="mono">#1B1C1E</span></div>
+        <div class="sw"><i style="background: #262626"></i><b>Hover</b><span class="mono">#262626</span></div>
+        <div class="sw"><i style="background: #2F3031"></i><b>Trilho</b><span class="mono">#2F3031</span></div>
+        <div class="sw"><i style="background: #87888A"></i><b>Texto 3</b><span class="mono">#87888A</span></div>
+        <div class="sw"><i style="background: #9C9C9D"></i><b>Texto 2</b><span class="mono">#9C9C9D</span></div>
+        <div class="sw"><i style="background: #E6E6E6"></i><b>Ação</b><span class="mono">#E6E6E6</span></div>
+        <div class="sw"><i style="background: #FFFFFF"></i><b>Texto</b><span class="mono">#FFFFFF</span></div>
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 8px">
+        <div class="sw"><i style="background: #FF6363"></i><b>Crítico</b><span class="mono">#FF6363</span></div>
+        <div class="sw"><i style="background: #FFC531"></i><b>Atenção</b><span class="mono">#FFC531</span></div>
+        <div class="sw"><i style="background: #59D499"></i><b>No plano</b><span class="mono">#59D499</span></div>
+        <div class="sw"><i style="background: #56C2FF"></i><b>Agente</b><span class="mono">#56C2FF</span></div>
+        <div class="sw" style="grid-column: span 5; justify-content: center"><span>O cinza terciário do Raycast (#6A6B6C) não passa no contraste de leitura sobre o painel, então o texto terciário usa #87888A. No tema claro as cores de estado escurecem para continuar legíveis: #C42323, #8A6100, #177245 e #0B6FA8.</span></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>O que cada cor quer dizer</h2>
+      <div class="rule"><i style="background: #FF6363"></i><p><b style="font-weight: 600">Vermelho</b> <span style="color: #9C9C9D">precisa de você agora: tarefa atrasada, aviso crítico, erro.</span></p></div>
+      <div class="rule"><i style="background: #FFC531"></i><p><b style="font-weight: 600">Amarelo</b> <span style="color: #9C9C9D">atenção, ainda dá tempo: prioridade alta, conta parada.</span></p></div>
+      <div class="rule"><i style="background: #59D499"></i><p><b style="font-weight: 600">Verde</b> <span style="color: #9C9C9D">concluído ou dentro do plano.</span></p></div>
+      <div class="rule"><i style="background: #56C2FF"></i><p><b style="font-weight: 600">Azul</b> <span style="color: #9C9C9D">é o agente falando ou agindo: o ponto dele, o cursor, a tarefa que ele criou.</span></p></div>
+      <div class="rule"><i style="background: #E6E6E6"></i><p><b style="font-weight: 600">Branco</b> <span style="color: #9C9C9D">a sua ação principal e onde você está na navegação.</span></p></div>
+      <p style="color: #87888A; font-size: 12px">Nenhuma cor decora. Se um elemento tem cor, ele está dizendo um estado.</p>
+    </section>
+
+    <section class="card">
+      <h2>Tipo</h2>
+      <div class="ty"><span style="font-size: 34px; font-weight: 300; letter-spacing: -0.02em; line-height: 1.1">112</span><span class="mono">34 / 300 · número</span></div>
+      <div class="ty"><span style="font-size: 20px; font-weight: 600; letter-spacing: -0.015em">Minhas tarefas</span><span class="mono">20 / 600 · tela</span></div>
+      <div class="ty"><span style="font-size: 18px; font-weight: 600; letter-spacing: -0.01em">Título do painel</span><span class="mono">18 / 600 · painel</span></div>
+      <div class="ty"><span style="font-size: 14px">O agente escreve neste tamanho.</span><span class="mono">14 / 400 · agente</span></div>
+      <div class="ty"><span style="font-size: 13px">Texto de linha e de campo.</span><span class="mono">13 / 400 · corpo</span></div>
+      <div class="ty"><span class="cap">Legenda de grupo</span><span class="mono">11 / 600 · caixa alta</span></div>
+      <div class="ty"><span class="mono" style="color: #FFFFFF">AUR-142</span><span class="mono">11 · mono · código</span></div>
+      <p style="color: #87888A; font-size: 12px">Inter em toda a interface, como no tema atual. Mono do sistema só para códigos.</p>
+    </section>
+
+    <section class="card">
+      <h2>Forma e espaço</h2>
+      <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; font-size: 12px; color: #9C9C9D">
+        <div><div style="height: 44px; background: #1B1C1E; border-radius: 4px; border: 1px solid rgba(255,255,255,.1)"></div><b style="color: #FFFFFF; font-weight: 500">4</b> controles e linhas</div>
+        <div><div style="height: 44px; background: #1B1C1E; border-radius: 8px; border: 1px solid rgba(255,255,255,.1)"></div><b style="color: #FFFFFF; font-weight: 500">8</b> avisos flutuantes</div>
+        <div><div style="height: 44px; background: #1B1C1E; border-radius: 12px; border: 1px solid rgba(255,255,255,.1)"></div><b style="color: #FFFFFF; font-weight: 500">12</b> blocos e conversa</div>
+        <div><div style="height: 44px; background: #1B1C1E; border-radius: 16px; border: 1px solid rgba(255,255,255,.1)"></div><b style="color: #FFFFFF; font-weight: 500">16</b> painéis</div>
+      </div>
+      <div style="display: grid; grid-template-columns: 34px minmax(0, 1fr); row-gap: 8px; column-gap: 12px; align-items: center; color: #9C9C9D">
+        <span class="mono" style="color: #FFFFFF">4</span><span>entre duas coisas que são uma só</span>
+        <span class="mono" style="color: #FFFFFF">12</span><span>dentro de um grupo</span>
+        <span class="mono" style="color: #FFFFFF">20</span><span>entre grupos: começa outro assunto</span>
+        <span class="mono" style="color: #FFFFFF">8</span><span>entre painéis da janela</span>
+      </div>
+      <p style="color: #87888A; font-size: 12px">Linhas não separam itens de lista. Quem separa é o espaço; a única linha fina é a borda dos painéis e da tabela.</p>
+    </section>
+
+    <section class="card">
+      <h2>Detalhes que só o Inout tem</h2>
+      <div>
+        <div style="position: relative; height: 6px; border-radius: 3px; background: #2F3031"><span style="position: absolute; inset: 0 auto 0 0; width: 70%; border-radius: 3px; background: #FF6363"></span><span style="position: absolute; top: -4px; bottom: -4px; left: 55%; width: 2px; margin-left: -1px; background: #FFFFFF; border-radius: 1px"></span></div>
+        <p style="color: #9C9C9D; margin-top: 8px"><b style="color: #FFFFFF; font-weight: 500">Barra de ritmo</b> gasto do mês contra a marca do esperado para a data.</p>
+      </div>
+      <div>
+        <div style="display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 3px"><span style="height: 4px; border-radius: 2px; background: #6F7072"></span><span style="height: 4px; border-radius: 2px; background: #6F7072"></span><span style="height: 4px; border-radius: 2px; background: #6F7072"></span><span style="height: 4px; border-radius: 2px; background: #E6E6E6"></span><span style="height: 4px; border-radius: 2px; background: #2F3031"></span><span style="height: 4px; border-radius: 2px; background: #2F3031"></span><span style="height: 4px; border-radius: 2px; background: #2F3031"></span><span style="height: 4px; border-radius: 2px; background: #2F3031"></span></div>
+        <p style="color: #9C9C9D; margin-top: 8px"><b style="color: #FFFFFF; font-weight: 500">Trilha de 8 etapas</b> de Não iniciado a Concluído, com um único botão para avançar.</p>
+      </div>
+      <div style="display: flex; align-items: center; gap: 10px"><span style="width: 8px; height: 8px; border-radius: 50%; background: #56C2FF; flex: none"></span><p style="color: #9C9C9D"><b style="color: #FFFFFF; font-weight: 500">Ponto do agente</b> parado quando ele descansa, pulsando quando trabalha.</p></div>
+    </section>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

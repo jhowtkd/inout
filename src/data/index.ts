@@ -5,6 +5,7 @@ export * from "./adAccounts";
 export * from "./agentAlerts";
 export * from "./clients";
 export * from "./errors";
+export * from "./priorities";
 export * from "./task-events";
 export * from "./tasks";
 export * from "./transitions";

@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Inout — celular</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap">
+<style>
+body{margin:0}
+a{color:#56C2FF}a:hover{color:#FFFFFF}
+.m{--bg:#07080A;--sheet:#111214;--raise:#1B1C1E;--hover:#262626;--line:#2F3031;--hair:rgba(255,255,255,.08);--tx:#FFFFFF;--tx2:#9C9C9D;--tx3:#87888A;--acc:#E6E6E6;--onacc:#07080A;--ag:#56C2FF;--crit:#FF6363;--warn:#FFC531;--ok:#59D499;--e1:cubic-bezier(.2,.8,.2,1);--e2:cubic-bezier(.4,0,.2,1);--e3:cubic-bezier(.34,1.56,.64,1);font:400 15px/1.45 Inter,system-ui,sans-serif;color:var(--tx);background:var(--bg);width:390px;height:844px;position:relative;overflow:hidden;display:flex;flex-direction:column}
+.m *{box-sizing:border-box}
+.m::before{content:"";position:absolute;inset:0 0 auto 0;height:220px;pointer-events:none;background:radial-gradient(90% 100% at 30% 0,rgba(255,150,150,.12),rgba(222,226,255,.05) 50%,rgba(241,242,255,0) 100%)}
+:where(.m) button{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;text-align:left;cursor:pointer}
+:where(.m) input{font:inherit;color:inherit}
+:where(.m) :is(h1,h2,h3,p){margin:0}
+.m :is(button,input):focus-visible{outline:2px solid var(--ag);outline-offset:2px}
+.top{padding:22px 20px 10px;display:flex;align-items:flex-end;justify-content:space-between;position:relative}
+.top h1{font-size:28px;font-weight:600;letter-spacing:-.02em;line-height:1.15}
+.top p{font-size:13px;color:var(--tx2)}
+.av{width:36px;height:36px;border-radius:50%;background:var(--raise);border:1px solid var(--hair);display:grid;place-items:center;font-size:12px;font-weight:600;color:var(--tx2)}
+.scroll{flex:1;min-height:0;overflow-y:auto;padding:6px 12px 24px;position:relative;scrollbar-width:none}
+.brief{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:0 8px;margin-bottom:4px;border-radius:12px;font-size:13px;color:var(--tx2);transition:background .12s var(--e2),transform .12s var(--e2)}
+.brief:active{transform:scale(.985);background:var(--raise)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--ag);flex:none;position:relative}
+.dot::after{content:"";position:absolute;inset:-4px;border-radius:50%;border:1px solid var(--ag);opacity:0;animation:ring 2.4s var(--e2) infinite}
+@keyframes ring{0%{transform:scale(.6);opacity:.7}70%,100%{transform:scale(1.5);opacity:0}}
+.brief b{font-weight:600;color:var(--ag)}
+.brief svg{margin-left:auto;stroke:var(--tx3);flex:none}
+.fi{display:grid;grid-template-columns:28px minmax(0,1fr) auto;align-items:center;gap:8px;padding:12px 12px 12px 8px;border-radius:16px;background:var(--sheet);border:1px solid var(--hair);margin-bottom:8px;overflow:hidden;max-height:240px;transition:opacity .3s var(--e2),max-height .3s var(--e2) .12s,margin .3s var(--e2) .12s,padding .3s var(--e2) .12s,transform .3s var(--e1)}
+.fi.first{grid-template-columns:36px minmax(0,1fr);align-items:start;padding:16px 16px 16px 10px;background:var(--raise)}
+.fi.done{opacity:.55}.fi.leaving{opacity:0;max-height:0;margin-bottom:0;padding-top:0;padding-bottom:0;border-width:0;transform:translateX(16px)}
+.fn{font-size:13px;font-weight:600;color:var(--tx3);text-align:center;font-variant-numeric:tabular-nums}
+.fi.first .fn{font-size:28px;font-weight:300;color:var(--tx);line-height:1.1}
+.fbody{min-width:0;display:flex;flex-direction:column;gap:3px}
+.fbody b{font-weight:500;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fi.first .fbody b{font-size:19px;font-weight:600;letter-spacing:-.015em;line-height:1.25;white-space:normal}
+.fi.done .fbody b{text-decoration:line-through;color:var(--tx3)}
+.fw{display:flex;align-items:flex-start;gap:7px;font-size:13px;color:var(--tx2)}
+.fw i{width:7px;height:7px;border-radius:50%;background:var(--tx3);flex:none;margin-top:6px}.fw i.crit{background:var(--crit)}.fw i.warn{background:var(--warn)}
+.fm{font-size:12px;color:var(--tx3)}
+.fa{height:44px;padding:0 14px;border-radius:8px;background:var(--hover);font-size:13px;font-weight:600;display:grid;place-items:center;white-space:nowrap}
+.fi.first .fa{grid-column:1/-1;width:100%;background:var(--acc);color:var(--onacc);font-size:14px;margin-top:10px}
+.fa:active{transform:scale(.98)}
+.gh{display:flex;align-items:center;gap:8px;padding:6px 8px;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--tx3)}
+.gh.late{color:var(--crit)}
+.gh span{font-weight:400;letter-spacing:0}
+.row{display:grid;grid-template-columns:44px minmax(0,1fr);align-items:center;min-height:60px;border-radius:12px;overflow:hidden;max-height:90px;transition:opacity .3s var(--e2),max-height .3s var(--e2) .12s,transform .3s var(--e1)}
+.row.leaving{opacity:0;max-height:0;min-height:0;transform:translateX(16px)}
+.ck{width:44px;height:44px;display:grid;place-items:center}
+.ck i{width:22px;height:22px;border-radius:50%;border:1.5px solid var(--tx3);display:grid;place-items:center;transition:background .2s var(--e3),border-color .2s var(--e2),transform .2s var(--e3)}
+.ck svg{stroke:var(--onacc);opacity:0;transform:scale(.4);transition:opacity .12s var(--e2),transform .2s var(--e3)}
+.row.done .ck i,.row.leaving .ck i{background:var(--ok);border-color:var(--ok);transform:scale(1.08)}
+.row.done .ck svg,.row.leaving .ck svg{opacity:1;transform:none}
+.rb{padding:9px 8px 9px 2px;min-width:0;display:flex;flex-direction:column;gap:2px}
+.rb b{font-weight:500;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:color .2s var(--e2)}
+.row.done .rb b,.row.leaving .rb b{color:var(--tx3);text-decoration:line-through}
+.meta{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--tx2);min-width:0;white-space:nowrap}
+.meta i{width:6px;height:6px;border-radius:50%;background:var(--tx3);flex:none}
+.meta i.crit{background:var(--crit)}.meta i.warn{background:var(--warn)}
+.meta .late{color:var(--crit);font-weight:600}
+.meta .ag{color:var(--ag)}
+.al{background:var(--sheet);border:1px solid var(--hair);border-radius:16px;padding:14px 16px;margin-bottom:10px}
+.sev{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;margin-bottom:4px}
+.sev i{width:8px;height:8px;border-radius:50%;flex:none}
+.sev span{margin-left:auto;font-weight:400;color:var(--tx3)}
+.al h3{font-size:15px;font-weight:600;margin-bottom:2px}
+.al p{font-size:13px;color:var(--tx2)}
+.pace{position:relative;height:6px;border-radius:3px;background:var(--line);margin:14px 0 8px}
+.pace b{position:absolute;inset:0 auto 0 0;border-radius:3px}
+.pace u{position:absolute;top:-4px;bottom:-4px;width:2px;margin-left:-1px;background:var(--tx);border-radius:1px}
+.pl{display:flex;justify-content:space-between;font-size:12px;color:var(--tx2)}
+.btn{display:flex;align-items:center;justify-content:center;height:44px;border-radius:8px;background:var(--acc);color:var(--onacc);font-weight:600;font-size:14px;margin-top:12px;width:100%;transition:transform .12s var(--e2),opacity .12s}
+.btn:active{transform:scale(.98)}
+.btn.q{background:var(--raise);color:var(--tx);border:1px solid var(--hair)}
+.tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:6px 12px 14px;border-top:1px solid var(--hair);background:rgba(7,8,10,.86);backdrop-filter:blur(14px)}
+.tab{height:52px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:11px;color:var(--tx3);border-radius:8px;position:relative;transition:color .12s var(--e2)}
+.tab.on{color:var(--tx)}
+.tab svg{stroke:currentColor}
+.tab em{position:absolute;top:6px;left:50%;margin-left:8px;min-width:16px;height:16px;border-radius:8px;background:var(--crit);color:#07080A;font-size:10px;font-weight:600;font-style:normal;display:grid;place-items:center;padding:0 4px}
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.56);opacity:0;pointer-events:none;transition:opacity .3s var(--e2)}
+.scrim.on{opacity:1;pointer-events:auto}
+.sheet{position:absolute;left:0;right:0;bottom:0;height:640px;background:var(--sheet);border:1px solid var(--hair);border-bottom:0;border-radius:20px 20px 0 0;box-shadow:0 -20px 60px rgba(0,0,0,.6);transform:translateY(104%);transition:transform .52s var(--e1);display:flex;flex-direction:column;visibility:hidden}
+.sheet.on{transform:none;visibility:visible}
+.grab{display:grid;place-items:center;height:28px;width:100%;flex:none}
+.grab i{width:36px;height:4px;border-radius:2px;background:var(--line)}
+.sh{display:flex;align-items:center;gap:10px;padding:0 20px 12px}
+.sh h2{font-size:17px;font-weight:600}
+.sh p{font-size:12px;color:var(--tx2)}
+.x{margin-left:auto;width:44px;height:44px;display:grid;place-items:center;color:var(--tx2);margin-right:-10px}
+.sb{flex:1;min-height:0;overflow-y:auto;padding:0 20px 12px;scrollbar-width:none}
+.sum{font-size:15px;line-height:1.55}
+.caret{display:inline-block;width:2px;height:15px;background:var(--ag);vertical-align:-2px;margin-left:2px;animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{opacity:0}}
+.cap{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--tx3);margin:20px 0 6px}
+.sc{display:grid;grid-template-columns:minmax(0,1fr) 16px;align-items:center;gap:10px;width:100%;min-height:52px;padding:8px 12px;border-radius:12px;background:var(--raise);margin-bottom:6px;font-size:14px;transition:background .12s var(--e2)}
+.sc:active{background:var(--hover)}
+.sc small{display:block;font-size:12px;color:var(--tx2)}
+.sc svg{stroke:var(--tx3)}
+.comp{display:flex;align-items:center;gap:8px;margin:8px 16px 6px;padding:6px 6px 6px 14px;border-radius:12px;background:var(--raise);border:1px solid var(--hair)}
+.comp:focus-within{border-color:var(--ag)}
+.comp input{flex:1;min-width:0;background:none;border:0;outline:0;height:36px;font-size:15px}
+.comp input::placeholder{color:var(--tx3)}
+.send{width:36px;height:36px;border-radius:8px;background:var(--acc);display:grid;place-items:center;flex:none}
+.send svg{stroke:var(--onacc)}
+.quota{font-size:11px;color:var(--tx3);text-align:center;padding-bottom:14px}
+.toast{position:absolute;left:12px;right:12px;bottom:92px;background:var(--raise);border:1px solid var(--hair);border-radius:8px;box-shadow:0 12px 40px rgba(0,0,0,.6);padding:0 6px 0 14px;height:48px;display:flex;align-items:center;gap:10px;font-size:14px;animation:tin .3s var(--e3) both}
+@keyframes tin{from{opacity:0;transform:translateY(12px) scale(.98)}}
+.toast button{margin-left:auto;height:44px;padding:0 12px;font-weight:600;color:var(--tx)}
+.empty{text-align:center;padding:56px 24px;color:var(--tx2);font-size:14px}
+.empty span{width:44px;height:44px;border-radius:50%;border:1px solid var(--ok);color:var(--ok);display:grid;place-items:center;margin:0 auto 12px}
+.empty h3{font-size:16px;font-weight:600;color:var(--tx);margin-bottom:4px}
+@media (prefers-reduced-motion:reduce){.m *,.m *::before,.m *::after{animation:none!important;transition:none!important}}
+</style>
+</helmet>
+<div class="m">
+  <header class="top">
+    <div>
+      <p>{{ dateLine }}</p>
+      <h1>{{ title }}</h1>
+    </div>
+    <span class="av" aria-label="Marina Duarte">MD</span>
+  </header>
+
+  <div class="scroll">
+    <sc-if value="{{ isTasks }}" hint-placeholder-val="{{ true }}">
+      <button class="brief" onClick="{{ openSheet }}"><span class="dot" aria-hidden="true"></span><span><b>Seu agente</b> ordenou o dia às 08:31</span><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5"/></svg></button>
+      <sc-if value="{{ hasFocus }}" hint-placeholder-val="{{ true }}">
+        <h2 class="gh">Comece por aqui</h2>
+        <sc-for list="{{ focus }}" as="f" hint-placeholder-count="3">
+          <div class="{{ f.cls }}">
+            <span class="fn" aria-hidden="true">{{ f.n }}</span>
+            <span class="fbody">
+              <b>{{ f.title }}</b>
+              <span class="fw"><i class="{{ f.tone }}" aria-hidden="true"></i><span>{{ f.why }}</span></span>
+              <span class="fm">{{ f.client }}</span>
+            </span>
+            <button class="fa" onClick="{{ f.act }}">{{ f.actLabel }}</button>
+          </div>
+        </sc-for>
+      </sc-if>
+      <sc-for list="{{ groups }}" as="g" hint-placeholder-count="2">
+        <h2 class="{{ g.cls }}">{{ g.name }}<span>{{ g.count }}</span></h2>
+        <sc-for list="{{ g.items }}" as="t" hint-placeholder-count="3">
+          <div class="{{ t.cls }}">
+            <button class="ck" onClick="{{ t.toggle }}" aria-label="{{ t.ckLabel }}"><i><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.4l3 3 6-6.6"/></svg></i></button>
+            <span class="rb">
+              <b>{{ t.title }}</b>
+              <span class="meta"><i class="{{ t.dot }}" aria-hidden="true"></i>{{ t.client }} · <span class="{{ t.dueCls }}">{{ t.due }}</span>
+                <sc-if value="{{ t.fromAgent }}" hint-placeholder-val="{{ false }}"><span class="ag">· do agente</span></sc-if>
+              </span>
+            </span>
+          </div>
+        </sc-for>
+      </sc-for>
+      <sc-if value="{{ noTasks }}" hint-placeholder-val="{{ false }}">
+        <div class="empty">
+          <span><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.4l3 3 6-6.6"/></svg></span>
+          <h3>Dia limpo</h3>
+          <p>Nada atrasado e nada para hoje. O agente avisa se alguma conta sair do plano.</p>
+        </div>
+      </sc-if>
+    </sc-if>
+
+    <sc-if value="{{ isAlerts }}" hint-placeholder-val="{{ false }}">
+      <article class="al">
+        <div class="sev" style="color: #FF6363"><i style="background: #FF6363"></i>Crítico<span>hoje, 08:31</span></div>
+        <h3>Ritmo acima do planejado</h3>
+        <p>Clínica Aurora · Meta Ads</p>
+        <div class="pace" role="img" aria-label="Gasto em 70% da verba, esperado 55%"><b style="width: 70%; background: #FF6363"></b><u style="left: 55%"></u></div>
+        <div class="pl"><span>R$ 12.640 de R$ 18.000</span><span>esperado R$ 9.400</span></div>
+        <button class="btn" onClick="{{ makeTask }}">{{ makeLabel }}</button>
+      </article>
+      <article class="al">
+        <div class="sev" style="color: #FFC531"><i style="background: #FFC531"></i>Atenção<span>hoje, 08:31</span></div>
+        <h3>Conta sem gasto há 2 dias</h3>
+        <p>Grão &amp; Brasa · Meta Ads</p>
+        <div class="pace" role="img" aria-label="Gasto em 31% da verba, esperado 55%"><b style="width: 31%; background: #FFC531"></b><u style="left: 55%"></u></div>
+        <div class="pl"><span>R$ 1.860 de R$ 6.000</span><span>esperado R$ 3.300</span></div>
+        <button class="btn q" onClick="{{ openSheet }}">Perguntar ao agente</button>
+      </article>
+    </sc-if>
+  </div>
+
+  <sc-if value="{{ hasToast }}" hint-placeholder-val="{{ false }}">
+    <div class="toast" role="status">{{ toastText }}<button onClick="{{ undo }}">Desfazer</button></div>
+  </sc-if>
+
+  <nav class="tabs" aria-label="Seções">
+    <button class="{{ tabTasks }}" onClick="{{ goTasks }}"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5l1.4 1.4L8 4.3M4 10.5l1.4 1.4L8 9.3M4 15.5l1.4 1.4L8 14.3M11 5.5h6M11 10.5h6M11 15.5h6"/></svg>Tarefas</button>
+    <button class="{{ tabAlerts }}" onClick="{{ goAlerts }}"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.2l7 12.3H3L10 3.2zM10 8.4v3.4M10 13.9v.1"/></svg>Alertas<em>2</em></button>
+    <button class="{{ tabAgent }}" onClick="{{ openSheet }}"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3v2.4M10 14.6V17M3 10h2.4M14.6 10H17M10 7.2a2.8 2.8 0 100 5.6 2.8 2.8 0 000-5.6z"/></svg>Agente</button>
+  </nav>
+
+  <div class="{{ scrimCls }}" onClick="{{ closeSheet }}" aria-hidden="true"></div>
+  <section class="{{ sheetCls }}" aria-label="Seu agente pessoal">
+    <button class="grab" onClick="{{ closeSheet }}" aria-label="Fechar o agente"><i></i></button>
+    <div class="sh">
+      <span class="dot" aria-hidden="true"></span>
+      <div><h2>Seu agente</h2><p>Resumo do dia · gerado às 08:31</p></div>
+      <button class="x" onClick="{{ closeSheet }}" aria-label="Fechar"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+    </div>
+    <div class="sb">
+      <p class="sum">{{ sumText }}<sc-if value="{{ streaming }}" hint-placeholder-val="{{ false }}"><span class="caret" aria-hidden="true"></span></sc-if></p>
+      <h3 class="cap">Comece por</h3>
+      <sc-for list="{{ focus }}" as="f" hint-placeholder-count="3">
+        <button class="sc" onClick="{{ closeSheet }}"><span>{{ f.title }}<small>{{ f.why }}</small></span><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5"/></svg></button>
+      </sc-for>
+    </div>
+    <div class="comp">
+      <input type="text" placeholder="Pergunte sobre tarefas e contas" aria-label="Pergunta para o agente">
+      <button class="send" aria-label="Enviar"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3.5M4 7l4-4 4 4"/></svg></button>
+    </div>
+    <p class="quota">27 de 30 perguntas nesta hora</p>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  timers = [];
+  C = { aur: ['Clínica Aurora', 'crit'], brv: ['Bravo Motors', 'warn'], til: ['Casa Tília Móveis', ''], nau: ['Escola Nautilus', ''] };
+  SUM = 'Bom dia, Marina. Você tem 2 tarefas atrasadas e 3 para hoje. A Clínica Aurora gastou R$ 3.240 acima do ritmo do mês. A Grão & Brasa está há 2 dias sem gasto e ainda não tem tarefa aberta para isso. Deixei as três prioridades no topo da lista.'.split(' ');
+  state = {
+    tab: 'tasks', sheet: false, words: 0, streaming: false, toast: null, made: false,
+    tasks: [
+      { id: 1, g: 0, c: 'aur', title: 'Revisar criativos de Natal', due: 'atrasada 2 dias', late: true, sc: 9, tone: 'crit', why: 'Atrasada 2 dias · prioridade alta · cliente com aviso crítico' },
+      { id: 2, g: 0, c: 'brv', title: 'Enviar relatório de novembro', due: 'atrasada 1 dia', late: true, sc: 7, tone: 'crit', why: 'Atrasada 1 dia · urgente' },
+      { id: 3, g: 1, c: 'aur', title: 'Ajustar verba da campanha de leads', due: 'hoje', ag: true, sc: 5, tone: 'warn', why: 'Vence hoje · criada pelo agente · cliente com aviso crítico' },
+      { id: 4, g: 1, c: 'til', title: 'Aprovar roteiro do vídeo de coleção', due: 'hoje', sc: 2 },
+      { id: 5, g: 1, c: 'nau', title: 'Publicar calendário de matrículas', due: 'hoje', sc: 2 }
+    ]
+  };
+  componentDidMount() {
+    this.rm = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }
+  componentWillUnmount() { this.timers.forEach(clearTimeout); clearInterval(this.iv); }
+  later(fn, ms) { const id = setTimeout(fn, ms); this.timers.push(id); return id; }
+  patch(id, p) { this.setState((s) => ({ tasks: s.tasks.map((t) => (t.id === id ? { ...t, ...p } : t)) })); }
+  openSheet() {
+    this.setState({ sheet: true });
+    if (this.state.words >= this.SUM.length) return;
+    if (this.rm) { this.setState({ words: this.SUM.length }); return; }
+    clearInterval(this.iv);
+    this.setState({ streaming: true });
+    this.later(() => {
+      this.iv = setInterval(() => {
+        const n = this.state.words + 1;
+        if (n >= this.SUM.length) { clearInterval(this.iv); this.setState({ words: this.SUM.length, streaming: false }); }
+        else this.setState({ words: n });
+      }, 55);
+    }, 420);
+  }
+  closeSheet() { this.setState({ sheet: false }); }
+  complete(id) {
+    const t = this.state.tasks.find((x) => x.id === id);
+    if (!t || t.st) return;
+    this.patch(id, { st: 'done' });
+    this.later(() => this.patch(id, { st: 'leaving' }), this.rm ? 0 : 620);
+    this.later(() => this.patch(id, { st: 'gone' }), this.rm ? 0 : 1040);
+    clearTimeout(this.tt);
+    this.setState({ toast: { id, text: 'Tarefa concluída' } });
+    this.tt = this.later(() => this.setState({ toast: null }), 5000);
+  }
+  undo() {
+    const t = this.state.toast;
+    if (t) this.patch(t.id, { st: null });
+    clearTimeout(this.tt);
+    this.setState({ toast: null });
+  }
+  renderVals() {
+    const s = this.state;
+    const live = s.tasks.filter((t) => t.st !== 'gone');
+    const vm = (t) => ({
+      title: t.title,
+      client: this.C[t.c][0],
+      dot: this.C[t.c][1],
+      due: t.due,
+      dueCls: t.late ? 'late' : '',
+      fromAgent: !!t.ag,
+      cls: 'row' + (t.st ? ' ' + t.st : ''),
+      ckLabel: 'Concluir: ' + t.title,
+      toggle: () => this.complete(t.id)
+    });
+    const cand = live.filter((t) => t.sc >= 3).map((t) => ({ sc: t.sc, t }));
+    if (!s.made) cand.push({ sc: 6, alert: true });
+    const top = cand.sort((x, y) => y.sc - x.sc).slice(0, 3);
+    const focus = top.map((x, i) => {
+      const first = i === 0 ? ' first' : '';
+      if (x.alert) return { n: i + 1, cls: 'fi' + first, title: 'Ritmo acima do planejado', why: 'Aviso crítico sem tarefa aberta', tone: 'crit', client: 'Clínica Aurora · Meta Ads', actLabel: i === 0 ? 'Ver o aviso' : 'Ver', act: () => this.setState({ tab: 'alerts', sheet: false }) };
+      const t = x.t;
+      return { n: i + 1, cls: 'fi' + first + (t.st ? ' ' + t.st : ''), title: t.title, why: t.why, tone: t.tone, client: this.C[t.c][0], actLabel: i === 0 ? 'Concluir tarefa' : 'Concluir', act: () => this.complete(t.id) };
+    });
+    const fIds = top.filter((x) => x.t).map((x) => x.t.id);
+    const groups = [['Atrasadas', 'gh late'], ['Hoje', 'gh']]
+      .map(([name, cls], i) => { const items = live.filter((t) => t.g === i && !fIds.includes(t.id)); return { name, cls, count: String(items.length), items: items.map(vm) }; })
+      .filter((g) => g.items.length);
+    const isTasks = s.tab === 'tasks';
+    return {
+      dateLine: 'sexta, 18 de dezembro',
+      title: isTasks ? 'Hoje' : 'Alertas',
+      isTasks,
+      isAlerts: !isTasks,
+      groups, focus, hasFocus: focus.length > 0,
+      noTasks: live.length === 0,
+      tabTasks: 'tab' + (isTasks && !s.sheet ? ' on' : ''),
+      tabAlerts: 'tab' + (!isTasks && !s.sheet ? ' on' : ''),
+      tabAgent: 'tab' + (s.sheet ? ' on' : ''),
+      goTasks: () => this.setState({ tab: 'tasks', sheet: false }),
+      goAlerts: () => this.setState({ tab: 'alerts', sheet: false }),
+      openSheet: () => this.openSheet(),
+      closeSheet: () => this.closeSheet(),
+      scrimCls: 'scrim' + (s.sheet ? ' on' : ''),
+      sheetCls: 'sheet' + (s.sheet ? ' on' : ''),
+      sumText: this.SUM.slice(0, s.words).join(' '),
+      streaming: s.streaming,
+      hasToast: !!s.toast,
+      toastText: s.toast ? s.toast.text : '',
+      undo: () => this.undo(),
+      makeTask: () => this.setState({ made: true }),
+      makeLabel: s.made ? 'Tarefa criada' : 'Criar tarefa corretiva'
+    };
+  }
+}
+</script>
+</body>
+</html>

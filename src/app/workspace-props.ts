@@ -4,6 +4,7 @@ import {
   listActivityTypes,
   listAgentAlerts,
   listClients,
+  listPriorityQueue,
   listWorkspaceTaskGroups,
   listWorkstreams,
 } from "@/data";
@@ -14,6 +15,8 @@ import type {
   AgentRun,
   ClientSummary,
   CompanionSummary,
+  PriorityItem,
+  PriorityViewer,
   TaskStatusCounts,
   WorkspaceTask,
   Workstream,
@@ -35,6 +38,8 @@ export interface WorkspaceProps {
   agentRun: AgentRun | null;
   /** Worst open alert severity per client, for the side navigation dots. */
   clientAlertSeverity: Partial<Record<string, AgentAlertSeverity>>;
+  /** "Comece por aqui": the few items ranked first for whoever is looking; empty under a narrowing filter. */
+  priorities: PriorityItem[];
   /** The effective filter: the client slug is kept only when that client is still listed. */
   filter: WorkspaceFilter;
   /** The client slug from the address, before the lookup erases it when the client left the list. */
@@ -65,16 +70,23 @@ export function buildClientAlertSeverity(
  * (archived elsewhere), the task list keeps showing the unfiltered view, but the requested slug still travels
  * separately so the quick create bar knows the draft lost its destination instead of falling back to another
  * client.
+ *
+ * The priority queue depends on who is looking (an admin sees every client, anyone else their own tasks), so it
+ * is only built when the viewer is given. It follows the selected client and is left out while a status, front
+ * or search filter is on: the person is then looking for something specific, not asking where to start.
  */
 export async function getWorkspaceProps(
   searchParams: Record<string, string | string[] | undefined>,
+  viewer: PriorityViewer | null = null,
 ): Promise<WorkspaceProps> {
   const filter = parseWorkspaceFilter(searchParams);
 
   const clients = await listClients();
   const selectedClient = filter.clientSlug ? (clients.find((client) => client.slug === filter.clientSlug) ?? null) : null;
 
-  const [taskGroups, summary, activityTypes, workstreams, alerts, agentRun] = await Promise.all([
+  const wantsPriorities = viewer !== null && !filter.status && !filter.workstreamId && !filter.search;
+
+  const [taskGroups, summary, activityTypes, workstreams, alerts, agentRun, priorities] = await Promise.all([
     listWorkspaceTaskGroups({
       ...(selectedClient ? { clientId: selectedClient.id } : {}),
       ...(filter.status ? { status: filter.status } : {}),
@@ -87,6 +99,7 @@ export async function getWorkspaceProps(
     listWorkstreams(undefined, { includeArchived: true }),
     listAgentAlerts({ state: "open" }),
     getLastAgentRun("meta_ads"),
+    wantsPriorities ? listPriorityQueue(viewer, selectedClient ? { clientId: selectedClient.id } : {}) : [],
   ]);
 
   const clientAlertSeverity = buildClientAlertSeverity(alerts);
@@ -101,6 +114,7 @@ export async function getWorkspaceProps(
     alerts,
     agentRun,
     clientAlertSeverity,
+    priorities,
     filter: { ...filter, clientSlug: selectedClient?.slug ?? null },
     pageClientSlug: filter.clientSlug,
     initialView: parseWorkspaceView(searchParams),

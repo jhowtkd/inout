@@ -1,0 +1,795 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Inout — app navegável</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap">
+<style>
+body{margin:0}
+a{color:#56C2FF}a:hover{color:#FFFFFF}
+.app{--bg:#07080A;--sheet:#111214;--raise:#1B1C1E;--hover:#262626;--line:#2F3031;--hair:rgba(255,255,255,.07);--tx:#FFFFFF;--tx2:#9C9C9D;--tx3:#87888A;--acc:#E6E6E6;--acct:#FFFFFF;--onacc:#07080A;--ag:#56C2FF;--agt:#56C2FF;--crit:#FF6363;--warn:#FFC531;--ok:#59D499;--sh:0 20px 60px rgba(0,0,0,.62);--e1:cubic-bezier(.2,.8,.2,1);--e2:cubic-bezier(.4,0,.2,1);--e3:cubic-bezier(.34,1.56,.64,1);font:400 13px/1.45 Inter,system-ui,sans-serif;color:var(--tx);background:var(--bg);height:100vh;min-height:620px;display:flex;overflow:hidden;position:relative;transition:background .3s var(--e2),color .3s var(--e2)}
+.app.light{--bg:#F2F2F3;--sheet:#FFFFFF;--raise:#F4F4F5;--hover:#EAEAEB;--line:#DCDCDE;--hair:rgba(7,8,10,.07);--tx:#07080A;--tx2:#545454;--tx3:#6A6B6C;--acc:#07080A;--acct:#07080A;--onacc:#FFFFFF;--agt:#0B6FA8;--crit:#C42323;--warn:#8A6100;--ok:#177245;--sh:0 20px 60px rgba(7,8,10,.16)}
+.app::before{content:"";position:absolute;inset:0 0 auto 0;height:280px;pointer-events:none;background:radial-gradient(56% 100% at 24% 0,rgba(255,150,150,.11),rgba(222,226,255,.05) 48%,rgba(241,242,255,0) 100%)}.app.light::before{display:none}
+.app.compact .row{height:34px}.app.compact .gh{padding-top:14px}
+.app *{box-sizing:border-box}
+:where(.app) button{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer;text-align:left}
+:where(.app) input,:where(.app) select{font:inherit;color:inherit;border:0;outline:0;background:none}
+.app :focus-visible{outline:2px solid var(--ag);outline-offset:2px}
+:where(.app) :is(h1,h2,h3,p,dl,dd){margin:0}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;letter-spacing:.02em;color:var(--tx3);flex:none}
+.cap{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--tx3)}
+.nav{position:relative;width:232px;flex:none;display:flex;flex-direction:column;padding:18px 10px 12px}
+.ni{position:relative;display:flex;align-items:center;gap:10px;width:100%;height:32px;padding:0 10px;border-radius:4px;color:var(--tx2);transition:color .12s,background .12s;white-space:nowrap}
+.ni:hover{color:var(--tx);background:var(--hover)}
+.ni.on{color:var(--tx);font-weight:600}
+.ni.on::before{content:"";position:absolute;left:-10px;top:9px;width:3px;height:14px;border-radius:0 3px 3px 0;background:var(--acc)}
+.ni .n{margin-left:auto;font-size:12px;color:var(--tx3);font-weight:400;font-variant-numeric:tabular-nums}
+.ni .n.hot{color:var(--crit);font-weight:600}
+.dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--ok)}.dot.warn{background:var(--warn)}.dot.crit{background:var(--crit)}.dot.info{background:var(--ag)}
+.sheet{position:relative;background:var(--sheet);border:1px solid var(--hair);border-radius:16px;margin:8px 8px 8px 0;display:flex;flex-direction:column;min-width:0;overflow:hidden;transition:background .3s var(--e2)}
+.main{flex:1;container-type:inline-size}
+.right{width:368px;flex:none}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 12px;border-radius:4px;font-weight:600;font-size:12.5px;white-space:nowrap;flex:none;transition:background .12s,transform .12s,filter .12s}
+.btn.p{background:var(--acc);color:var(--onacc)}.btn.p:hover{filter:brightness(1.1)}
+.btn.s{background:var(--raise);color:var(--tx)}.btn.s:hover{background:var(--hover)}
+.btn.g{color:var(--tx2);font-weight:500}.btn.g:hover{color:var(--tx);background:var(--hover)}
+.btn.sm{height:28px;padding:0 9px;font-size:12px}
+.btn:active{transform:scale(.97)}
+.ic{width:32px;height:32px;display:grid;place-items:center;border-radius:4px;color:var(--tx2);flex:none}.ic:hover{background:var(--hover);color:var(--tx)}
+.top{display:flex;align-items:center;gap:12px;padding:18px 20px 4px}
+.find{display:flex;align-items:center;gap:8px;height:32px;padding:0 10px;border-radius:4px;background:var(--raise);color:var(--tx3);font-size:12.5px;min-width:216px}.find:hover{background:var(--hover);color:var(--tx2)}
+.scroll{flex:1;overflow:auto;padding:0 12px 84px}
+.qc{display:flex;align-items:center;gap:8px;margin:12px 12px 0;padding:0 6px 0 12px;height:40px;border-radius:4px;background:var(--raise);transition:box-shadow .15s}
+.qc:focus-within{box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--acc) 42%,transparent)}
+.qc input{flex:1;min-width:0;height:100%}.app .qc input:focus-visible,.app .cmp input:focus-visible,.app .pal input:focus-visible{outline:0}
+.app input::placeholder{color:var(--tx3);opacity:1}
+.qc select{height:28px;padding:0 6px;border-radius:4px;background:var(--hover);color:var(--tx2);font-size:12px;cursor:pointer}
+.focus{margin:16px 0 2px;container-type:inline-size}
+.fh{display:flex;align-items:baseline;gap:10px;padding:0 12px 8px}.fh .cap{color:var(--tx)}.fh span{font-size:12px;color:var(--tx3)}
+.fgrid{display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
+.fi{display:grid;grid-template-columns:20px 28px minmax(0,1fr) auto;align-items:start;gap:6px;padding:8px 12px 10px 10px;border-radius:12px;background:var(--raise);transition:background .12s,opacity .3s}
+.fi:hover,.fi.sel{background:var(--hover)}.fi.first{padding:14px 16px 16px 12px}.fi.leaving{opacity:.5}
+.fn{font-size:12px;font-weight:600;color:var(--tx3);line-height:28px;text-align:center;font-variant-numeric:tabular-nums}.fi.first .fn{font-size:20px;font-weight:300;color:var(--tx)}
+.fslot{width:28px;height:28px;display:grid;place-items:center;color:var(--warn)}.fslot.crit{color:var(--crit)}.fslot.info{color:var(--agt)}
+.fb{min-width:0;display:flex;flex-direction:column;gap:3px;padding-top:4px}.fb b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fi.first .fb b{font-size:16px;font-weight:600;letter-spacing:-.01em;white-space:normal}.fi.done .fb b{color:var(--tx3);text-decoration:line-through}
+.fw{display:flex;align-items:flex-start;gap:7px;font-size:12px;color:var(--tx2)}.fw .dot{margin-top:5px}.dot.mut{background:var(--tx3)}
+.fm{font-size:12px;color:var(--tx3)}.fi .btn{margin-top:2px}.mono.hot{color:var(--crit)}
+.gh{display:flex;align-items:baseline;gap:8px;padding:20px 12px 6px;font-size:12px;font-weight:600;color:var(--tx2)}.gh.late{color:var(--crit)}.gh span{color:var(--tx3);font-weight:400}
+.row{display:flex;align-items:center;gap:4px;height:40px;padding:0 8px;border-radius:4px;transition:background .12s}
+.row:hover,.row.sel{background:var(--raise)}
+.ck{width:28px;height:28px;flex:none;display:grid;place-items:center;border-radius:50%}
+.ck i{width:18px;height:18px;border-radius:50%;border:1.5px solid var(--tx3);display:grid;place-items:center;transition:border-color .12s,background .2s}
+.ck:hover i{border-color:var(--acc)}
+.ck path{stroke:var(--sheet);stroke-dasharray:12;stroke-dashoffset:12;transition:stroke-dashoffset .26s var(--e2) .06s}
+.done .ck i{background:var(--ok);border-color:var(--ok)}.done .ck path{stroke-dashoffset:0}
+.rb{flex:1;min-width:0;display:flex;align-items:center;gap:12px;height:100%}
+.tt{flex:1;min-width:0;display:flex;align-items:center;gap:8px}
+.tt b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.done .tt b{color:var(--tx3);text-decoration:line-through}
+.flag{font-size:11px;font-weight:600;flex:none}.flag.u{color:var(--crit)}.flag.h{color:var(--warn)}
+.agtag{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;color:var(--agt);flex:none}
+.c-client{width:132px;flex:none;display:flex;align-items:center;gap:7px;color:var(--tx2);font-size:12px;white-space:nowrap;overflow:hidden}
+.c-st{width:142px;flex:none;display:flex;align-items:center;gap:8px;color:var(--tx2);font-size:12px;white-space:nowrap}
+.pl{width:28px;height:3px;border-radius:2px;background:var(--line);flex:none;overflow:hidden}.pl i{display:block;height:100%;background:var(--acc);border-radius:2px;transition:width .4s var(--e1)}
+.c-due{width:60px;flex:none;text-align:right;color:var(--tx3);font-size:12px;font-variant-numeric:tabular-nums}.c-due.late{color:var(--crit);font-weight:600}.c-due.today{color:var(--tx)}
+.noclient .c-client{display:none}
+@container (max-width:720px){.c-client{display:none}.al{grid-template-columns:1fr!important}.figs{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
+@container (max-width:540px){.c-st{display:none}}
+.empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;padding:72px 24px;color:var(--tx2);animation:vin .3s var(--e1)}
+.empty h3{font-size:16px;font-weight:600;color:var(--tx)}.empty p{max-width:380px}
+.ring{width:44px;height:44px;border-radius:50%;border:1.5px solid var(--ok);display:grid;place-items:center;color:var(--ok);margin-bottom:6px}
+.seg{display:flex;gap:2px;padding:2px;border-radius:6px;background:var(--raise)}
+.seg button{height:26px;padding:0 10px;border-radius:4px;font-size:12px;color:var(--tx2);font-weight:500;transition:background .15s,color .15s}.seg button.on{background:var(--sheet);color:var(--tx);font-weight:600}
+.strip{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 12px 4px;font-size:12px;color:var(--tx2)}
+.al{display:grid;grid-template-columns:128px minmax(0,1fr) auto;gap:16px;padding:16px;border-radius:12px;background:var(--raise);margin-top:8px;transition:opacity .25s}
+.al.ack{opacity:.66}
+.al h3{font-size:14.5px;font-weight:600;margin-bottom:4px}
+.sev{font-size:12px;font-weight:600;display:flex;align-items:center;gap:7px}.sev.crit{color:var(--crit)}.sev.warn{color:var(--warn)}.sev.info{color:var(--agt)}
+.meter{position:relative;height:6px;border-radius:3px;background:var(--line);margin:14px 0 7px}
+.meter i{position:absolute;inset:0 auto 0 0;border-radius:3px;background:var(--tx2);transition:width .6s var(--e1)}.meter.crit i{background:var(--crit)}.meter.info i{background:var(--ag)}.meter.warn i{background:var(--warn)}
+.meter u{position:absolute;top:-4px;bottom:-4px;width:2px;margin-left:-1px;background:var(--tx);border-radius:1px}
+.ml{display:flex;justify-content:space-between;gap:12px;font-size:11.5px;color:var(--tx3);font-variant-numeric:tabular-nums}
+.figs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding:14px 0 6px}
+.fig{padding:14px 16px;border-radius:12px;background:var(--raise)}.fig b{display:block;font-size:34px;line-height:1.1;font-weight:300;letter-spacing:-.02em;font-variant-numeric:tabular-nums}.fig span{font-size:12px;color:var(--tx2)}
+.t{width:100%;border-collapse:separate;border-spacing:0;font-size:12.5px;font-variant-numeric:tabular-nums}
+.t th{font-weight:500;color:var(--tx3);font-size:12px;text-align:left;padding:8px 12px}.t td,.t tbody th{padding:11px 12px;border-top:1px solid var(--line);text-align:left;font-weight:400}.t tbody th{font-weight:500}.t tfoot td{font-weight:600}
+.tm{position:relative;height:5px;width:120px;border-radius:3px;background:var(--line)}.tm i{position:absolute;inset:0 auto 0 0;border-radius:3px;background:var(--tx2)}.tm u{position:absolute;top:-3px;bottom:-3px;left:55%;width:2px;background:var(--tx);border-radius:1px}
+.ph{display:flex;align-items:center;gap:10px;padding:14px 12px 8px 16px;min-height:54px}
+.pb{flex:1;overflow:auto;padding:4px 16px 16px}
+.pf{padding:8px 12px 12px;display:flex;flex-direction:column;gap:8px}
+.am{width:8px;height:8px;border-radius:50%;background:var(--ag);position:relative;flex:none;display:inline-block}
+.am.live::after{content:"";position:absolute;inset:0;border-radius:50%;border:1.5px solid var(--ag);animation:pulse 1.6s ease-out infinite}
+.sum{font-size:14px;line-height:1.55;margin:8px 0 14px;min-height:88px}
+.caret{display:inline-block;width:6px;height:13px;margin-left:3px;vertical-align:-2px;background:var(--ag);animation:blink 1s steps(1) infinite}
+.go{display:flex;gap:10px;align-items:baseline;width:100%;padding:8px 10px;margin:0 -10px;width:calc(100% + 20px);border-radius:4px}.go:hover{background:var(--raise)}.go b{font-weight:500}
+.mu{align-self:flex-end;max-width:86%;padding:8px 12px;border-radius:12px;background:var(--raise);animation:tin .24s var(--e1)}
+.ma{font-size:13.5px;line-height:1.55;animation:fade .2s}
+.think{padding:6px 0}.think i{display:inline-block;width:5px;height:5px;margin-right:4px;border-radius:50%;background:var(--ag);animation:dots 1.1s infinite}.think i:nth-child(2){animation-delay:.15s}.think i:nth-child(3){animation-delay:.3s}
+.chip{display:inline-flex;height:28px;align-items:center;padding:0 10px;border-radius:999px;background:var(--raise);color:var(--tx2);font-size:12px;white-space:nowrap;transition:background .12s,color .12s}.chip:hover{background:var(--hover);color:var(--tx)}
+.cmp{display:flex;align-items:center;gap:6px;height:42px;padding:0 5px 0 12px;border-radius:12px;background:var(--raise);transition:box-shadow .15s}.cmp:focus-within{box-shadow:inset 0 0 0 1.5px var(--ag)}.cmp input{flex:1;min-width:0;height:100%}
+.send{width:32px;height:32px;border-radius:8px;display:grid;place-items:center;background:var(--ag);color:#07080A;flex:none;transition:transform .12s,opacity .15s}.send:active{transform:scale(.94)}
+.sk{height:10px;border-radius:4px;margin:9px 0;background:linear-gradient(90deg,var(--raise) 25%,var(--hover) 50%,var(--raise) 75%);background-size:200% 100%;animation:shim 1.2s linear infinite}
+.steps{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:3px;margin:10px 0 12px}
+.st{height:4px;border-radius:2px;background:var(--line);transition:background .35s var(--e1)}.st.past{background:color-mix(in srgb,var(--acc) 42%,var(--line))}.st.cur{background:var(--acc)}
+.f{display:grid;grid-template-columns:112px minmax(0,1fr);row-gap:10px;margin:18px 0;font-size:12.5px}.f dt{color:var(--tx3)}
+.ev{display:flex;gap:8px;padding:6px 8px;margin:0 -8px;font-size:12px;color:var(--tx2);border-radius:4px}.ev b{font-weight:500;color:var(--tx)}.ev time{margin-left:auto;color:var(--tx3);white-space:nowrap}
+.toasts{position:absolute;left:0;right:0;bottom:16px;display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none;z-index:6}
+.toast{pointer-events:auto;position:relative;display:flex;align-items:center;gap:12px;height:40px;padding:0 6px 0 14px;border-radius:8px;background:var(--tx);color:var(--bg);box-shadow:var(--sh);animation:tin .28s var(--e1);overflow:hidden;font-weight:500}
+.toast button{height:28px;padding:0 9px;border-radius:4px;font-weight:600}.toast button:hover{background:rgba(127,127,127,.28)}
+.toast::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--ag);transform-origin:left;animation:bar 4.2s linear both}
+.ov{position:absolute;inset:0;z-index:9;display:flex;justify-content:center;align-items:flex-start;padding-top:14vh;animation:fade .16s}
+.ovb{position:absolute;inset:0;width:100%;height:100%;background:rgba(0,0,0,.62)!important;cursor:default!important}
+.pal{position:relative;width:min(560px,92%);background:var(--sheet);border-radius:16px;box-shadow:var(--sh);overflow:hidden;animation:pal .22s var(--e1)}
+.pal .in{display:flex;align-items:center;gap:10px;height:52px;padding:0 16px;color:var(--tx3)}.pal .in input{flex:1;height:100%;font-size:15px;color:var(--tx)}
+.pi{display:flex;align-items:center;gap:10px;width:100%;height:38px;padding:0 16px;color:var(--tx2)}.pi.on,.pi:hover{background:var(--raise);color:var(--tx)}.pi .k{margin-left:auto;font-size:11px;color:var(--tx3)}
+.pfoot{display:flex;gap:16px;padding:10px 16px 12px;font-size:11.5px;color:var(--tx3)}
+.latetx{color:var(--crit);font-weight:600}
+.mnav{display:none}
+.va{animation:vin .26s var(--e1)}.vb{animation:vin2 .26s var(--e1)}.pa{animation:pin .3s var(--e1)}.pc{animation:pin2 .3s var(--e1)}
+.row.enter,.al.enter,.ev.enter{animation:enter .6s var(--e1)}
+.row.leaving{animation:leave .52s var(--e2) both;overflow:hidden}.leaving .ck i{animation:pop .36s var(--e3)}
+@keyframes enter{from{opacity:0;transform:translateY(-8px);background:color-mix(in srgb,var(--ag) 30%,transparent)}}
+@keyframes leave{0%,45%{opacity:1;height:40px}100%{opacity:0;height:0;transform:translateX(10px)}}
+@keyframes pop{40%{transform:scale(1.28)}}
+@keyframes vin{from{opacity:0;transform:translateY(6px)}}@keyframes vin2{from{opacity:0;transform:translateY(6px)}}
+@keyframes pin{from{opacity:0;transform:translateX(16px)}}@keyframes pin2{from{opacity:0;transform:translateX(16px)}}
+@keyframes pulse{from{transform:scale(.8);opacity:.9}to{transform:scale(2.4);opacity:0}}
+@keyframes shim{to{background-position:-200% 0}}
+@keyframes tin{from{opacity:0;transform:translateY(10px) scale(.98)}}
+@keyframes bar{to{transform:scaleX(0)}}
+@keyframes fade{from{opacity:0}}
+@keyframes pal{from{opacity:0;transform:translateY(-8px) scale(.98)}}
+@keyframes blink{50%{opacity:0}}
+@keyframes dots{0%,80%,100%{opacity:.25;transform:translateY(0)}40%{opacity:1;transform:translateY(-3px)}}
+@media (max-width:860px){.nav{display:none}.main{margin-left:8px}.right{position:absolute;inset:0 0 0 auto;width:min(368px,calc(100% - 16px));z-index:5;box-shadow:var(--sh)}.mnav{display:flex;gap:4px;padding:10px 12px 0;overflow-x:auto}.find{min-width:0}.find span{display:none}}
+@media (prefers-reduced-motion:reduce){.app *,.app *::before,.app *::after{animation:none!important;transition:none!important}}
+</style>
+</helmet>
+<div class="app {{ modeCls }}">
+
+  <nav class="nav" aria-label="Navegação">
+    <div style="display: flex; align-items: baseline; gap: 8px; padding: 0 10px 2px">
+      <span style="font-size: 17px; font-weight: 600; letter-spacing: -0.02em">in<span style="color: var(--tx3)">out</span></span>
+    </div>
+    <span style="padding: 0 10px 18px; font-size: 12px; color: var(--tx3)">Agência · Mídia paga</span>
+
+    <span class="cap" style="padding: 0 10px 6px">Operação</span>
+    <sc-for list="{{ nav }}" as="n" hint-placeholder-count="3">
+      <button class="{{ n.cls }}" onClick="{{ n.go }}">{{ n.label }}<span class="{{ n.nCls }}">{{ n.count }}</span></button>
+    </sc-for>
+
+    <span class="cap" style="padding: 22px 10px 6px">Clientes</span>
+    <sc-for list="{{ clients }}" as="c" hint-placeholder-count="6">
+      <button class="{{ c.cls }}" onClick="{{ c.go }}"><span class="{{ c.dot }}" role="img" aria-label="{{ c.health }}"></span>{{ c.name }}<span class="n">{{ c.count }}</span></button>
+    </sc-for>
+
+    <div style="margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 10px 6px 0 10px">
+      <span style="width: 28px; height: 28px; border-radius: 50%; background: var(--raise); display: grid; place-items: center; font-size: 11px; font-weight: 600; flex: none" aria-hidden="true">MD</span>
+      <div style="min-width: 0; flex: 1; line-height: 1.3">
+        <div style="font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Marina Duarte</div>
+        <div style="font-size: 11.5px; color: var(--tx3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">marina@agencia.exemplo</div>
+      </div>
+      <button class="btn g sm" onClick="{{ toggleMode }}">{{ modeLabel }}</button>
+    </div>
+  </nav>
+
+  <main class="sheet main">
+    <div class="mnav">
+      <sc-for list="{{ nav }}" as="n" hint-placeholder-count="3">
+        <button class="chip" onClick="{{ n.go }}">{{ n.label }}</button>
+      </sc-for>
+    </div>
+    <header class="top">
+      <div style="flex: 1; min-width: 0">
+        <h1 style="font-size: 20px; font-weight: 600; letter-spacing: -0.015em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ title }}</h1>
+        <p style="font-size: 12.5px; color: var(--tx3)">{{ sub }}</p>
+      </div>
+      <button class="find" onClick="{{ openPalette }}" aria-label="Buscar ou executar um comando">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>
+        <span style="flex: 1">Buscar ou executar…</span>
+        <span class="mono">Ctrl K</span>
+      </button>
+      <sc-if value="{{ compClosed }}" hint-placeholder-val="{{ false }}">
+        <button class="btn s" onClick="{{ toggleComp }}"><span class="{{ amCls }}"></span>Agente</button>
+      </sc-if>
+    </header>
+
+    <sc-if value="{{ isTasks }}" hint-placeholder-val="{{ true }}">
+      <div class="qc">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="var(--tx3)" stroke-width="1.5" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>
+        <input type="text" aria-label="Nova tarefa" placeholder="Nova tarefa: escreva o título e tecle Enter" value="{{ draft }}" onChange="{{ onDraft }}" onKeyDown="{{ onDraftKey }}">
+        <sc-if value="{{ showClientPick }}" hint-placeholder-val="{{ true }}">
+          <select aria-label="Cliente da nova tarefa" value="{{ dc }}" onChange="{{ onDc }}">
+            <option value="aur">Clínica Aurora</option>
+            <option value="brv">Bravo Motors</option>
+            <option value="til">Casa Tília Móveis</option>
+            <option value="nau">Escola Nautilus</option>
+            <option value="grb">Grão &amp; Brasa</option>
+            <option value="vrt">Vértice Engenharia</option>
+          </select>
+        </sc-if>
+        <sc-if value="{{ hasDraft }}" hint-placeholder-val="{{ false }}">
+          <button class="btn p sm" onClick="{{ addTask }}">Adicionar</button>
+        </sc-if>
+      </div>
+      <div class="scroll {{ listCls }}">
+        <sc-if value="{{ hasFocus }}" hint-placeholder-val="{{ true }}">
+          <section class="focus" aria-label="Comece por aqui">
+            <div class="fh"><h2 class="cap">Comece por aqui</h2><span>Ordenado por atraso, prioridade e avisos do agente</span></div>
+            <div class="fgrid {{ focusAnim }}">
+              <sc-for list="{{ focus }}" as="f" hint-placeholder-count="3">
+                <div class="{{ f.cls }}">
+                  <span class="fn" aria-hidden="true">{{ f.n }}</span>
+                  <sc-if value="{{ f.isTask }}" hint-placeholder-val="{{ true }}">
+                    <button class="ck" onClick="{{ f.toggle }}" aria-label="{{ f.ckLabel }}"><i><svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.4l3 3 6-6.6"/></svg></i></button>
+                  </sc-if>
+                  <sc-if value="{{ f.isAlert }}" hint-placeholder-val="{{ false }}">
+                    <span class="{{ f.icoCls }}" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.2l7 12.3H3L10 3.2zM10 8.4v3.4M10 13.9v.1"/></svg></span>
+                  </sc-if>
+                  <button class="fb" onClick="{{ f.open }}">
+                    <b>{{ f.title }}</b>
+                    <span class="fw"><span class="{{ f.dot }}" aria-hidden="true"></span><span>{{ f.why }}</span></span>
+                    <sc-if value="{{ f.hasMeta }}" hint-placeholder-val="{{ true }}"><span class="fm">{{ f.meta }}</span></sc-if>
+                  </button>
+                  <button class="{{ f.btnCls }}" onClick="{{ f.act }}">{{ f.actLabel }}</button>
+                </div>
+              </sc-for>
+            </div>
+          </section>
+        </sc-if>
+        <sc-for list="{{ groups }}" as="g" hint-placeholder-count="4">
+          <div class="{{ g.cls }}">{{ g.label }}<span>{{ g.count }}</span></div>
+          <sc-for list="{{ g.items }}" as="t" hint-placeholder-count="3">
+            <div class="{{ t.cls }}">
+              <button class="ck" onClick="{{ t.toggle }}" aria-label="{{ t.ckLabel }}"><i><svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.4l3 3 6-6.6"/></svg></i></button>
+              <button class="rb" onClick="{{ t.open }}">
+                <span class="tt"><b>{{ t.title }}</b>
+                  <sc-if value="{{ t.hasFlag }}" hint-placeholder-val="{{ false }}"><span class="{{ t.flagCls }}">{{ t.flag }}</span></sc-if>
+                  <sc-if value="{{ t.fromAgent }}" hint-placeholder-val="{{ false }}"><span class="agtag"><span class="am"></span>do agente</span></sc-if>
+                </span>
+                <span class="c-client"><span class="{{ t.dot }}" aria-hidden="true"></span>{{ t.client }}</span>
+                <span class="c-st"><span class="pl" aria-hidden="true"><i style="width: {{ t.pct }}"></i></span>{{ t.status }}</span>
+                <span class="{{ t.dueCls }}">{{ t.due }}</span>
+              </button>
+            </div>
+          </sc-for>
+        </sc-for>
+        <sc-if value="{{ noTasks }}" hint-placeholder-val="{{ false }}">
+          <div class="empty">
+            <span class="ring"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.4l3 3 6-6.6"/></svg></span>
+            <h3>Nada em aberto por aqui</h3>
+            <p>Você concluiu tudo desta lista. O agente segue conferindo as contas e avisa se algo sair do plano.</p>
+          </div>
+        </sc-if>
+        <sc-if value="{{ hasDone }}" hint-placeholder-val="{{ false }}">
+          <button class="gh" style="width: 100%" onClick="{{ toggleDone }}">{{ doneLabel }}<span>{{ doneCount }}</span></button>
+          <sc-if value="{{ showDone }}" hint-placeholder-val="{{ false }}">
+            <sc-for list="{{ doneItems }}" as="t" hint-placeholder-count="1">
+              <div class="{{ t.cls }}">
+                <button class="ck" onClick="{{ t.toggle }}" aria-label="{{ t.ckLabel }}"><i><svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.4l3 3 6-6.6"/></svg></i></button>
+                <button class="rb" onClick="{{ t.open }}">
+                  <span class="tt"><b>{{ t.title }}</b></span>
+                  <span class="c-client"><span class="{{ t.dot }}" aria-hidden="true"></span>{{ t.client }}</span>
+                  <span class="c-st"><span class="pl" aria-hidden="true"><i style="width: 100%"></i></span>Concluído</span>
+                  <span class="c-due">{{ t.due }}</span>
+                </button>
+              </div>
+            </sc-for>
+          </sc-if>
+        </sc-if>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{ isAlerts }}" hint-placeholder-val="{{ false }}">
+      <div class="scroll va">
+        <div class="strip">
+          <span class="{{ amCls }}"></span>
+          <span style="color: var(--tx); font-weight: 500">{{ agentLine }}</span>
+          <span>Fonte: Nekt, sincronizado em 18/12 às 06:05</span>
+          <span style="flex: 1"></span>
+          <div class="seg" role="group" aria-label="Filtrar por estado">
+            <sc-for list="{{ afs }}" as="f" hint-placeholder-count="3"><button class="{{ f.cls }}" onClick="{{ f.pick }}">{{ f.label }}</button></sc-for>
+          </div>
+          <button class="btn s sm" onClick="{{ runAgent }}">{{ runLabel }}</button>
+        </div>
+        <sc-if value="{{ running }}" hint-placeholder-val="{{ false }}">
+          <div class="al" aria-label="Rodada em andamento"><div><div class="sk" style="width: 70%"></div></div><div><div class="sk" style="width: 46%"></div><div class="sk" style="width: 88%"></div><div class="sk" style="width: 62%"></div></div><div style="width: 150px"><div class="sk"></div></div></div>
+        </sc-if>
+        <sc-for list="{{ alerts }}" as="a" hint-placeholder-count="4">
+          <article class="{{ a.cls }}">
+            <div>
+              <div class="{{ a.sevCls }}"><span class="{{ a.dot }}" aria-hidden="true"></span>{{ a.sevLabel }}</div>
+              <div style="margin-top: 6px; color: var(--tx2); font-size: 12.5px">{{ a.client }}</div>
+              <div style="margin-top: 2px; color: var(--tx3); font-size: 12px">{{ a.stateLabel }}</div>
+            </div>
+            <div style="min-width: 0">
+              <h3>{{ a.title }}</h3>
+              <p style="color: var(--tx2)">{{ a.sum }}</p>
+              <sc-if value="{{ a.hasPace }}" hint-placeholder-val="{{ false }}">
+                <div class="{{ a.meterCls }}" role="img" aria-label="{{ a.paceAria }}"><i style="width: {{ a.spent }}"></i><u style="left: {{ a.exp }}"></u></div>
+                <div class="ml"><span>{{ a.paceL }}</span><span>{{ a.paceR }}</span></div>
+              </sc-if>
+              <p style="margin-top: 10px">{{ a.act }}</p>
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 6px; align-items: stretch">
+              <sc-if value="{{ a.canMake }}" hint-placeholder-val="{{ true }}"><button class="btn p" onClick="{{ a.make }}">Criar tarefa corretiva</button></sc-if>
+              <sc-if value="{{ a.hasTask }}" hint-placeholder-val="{{ false }}"><button class="btn s" onClick="{{ a.openTask }}"><span class="mono" style="color: inherit">{{ a.taskCode }}</span>Abrir tarefa</button></sc-if>
+              <sc-if value="{{ a.isOpen }}" hint-placeholder-val="{{ true }}"><button class="btn g" onClick="{{ a.ack }}">Marcar como visto</button></sc-if>
+              <sc-if value="{{ a.isAck }}" hint-placeholder-val="{{ false }}"><button class="btn g" onClick="{{ a.unack }}">Reabrir aviso</button></sc-if>
+            </div>
+          </article>
+        </sc-for>
+        <sc-if value="{{ noAlerts }}" hint-placeholder-val="{{ false }}">
+          <div class="empty">
+            <span class="ring"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.4l3 3 6-6.6"/></svg></span>
+            <h3>{{ noAlertsTitle }}</h3>
+            <p>{{ noAlertsText }}</p>
+            <button class="btn s" onClick="{{ showAllAlerts }}">Mostrar todos</button>
+          </div>
+        </sc-if>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{ isDir }}" hint-placeholder-val="{{ false }}">
+      <div class="scroll va" style="padding-left: 20px; padding-right: 20px">
+        <div class="figs">
+          <div class="fig"><b>47</b><span>Tarefas em aberto</span></div>
+          <div class="fig"><b>112</b><span>Concluídas em dezembro</span></div>
+          <div class="fig"><b style="color: var(--warn)">2</b><span>Clientes em atenção</span></div>
+          <div class="fig"><b style="color: var(--crit)">1</b><span>Cliente em estado crítico</span></div>
+        </div>
+        <h2 style="font-size: 14px; font-weight: 600; padding: 22px 0 8px">Contas de anúncio em dezembro</h2>
+        <div style="overflow-x: auto">
+        <table class="t" style="min-width: 640px">
+          <thead><tr>
+            <th scope="col" style="width: 26%">Cliente</th><th scope="col" style="width: 16%">Gasto até 17/12</th><th scope="col" style="width: 15%">Verba mensal</th><th scope="col" style="width: 22%">Ritmo (marca: esperado)</th><th scope="col" style="width: 21%">Situação</th>
+          </tr></thead>
+          <tbody>
+            <tr><th scope="row">Clínica Aurora</th><td>R$ 14.756</td><td>R$ 21.000</td><td><div class="tm"><i style="width: 70%; background: var(--crit)"></i><u></u></div></td><td style="color: var(--crit)">R$ 3.240 acima</td></tr>
+            <tr><th scope="row">Bravo Motors</th><td>R$ 9.870</td><td>R$ 18.000</td><td><div class="tm"><i style="width: 55%"></i><u></u></div></td><td style="color: var(--warn)">Saldo não conferido</td></tr>
+            <tr><th scope="row">Casa Tília Móveis</th><td>R$ 6.240</td><td>R$ 11.000</td><td><div class="tm"><i style="width: 57%"></i><u></u></div></td><td style="color: var(--tx2)">No plano</td></tr>
+            <tr><th scope="row">Escola Nautilus</th><td>R$ 3.105</td><td>R$ 6.000</td><td><div class="tm"><i style="width: 52%"></i><u></u></div></td><td style="color: var(--tx2)">No plano</td></tr>
+            <tr><th scope="row">Grão &amp; Brasa</th><td>R$ 1.980</td><td>R$ 4.500</td><td><div class="tm"><i style="width: 44%; background: var(--warn)"></i><u></u></div></td><td style="color: var(--warn)">Sem gasto há 2 dias</td></tr>
+            <tr><th scope="row">Vértice Engenharia</th><td>R$ 2.910</td><td>R$ 7.000</td><td><div class="tm"><i style="width: 42%; background: var(--ag)"></i><u></u></div></td><td style="color: var(--agt)">R$ 928 abaixo</td></tr>
+          </tbody>
+          <tfoot><tr><td>Total</td><td>R$ 38.861</td><td>R$ 67.500</td><td><div class="tm"><i style="width: 58%"></i><u></u></div></td><td>58% da verba, 55% do mês</td></tr></tfoot>
+        </table>
+        </div>
+        <p style="font-size: 12px; color: var(--tx3); padding: 12px 0">Dados até ontem. O dia de hoje chega parcial e nunca entra na avaliação.</p>
+      </div>
+    </sc-if>
+
+    <div class="toasts" aria-live="polite">
+      <sc-for list="{{ toasts }}" as="x" hint-placeholder-count="0">
+        <div class="toast">{{ x.text }}<sc-if value="{{ x.hasAct }}" hint-placeholder-val="{{ false }}"><button onClick="{{ x.act }}">{{ x.label }}</button></sc-if></div>
+      </sc-for>
+    </div>
+  </main>
+
+  <sc-if value="{{ showDetail }}" hint-placeholder-val="{{ false }}">
+    <aside class="sheet right {{ dAnim }}" aria-label="Detalhe da tarefa">
+      <div class="ph">
+        <span class="mono">{{ d.code }}</span>
+        <span class="c-client" style="width: auto"><span class="{{ d.dot }}" aria-hidden="true"></span>{{ d.client }}</span>
+        <span style="flex: 1"></span>
+        <button class="ic" onClick="{{ closeTask }}" aria-label="Fechar detalhe"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+      </div>
+      <div class="pb">
+        <h2 style="font-size: 18px; line-height: 1.3; font-weight: 600; letter-spacing: -0.01em; text-wrap: pretty">{{ d.title }}</h2>
+        <sc-if value="{{ d.fromAgent }}" hint-placeholder-val="{{ false }}"><p class="agtag" style="margin-top: 8px"><span class="am"></span>Criada a partir de um aviso do agente</p></sc-if>
+        <div style="margin-top: 20px; display: flex; align-items: baseline; gap: 8px"><b style="font-weight: 600">{{ d.status }}</b><span style="font-size: 12px; color: var(--tx3)">{{ d.stepText }}</span></div>
+        <div class="steps" aria-hidden="true"><sc-for list="{{ d.steps }}" as="p" hint-placeholder-count="8"><span class="{{ p.cls }}"></span></sc-for></div>
+        <sc-if value="{{ d.canAdvance }}" hint-placeholder-val="{{ true }}"><button class="btn p" onClick="{{ d.advance }}">{{ d.nextLabel }}</button></sc-if>
+        <sc-if value="{{ d.isDone }}" hint-placeholder-val="{{ false }}"><button class="btn s" onClick="{{ d.reopen }}">Reabrir tarefa</button></sc-if>
+        <dl class="f">
+          <dt>Prazo</dt><dd class="{{ d.dueTone }}">{{ d.due }}</dd>
+          <dt>Prioridade</dt><dd>{{ d.prio }}</dd>
+          <dt>Frente</dt><dd>Mídia paga</dd>
+          <dt>Tipo de atividade</dt><dd>{{ d.type }}</dd>
+          <dt>Responsável</dt><dd>Marina Duarte</dd>
+        </dl>
+        <sc-if value="{{ d.hasDesc }}" hint-placeholder-val="{{ true }}"><p style="color: var(--tx2); text-wrap: pretty">{{ d.desc }}</p></sc-if>
+        <h3 class="cap" style="margin: 24px 0 6px">Atividade</h3>
+        <sc-for list="{{ d.events }}" as="e" hint-placeholder-count="2">
+          <div class="{{ e.cls }}"><span><b>{{ e.who }}</b> · {{ e.what }}</span><time>{{ e.when }}</time></div>
+        </sc-for>
+      </div>
+    </aside>
+  </sc-if>
+
+  <sc-if value="{{ showComp }}" hint-placeholder-val="{{ true }}">
+    <aside class="sheet right pc" aria-label="Seu agente pessoal">
+      <div class="ph">
+        <span class="{{ amCls }}"></span>
+        <h2 style="font-size: 14px; font-weight: 600">Seu agente pessoal</h2>
+        <span style="flex: 1"></span>
+        <sc-if value="{{ hasChat }}" hint-placeholder-val="{{ false }}"><button class="btn g sm" onClick="{{ newChat }}">Nova conversa</button></sc-if>
+        <button class="ic" onClick="{{ toggleComp }}" aria-label="Fechar o agente"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+      </div>
+      <div class="pb" ref="{{ setPb }}" style="display: flex; flex-direction: column; gap: 10px">
+        <div>
+          <div style="display: flex; align-items: center; gap: 8px"><span class="cap">Resumo do dia</span><span style="flex: 1"></span><button class="btn g sm" onClick="{{ refreshSum }}">Atualizar</button></div>
+          <sc-if value="{{ sumLoading }}" hint-placeholder-val="{{ false }}"><div style="min-height: 102px; padding-top: 8px"><div class="sk" style="width: 94%"></div><div class="sk" style="width: 100%"></div><div class="sk" style="width: 82%"></div><div class="sk" style="width: 58%"></div></div></sc-if>
+          <sc-if value="{{ sumReady }}" hint-placeholder-val="{{ true }}"><p class="sum">{{ sumText }}<sc-if value="{{ sumLive }}" hint-placeholder-val="{{ false }}"><span class="caret"></span></sc-if></p></sc-if>
+          <sc-if value="{{ showCompFocus }}" hint-placeholder-val="{{ false }}">
+            <div style="animation: vin .3s var(--e1)">
+              <span class="cap">Comece por</span>
+              <div style="display: flex; flex-direction: column; margin-top: 4px">
+                <sc-for list="{{ focus }}" as="f" hint-placeholder-count="3">
+                  <button class="go" onClick="{{ f.jump }}"><span class="{{ f.tagCls }}">{{ f.tag }}</span><b>{{ f.title }}</b></button>
+                </sc-for>
+              </div>
+            </div>
+          </sc-if>
+        </div>
+        <sc-for list="{{ chat }}" as="m" hint-placeholder-count="0">
+          <sc-if value="{{ m.u }}" hint-placeholder-val="{{ false }}"><div class="mu">{{ m.t }}</div></sc-if>
+          <sc-if value="{{ m.a }}" hint-placeholder-val="{{ false }}"><div class="ma">{{ m.t }}<sc-if value="{{ m.live }}" hint-placeholder-val="{{ false }}"><span class="caret"></span></sc-if></div></sc-if>
+        </sc-for>
+        <sc-if value="{{ thinking }}" hint-placeholder-val="{{ false }}"><div class="think" role="status" aria-label="O agente está respondendo"><i></i><i></i><i></i></div></sc-if>
+      </div>
+      <div class="pf">
+        <sc-if value="{{ showStarters }}" hint-placeholder-val="{{ true }}">
+          <div style="display: flex; flex-wrap: wrap; gap: 6px">
+            <sc-for list="{{ starters }}" as="q" hint-placeholder-count="3"><button class="chip" onClick="{{ q.ask }}">{{ q.label }}</button></sc-for>
+          </div>
+        </sc-if>
+        <div class="cmp">
+          <input type="text" aria-label="Perguntar ao seu agente" placeholder="Perguntar ao seu agente..." value="{{ q }}" onChange="{{ onQ }}" onKeyDown="{{ onQKey }}">
+          <button class="send" onClick="{{ sendQ }}" aria-label="Enviar pergunta"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg></button>
+        </div>
+        <span style="font-size: 11.5px; color: var(--tx3); padding: 0 4px">{{ quotaText }}</span>
+      </div>
+    </aside>
+  </sc-if>
+
+  <sc-if value="{{ palette }}" hint-placeholder-val="{{ false }}">
+    <div class="ov">
+      <button class="ovb" onClick="{{ closePalette }}" aria-label="Fechar a busca" tabindex="-1"></button>
+      <div class="pal" role="dialog" aria-label="Buscar ou executar">
+        <div class="in">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>
+          <input type="text" ref="{{ focusEl }}" aria-label="Buscar tarefa, cliente ou comando" placeholder="Buscar tarefa, cliente ou comando" value="{{ pq }}" onChange="{{ onPq }}" onKeyDown="{{ onPalKey }}">
+        </div>
+        <sc-for list="{{ results }}" as="r" hint-placeholder-count="5">
+          <button class="{{ r.cls }}" onClick="{{ r.run }}"><sc-if value="{{ r.hasCode }}" hint-placeholder-val="{{ false }}"><span class="mono">{{ r.code }}</span></sc-if>{{ r.label }}<span class="k">{{ r.kind }}</span></button>
+        </sc-for>
+        <sc-if value="{{ noResults }}" hint-placeholder-val="{{ false }}"><p style="padding: 18px 16px; color: var(--tx2)">Nada encontrado. Tente o código da tarefa ou o nome do cliente.</p></sc-if>
+        <div class="pfoot"><span>↑↓ navegar</span><span>Enter abrir</span><span>Esc fechar</span></div>
+      </div>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"mode":{"editor":"enum","options":["escuro","claro"],"default":"escuro","section":"Aparência"},"density":{"editor":"enum","options":["confortável","compacta"],"default":"confortável","section":"Aparência"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  timers = [];
+  tid = 0;
+  seq = 300;
+  S = ['Não iniciado', 'Briefing', 'A fazer', 'Fazendo', 'Aprovação interna', 'Aprovação cliente', 'Aguardando cliente', 'Concluído'];
+  C = {
+    aur: { n: 'Clínica Aurora', h: 'crit', k: 'AUR', open: 9, hl: 'Crítico: aviso do agente aberto' },
+    brv: { n: 'Bravo Motors', h: 'warn', k: 'BRV', open: 12, hl: 'Atenção: aviso do agente aberto' },
+    til: { n: 'Casa Tília Móveis', h: '', k: 'TIL', open: 8, hl: 'Saudável' },
+    nau: { n: 'Escola Nautilus', h: '', k: 'NAU', open: 6, hl: 'Saudável' },
+    grb: { n: 'Grão & Brasa', h: 'warn', k: 'GRB', open: 5, hl: 'Atenção: aviso do agente aberto' },
+    vrt: { n: 'Vértice Engenharia', h: '', k: 'VRT', open: 7, hl: 'Saudável' }
+  };
+  SUM = 'Bom dia, Marina. Você tem 2 tarefas atrasadas e 3 para hoje. A Clínica Aurora gastou R$ 3.240 acima do ritmo do mês e a revisão dos criativos de Natal venceu na quarta. A Grão & Brasa está há 2 dias sem gasto e ainda não tem tarefa aberta para isso. Deixei as três prioridades no topo da sua lista.'.split(' ');
+  QA = [
+    ['O que vence até domingo?', 'Até domingo vencem 5 tarefas suas: TIL-204, NAU-057 e AUR-145 hoje, VRT-019 no sábado e GRB-029 no domingo. AUR-142 e BRV-088 já estão atrasadas.'],
+    ['Como está a verba da Clínica Aurora?', 'A Clínica Aurora gastou R$ 14.756 de R$ 21.000 até ontem (17/12). O esperado para a data era R$ 11.516, então está R$ 3.240 acima. Último dado observado: 17/12.'],
+    ['Quais contas estão sem gasto?', 'Só a Grão & Brasa: sem gasto registrado há 2 dias, com último dado em 15/12. As outras cinco contas tiveram gasto ontem.']
+  ];
+  focusEl = (el) => { if (el) el.focus(); };
+  setPb = (el) => { this.pbEl = el; };
+  state = {
+    mode: null, view: 'tasks', client: null, flip: false, dflip: false,
+    openTask: null, comp: true, palette: false, pq: '', pi: 0,
+    draft: '', dc: 'aur', showDone: false, toasts: [],
+    agent: 'idle', lastRun: 'hoje às 08:30', af: 'open',
+    sn: 0, sumLoading: false, chat: [], q: '', thinking: false, quota: 27,
+    tasks: [
+      { id: 1, code: 'AUR-142', title: 'Revisar criativos da campanha de Natal', c: 'aur', st: 4, due: '16 dez', g: 'late', p: 'h', ty: 'Revisão de criativo', d: 'Três peças voltaram da criação com o preço antigo. Conferir contra o briefing antes de mandar para a cliente.' },
+      { id: 2, code: 'BRV-088', title: 'Subir públicos de remarketing do feirão', c: 'brv', st: 3, due: '17 dez', g: 'late', p: 'u', ty: 'Configuração de campanha', d: 'Lista de visitantes dos últimos 30 dias e lista de clientes do CRM. O feirão começa no sábado.' },
+      { id: 3, code: 'TIL-204', title: 'Enviar relatório quinzenal de mídia', c: 'til', st: 3, due: 'hoje', g: 'today', p: 'n', ty: 'Relatório', d: 'Período de 1 a 15 de dezembro. Incluir a comparação com a quinzena anterior.' },
+      { id: 4, code: 'NAU-057', title: 'Fechar briefing da campanha de matrículas 2027', c: 'nau', st: 1, due: 'hoje', g: 'today', p: 'n', ty: 'Briefing', d: 'Falta confirmar a verba e a data de início com a coordenação.' },
+      { id: 5, code: 'AUR-145', title: 'Alinhar verba de janeiro com a cliente', c: 'aur', st: 6, due: 'hoje', g: 'today', p: 'h', ty: 'Atendimento', d: 'A proposta foi enviada na segunda. Cobrar retorno por causa do ritmo de dezembro.' },
+      { id: 6, code: 'VRT-019', title: 'Ajustar UTMs da página de orçamento', c: 'vrt', st: 2, due: 'sáb 19', g: 'week', p: 'l', ty: 'Otimização de campanha', d: 'Os cliques do Meta chegam sem utm_campaign na página de orçamento.' },
+      { id: 7, code: 'GRB-029', title: 'Trocar criativo do combo de fim de ano', c: 'grb', st: 5, due: 'dom 20', g: 'week', p: 'n', ty: 'Revisão de criativo', d: 'A arte nova já foi aprovada internamente. Aguardando o ok do cliente.' },
+      { id: 8, code: 'BRV-091', title: 'Planejar mídia do lançamento do SUV', c: 'brv', st: 0, due: '23 dez', g: 'later', p: 'n', ty: 'Planejamento', d: 'Lançamento previsto para a segunda quinzena de janeiro.' },
+      { id: 9, code: 'TIL-207', title: 'Atualizar KV da coleção de verão', c: 'til', st: 2, due: '28 dez', g: 'later', p: 'n', ty: 'Revisão de criativo', d: 'Usar as fotos novas do catálogo.' },
+      { id: 10, code: 'NAU-060', title: 'Configurar conversões offline', c: 'nau', st: 0, due: '5 jan', g: 'later', p: 'l', ty: 'Configuração de campanha', d: 'Depende do acesso ao CRM da escola.' }
+    ],
+    alerts: [
+      { id: 'a1', sev: 'crit', c: 'aur', st: 'open', title: 'Ritmo acima do planejado', sum: 'Gastou R$ 14.756,00 até 17/12, R$ 3.240,00 acima do esperado (R$ 11.516,00).', act: 'Confira o ritmo das campanhas e veja com o responsável se o mês comporta esse gasto.', a: '70%', e: '55%', l: 'R$ 14.756 de R$ 21.000', r: 'esperado até 17/12: R$ 11.516', task: 'Rever ritmo de gasto de dezembro' },
+      { id: 'a2', sev: 'warn', c: 'grb', st: 'open', title: 'Conta sem gasto há 2 dias', sum: 'Sem gasto registrado nos últimos 2 dias (até 17/12).', act: 'Confira se as campanhas estão ativas e se a conta não está pausada ou sem saldo.', task: 'Conferir campanhas paradas' },
+      { id: 'a3', sev: 'warn', c: 'brv', st: 'open', title: 'Saldo não conferido', sum: 'Não foi possível conferir o saldo pré-pago desta conta; os avisos de gasto seguem normais.', act: 'Confira o saldo direto no Meta Ads e programe a recarga se necessário.', task: 'Conferir saldo pré-pago no Meta Ads' },
+      { id: 'a4', sev: 'info', c: 'vrt', st: 'open', title: 'Ritmo abaixo do planejado', sum: 'Gastou R$ 2.910,00 até 17/12, R$ 928,00 abaixo do esperado (R$ 3.838,00).', act: 'Confira se as campanhas estão entregando e se o orçamento não está limitado.', a: '42%', e: '55%', l: 'R$ 2.910 de R$ 7.000', r: 'esperado até 17/12: R$ 3.838', task: 'Conferir entrega das campanhas' }
+    ]
+  };
+
+  componentDidMount() {
+    this.rm = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    this.later(() => this.stream('sum'), 500);
+  }
+  componentWillUnmount() { this.timers.forEach(clearTimeout); clearInterval(this.iv); }
+  componentDidUpdate(prev) {
+    if (prev.mode !== this.props.mode && this.state.mode) this.setState({ mode: null });
+    if (this.pbEl && (this.state.chat.length || this.state.thinking)) this.pbEl.scrollTop = this.pbEl.scrollHeight;
+  }
+  later(fn, ms) { this.timers.push(setTimeout(fn, ms)); }
+  find(id) { return this.state.tasks.find((t) => t.id === id); }
+  patch(id, o) { this.setState((s) => ({ tasks: s.tasks.map((t) => (t.id === id ? Object.assign({}, t, o) : t)) })); }
+  patchAlert(id, o) { this.setState((s) => ({ alerts: s.alerts.map((a) => (a.id === id ? Object.assign({}, a, o) : a)) })); }
+
+  stream(kind) {
+    clearInterval(this.iv);
+    if (this.rm) {
+      if (kind === 'sum') this.setState({ sn: this.SUM.length });
+      else this.setState((s) => { const chat = s.chat.slice(); const m = chat[chat.length - 1]; if (m && m.w) chat[chat.length - 1] = Object.assign({}, m, { n: m.w.length }); return { chat }; });
+      return;
+    }
+    this.iv = setInterval(() => {
+      const s = this.state;
+      if (kind === 'sum') {
+        if (s.sn >= this.SUM.length) { clearInterval(this.iv); return; }
+        this.setState({ sn: s.sn + 1 });
+      } else {
+        const m = s.chat[s.chat.length - 1];
+        if (!m || !m.w || m.n >= m.w.length) { clearInterval(this.iv); return; }
+        const chat = s.chat.slice(); chat[chat.length - 1] = Object.assign({}, m, { n: m.n + 1 });
+        this.setState({ chat });
+      }
+    }, 42);
+  }
+  toast(text, label, act) {
+    const id = ++this.tid;
+    this.setState((s) => ({ toasts: s.toasts.slice(-1).concat([{ id, text, label, act }]) }));
+    this.later(() => this.dropToast(id), 4200);
+  }
+  dropToast(id) { this.setState((s) => ({ toasts: s.toasts.filter((x) => x.id !== id) })); }
+  go(view, client) { this.setState((s) => ({ view, client: client || null, flip: !s.flip, palette: false, pq: '', pi: 0 })); }
+  openTask(id) { this.setState((s) => ({ openTask: id, dflip: !s.dflip, palette: false, pq: '', pi: 0 })); }
+  base(t) {
+    const ev = [];
+    if (t.st > 0 && !t.born) ev.push({ who: 'Marina Duarte', what: 'Status: ' + this.S[t.st - 1] + ' → ' + this.S[t.st], when: 'ontem' });
+    ev.push({ who: t.ag ? 'Agente de Meta Ads' : 'Marina Duarte', what: 'Tarefa criada', when: t.born ? 'agora mesmo' : 'há 6 d' });
+    return ev;
+  }
+  complete(id) {
+    const t = this.find(id); if (!t || t.done) return;
+    this.patch(id, { anim: 'leaving' });
+    this.later(() => this.patch(id, { anim: null, done: true }), 520);
+    this.toast('Concluída: ' + t.code, 'Desfazer', () => this.reopen(id));
+  }
+  reopen(id) {
+    this.patch(id, { done: false, anim: 'enter' });
+    this.later(() => this.patch(id, { anim: null }), 650);
+  }
+  advance(id) {
+    const t = this.find(id); if (!t) return;
+    const to = t.st + 1;
+    const ev = [{ who: 'Marina Duarte', what: 'Status: ' + this.S[t.st] + ' → ' + this.S[to], when: 'agora mesmo', fresh: true }].concat((t.ev || this.base(t)).map((e) => Object.assign({}, e, { fresh: false })));
+    if (to >= 7) { this.patch(id, { ev }); this.complete(id); } else this.patch(id, { st: to, ev });
+  }
+  newTask(o) {
+    const c = this.C[o.c]; this.seq += 1;
+    const id = 1000 + this.seq;
+    const t = Object.assign({ id, code: c.k + '-' + this.seq, st: 0, due: 'hoje', g: 'today', p: 'n', anim: 'enter', ty: 'Otimização de campanha', d: '', born: true }, o);
+    this.setState((s) => ({ tasks: [t].concat(s.tasks) }));
+    this.later(() => this.patch(id, { anim: null }), 650);
+    return t;
+  }
+  addTask() {
+    const s = this.state; const title = s.draft.trim(); if (!title) return;
+    this.newTask({ title, c: s.client || s.dc });
+    this.setState({ draft: '' });
+  }
+  makeTask(a) {
+    const t = this.newTask({ title: a.task + ' · ' + this.C[a.c].n, c: a.c, ag: true, p: a.sev === 'crit' ? 'u' : a.sev === 'warn' ? 'h' : 'n', d: a.sum + ' ' + a.act });
+    this.patchAlert(a.id, { st: 'ack', taskId: t.id, taskCode: t.code });
+    this.toast('Tarefa corretiva criada', 'Abrir', () => { this.go('tasks'); this.openTask(t.id); });
+  }
+  runAgent() {
+    if (this.state.agent === 'running') return;
+    this.setState({ agent: 'running' });
+    this.later(() => {
+      const had = this.state.alerts.some((a) => a.id === 'a5');
+      const n = { id: 'a5', sev: 'warn', c: 'nau', st: 'open', anim: 'enter', title: 'Dados atrasados', sum: 'Os dados de hoje ainda não chegaram, então a conta não foi reavaliada nesta rodada. Última sincronização: 17/12 às 06:02.', act: 'Acompanhe a atualização dos dados e avise o responsável se o atraso continuar.', task: 'Acompanhar atraso dos dados' };
+      this.setState((s) => ({ agent: 'idle', lastRun: 'agora mesmo', alerts: had ? s.alerts : [n].concat(s.alerts) }));
+      this.toast(had ? 'Rodada concluída, sem avisos novos' : 'Rodada concluída: 1 aviso novo');
+      this.later(() => this.patchAlert('a5', { anim: null }), 700);
+    }, 2600);
+  }
+  ask(q, a) {
+    q = (q || '').trim(); if (!q || this.state.thinking) return;
+    const ans = a || 'Neste protótipo eu respondo às três sugestões. No produto, a resposta vem das suas tarefas, alertas e contas, sempre em modo de leitura.';
+    this.setState((s) => ({ chat: s.chat.concat([{ u: true, t: q }]), q: '', thinking: true, quota: Math.max(0, s.quota - 1) }));
+    this.later(() => { this.setState((s) => ({ thinking: false, chat: s.chat.concat([{ w: ans.split(' '), n: 0 }]) }), () => this.stream('chat')); }, 900);
+  }
+  refreshSum() {
+    if (this.state.sumLoading) return;
+    clearInterval(this.iv);
+    this.setState((s) => ({ sumLoading: true, sn: 0, quota: Math.max(0, s.quota - 1) }));
+    this.later(() => { this.setState({ sumLoading: false }, () => this.stream('sum')); }, 1300);
+  }
+  onPalKey = (e) => {
+    const r = this.pres || [];
+    if (e.key === 'ArrowDown') { e.preventDefault(); this.setState((s) => ({ pi: Math.min(r.length - 1, s.pi + 1) })); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); this.setState((s) => ({ pi: Math.max(0, s.pi - 1) })); }
+    else if (e.key === 'Enter') { const x = r[Math.min(this.state.pi, r.length - 1)]; if (x) x.run(); }
+    else if (e.key === 'Escape') this.setState({ palette: false, pq: '', pi: 0 });
+  };
+
+  renderVals() {
+    const s = this.state, P = this.props, S = this.S, C = this.C;
+    const mode = s.mode || P.mode || 'escuro';
+    const light = mode === 'claro';
+    const compact = (P.density || 'confortável') === 'compacta';
+    const isTasks = s.view === 'tasks' || s.view === 'client';
+    const mine = s.tasks.filter((t) => s.view !== 'client' || t.c === s.client);
+    const open = mine.filter((t) => !t.done);
+    const allOpen = s.tasks.filter((t) => !t.done);
+    const openAlerts = s.alerts.filter((a) => a.st === 'open');
+    const prio = { u: 'Urgente', h: 'Alta', n: 'Normal', l: 'Baixa' };
+    const vm = (t) => {
+      const c = C[t.c]; const fin = t.done || t.anim === 'leaving';
+      return {
+        code: t.code, title: t.title, client: c.n, status: fin ? S[7] : S[t.st], pct: (fin ? 100 : Math.round((t.st / 7) * 100)) + '%',
+        due: t.due, dueCls: 'c-due' + (t.g === 'late' ? ' late' : t.g === 'today' ? ' today' : ''),
+        hasFlag: (t.p === 'u' || t.p === 'h') && !fin, flag: prio[t.p], flagCls: 'flag ' + t.p, fromAgent: !!t.ag,
+        cls: 'row' + (t.anim ? ' ' + t.anim : '') + (fin ? ' done' : '') + (s.openTask === t.id ? ' sel' : ''),
+        dot: 'dot ' + c.h, ckLabel: (t.done ? 'Reabrir ' : 'Concluir ') + t.code,
+        toggle: () => (t.done ? this.reopen(t.id) : this.complete(t.id)), open: () => this.openTask(t.id)
+      };
+    };
+    const sevW = { crit: 3, warn: 1, info: 0 };
+    const cAlert = {};
+    openAlerts.forEach((a) => { if (cAlert[a.c] == null || sevW[a.sev] > sevW[cAlert[a.c]]) cAlert[a.c] = a.sev; });
+    const cand = [];
+    open.forEach((t, i) => {
+      let sc = 0, tone = 'mut'; const why = [];
+      if (t.g === 'late') { sc += 4; why.push('atrasada desde ' + t.due); tone = 'crit'; } else if (t.g === 'today') { sc += 2; why.push('vence hoje'); }
+      if (t.p === 'u') { sc += 3; why.push('urgente'); if (tone === 'mut') tone = 'warn'; } else if (t.p === 'h') { sc += 2; why.push('prioridade alta'); if (tone === 'mut') tone = 'warn'; } else if (t.p === 'l') sc -= 1;
+      if (cAlert[t.c] === 'crit') { sc += 3; why.push('cliente com aviso crítico'); tone = 'crit'; } else if (cAlert[t.c] === 'warn') { sc += 1; why.push('cliente com aviso aberto'); }
+      if (t.ag) { sc += 1; why.push('criada pelo agente'); }
+      if (t.st === 6) { sc -= 3; why.push('depende do cliente'); }
+      cand.push({ sc, i, t, why, tone });
+    });
+    openAlerts.filter((a) => !a.taskId && (s.view !== 'client' || a.c === s.client)).forEach((a, i) => {
+      cand.push({ sc: a.sev === 'crit' ? 6 : a.sev === 'warn' ? 3 : 1, i: 100 + i, a, tone: a.sev === 'crit' ? 'crit' : a.sev === 'warn' ? 'warn' : 'info', why: ['aviso ' + (a.sev === 'crit' ? 'crítico' : a.sev === 'warn' ? 'de atenção' : 'informativo') + ' sem tarefa aberta'] });
+    });
+    const top = cand.filter((x) => x.sc >= 3).sort((x, y) => y.sc - x.sc || x.i - y.i).slice(0, 3);
+    const cap1 = (x) => x.charAt(0).toUpperCase() + x.slice(1);
+    const focus = top.map((x, i) => {
+      const cn = C[(x.t || x.a).c].n;
+      const base = { n: i + 1, why: i === 0 ? cap1(x.why.join(' · ')) : cn + ' · ' + x.why.join(' · '), hasMeta: i === 0, dot: 'dot ' + x.tone, btnCls: 'btn sm ' + (i === 0 ? 'p' : 's') };
+      if (x.t) {
+        const t = x.t, fin = t.anim === 'leaving';
+        return Object.assign(base, {
+          isTask: true, isAlert: false, title: t.title, meta: C[t.c].n + ' · ' + S[t.st] + ' · ' + t.code, tag: t.code, tagCls: 'mono',
+          cls: 'fi' + (i === 0 ? ' first' : '') + (fin ? ' leaving done' : '') + (s.openTask === t.id ? ' sel' : ''),
+          ckLabel: 'Concluir ' + t.code, toggle: () => this.complete(t.id), open: () => this.openTask(t.id), act: () => this.openTask(t.id), actLabel: 'Abrir',
+          jump: () => { this.go('tasks'); this.openTask(t.id); }
+        });
+      }
+      const a = x.a;
+      return Object.assign(base, {
+        isTask: false, isAlert: true, title: a.title, meta: C[a.c].n + ' · Meta Ads', tag: 'AVISO', tagCls: 'mono' + (a.sev === 'crit' ? ' hot' : ''),
+        cls: 'fi' + (i === 0 ? ' first' : ''), icoCls: 'fslot ' + a.sev, open: () => this.go('alerts'), act: () => this.makeTask(a), actLabel: 'Criar tarefa',
+        jump: () => this.go('alerts')
+      });
+    });
+    const fIds = top.filter((x) => x.t).map((x) => x.t.id);
+    const fsig = top.map((x) => (x.t ? 't' + x.t.id : x.a.id)).join(',');
+    if (fsig !== this.fsig) { this.fsig = fsig; this.fflip = !this.fflip; }
+    const groups = [['late', 'Atrasadas'], ['today', 'Hoje'], ['week', 'Esta semana'], ['later', 'Depois']]
+      .map(([k, label]) => { const items = open.filter((t) => t.g === k && !fIds.includes(t.id)).map(vm); return { label, count: items.length, items, cls: 'gh' + (k === 'late' ? ' late' : '') }; })
+      .filter((g) => g.count > 0);
+    const done = mine.filter((t) => t.done);
+
+    const sevL = { crit: 'Crítico', warn: 'Atenção', info: 'Informativo' };
+    const shown = s.alerts.filter((a) => s.af === 'all' || a.st === s.af);
+    const alerts = shown.map((a) => ({
+      cls: 'al' + (a.st === 'ack' ? ' ack' : '') + (a.anim ? ' ' + a.anim : ''), sevCls: 'sev ' + a.sev, sevLabel: sevL[a.sev], dot: 'dot ' + a.sev,
+      client: C[a.c].n, stateLabel: a.st === 'ack' ? 'Visto' : 'Aberto', title: a.title, sum: a.sum, act: a.act,
+      hasPace: !!a.a, spent: a.a, exp: a.e, paceL: a.l, paceR: a.r, meterCls: 'meter ' + a.sev, paceAria: 'Gasto ' + a.l + ', ' + a.r,
+      isOpen: a.st === 'open', isAck: a.st === 'ack', canMake: !a.taskId, hasTask: !!a.taskId, taskCode: a.taskCode,
+      ack: () => { this.patchAlert(a.id, { st: 'ack' }); this.toast('Aviso marcado como visto', 'Desfazer', () => this.patchAlert(a.id, { st: 'open' })); },
+      unack: () => this.patchAlert(a.id, { st: 'open' }), make: () => this.makeTask(a),
+      openTask: () => { this.go('tasks'); this.openTask(a.taskId); }
+    }));
+    const afs = [['open', 'Abertos'], ['ack', 'Vistos'], ['all', 'Todos']].map(([k, label]) => ({ label, cls: s.af === k ? 'on' : '', pick: () => this.setState({ af: k }) }));
+
+    const dt = s.openTask != null ? this.find(s.openTask) : null;
+    let d = {};
+    if (dt) {
+      const fin = !!dt.done || dt.anim === 'leaving'; const st = fin ? 7 : dt.st; const c = C[dt.c];
+      d = {
+        code: dt.code, title: dt.title, client: c.n, dot: 'dot ' + c.h, fromAgent: !!dt.ag, status: S[st], stepText: 'etapa ' + (st + 1) + ' de 8',
+        steps: S.map((x, i) => ({ cls: 'st' + (i < st ? ' past' : i === st ? ' cur' : '') })),
+        canAdvance: !fin, isDone: fin, nextLabel: st >= 6 ? 'Concluir tarefa' : 'Avançar para ' + S[st + 1],
+        advance: () => this.advance(dt.id), reopen: () => this.reopen(dt.id),
+        due: dt.g === 'late' && !fin ? dt.due + ' · atrasada' : dt.due, dueTone: dt.g === 'late' && !fin ? 'latetx' : '', prio: prio[dt.p], type: dt.ty,
+        hasDesc: !!dt.d, desc: dt.d,
+        events: (dt.ev || this.base(dt)).map((e) => ({ who: e.who, what: e.what, when: e.when, cls: 'ev' + (e.fresh ? ' enter' : '') }))
+      };
+    }
+
+    const norm = (x) => x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const close = { palette: false, pq: '', pi: 0 };
+    const cmds = [
+      { label: 'Ir para Minhas tarefas', kind: 'Comando', run: () => this.go('tasks') },
+      { label: 'Ir para Alertas do agente', kind: 'Comando', run: () => this.go('alerts') },
+      { label: 'Ir para Resumo da diretoria', kind: 'Comando', run: () => this.go('dir') },
+      { label: light ? 'Usar tema escuro' : 'Usar tema claro', kind: 'Comando', run: () => this.setState(Object.assign({ mode: light ? 'escuro' : 'claro' }, close)) },
+      { label: 'Abrir o agente pessoal', kind: 'Comando', run: () => this.setState(Object.assign({ comp: true, openTask: null }, close)) },
+      { label: 'Rodar o agente de Meta Ads agora', kind: 'Comando', run: () => { this.go('alerts'); this.runAgent(); } }
+    ].concat(allOpen.map((t) => ({ label: t.title, code: t.code, kind: 'Tarefa', run: () => this.openTask(t.id) })))
+      .concat(Object.keys(C).map((k) => ({ label: C[k].n, kind: 'Cliente', run: () => this.go('client', k) })));
+    const pq = norm(s.pq);
+    const res = cmds.filter((x) => !pq || norm(x.label + ' ' + (x.code || '')).includes(pq)).slice(0, 8);
+    this.pres = res;
+    const pidx = Math.min(s.pi, res.length - 1);
+
+    const sumReady = !s.sumLoading;
+    const sumDone = sumReady && s.sn >= this.SUM.length;
+    const live = s.agent === 'running' || s.thinking || (sumReady && !sumDone) || s.chat.some((m) => m.w && m.n < m.w.length);
+    const titles = { tasks: 'Minhas tarefas', alerts: 'Alertas do agente', dir: 'Resumo da diretoria' };
+    const subs = { tasks: 'sexta, 18 de dezembro', alerts: 'Avisos preventivos das contas de anúncio', dir: 'Dezembro de 2026, dados até 17/12' };
+    const noOpenAlerts = s.af === 'open' && shown.length === 0;
+
+    return {
+      modeCls: (light ? 'light' : '') + (compact ? ' compact' : ''), modeLabel: light ? 'Escuro' : 'Claro',
+      toggleMode: () => this.setState({ mode: light ? 'escuro' : 'claro' }),
+      nav: [
+        { label: 'Minhas tarefas', count: allOpen.length, cls: 'ni' + (s.view === 'tasks' ? ' on' : ''), nCls: 'n', go: () => this.go('tasks') },
+        { label: 'Alertas do agente', count: openAlerts.length, cls: 'ni' + (s.view === 'alerts' ? ' on' : ''), nCls: 'n' + (openAlerts.length ? ' hot' : ''), go: () => this.go('alerts') },
+        { label: 'Resumo da diretoria', count: '', cls: 'ni' + (s.view === 'dir' ? ' on' : ''), nCls: 'n', go: () => this.go('dir') }
+      ],
+      clients: Object.keys(C).map((k) => ({ name: C[k].n, count: C[k].open, dot: 'dot ' + C[k].h, health: 'Saúde: ' + C[k].hl, cls: 'ni' + (s.view === 'client' && s.client === k ? ' on' : ''), go: () => this.go('client', k) })),
+      title: s.view === 'client' ? C[s.client].n : titles[s.view],
+      sub: s.view === 'client' ? 'Meta Ads · ' + C[s.client].hl : subs[s.view],
+      isTasks, isAlerts: s.view === 'alerts', isDir: s.view === 'dir',
+      listCls: (s.flip ? 'va' : 'vb') + (s.view === 'client' ? ' noclient' : ''),
+      draft: s.draft, hasDraft: !!s.draft.trim(), dc: s.dc, showClientPick: s.view === 'tasks',
+      onDraft: (e) => this.setState({ draft: e.target.value }), onDc: (e) => this.setState({ dc: e.target.value }),
+      onDraftKey: (e) => { if (e.key === 'Enter') this.addTask(); }, addTask: () => this.addTask(),
+      groups, noTasks: open.length === 0, hasDone: done.length > 0, showDone: s.showDone, doneItems: done.map(vm),
+      doneLabel: s.showDone ? 'Ocultar concluídas' : 'Mostrar concluídas', doneCount: done.length, toggleDone: () => this.setState({ showDone: !s.showDone }),
+      alerts, afs, running: s.agent === 'running', runLabel: s.agent === 'running' ? 'Rodando…' : 'Rodar agora', runAgent: () => this.runAgent(),
+      agentLine: s.agent === 'running' ? 'Rodada em andamento' : 'Agente de Meta Ads · última rodada ' + s.lastRun,
+      noAlerts: shown.length === 0 && s.agent !== 'running',
+      noAlertsTitle: noOpenAlerts ? 'Tudo dentro do planejado' : 'Nenhum aviso neste estado',
+      noAlertsText: noOpenAlerts ? 'Última rodada ' + s.lastRun + ', sem avisos abertos. Quando o ritmo sair do plano, o aviso aparece aqui.' : 'Ajuste o filtro de estado para ver os outros avisos.',
+      showAllAlerts: () => this.setState({ af: 'all' }),
+      toasts: s.toasts.map((x) => ({ text: x.text, label: x.label, hasAct: !!x.act, act: () => { x.act(); this.dropToast(x.id); } })),
+      showDetail: !!dt, d, dAnim: s.dflip ? 'pa' : 'pc', closeTask: () => this.setState({ openTask: null }),
+      showComp: !dt && s.comp, compClosed: !dt && !s.comp, amCls: 'am' + (live ? ' live' : ''),
+      toggleComp: () => this.setState({ comp: !s.comp }),
+      sumLoading: s.sumLoading, sumReady, sumText: this.SUM.slice(0, s.sn).join(' '), sumLive: sumReady && !sumDone, sumDone,
+      refreshSum: () => this.refreshSum(),
+      focus, hasFocus: focus.length > 0, focusAnim: this.fflip ? 'va' : 'vb', showCompFocus: sumDone && !isTasks && focus.length > 0,
+      chat: s.chat.map((m) => ({ u: !!m.u, a: !m.u, t: m.u ? m.t : m.w.slice(0, m.n).join(' '), live: !m.u && m.n < m.w.length })),
+      hasChat: s.chat.length > 0, newChat: () => { clearInterval(this.iv); this.setState({ chat: [], thinking: false }); },
+      thinking: s.thinking, showStarters: s.chat.length === 0 && !s.thinking,
+      starters: this.QA.map(([label, a]) => ({ label, ask: () => this.ask(label, a) })),
+      q: s.q, onQ: (e) => this.setState({ q: e.target.value }), onQKey: (e) => { if (e.key === 'Enter') this.ask(s.q); }, sendQ: () => this.ask(s.q),
+      quotaText: s.quota + ' de 30 perguntas nesta hora',
+      palette: s.palette, openPalette: () => this.setState({ palette: true, pq: '', pi: 0 }), closePalette: () => this.setState(close),
+      pq: s.pq, onPq: (e) => this.setState({ pq: e.target.value, pi: 0 }), onPalKey: this.onPalKey, focusEl: this.focusEl, setPb: this.setPb,
+      results: res.map((x, i) => ({ label: x.label, code: x.code, hasCode: !!x.code, kind: x.kind, cls: 'pi' + (i === pidx ? ' on' : ''), run: x.run })),
+      noResults: res.length === 0
+    };
+  }
+}
+</script>
+</body>
+</html>

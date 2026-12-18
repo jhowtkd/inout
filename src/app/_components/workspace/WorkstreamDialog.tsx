@@ -10,9 +10,11 @@ import type { ClientSummary, Workstream } from "@/data/types";
 import { ResponsiveDialog } from "./ResponsiveDialog";
 import { errorStatus, withoutError } from "./fieldErrors";
 import { useActionFeedback } from "./useActionFeedback";
+import { useIsPhone } from "./useViewport";
 
 function RenameRow({ front, isDisabled }: { front: Workstream; isDisabled: boolean }) {
   const runAction = useActionFeedback();
+  const controlSize = useIsPhone() ? "md" : "sm";
   const [isEditing, setIsEditing] = useState(false);
   const [name, setName] = useState(front.name);
   const [error, setError] = useState<string | undefined>();
@@ -23,15 +25,23 @@ function RenameRow({ front, isDisabled }: { front: Workstream; isDisabled: boole
       <HStack gap={2} vAlign="center" hAlign="between">
         <Text>{front.name}</Text>
         <HStack gap={2}>
-          <Button size="sm" variant="ghost" label="Renomear" isDisabled={isDisabled} onClick={() => {
-            setName(front.name);
-            setError(undefined);
-            setIsEditing(true);
-          }} />
           <Button
-            size="sm"
+            size={controlSize}
+            variant="ghost"
+            label="Renomear"
+            aria-label={`Renomear frente ${front.name}`}
+            isDisabled={isDisabled}
+            onClick={() => {
+              setName(front.name);
+              setError(undefined);
+              setIsEditing(true);
+            }}
+          />
+          <Button
+            size={controlSize}
             variant="ghost"
             label="Arquivar"
+            aria-label={`Arquivar frente ${front.name}`}
             isDisabled={isDisabled}
             onClick={() => {
               void runAction(updateWorkstreamAction(front.id, { archived: true }), {
@@ -70,7 +80,7 @@ function RenameRow({ front, isDisabled }: { front: Workstream; isDisabled: boole
         <TextInput
           label={`Nome da frente ${front.name}`}
           isLabelHidden
-          size="sm"
+          size={controlSize}
           value={name}
           hasAutoFocus
           onChange={(value) => {
@@ -85,8 +95,8 @@ function RenameRow({ front, isDisabled }: { front: Workstream; isDisabled: boole
           status={errorStatus(error)}
         />
       </StackItem>
-      <Button label="Salvar" size="sm" variant="primary" isLoading={isSaving} onClick={save} />
-      <Button label="Cancelar" size="sm" variant="ghost" onClick={() => setIsEditing(false)} />
+      <Button label="Salvar" size={controlSize} variant="primary" isLoading={isSaving} onClick={save} />
+      <Button label="Cancelar" size={controlSize} variant="ghost" onClick={() => setIsEditing(false)} />
     </HStack>
   );
 }
@@ -102,6 +112,7 @@ export function WorkstreamDialog({
   onClose: () => void;
 }) {
   const runAction = useActionFeedback();
+  const controlSize = useIsPhone() ? "md" : "sm";
   const [name, setName] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [isSaving, setIsSaving] = useState(false);
@@ -144,7 +155,7 @@ export function WorkstreamDialog({
           <StackItem size="fill">
             <TextInput
               label="Nova frente"
-              size="sm"
+              size={controlSize}
               placeholder="Ex.: Graduação, Pós-graduação, Institucional"
               value={name}
               onChange={(value) => {
@@ -156,7 +167,7 @@ export function WorkstreamDialog({
               status={errorStatus(fieldErrors.name)}
             />
           </StackItem>
-          <Button size="sm" variant="primary" label="Criar" isLoading={isSaving} onClick={create} />
+          <Button size={controlSize} variant="primary" label="Criar" isLoading={isSaving} onClick={create} />
         </HStack>
         {active.length > 0 ? (
           <VStack gap={2}>
@@ -176,9 +187,10 @@ export function WorkstreamDialog({
               <HStack key={front.id} gap={2} vAlign="center" hAlign="between">
                 <Text color="secondary">{front.name}</Text>
                 <Button
-                  size="sm"
+                  size={controlSize}
                   variant="ghost"
                   label="Desarquivar"
+                  aria-label={`Desarquivar frente ${front.name}`}
                   onClick={() => {
                     void runAction(updateWorkstreamAction(front.id, { archived: false }), {
                       errorToastId: `workstream:restore:${front.id}`,

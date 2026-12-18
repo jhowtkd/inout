@@ -35,6 +35,7 @@ import {
 import { TaskEditor } from "./TaskEditor";
 import { clearEditorDraft, type DraftOrigin } from "./taskEditorState";
 import { useActionFeedback } from "./useActionFeedback";
+import { useIsPhone } from "./useViewport";
 
 /**
  * The done checkbox on its own: locked while the editor of that task is open, because flipping the status there
@@ -247,6 +248,7 @@ export function TaskItem({
   depth: number;
 }) {
   const runAction = useActionFeedback();
+  const controlSize = useIsPhone() ? "md" : "sm";
   const [, startTransition] = useTransition();
   const [status, setOptimisticStatus] = useOptimistic<TaskStatus>(task.status);
   const [localChildrenExpanded, setLocalChildrenExpanded] = useState(false);
@@ -329,9 +331,10 @@ export function TaskItem({
           {totalChildren > 0 ? (
             <HStack hAlign="start">
               <Button
-                size="sm"
+                size={controlSize}
                 variant="ghost"
                 label={`${childrenExpanded ? "Ocultar" : "Mostrar"} ${totalChildren === 1 ? "filha" : "filhas"} (${doneChildren}/${totalChildren})`}
+                aria-label={`${childrenExpanded ? "Ocultar" : "Mostrar"} ${totalChildren === 1 ? "filha" : "filhas"} de ${task.code} — ${task.title} (${doneChildren} de ${totalChildren})`}
                 aria-expanded={childrenExpanded}
                 onClick={() => setChildrenExpanded(!childrenExpanded)}
               />
@@ -371,9 +374,10 @@ export function TaskItem({
       }
       endContent={
         <Button
-          size="sm"
+          size={controlSize}
           variant="ghost"
           label={isExpanded ? "Fechar" : "Editar"}
+          aria-label={`${isExpanded ? "Fechar" : "Editar"} tarefa ${task.code} — ${task.title}`}
           onClick={toggleExpanded}
         />
       }

@@ -13,6 +13,7 @@ import { errorStatus, withoutError } from "./fieldErrors";
 import { STATUS_DOT_VARIANT, STATUS_LABELS } from "./labels";
 import { clearEditorDraft, editorDraftKey, type DraftOrigin } from "./taskEditorState";
 import { useActionFeedback } from "./useActionFeedback";
+import { useIsPhone } from "./useViewport";
 
 function shownStatus(task: WorkspaceTask) {
   return task.derivedStatus ?? task.status;
@@ -65,6 +66,7 @@ export function ChildTaskRow<T extends WorkspaceTask>({
   /** The child's own editor, rendered by the parent so this list stays free of import cycles. */
   editor: ChildEditor<T>;
 }) {
+  const controlSize = useIsPhone() ? "md" : "sm";
   const isExpanded = editors.openIds.has(child.id);
   const status = shownStatus(child);
   const isDone = !isOpenStatus(status);
@@ -87,9 +89,10 @@ export function ChildTaskRow<T extends WorkspaceTask>({
           ) : null}
         </HStack>
         <Button
-          size="sm"
+          size={controlSize}
           variant="ghost"
           label={isExpanded ? "Fechar" : "Editar"}
+          aria-label={`${isExpanded ? "Fechar" : "Editar"} subtarefa ${child.code} — ${child.title}`}
           onClick={() => {
             // An explicit close drops the draft; a remount (server refresh) keeps it.
             if (isExpanded) clearEditorDraft(editorDraftKey(child.id, origin));
@@ -142,6 +145,7 @@ export function AddChildInput({
   isDisabled: boolean;
 }) {
   const runAction = useActionFeedback();
+  const controlSize = useIsPhone() ? "md" : "sm";
   const [title, setTitle] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [isSaving, setIsSaving] = useState(false);
@@ -168,7 +172,7 @@ export function AddChildInput({
         <TextInput
           label="Adicionar filha"
           isLabelHidden
-          size="sm"
+          size={controlSize}
           placeholder={placeholder}
           value={title}
           onChange={(value) => {
@@ -183,7 +187,7 @@ export function AddChildInput({
       </StackItem>
       <StackItem size="static">
         <Button
-          size="sm"
+          size={controlSize}
           variant="secondary"
           label="Adicionar"
           isLoading={isSaving}

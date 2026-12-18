@@ -57,7 +57,7 @@ import { useAssistant } from "./useAssistant";
 import { useDesktopCompanionOpen } from "./useDesktopCompanion";
 import { useOverview } from "./useOverview";
 import { useToday } from "./useToday";
-import { useIsCompact } from "./useViewport";
+import { useIsCompact, useIsPhone } from "./useViewport";
 
 const ALL_OPTION = "all";
 const SEARCH_DEBOUNCE_MS = 300;
@@ -207,6 +207,7 @@ export function Workspace({
   const router = useRouter();
   const showToast = useToast();
   const isCompact = useIsCompact();
+  const isPhone = useIsPhone();
   const [isNavigating, startNavigation] = useTransition();
   const today = useToday();
   const [navView, setNavView] = useState<NavView>(initialView);
@@ -483,7 +484,7 @@ export function Workspace({
                 {isCompact || !isDesktopCompanionOpen ? (
                   <Button
                     ref={companionTriggerRef}
-                    size="sm"
+                    size={isPhone ? "md" : "sm"}
                     variant={isCompact ? "primary" : "secondary"}
                     icon={isCompact ? undefined : <Icon icon="chevronsLeft" color="inherit" />}
                     label="Assistente"

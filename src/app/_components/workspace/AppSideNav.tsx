@@ -14,6 +14,7 @@ import type { AuthUser } from "@/auth/users";
 import type { AgentAlertSeverity, ClientSummary } from "@/data/types";
 import { HEALTH_DOT_VARIANT, HEALTH_LABELS, SEVERITY_DOT_VARIANT, SEVERITY_LABELS } from "./labels";
 import { SignOutButton } from "./SignOutButton";
+import { useIsPhone } from "./useViewport";
 
 export type NavView = WorkspaceView;
 
@@ -45,6 +46,8 @@ export function AppSideNav({
   onCreateClient: () => void;
 }) {
   const { mode, toggleMode } = useThemeMode();
+  const isPhone = useIsPhone();
+  const controlSize = isPhone ? "md" : "sm";
 
   return (
     <Theme theme={appTheme} mode="dark">
@@ -53,7 +56,7 @@ export function AppSideNav({
           <SideNavHeading
             heading="Inout"
             headerEndContent={
-              <Button size="sm" variant="ghost" label={mode === "light" ? "Escuro" : "Claro"} onClick={toggleMode} />
+              <Button size={controlSize} variant="ghost" label={mode === "light" ? "Escuro" : "Claro"} onClick={toggleMode} />
             }
           />
         }
@@ -81,9 +84,9 @@ export function AppSideNav({
                 </VStack>
               </StackItem>
             </HStack>
-            <HStack gap={1} vAlign="center">
+            <HStack gap={isPhone ? 2 : 1} vAlign="center">
               <SignOutButton />
-              <Button size="sm" variant="ghost" label="+ Cliente" onClick={onCreateClient} />
+              <Button size={controlSize} variant="ghost" label="+ Cliente" onClick={onCreateClient} />
             </HStack>
           </VStack>
         }

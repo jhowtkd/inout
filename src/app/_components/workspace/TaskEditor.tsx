@@ -53,6 +53,7 @@ import {
 } from "./taskEditorState";
 import { AddChildInput, ChildTaskList, type ChildEditors } from "./ChildTaskList";
 import { useActionFeedback } from "./useActionFeedback";
+import { useIsPhone } from "./useViewport";
 
 // The day format DateInput works with (YYYY-MM-DD); toDayKey produces exactly that
 type IsoDay = NonNullable<ComponentProps<typeof DateInput>["value"]>;
@@ -69,6 +70,7 @@ export function TaskActivity({ taskId, onVersion }: {
   onVersion: (version: string | null) => void;
 }) {
   const runAction = useActionFeedback();
+  const controlSize = useIsPhone() ? "md" : "sm";
   const [events, setEvents] = useState<TaskEventWithAuthor[] | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
@@ -132,7 +134,7 @@ export function TaskActivity({ taskId, onVersion }: {
       ))}
       {hasMore ? (
         <Button
-          size="sm"
+          size={controlSize}
           variant="secondary"
           label="Mostrar mais"
           isLoading={isLoadingMore}
@@ -233,6 +235,7 @@ export function TaskEditorFields({
   onLinkChange: (key: LinkFieldKey, value: string) => void;
   onSave: () => void;
 }) {
+  const controlSize = useIsPhone() ? "md" : "sm";
   const selectedType = typeForStatus(activityTypeId, activityTypes, savedActivityType);
   const isUmbrella = selectedType?.isUmbrella ?? false;
   const offered = isUmbrella
@@ -251,7 +254,7 @@ export function TaskEditorFields({
       <HStack gap={3} wrap="wrap" vAlign="center">
         <Selector
           label="Status"
-          size="sm"
+          size={controlSize}
           value={shownStatus}
           options={statusOptions}
           onChange={onStatusChange}
@@ -261,7 +264,7 @@ export function TaskEditorFields({
         />
         <Selector
           label="Prioridade"
-          size="sm"
+          size={controlSize}
           value={priority}
           options={PRIORITY_OPTIONS}
           onChange={onPriorityChange}
@@ -270,7 +273,7 @@ export function TaskEditorFields({
         />
         <DateInput
           label="Prazo"
-          size="sm"
+          size={controlSize}
           value={dueDay}
           onChange={onDueDayChange}
           hasClear
@@ -283,7 +286,7 @@ export function TaskEditorFields({
       <HStack gap={3} wrap="wrap" vAlign="center">
         <Selector
           label="Tipo de atividade"
-          size="sm"
+          size={controlSize}
           value={activityTypeId}
           hasClear
           hasSearch
@@ -296,7 +299,7 @@ export function TaskEditorFields({
         />
         <Selector
           label="Frente"
-          size="sm"
+          size={controlSize}
           value={workstreamId}
           hasClear
           placeholder="Sem frente"
@@ -314,7 +317,7 @@ export function TaskEditorFields({
       ) : null}
       <TextInput
         label="Título"
-        size="sm"
+        size={controlSize}
         value={title}
         onChange={onTitleChange}
         onEnter={onSave}
@@ -324,7 +327,7 @@ export function TaskEditorFields({
       />
       <TextArea
         label="Descrição"
-        size="sm"
+        size={controlSize}
         isOptional
         rows={3}
         value={description}
@@ -336,7 +339,7 @@ export function TaskEditorFields({
         <HStack key={field.key} gap={2} vAlign="center" wrap="wrap">
           <TextInput
             label={field.label}
-            size="sm"
+            size={controlSize}
             isOptional
             placeholder="https://…"
             value={links[field.key]}
@@ -385,6 +388,7 @@ export function TaskEditor({
   onClose: () => void;
 }) {
   const runAction = useActionFeedback();
+  const controlSize = useIsPhone() ? "md" : "sm";
   const draftKey = editorDraftKey(task.id, draftOrigin);
   // A remount (the task moved groups) restores the typed fields over the fresh server values; untouched
   // fields always show what the server just sent. The baseline stays the fresh snapshot either way.
@@ -685,7 +689,7 @@ export function TaskEditor({
             <MoreMenu
               label={`Mais ações para ${task.code}`}
               variant="secondary"
-              size="sm"
+              size={controlSize}
               alignment="start"
               items={[
                 {
@@ -699,7 +703,7 @@ export function TaskEditor({
           <HStack gap={2} vAlign="center" wrap="wrap">
             <StackItem size="static">
               <Button
-                size="sm"
+                size={controlSize}
                 variant="secondary"
                 label="Fechar edição"
                 isDisabled={isSaving || isDeleting}
@@ -708,7 +712,7 @@ export function TaskEditor({
             </StackItem>
             <StackItem size="static">
               <Button
-                size="sm"
+                size={controlSize}
                 variant="primary"
                 label="Salvar"
                 isDisabled={!hasChanges}

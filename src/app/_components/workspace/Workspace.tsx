@@ -29,6 +29,8 @@ import type {
   Client,
   ClientSummary,
   CompanionSummary,
+  PriorityItem,
+  PriorityTaskItem,
   TaskStatus,
   WorkspaceTask,
   Workstream,
@@ -41,6 +43,7 @@ import { ClientFormDialog } from "./ClientFormDialog";
 import { CompanionPanel } from "./CompanionPanel";
 import { DirectorSummary } from "./DirectorSummary";
 import { NoClientsState, NoResultsState, NoTasksState } from "./EmptyStates";
+import { PriorityBlock } from "./PriorityBlock";
 import { STATUS_OPTIONS, formatCount, isTaskStatus, plural } from "./labels";
 import { formatWorkspaceSubtitle } from "./workspaceSubtitle";
 import {
@@ -84,8 +87,11 @@ export function WorkspaceTaskArea({
   hasNarrowingFilter,
   isNavigating,
   isSearching,
+  priorities = [],
   onCreateClient,
   onClearFilters,
+  onOpenPriorityTask,
+  onOpenAlerts,
 }: {
   clients: ClientSummary[];
   selectedClient: ClientSummary | null;
@@ -100,8 +106,12 @@ export function WorkspaceTaskArea({
   hasNarrowingFilter: boolean;
   isNavigating: boolean;
   isSearching: boolean;
+  /** "Comece por aqui"; defaulted so tests focused on the list omit it. */
+  priorities?: PriorityItem[];
   onCreateClient: () => void;
   onClearFilters: () => void;
+  onOpenPriorityTask?: (task: PriorityTaskItem["task"]) => void;
+  onOpenAlerts?: () => void;
 }) {
   return (
     <VStack gap={5} paddingBlockEnd={6}>
@@ -111,6 +121,9 @@ export function WorkspaceTaskArea({
         pageClientSlug={pageClientSlug}
         workstreams={workstreams}
       />
+      {clients.length > 0 && !hasNarrowingFilter && onOpenPriorityTask && onOpenAlerts ? (
+        <PriorityBlock items={priorities} onOpenTask={onOpenPriorityTask} onOpenAlerts={onOpenAlerts} />
+      ) : null}
       {clients.length === 0 ? (
         <NoClientsState onCreateClient={onCreateClient} />
       ) : (
@@ -179,6 +192,7 @@ export function Workspace({
   alerts = [],
   agentRun = null,
   clientAlertSeverity = {},
+  priorities = [],
   filter,
   pageClientSlug,
   initialView = "tasks",
@@ -197,6 +211,8 @@ export function Workspace({
   agentRun?: AgentRun | null;
   /** Worst open alert severity per client; defaulted so tests focused elsewhere omit the agent. */
   clientAlertSeverity?: Partial<Record<string, AgentAlertSeverity>>;
+  /** "Comece por aqui": the items ranked first; defaulted so tests focused elsewhere omit it. */
+  priorities?: PriorityItem[];
   filter: WorkspaceFilter;
   /** The client slug from the address, even when that client is no longer listed. */
   pageClientSlug: string | null;
@@ -336,6 +352,17 @@ export function Workspace({
     navigateFilter({ clientSlug: slug, workstreamId: null });
   };
 
+  // A task of the priority block opens in the list, where its row and editor live: the client plus the code as
+  // the search bring that row (the block itself steps aside while a search is on). The list and its search only
+  // know top-level tasks, so a child is reached through the task it sits under.
+  const openPriorityTask = (task: PriorityTaskItem["task"]) => {
+    const code = task.rootCode ?? task.code;
+    setNavView("tasks");
+    setSearchText(code);
+    setSyncState((state) => markSearchSubmitted(state, code));
+    navigate({ clientSlug: task.clientSlug, status: null, workstreamId: null, search: code });
+  };
+
   // The front filter lists the selected client's fronts, or every client's grouped, when none is selected
   const frontOptions: ComponentProps<typeof Selector>["options"] = selectedClient
     ? activeWorkstreams
@@ -438,8 +465,11 @@ export function Workspace({
       hasNarrowingFilter={hasNarrowingFilter}
       isNavigating={isNavigating}
       isSearching={isSearching}
+      priorities={priorities}
       onCreateClient={() => setClientDialog({ mode: "create" })}
       onClearFilters={showAllTasks}
+      onOpenPriorityTask={openPriorityTask}
+      onOpenAlerts={() => setNavView("alerts")}
     />
   );
 

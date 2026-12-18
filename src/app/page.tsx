@@ -22,7 +22,7 @@ export default async function Home({
 
   const params = await searchParams;
   const [props, chat] = await Promise.all([
-    getWorkspaceProps(params),
+    getWorkspaceProps(params, { userId: session.user.id, isAdmin: session.user.role === "admin" }),
     assistantEnabled() ? currentChat(session.user.id) : null,
   ]);
   return <Workspace key={session.user.id} initialChat={chat} user={session.user} {...props} />;

@@ -2,7 +2,7 @@
 
 Gerenciador de tarefas para times de agência em que cada pessoa tem um agente que cruza as tarefas com o que está no ar e avisa antes da falha. Vai substituir o ClickUp do time e roda em uma VPS com Docker Compose. O repositório é público: nada de dado de cliente nem de segredo aqui.
 
-Hoje o repositório tem a fundação (web em Next.js com App Router, worker em Node para a fila dos agentes, Postgres e o módulo de banco compartilhado em `src/db`, com Drizzle), o gerenciador de clientes e tarefas na rota `/`, o login com Google (OpenID Connect do Workspace da agência, sem senha local) e o agente de Meta Ads, que roda no worker e lê as contas pela Nekt (veja "Agente de Meta Ads").
+Hoje o repositório tem a fundação (web em Next.js com App Router, worker em Node para a fila dos agentes, Postgres e o módulo de banco compartilhado em `src/db`, com Drizzle), o gerenciador de clientes e tarefas na rota `/`, a fila de prioridades "Comece por aqui" no topo dessa rota, o login com Google (OpenID Connect do Workspace da agência, sem senha local) e o agente de Meta Ads, que roda no worker e lê as contas pela Nekt (veja "Agente de Meta Ads").
 
 ## Pré-requisitos
 
@@ -111,6 +111,28 @@ Para desligar o chat, esvazie a chave e recrie a web. O painel indica "Assistent
 - `src/assistant/overview-packet.ts`: até 10 tarefas abertas atrasadas, 10 de hoje até domingo, 10 alertas abertos, 20 contas (gasto do mês até ontem, último dado observado, verba mensal se houver; sem dado não é zero) e 10 clientes que precisam de atenção. Mantém os totais. Antes dos cortes, cada alerta crítico soma 3 pontos, cada tarefa atrasada 2 e cada outro alerta 1. Só entram pontuações positivas, em ordem decrescente, com desempate por nome. Ritmo e falta de gasto já geram alertas; não somam de novo.
 - Com chave, a web envia só esse pacote (sem descrições, com termos contendo `@` ocultos antes dos cortes) em uma chamada sem ferramentas, mesmo modelo e esforço do chat, `store: false`. Sem chave usa texto determinístico; se a IA falhar, salva essa versão com aviso e erro amigável. O Markdown segue as mesmas proteções do chat.
 - A migração aditiva `0008` cria também `assistant_overviews`: pacote, texto, horário, tokens, modelo, duração e erro, por usuário e data. A `0009` acrescenta a assinatura dos IDs de clientes e cria `assistant_overview_leases`. Uma trava curta protege a coleta e a reserva por pessoa/dia. A IA (limite de 60 s) e a espera das outras abas não ocupam conexão. A reserva vence em dois minutos; uma nova transação confere o token da reserva e o escopo antes de gravar. As tabelas entram nos backups e são apagadas em cascata ao excluir o usuário.
+
+## Comece por aqui (fila de prioridades)
+
+No topo de "Minhas Tarefas" e da tela de um cliente, o bloco **Comece por aqui** mostra até 3 itens, o primeiro com a ação principal, e cada um diz por que está ali. É aritmética fixa, sem IA e sem chamada externa: a ordem sai de uma consulta (`listPriorityQueue`, em `src/data/priorities.ts`) e os pesos ficam em um só lugar (`PRIORITY_WEIGHTS`).
+
+| Fator de uma tarefa aberta | Pontos |
+| --- | --- |
+| Atrasada (prazo antes de hoje) | +4 |
+| Vence hoje | +2 |
+| Prioridade urgente / alta / baixa | +3 / +2 / −1 |
+| Cliente com alerta crítico aberto | +3 |
+| Cliente com alerta de atenção aberto (e nenhum crítico) | +1 |
+| Criada pelo agente (`tasks.source = 'agent'`) | +1 |
+| Aguardando o cliente | −3 |
+
+Um alerta aberto que ainda não virou tarefa entra sozinho: crítico vale 6, atenção 3, informativo 1. Só entra o que soma 3 ou mais (`PRIORITY_MIN_SCORE`), então um alerta informativo nunca aparece. No empate vem primeiro o prazo mais antigo, depois a tarefa mais antiga, e uma tarefa vem antes de um alerta.
+
+- **Dias** em America/Sao_Paulo, como os avisos de prazo do Companion. Tarefa guarda-chuva não entra (o trabalho está nas filhas); cliente arquivado também não.
+- **"Aberto" é o estado `open`**: quando alguém cria a tarefa corretiva ou marca o alerta como visto, ele sai da fila e deixa de somar pontos nas tarefas do cliente. A tarefa corretiva entra como qualquer outra (urgente, alta ou normal conforme a severidade, mais 1 por vir do agente).
+- **Quem vê o quê** segue o resumo diário: admin vê todos os clientes ativos e os alertas sem cliente; os demais veem só as tarefas atribuídas a eles e os alertas dos clientes em que têm alguma tarefa. Tarefa sem responsável só aparece para admin. A página passa quem está olhando (`getWorkspaceProps(params, viewer)`); sem isso a fila vem vazia.
+- **Na tela** (`PriorityBlock.tsx`): com um cliente selecionado a fila é só dele; com filtro de status, frente ou busca o bloco some (e a consulta nem roda). "Ver na lista" leva à lista com o cliente e o código na busca; como a lista e a busca só conhecem tarefas principais, uma filha abre pela tarefa-mãe (`rootCode`). Alerta com cliente oferece "Criar tarefa corretiva"; alerta sem cliente leva à tela de alertas.
+- Mudar um peso é mudar `PRIORITY_WEIGHTS` e a tabela acima; `test/priorities.test.ts` trava os valores.
 
 ## Agente de Meta Ads
 

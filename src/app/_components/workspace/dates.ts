@@ -2,6 +2,7 @@
 // server render and the browser agree (no hydration mismatch) whatever the machine's own zone is.
 // The team works in Brazil; when users get their own zone (PR 3), this becomes a user setting.
 import { addDaysKey, toAgentDayKey } from "@/agent/calendar";
+import type { TaskDueGroup, WorkspaceTask } from "@/data/types";
 
 export const APP_TIME_ZONE = "America/Sao_Paulo";
 
@@ -42,6 +43,24 @@ export function msUntilNextMidnight(now: Date = new Date()): number {
 /** A day key plus a number of days, as a day key. */
 export function addDays(dayKey: string, days: number): string {
   return addDaysKey(dayKey, days);
+}
+
+/**
+ * Due bucket of a root task, matching listWorkspaceTaskGroupsByDue: completed tasks go to "done",
+ * no deadline to "no_due", and the rest by São Paulo calendar day relative to today and the coming
+ * Sunday (inclusive, like the daily overview).
+ */
+export function dueGroupForTask(
+  task: Pick<WorkspaceTask, "dueAt" | "status" | "derivedStatus">,
+  today: string,
+): TaskDueGroup {
+  if ((task.derivedStatus ?? task.status) === "done") return "done";
+  if (!task.dueAt) return "no_due";
+  const day = toDayKey(task.dueAt);
+  if (day < today) return "late";
+  if (day === today) return "today";
+  const sunday = addDays(today, (7 - new Date(`${today}T12:00:00Z`).getUTCDay()) % 7);
+  return day <= sunday ? "week" : "later";
 }
 
 /** What is sent to the server for a day picked in the interface: noon UTC, the same day in every zone of the Americas. */

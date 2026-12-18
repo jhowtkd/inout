@@ -8,6 +8,7 @@ import {
   listClients,
   listPriorityQueue,
   listWorkspaceTaskGroups,
+  listWorkspaceTaskGroupsByDue,
   listWorkstreams,
 } from "@/data";
 import type {
@@ -19,6 +20,7 @@ import type {
   CompanionSummary,
   PriorityItem,
   PriorityViewer,
+  TaskDueCounts,
   TaskStatusCounts,
   WorkspaceTask,
   Workstream,
@@ -31,6 +33,8 @@ export interface WorkspaceProps {
   clients: ClientSummary[];
   tasks: WorkspaceTask[];
   statusCounts: TaskStatusCounts;
+  /** Due bucket counts when the list is grouped by deadline (?grupo=prazo). */
+  dueCounts?: TaskDueCounts;
   summary: CompanionSummary;
   activityTypes: ActivityType[];
   /** Every front, including archived ones (the client menu offers to unarchive them). */
@@ -101,29 +105,34 @@ export async function getWorkspaceProps(
         })
     : Promise.resolve(null);
 
-  const [taskGroups, summary, activityTypes, workstreams, alerts, agentRun, priorities, taskPanel] = await Promise.all([
-    listWorkspaceTaskGroups({
-      ...(selectedClient ? { clientId: selectedClient.id } : {}),
-      ...(filter.status ? { status: filter.status } : {}),
-      ...(filter.workstreamId ? { workstreamId: filter.workstreamId } : {}),
-      ...(filter.search ? { search: filter.search } : {}),
-    }),
-    // Only the open count and the first deadline warnings: the open tasks themselves stay on the server
-    getCompanionSummary(),
-    listActivityTypes(),
-    listWorkstreams(undefined, { includeArchived: true }),
-    listAgentAlerts({ state: "open" }),
-    getLastAgentRun("meta_ads"),
-    wantsPriorities ? listPriorityQueue(viewer, selectedClient ? { clientId: selectedClient.id } : {}) : [],
-    taskPanelPromise,
-  ]);
+  const taskFilter = {
+    ...(selectedClient ? { clientId: selectedClient.id } : {}),
+    ...(filter.status ? { status: filter.status } : {}),
+    ...(filter.workstreamId ? { workstreamId: filter.workstreamId } : {}),
+    ...(filter.search ? { search: filter.search } : {}),
+  };
+  const [taskGroups, dueGroups, summary, activityTypes, workstreams, alerts, agentRun, priorities, taskPanel] =
+    await Promise.all([
+      filter.groupBy === "due" ? Promise.resolve(null) : listWorkspaceTaskGroups(taskFilter),
+      filter.groupBy === "due" ? listWorkspaceTaskGroupsByDue(taskFilter) : Promise.resolve(null),
+      // Only the open count and the first deadline warnings: the open tasks themselves stay on the server
+      getCompanionSummary(),
+      listActivityTypes(),
+      listWorkstreams(undefined, { includeArchived: true }),
+      listAgentAlerts({ state: "open" }),
+      getLastAgentRun("meta_ads"),
+      wantsPriorities ? listPriorityQueue(viewer, selectedClient ? { clientId: selectedClient.id } : {}) : [],
+      taskPanelPromise,
+    ]);
 
   const clientAlertSeverity = buildClientAlertSeverity(alerts);
+  const groups = dueGroups ?? taskGroups!;
 
   return {
     clients,
-    tasks: taskGroups.tasks,
-    statusCounts: taskGroups.statusCounts,
+    tasks: groups.tasks,
+    statusCounts: groups.statusCounts,
+    ...(dueGroups ? { dueCounts: dueGroups.dueCounts } : {}),
     summary,
     activityTypes,
     workstreams,

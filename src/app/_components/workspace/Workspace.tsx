@@ -11,6 +11,7 @@ import { Card } from "@astryxdesign/core/Card";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Icon } from "@astryxdesign/core/Icon";
 import { HStack, Layout, LayoutContent, LayoutHeader, LayoutPanel, VStack } from "@astryxdesign/core/Layout";
+import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { Selector } from "@astryxdesign/core/Selector";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Spinner } from "@astryxdesign/core/Spinner";
@@ -31,6 +32,7 @@ import type {
   CompanionSummary,
   PriorityItem,
   PriorityTaskItem,
+  TaskDueGroup,
   TaskStatus,
   WorkspaceTask,
   Workstream,
@@ -57,6 +59,7 @@ import {
 } from "./filterSync";
 import { QuickCreateBar } from "./QuickCreateBar";
 import { initialSearchSync, markSearchSubmitted, resolveSearchSync } from "./searchSync";
+import { TaskDueGroups } from "./TaskDueGroups";
 import { TaskGroups } from "./TaskGroups";
 import { TaskPanel, type TaskPanelData, type TaskPanelView } from "./TaskPanel";
 import type { Chat } from "@/assistant/history";
@@ -90,6 +93,7 @@ export function WorkspaceTaskArea({
   workstreams,
   tasks,
   statusCounts,
+  dueCounts,
   filter,
   activityTypes,
   today,
@@ -110,6 +114,7 @@ export function WorkspaceTaskArea({
   workstreams: Workstream[];
   tasks: WorkspaceTask[];
   statusCounts?: Partial<Record<TaskStatus, number>>;
+  dueCounts?: Partial<Record<TaskDueGroup, number>>;
   filter: WorkspaceFilter;
   activityTypes: ActivityType[];
   today: string;
@@ -167,16 +172,29 @@ export function WorkspaceTaskArea({
                   : undefined
               }
             >
-              <TaskGroups
-                tasks={tasks}
-                clients={clients}
-                today={today}
-                activityTypes={activityTypes}
-                workstreams={workstreams}
-                statusCounts={statusCounts}
-                filter={filter}
-                selectedClientId={selectedClient?.id ?? null}
-              />
+              {filter.groupBy === "due" ? (
+                <TaskDueGroups
+                  tasks={tasks}
+                  clients={clients}
+                  today={today}
+                  activityTypes={activityTypes}
+                  workstreams={workstreams}
+                  dueCounts={dueCounts}
+                  filter={filter}
+                  selectedClientId={selectedClient?.id ?? null}
+                />
+              ) : (
+                <TaskGroups
+                  tasks={tasks}
+                  clients={clients}
+                  today={today}
+                  activityTypes={activityTypes}
+                  workstreams={workstreams}
+                  statusCounts={statusCounts}
+                  filter={filter}
+                  selectedClientId={selectedClient?.id ?? null}
+                />
+              )}
             </VStack>
           ) : hasNarrowingFilter ? (
             <NoResultsState onClear={onClearFilters} />
@@ -200,6 +218,7 @@ export function Workspace({
   clients,
   tasks,
   statusCounts,
+  dueCounts,
   summary,
   activityTypes,
   workstreams,
@@ -217,6 +236,8 @@ export function Workspace({
   clients: ClientSummary[];
   tasks: WorkspaceTask[];
   statusCounts?: Partial<Record<TaskStatus, number>>;
+  /** Due bucket counts when the address asks for the due grouping (?grupo=prazo). */
+  dueCounts?: Partial<Record<TaskDueGroup, number>>;
   summary: CompanionSummary;
   activityTypes: ActivityType[];
   workstreams: Workstream[];
@@ -395,7 +416,15 @@ export function Workspace({
     if (panelCode) setPanelOverride({ closed: true });
     // Clear the field at once: our own late landing must not resurrect the search being cleared
     setSearchText("");
-    navigate({ clientSlug: null, status: null, workstreamId: null, search: "", taskCode: null });
+    const groupBy = navigationBase(filterSync, filter).groupBy;
+    navigate({
+      clientSlug: null,
+      status: null,
+      workstreamId: null,
+      search: "",
+      taskCode: null,
+      ...(groupBy === "due" ? { groupBy: "due" as const } : {}),
+    });
   };
 
   // A front belongs to one client: switching clients drops a front of the previous one
@@ -549,6 +578,7 @@ export function Workspace({
       workstreams={activeWorkstreams}
       tasks={tasks}
       statusCounts={statusCounts}
+      dueCounts={dueCounts}
       filter={filter}
       activityTypes={activityTypes}
       today={today}
@@ -645,6 +675,20 @@ export function Workspace({
                       value={searchText}
                       onChange={setSearchText}
                     />
+                    <HStack gap={2} vAlign="center">
+                      <Text as="span" type="supporting" color="secondary">
+                        Agrupar por
+                      </Text>
+                      <SegmentedControl
+                        label="Agrupar por"
+                        size="md"
+                        value={filter.groupBy === "due" ? "due" : "status"}
+                        onChange={(value) => navigateFilter({ groupBy: value === "due" ? "due" : "status" })}
+                      >
+                        <SegmentedControlItem value="status" label="Etapa" />
+                        <SegmentedControlItem value="due" label="Prazo" />
+                      </SegmentedControl>
+                    </HStack>
                   </>
                 ) : null}
                 <CommandPalette

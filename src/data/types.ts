@@ -139,6 +139,28 @@ export interface TaskGroupPage {
   hasMore: boolean;
 }
 
+/** Due buckets of the workspace list, in display order. "done" is the collapsed group at the end. */
+export const TASK_DUE_GROUPS = ["late", "today", "week", "later", "no_due", "done"] as const;
+export type TaskDueGroup = (typeof TASK_DUE_GROUPS)[number];
+export type TaskDueCounts = Record<TaskDueGroup, number>;
+
+export interface WorkspaceTaskDueGroups {
+  tasks: TaskListItem[];
+  dueCounts: TaskDueCounts;
+  /** Same filtered totals as the status grouping, so the header subtitle stays accurate in either view. */
+  statusCounts: TaskStatusCounts;
+}
+
+export interface TaskDueGroupPageInput {
+  clientId?: string;
+  workstreamId?: string;
+  search?: string;
+  status?: TaskStatus;
+  group: TaskDueGroup;
+  limit?: number;
+  offset?: number;
+}
+
 /** One task row of the command palette search: code or title, children included, read-only. */
 export interface TaskSearchHit {
   id: string;

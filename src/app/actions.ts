@@ -23,6 +23,7 @@ import {
   listAdAccounts,
   listAgentAlerts,
   listDeadlineWarningsPage,
+  listTaskDueGroupPage,
   listTaskEventsPage,
   listTaskGroupPage,
   pgErrorCode,
@@ -50,6 +51,7 @@ import {
   type DeadlineWarningsPageInput,
   type Task,
   type TaskActor,
+  type TaskDueGroupPageInput,
   type TaskEventsPage,
   type TaskGroupPage,
   type TaskGroupPageInput,
@@ -190,6 +192,14 @@ export async function listTaskGroupAction(input: TaskGroupPageInput): Promise<Ac
   return run("listTaskGroup", async () => {
     await requireAuth();
     return listTaskGroupPage(input);
+  }, { readOnly: true });
+}
+
+/** One page of a due bucket of the workspace list (?grupo=prazo); read-only and authenticated. */
+export async function listTaskDueGroupAction(input: TaskDueGroupPageInput): Promise<ActionResult<TaskGroupPage>> {
+  return run("listTaskDueGroup", async () => {
+    await requireAuth();
+    return listTaskDueGroupPage(input);
   }, { readOnly: true });
 }
 

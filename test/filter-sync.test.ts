@@ -24,6 +24,9 @@ describe("sameWorkspaceFilter", () => {
     expect(sameWorkspaceFilter(EMPTY, { ...EMPTY, status: "done" })).toBe(false);
     expect(sameWorkspaceFilter(EMPTY, { ...EMPTY, workstreamId: "123e4567-e89b-12d3-a456-426614174000" })).toBe(false);
     expect(sameWorkspaceFilter(EMPTY, { ...EMPTY, taskCode: "IN-123" })).toBe(false);
+    expect(sameWorkspaceFilter(EMPTY, { ...EMPTY, groupBy: "due" })).toBe(false);
+    // Omitted and explicit default ("status") mean the same grouping
+    expect(sameWorkspaceFilter(EMPTY, { ...EMPTY, groupBy: "status" })).toBe(true);
   });
 });
 
@@ -88,6 +91,14 @@ describe("filterClickNavigation", () => {
     // Typed "saldo" and clicked Loja Vento Sul before the search was sent: the click navigates with both,
     // so a late search send can never replace it with a clientless filter
     expect(filterClickNavigation(EMPTY, { clientSlug: "demo-loja-vento-sul" }, "saldo")).toEqual(LOJA_BUSCA);
+  });
+
+  it("carries the due grouping on a filter click", () => {
+    expect(filterClickNavigation({ ...EMPTY, groupBy: "due" }, { status: "todo" }, "")).toEqual({
+      ...EMPTY,
+      status: "todo",
+      groupBy: "due",
+    });
   });
 
   it("builds on the last requested filter and trims the search", () => {

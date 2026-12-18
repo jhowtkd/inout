@@ -5,6 +5,7 @@ import {
   AGENT_ALERT_STATES,
   CLIENT_CHANNELS,
   CLIENT_HEALTH_STATUSES,
+  TASK_DUE_GROUPS,
   TASK_PRIORITIES,
   TASK_STATUSES,
   type ActivityArea,
@@ -13,6 +14,7 @@ import {
   type AgentAlertState,
   type ClientChannel,
   type ClientHealthStatus,
+  type TaskDueGroup,
   type TaskEventWithAuthor,
   type TaskPriority,
   type TaskStatus,
@@ -23,6 +25,28 @@ export const STATUS_LABELS: Record<TaskStatus, string> = TASK_STATUS_LABELS;
 
 /** Order of the status groups in the work area: the pipeline order. */
 export const STATUS_GROUP_ORDER: readonly TaskStatus[] = STATUS_ORDER;
+
+/** Order of the due groups in the work area: earliest deadline first, completed collapsed at the end. */
+export const DUE_GROUP_ORDER: readonly TaskDueGroup[] = TASK_DUE_GROUPS;
+
+export const DUE_GROUP_LABELS: Record<TaskDueGroup, string> = {
+  late: "Atrasadas",
+  today: "Hoje",
+  week: "Esta semana",
+  later: "Depois",
+  no_due: "Sem prazo",
+  done: "Concluídas",
+};
+
+/** StatusDot variant of each due group header. */
+export const DUE_GROUP_DOT_VARIANT: Record<TaskDueGroup, "accent" | "neutral" | "warning" | "success" | "error"> = {
+  late: "error",
+  today: "warning",
+  week: "accent",
+  later: "neutral",
+  no_due: "neutral",
+  done: "success",
+};
 
 /** Order of priorities in selectors, most urgent first (prototype). */
 export const PRIORITY_ORDER: readonly TaskPriority[] = ["urgent", "high", "normal", "low"];

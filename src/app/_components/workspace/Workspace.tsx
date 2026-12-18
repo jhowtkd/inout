@@ -180,6 +180,7 @@ export function Workspace({
   clientAlertSeverity = {},
   filter,
   pageClientSlug,
+  initialView = "tasks",
 }: {
   user: AuthUser;
   initialChat?: Chat | null;
@@ -200,13 +201,15 @@ export function Workspace({
   filter: WorkspaceFilter;
   /** The client slug from the address, even when that client is no longer listed. */
   pageClientSlug: string | null;
+  /** Initial view requested in the URL (?visao=alertas|diretoria). */
+  initialView?: NavView;
 }) {
   const router = useRouter();
   const showToast = useToast();
   const isCompact = useIsCompact();
   const [isNavigating, startNavigation] = useTransition();
   const today = useToday();
-  const [navView, setNavView] = useState<NavView>("tasks");
+  const [navView, setNavView] = useState<NavView>(initialView);
   const [clientDialog, setClientDialog] = useState<ClientDialog>(null);
   const [accountsClient, setAccountsClient] = useState<ClientSummary | null>(null);
   const [isCompanionSheetOpen, setIsCompanionSheetOpen] = useState(false);

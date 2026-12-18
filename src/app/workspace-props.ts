@@ -20,7 +20,7 @@ import type {
   WorkspaceTask,
   Workstream,
 } from "@/data/types";
-import { parseWorkspaceFilter, type WorkspaceFilter } from "./workspace-filter";
+import { parseWorkspaceFilter, parseWorkspaceView, type WorkspaceFilter, type WorkspaceView } from "./workspace-filter";
 
 /** The props the home page hands to the workspace, built from the address and the database. */
 export interface WorkspaceProps {
@@ -43,9 +43,26 @@ export interface WorkspaceProps {
   filter: WorkspaceFilter;
   /** The client slug from the address, before the lookup erases it when the client left the list. */
   pageClientSlug: string | null;
+  /** Active view requested in the address (?visao=alertas|diretoria). */
+  initialView: WorkspaceView;
 }
 
 const SEVERITY_RANK: Record<AgentAlertSeverity, number> = { critical: 0, warning: 1, info: 2 };
+
+/** Worst open alert severity per client, used to color the sidebar status dots. */
+export function buildClientAlertSeverity(
+  alerts: readonly AgentAlertListItem[],
+): Partial<Record<string, AgentAlertSeverity>> {
+  const clientAlertSeverity: Partial<Record<string, AgentAlertSeverity>> = {};
+  for (const alert of alerts) {
+    if (alert.state !== "open" || !alert.clientId) continue;
+    const current = clientAlertSeverity[alert.clientId];
+    if (!current || SEVERITY_RANK[alert.severity] < SEVERITY_RANK[current]) {
+      clientAlertSeverity[alert.clientId] = alert.severity;
+    }
+  }
+  return clientAlertSeverity;
+}
 
 /**
  * Builds the workspace props for an address. When the address names a client that is no longer listed
@@ -77,14 +94,7 @@ export async function getWorkspaceProps(
     listAdAccounts(),
   ]);
 
-  const clientAlertSeverity: Partial<Record<string, AgentAlertSeverity>> = {};
-  for (const alert of alerts) {
-    if (alert.state !== "open" || !alert.clientId) continue;
-    const current = clientAlertSeverity[alert.clientId];
-    if (!current || SEVERITY_RANK[alert.severity] < SEVERITY_RANK[current]) {
-      clientAlertSeverity[alert.clientId] = alert.severity;
-    }
-  }
+  const clientAlertSeverity = buildClientAlertSeverity(alerts);
 
   return {
     clients,
@@ -99,5 +109,6 @@ export async function getWorkspaceProps(
     clientAlertSeverity,
     filter: { ...filter, clientSlug: selectedClient?.slug ?? null },
     pageClientSlug: filter.clientSlug,
+    initialView: parseWorkspaceView(searchParams),
   };
 }

@@ -8,13 +8,14 @@ import { SideNav, SideNavHeading, SideNavItem, SideNavSection } from "@astryxdes
 import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { Text } from "@astryxdesign/core/Text";
 import { Theme } from "@astryxdesign/core/theme";
+import type { WorkspaceView } from "@/app/workspace-filter";
 import { appTheme, useThemeMode } from "@/app/providers";
 import type { AuthUser } from "@/auth/users";
 import type { AgentAlertSeverity, ClientSummary } from "@/data/types";
 import { HEALTH_DOT_VARIANT, HEALTH_LABELS, SEVERITY_DOT_VARIANT, SEVERITY_LABELS } from "./labels";
 import { SignOutButton } from "./SignOutButton";
 
-export type NavView = "tasks" | "alerts" | "director";
+export type NavView = WorkspaceView;
 
 /** Dark side navigation (prototype): identity, light/dark switch, operation views and the clients list. */
 export function AppSideNav({
@@ -36,7 +37,7 @@ export function AppSideNav({
   alertCount: number;
   /** Worst open alert severity per client; the dot shows it instead of the stored health. */
   clientAlertSeverity?: Partial<Record<string, AgentAlertSeverity>>;
-  navView: NavView;
+  navView: NavView | "activityTypes";
   selectedSlug: string | null;
   isAdmin: boolean;
   onNavigate: (view: NavView) => void;
@@ -112,7 +113,12 @@ export function AppSideNav({
 
         {isAdmin ? (
           <SideNavSection title="Administração">
-            <SideNavItem label="Tipos de atividade" icon="settings" href="/configuracoes/tipos-de-atividade" />
+            <SideNavItem
+              label="Tipos de atividade"
+              icon="settings"
+              isSelected={navView === "activityTypes"}
+              href="/configuracoes/tipos-de-atividade"
+            />
           </SideNavSection>
         ) : null}
 

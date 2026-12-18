@@ -1,8 +1,9 @@
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
+import { buildClientAlertSeverity } from "@/app/workspace-props";
 import { getCurrentSession } from "@/auth/session";
-import { listActivityTypes } from "@/data";
-import { ActivityTypesManager } from "./ActivityTypesManager";
+import { getCompanionSummary, listActivityTypes, listAgentAlerts, listClients } from "@/data";
+import { ActivityTypesShell } from "./ActivityTypesShell";
 
 export default async function ActivityTypesPage() {
   // Always rendered per request: the page reads the database
@@ -11,7 +12,21 @@ export default async function ActivityTypesPage() {
   if (!session) redirect("/login");
   if (session.user.role !== "admin") redirect("/");
 
-  const types = await listActivityTypes({ includeArchived: true });
+  const [types, clients, summary, alerts] = await Promise.all([
+    listActivityTypes({ includeArchived: true }),
+    listClients(),
+    getCompanionSummary(),
+    listAgentAlerts({ state: "open" }),
+  ]);
 
-  return <ActivityTypesManager types={types} />;
+  return (
+    <ActivityTypesShell
+      user={session.user}
+      types={types}
+      clients={clients}
+      openTaskCount={summary.openRootTaskCount ?? summary.openTaskCount}
+      alertCount={alerts.length}
+      clientAlertSeverity={buildClientAlertSeverity(alerts)}
+    />
+  );
 }

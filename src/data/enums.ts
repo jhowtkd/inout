@@ -27,6 +27,7 @@ export const TASK_EVENT_KINDS = [
   "moved",
   "field_changed",
   "archived",
+  "status_reverted",
 ] as const;
 export const AD_PLATFORMS = ["meta", "google"] as const;
 export const AGENT_NAMES = ["meta_ads"] as const;

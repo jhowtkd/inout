@@ -16,6 +16,7 @@ const actions = vi.hoisted(() => ({
   listTaskEventsAction: vi.fn(async () => ({ ok: true, data: { events: [] } })),
   getTaskAction: vi.fn(async () => ({ ok: false, error: "not mocked", fieldErrors: {} })),
   setTaskStatusAction: vi.fn(),
+  revertTaskStatusAction: vi.fn(),
 }));
 vi.mock("@/app/actions", () => actions);
 

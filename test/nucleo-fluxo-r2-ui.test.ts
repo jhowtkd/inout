@@ -356,6 +356,7 @@ describe("finding 12: the editor loads the activity per task", () => {
       kind: "status_changed" as const,
       from: "todo",
       to: "in_progress",
+      fromPosition: null,
       createdAt: new Date("2027-01-15T12:00:00.000Z"),
       author: { name: "Mariana Silva", email: "mariana@example.test" },
     }));
@@ -373,6 +374,7 @@ describe("finding 12: the editor loads the activity per task", () => {
             kind: "created" as const,
             from: null,
             to: null,
+            fromPosition: null,
             createdAt: new Date("2027-01-10T12:00:00.000Z"),
             author: null,
           },

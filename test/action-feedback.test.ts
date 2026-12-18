@@ -27,6 +27,7 @@ const actions = vi.hoisted(() => ({
   updateTaskAction: vi.fn(),
   createTaskAction: vi.fn(),
   setTaskStatusAction: vi.fn(),
+  revertTaskStatusAction: vi.fn(),
   createClientAction: vi.fn(),
   updateClientAction: vi.fn(),
   createAdAccountAction: vi.fn(),
@@ -457,7 +458,9 @@ describe("other action feedback", () => {
     }
     actions.setTaskStatusAction.mockResolvedValueOnce({ ok: true });
     await advance();
-    expect(messages()).toContain("IN-1 → Fazendo");
+    const afterAdvance = messages();
+    expect(afterAdvance.some((message) => message.includes("IN-1 → Fazendo"))).toBe(true);
+    expect(afterAdvance.some((message) => message.includes("Desfazer"))).toBe(true);
   });
 
   it("replaces child creation errors", async () => {

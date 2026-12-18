@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 
 const hoisted = vi.hoisted(() => ({
   setTaskStatusAction: vi.fn(async () => ({ ok: true as const, data: null })),
+  revertTaskStatusAction: vi.fn(async () => ({ ok: true as const, data: null })),
   acknowledgeAlertAction: vi.fn(async () => ({ ok: true as const, data: null })),
   createCorrectiveTaskAction: vi.fn(async () => ({
     ok: true as const,
@@ -16,6 +17,7 @@ vi.mock("next/cache", () => ({ refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }) }));
 vi.mock("@/app/actions", () => ({
   setTaskStatusAction: hoisted.setTaskStatusAction,
+  revertTaskStatusAction: hoisted.revertTaskStatusAction,
   acknowledgeAlertAction: hoisted.acknowledgeAlertAction,
   createCorrectiveTaskAction: hoisted.createCorrectiveTaskAction,
   listAgentAlertsAction: vi.fn(async () => ({ ok: true as const, data: [] })),

@@ -231,6 +231,8 @@ export function eventDescription(event: Pick<TaskEventWithAuthor, "kind" | "from
       return "Tarefa criada";
     case "status_changed":
       return `Status: ${statusName(event.from)} → ${statusName(event.to)}`;
+    case "status_reverted":
+      return `Status revertido: ${statusName(event.from)} → ${statusName(event.to)}`;
     case "assignee_changed":
       return "Responsável alterado";
     case "due_changed":

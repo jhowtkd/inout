@@ -30,12 +30,12 @@ import {
   HEALTH_DOT_VARIANT,
   PRIORITY_DOT_VARIANT,
   PRIORITY_LABELS,
-  STATUS_LABELS,
   statusOptionsFor,
 } from "./labels";
 import { TaskEditor } from "./TaskEditor";
 import { clearEditorDraft, type DraftOrigin } from "./taskEditorState";
 import { useActionFeedback } from "./useActionFeedback";
+import { useUndoAdvance } from "./useUndoAdvance";
 import { useIsPhone } from "./useViewport";
 
 /**
@@ -258,6 +258,7 @@ export function TaskItem({
   depth: number;
 }) {
   const runAction = useActionFeedback();
+  const showUndo = useUndoAdvance();
   const controlSize = useIsPhone() ? "md" : "sm";
   const [isPending, startTransition] = useTransition();
   const [status, setOptimisticStatus] = useOptimistic<TaskStatus>(task.status);
@@ -286,14 +287,15 @@ export function TaskItem({
   const advance = () => {
     if (isUmbrella || isDone || !canAdvance || !nextStatus) return;
     const next = nextStatus;
+    const previous = shown;
     startTransition(async () => {
       setFailedVersion(null);
       setOptimisticStatus(next);
       const result = await runAction(setTaskStatusAction(task.id, next), {
         errorToastId: `task:advance:${task.id}`,
-        success: `${task.code} → ${STATUS_LABELS[next]}`,
       });
       if (!result.ok) setFailedVersion(taskVersion);
+      else showUndo({ id: task.id, code: task.code }, previous, next);
     });
   };
 

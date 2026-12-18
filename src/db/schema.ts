@@ -249,6 +249,9 @@ export const taskEvents = pgTable(
     kind: taskEventKind("kind").notNull(),
     from: jsonb("from").$type<unknown>(),
     to: jsonb("to").$type<unknown>(),
+    // The position the task had in the status group before a status change moved it to the end of the new
+    // group (top-level tasks only; null for children and older rows). Undoing the advance restores it.
+    fromPosition: integer("from_position"),
     createdAt: createdAt(),
   },
   (table) => [index("task_events_task_id_created_at_idx").on(table.taskId, table.createdAt)],

@@ -7,7 +7,7 @@ import { UNAUTHENTICATED_MESSAGE, findSessionByToken } from "@/auth/session";
 import { closeSharedDb, getDb } from "@/db/client";
 import { activityTypes, clients, sessions, tasks, users, workstreams } from "@/db/schema";
 import { createClient } from "@/data";
-import { createFixtures, stubTestAuthEnv } from "./fixtures";
+import { createFixtures, insertTaskRow, stubTestAuthEnv } from "./fixtures";
 
 vi.mock("next/cache", () => ({ refresh: vi.fn() }));
 
@@ -91,6 +91,7 @@ describe("server actions without a session", () => {
       "createTaskAction",
       "updateTaskAction",
       "setTaskStatusAction",
+      "revertTaskStatusAction",
       "deleteTaskAction",
       "createActivityTypeAction",
       "updateActivityTypeAction",
@@ -166,5 +167,27 @@ describe("server actions with a session", () => {
     const forged = await actions.createTaskAction({ clientId: client.id, title: "Forjada", assigneeId: other.id });
     if (!forged.ok) throw new Error(`expected ok, got ${JSON.stringify(forged)}`);
     expect(forged.data.assigneeId).toBe(author.id);
+  });
+
+  it("reverts only the signed-in user's own last advance", async () => {
+    const author = await fx.createUser();
+    const other = await fx.createUser();
+    cookieJar.sessionToken = await fx.createSession(author.id);
+    const client = await createClient({ name: fx.name(), slug: fx.slug() });
+    const task = await insertTaskRow({ clientId: client.id, title: "Tarefa para desfazer", status: "todo" });
+
+    await expect(actions.setTaskStatusAction(task.id, "in_progress")).resolves.toMatchObject({ ok: true });
+    vi.mocked(refresh).mockClear();
+    const reverted = await actions.revertTaskStatusAction(task.id);
+    if (!reverted.ok) throw new Error(`expected ok, got ${JSON.stringify(reverted)}`);
+    expect(reverted.data.status).toBe("todo");
+    expect(refresh).toHaveBeenCalled();
+
+    await expect(actions.setTaskStatusAction(task.id, "in_progress")).resolves.toMatchObject({ ok: true });
+    cookieJar.sessionToken = await fx.createSession(other.id);
+    await expect(actions.revertTaskStatusAction(task.id)).resolves.toMatchObject({
+      ok: false,
+      error: "Só quem avançou a tarefa pode desfazer.",
+    });
   });
 });

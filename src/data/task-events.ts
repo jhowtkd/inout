@@ -28,7 +28,14 @@ export function actorColumns(actor: TaskActor | undefined): {
  */
 export async function writeTaskEvent(
   tx: Pick<Database, "insert">,
-  event: { taskId: string; actor: TaskActor | undefined; kind: TaskEventKind; from?: unknown; to?: unknown },
+  event: {
+    taskId: string;
+    actor: TaskActor | undefined;
+    kind: TaskEventKind;
+    from?: unknown;
+    to?: unknown;
+    fromPosition?: number | null;
+  },
 ): Promise<void> {
   await tx.insert(taskEvents).values({
     taskId: event.taskId,
@@ -38,6 +45,7 @@ export async function writeTaskEvent(
     kind: event.kind,
     from: event.from ?? null,
     to: event.to ?? null,
+    fromPosition: event.fromPosition ?? null,
   });
 }
 

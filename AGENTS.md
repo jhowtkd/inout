@@ -143,6 +143,16 @@ Um alerta aberto (`state = 'open'`) que ainda não virou tarefa entra sozinho: c
 - **Abrir e fechar**: abre pelo bloco de prioridades ("Abrir"), pelos alertas ("Abrir tarefa" quando o alerta já tem `createdTaskId`, ao lado do código da tarefa) e pelo link direto. Fechar (X, Esc, botão, folha) tira `tarefa` da URL e devolve o foco a quem abriu; abrir e fechar preservam o cliente, os demais filtros e a visão (alertas ou diretoria) de onde o painel foi aberto na URL. Voltar/avançar do navegador segue a URL como fonte de verdade: sem `tarefa`, o painel fecha.
 - O assistente continua citando só o título e o código da tarefa, nunca um link (decisão da etapa 4).
 
+## Avançar e desfazer
+
+O avanço continua um passo por vez no fluxo de 8 etapas (`nextPipelineStatus` + `allowedTransitions`), e "Concluído" não ganha saída no fluxo normal (D2). Logo depois de um avanço, a linha e o painel mostram um aviso flutuante com **Desfazer** (`ToastAction` do Astryx, 4,2 s, com uma barra de tempo restante); o aviso vive menos que o prazo do servidor de propósito.
+
+- **Regra** (`revertLastTransition(id, userId, now)` em `src/data/tasks.ts`): só desfaz quando o último evento da tarefa é um `status_changed` feito por essa mesma pessoa há no máximo 10 s (`REVERT_WINDOW_MS`). Tarefa guarda-chuva fica de fora; qualquer outra situação (prazo vencido, avanço de outra pessoa, outro evento depois do avanço, avanço já desfeito) devolve `DataError` de conflito com a mensagem que a tela mostra.
+- **O que muda**: a tarefa volta ao status anterior; no topo da lista, volta à mesma posição que tinha no grupo de origem (guardada em `task_events.from_position` no avanço; se outra tarefa ocupou a posição nesse meio-tempo, as seguintes descem uma). Tarefa filha mantém a posição do checklist. A reversão grava o evento `status_reverted` (from/to e autor) na mesma transação, e a Atividade mostra tanto o avanço quanto "Status revertido: … → …".
+- **Ação**: `revertTaskStatusAction` em `src/app/actions.ts` confere a sessão e usa o usuário da sessão; só quem avançou consegue desfazer (o autor vem do evento).
+- **Visual**: o aviso traz "Desfazer" e uma `ProgressBar` com o tempo restante; clicar chama a ação e troca por "Avanço desfeito: …". Se o servidor recusar, o erro aparece no aviso de erro.
+- A migração `0011` só adiciona `status_reverted` ao enum `task_event_kind` e a coluna anulável `task_events.from_position`.
+
 ## Agente de Meta Ads
 
 O agente roda no worker em dias úteis às 8h30 (São Paulo), confere as contas de anúncio contra a verba planejada e abre avisos no painel do agente (Companion e "Alertas do Agente"). **Toda leitura passa pela Nekt**, a plataforma de dados da agência, que sincroniza as contas do Meta todo dia de madrugada num lakehouse. Não existe chamada direta ao Meta: não há token do Meta em lugar nenhum.

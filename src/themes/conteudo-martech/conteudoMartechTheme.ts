@@ -141,6 +141,12 @@ export const conteudoMartechTheme = defineTheme({
         borderRadius: "var(--radius-full)",
       },
     },
+    text: {
+      // Extra text color used by task rows (overdue date, failed save).
+      "color:error": {
+        color: "var(--color-text-error)",
+      },
+    },
     "side-nav": {
       base: {
         backgroundColor: "var(--color-background-body)",
@@ -164,6 +170,19 @@ export const conteudoMartechTheme = defineTheme({
         paddingBlock: "var(--spacing-4)",
         paddingInline: "var(--spacing-5)",
         gap: "var(--spacing-3)",
+        // Hover and open (`isSelected`) share the raised row tone; keyboard focus rings the whole row.
+        ":is([data-selected=\"selected\"])": {
+          backgroundColor: "var(--color-background-muted)",
+        },
+        ":hover": {
+          backgroundColor: "var(--color-background-muted)",
+        },
+        ":has(:focus-visible)": {
+          outlineWidth: "var(--focus-outline-width)",
+          outlineStyle: "var(--focus-outline-style)",
+          outlineColor: "var(--focus-outline-color)",
+          outlineOffset: "calc(-1 * var(--focus-outline-width))",
+        },
       },
     },
     "collapsible-trigger": {

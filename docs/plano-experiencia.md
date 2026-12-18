@@ -376,7 +376,8 @@ Vazios, carregando e falha de `Estados.dc.html` que ainda faltarem (`EmptyStates
 | 2. Estados da linha de tarefa | Feita (PR #91, com o commit do #89) |
 | 3. Bloco de prioridades v2 | Feita (PR #90), junto com a etapa 4; D11 aplicada |
 | 4. Painel de detalhe com link direto | Feita (PR #90) |
-| 5 a 13 | Não iniciadas |
+| 5. Avançar com desfazer | Feita (PR #92) |
+| 6 a 13 | Não iniciadas |
 
 ## 10. Texto para iniciar a execução em outro ambiente
 

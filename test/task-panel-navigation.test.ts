@@ -41,6 +41,10 @@ vi.mock("@/app/actions", () => ({
   listTaskGroupAction: vi.fn(async () => ({ ok: true as const, data: { tasks: [], hasMore: false } })),
   listDeadlineWarningsAction: vi.fn(async () => ({ ok: true as const, data: { warnings: [], total: 0, hasMore: false } })),
   getTaskAction: vi.fn(async () => ({ ok: false as const, error: "not mocked", fieldErrors: {} })),
+  searchTasksAction: vi.fn(async () => ({
+    ok: true as const,
+    data: [{ id: "task-1", code: "IN-310", title: "Revisar criativos", clientName: "Loja Aurora", status: "todo" }],
+  })),
   listAdAccountsAction: vi.fn(async () => ({ ok: true as const, data: [] })),
   createAdAccountAction: vi.fn(async () => ({ ok: true as const, data: null })),
   updateAdAccountAction: vi.fn(async () => ({ ok: true as const, data: null })),
@@ -442,5 +446,88 @@ describe("Workspace task panel navigation", () => {
       await new Promise<void>((resolve) => window.setTimeout(resolve, 400));
     });
     expect(panelDialog()?.hasAttribute("open") ?? false).toBe(false);
+  });
+
+  it("opens a task from the command palette search, navigates to a client and focuses quick create from the palette", async () => {
+    await act(async () => {
+      root.render(createElement(Workspace, { ...base, filter: { ...EMPTY } }));
+    });
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true, cancelable: true }));
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const palette = () =>
+      Array.from(host.querySelectorAll("dialog")).find(
+        (dialog) => dialog.getAttribute("aria-label") === "Buscar ou executar",
+      ) ?? null;
+    expect(palette()?.hasAttribute("open")).toBe(true);
+    const input = palette()!.querySelector<HTMLInputElement>('input[placeholder="Buscar tarefa, cliente ou comando"]');
+    expect(input).not.toBeNull();
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!;
+    await act(async () => {
+      setter.call(input, "IN-310");
+      input!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 240));
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const taskOption = palette()!.querySelector<HTMLElement>('[role="option"][data-value="task:IN-310"]');
+    expect(taskOption).not.toBeNull();
+    await act(async () => {
+      taskOption!.click();
+    });
+    expect(lastUrl()).toContain("tarefa=IN-310");
+    expect(host.textContent).toContain("Carregando tarefa…");
+
+    // Palette "Nova tarefa": closes the panel, goes to the task list and focuses the quick create title.
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true, cancelable: true }));
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const newTask = palette()!.querySelector<HTMLElement>('[role="option"][data-value="action:new-task"]');
+    expect(newTask).not.toBeNull();
+    await act(async () => {
+      newTask!.click();
+    });
+    const active = document.activeElement as HTMLInputElement | null;
+    expect(active?.tagName).toBe("INPUT");
+    expect(active?.getAttribute("placeholder")).toBe("Nova tarefa");
+    expect(lastUrl()).not.toContain("tarefa=");
+
+    // Client and alerts actions from the palette.
+    const trigger = host.querySelector<HTMLButtonElement>('button[aria-label="Buscar ou executar um comando"]');
+    expect(trigger).not.toBeNull();
+    await act(async () => {
+      trigger!.click();
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const clientOption = palette()!.querySelector<HTMLElement>('[role="option"][data-value="client:loja-aurora"]');
+    expect(clientOption).not.toBeNull();
+    await act(async () => {
+      clientOption!.click();
+    });
+    expect(lastUrl()).toContain("cliente=loja-aurora");
+
+    await act(async () => {
+      trigger!.click();
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const alertsOption = palette()!.querySelector<HTMLElement>('[role="option"][data-value="action:alerts"]');
+    expect(alertsOption).not.toBeNull();
+    await act(async () => {
+      alertsOption!.click();
+    });
+    expect(host.querySelector("h1")?.textContent).toBe("Alertas Preventivos do Agente");
   });
 });

@@ -92,6 +92,7 @@ describe("server actions without a session", () => {
       "updateTaskAction",
       "setTaskStatusAction",
       "revertTaskStatusAction",
+      "searchTasksAction",
       "deleteTaskAction",
       "createActivityTypeAction",
       "updateActivityTypeAction",
@@ -189,5 +190,28 @@ describe("server actions with a session", () => {
       ok: false,
       error: "Só quem avançou a tarefa pode desfazer.",
     });
+  });
+
+  it("searches tasks read-only, including child tasks, without refreshing the page", async () => {
+    const user = await fx.createUser();
+    cookieJar.sessionToken = await fx.createSession(user.id);
+    const client = await createClient({ name: fx.name(), slug: fx.slug() });
+    const parent = await insertTaskRow({ clientId: client.id, title: `Pai ${fx.run}` });
+    const child = await insertTaskRow({
+      clientId: client.id,
+      parentId: parent.id,
+      title: `Relatório filho ${fx.run}`,
+    });
+
+    const result = await actions.searchTasksAction(`relatorio filho ${fx.run}`);
+    if (!result.ok) throw new Error(`expected ok, got ${JSON.stringify(result)}`);
+    expect(result.data.map((task) => task.code)).toEqual([child.code]);
+    expect(refresh).not.toHaveBeenCalled();
+
+    await expect(actions.searchTasksAction(42 as unknown as string)).resolves.toMatchObject({
+      ok: false,
+      fieldErrors: { query: expect.any(String) },
+    });
+    expect(refresh).not.toHaveBeenCalled();
   });
 });

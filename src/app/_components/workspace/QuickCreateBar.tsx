@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
@@ -30,15 +30,22 @@ export function QuickCreateBar({
   selectedClient,
   pageClientSlug,
   workstreams,
+  focusSignal = 0,
 }: {
   clients: ClientSummary[];
   selectedClient: ClientSummary | null;
   /** The client slug from the address, even when that client is no longer listed. */
   pageClientSlug: string | null;
   workstreams: Workstream[];
+  /** Increments when the command palette "Nova tarefa" action asks for the title field. */
+  focusSignal?: number;
 }) {
   const runAction = useActionFeedback();
   const isPhone = useIsPhone();
+  const titleRef = useRef<HTMLInputElement | null>(null);
+  useEffect(() => {
+    if (focusSignal > 0) titleRef.current?.focus();
+  }, [focusSignal]);
   const [title, setTitle] = useState("");
   const [destination, setDestination] = useState(() =>
     createQuickCreateState({
@@ -115,6 +122,7 @@ export function QuickCreateBar({
         <HStack gap={3} wrap="wrap" vAlign="start">
           <StackItem size="fill">
             <TextInput
+              ref={titleRef}
               label="Nova tarefa"
               isLabelHidden
               size="md"

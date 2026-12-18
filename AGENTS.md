@@ -153,6 +153,14 @@ O avanço continua um passo por vez no fluxo de 8 etapas (`nextPipelineStatus` +
 - **Visual**: o aviso traz "Desfazer" e uma `ProgressBar` com o tempo restante; clicar chama a ação e troca por "Avanço desfeito: …". Se o servidor recusar, o erro aparece no aviso de erro.
 - A migração `0011` só adiciona `status_reverted` ao enum `task_event_kind` e a coluna anulável `task_events.from_position`.
 
+## Paleta de comandos
+
+O botão do cabeçalho "Buscar ou executar…" (com `Kbd`) e as teclas **Ctrl K** / **Cmd K** abrem a `CommandPalette` do Astryx. O atalho ignora eventos quando o foco está em campo de texto (`input`, `textarea`, `select` ou `contenteditable`), para não roubar um Ctrl K de quem está digitando.
+
+- **Abrir é local e imediato**: `bootstrap()` devolve só clientes e as quatro ações (Ir para Alertas do agente, Ir para Resumo da diretoria, Usar tema escuro/claro conforme o modo atual, Nova tarefa), sem chamada ao servidor. O rodapé mostra "↑↓ navegar, Enter abrir, Esc fechar".
+- **Busca de tarefas**: `searchTasksAction` (somente leitura, com sessão no corpo) chama `searchTasksForPalette` (`src/data/tasks.ts`). A busca usa `listTasksForSearch` como base, então encontra **filhas e netas** (a busca da lista só acha raízes), mantém a visibilidade da lista (clientes não arquivados, todos os status), casa por código ou título sem acento e sem diferenciar maiúsculas e devolve no máximo 8 resultados (`PALETTE_TASK_LIMIT`); código exato/prefixo vem antes de título. A fonte da paleta (`paletteSearch.ts`) espera **200 ms** depois da última tecla (`PALETTE_SEARCH_DELAY_MS`) antes de chamar a ação, cancela buscas antigas e filtra clientes e ações localmente; se a ação falhar, ainda mostra os resultados locais.
+- **Grupos e escolha**: Tarefas, Clientes e Ações (nessa ordem). Escolher tarefa abre o painel em `?tarefa=`; cliente navega para o espaço dele; as ações trocam a visão, alternam o tema (`useThemeMode`) e "Nova tarefa" fecha o painel se estiver aberto, vai para a lista e foca o título da criação rápida (sinal `focusSignal` em `QuickCreateBar`).
+
 ## Agente de Meta Ads
 
 O agente roda no worker em dias úteis às 8h30 (São Paulo), confere as contas de anúncio contra a verba planejada e abre avisos no painel do agente (Companion e "Alertas do Agente"). **Toda leitura passa pela Nekt**, a plataforma de dados da agência, que sincroniza as contas do Meta todo dia de madrugada num lakehouse. Não existe chamada direta ao Meta: não há token do Meta em lugar nenhum.

@@ -28,6 +28,7 @@ import {
   pgErrorCode,
   reorderActivityTypes,
   revertLastTransition,
+  searchTasksForPalette,
   setTaskStatus,
   updateActivityType,
   updateAdAccount,
@@ -52,6 +53,7 @@ import {
   type TaskEventsPage,
   type TaskGroupPage,
   type TaskGroupPageInput,
+  type TaskSearchHit,
   type TaskStatus,
   type TaskWithDetails,
   type UpdateActivityTypeInput,
@@ -188,6 +190,17 @@ export async function listTaskGroupAction(input: TaskGroupPageInput): Promise<Ac
   return run("listTaskGroup", async () => {
     await requireAuth();
     return listTaskGroupPage(input);
+  }, { readOnly: true });
+}
+
+/**
+ * Read-only command palette search: up to 8 tasks by code or title, children included, same visibility as
+ * the task list. The palette waits 200 ms after the last keystroke before calling it.
+ */
+export async function searchTasksAction(query: string): Promise<ActionResult<TaskSearchHit[]>> {
+  return run("searchTasks", async () => {
+    await requireAuth();
+    return searchTasksForPalette(query);
   }, { readOnly: true });
 }
 

@@ -40,6 +40,7 @@ import { AgentAlertsView } from "./AgentAlertsView";
 import { AppSideNav, type NavView } from "./AppSideNav";
 import { ClientActions } from "./ClientActions";
 import { ClientFormDialog } from "./ClientFormDialog";
+import { CommandPalette } from "./CommandPalette";
 import { CompanionPanel } from "./CompanionPanel";
 import { DirectorSummary } from "./DirectorSummary";
 import { NoClientsState, NoResultsState, NoTasksState } from "./EmptyStates";
@@ -101,6 +102,7 @@ export function WorkspaceTaskArea({
   onClearFilters,
   onOpenPriorityTask,
   onOpenAlerts,
+  newTaskSignal = 0,
 }: {
   clients: ClientSummary[];
   selectedClient: ClientSummary | null;
@@ -121,6 +123,8 @@ export function WorkspaceTaskArea({
   onClearFilters: () => void;
   onOpenPriorityTask?: (task: PriorityTaskItem["task"]) => void;
   onOpenAlerts?: () => void;
+  /** Increments when the command palette asks to focus the quick create title. */
+  newTaskSignal?: number;
 }) {
   return (
     <VStack gap={5} paddingBlockEnd={6}>
@@ -129,6 +133,7 @@ export function WorkspaceTaskArea({
         selectedClient={selectedClient}
         pageClientSlug={pageClientSlug}
         workstreams={workstreams}
+        focusSignal={newTaskSignal}
       />
       {clients.length > 0 && !hasNarrowingFilter && onOpenPriorityTask && onOpenAlerts ? (
         <PriorityBlock items={priorities} onOpenTask={onOpenPriorityTask} onOpenAlerts={onOpenAlerts} />
@@ -238,6 +243,7 @@ export function Workspace({
   const [isNavigating, startNavigation] = useTransition();
   const today = useToday();
   const [navView, setNavView] = useState<NavView>(initialView);
+  const [newTaskSignal, setNewTaskSignal] = useState(0);
   const [clientDialog, setClientDialog] = useState<ClientDialog>(null);
   const [accountsClient, setAccountsClient] = useState<ClientSummary | null>(null);
   const [accounts, setAccounts] = useState<AdAccountWithBudgets[]>([]);
@@ -427,6 +433,13 @@ export function Workspace({
     setNavView("alerts");
   };
 
+  // Command palette "Nova tarefa": go to the task list and focus the quick create title.
+  const focusNewTask = () => {
+    if (panelCode) closeTaskPanelTo("tasks");
+    setNavView("tasks");
+    setNewTaskSignal((signal) => signal + 1);
+  };
+
   const goToView = (view: NavView) => {
     if (view === "tasks") {
       showAllTasks();
@@ -548,6 +561,7 @@ export function Workspace({
       onClearFilters={showAllTasks}
       onOpenPriorityTask={openPriorityTask}
       onOpenAlerts={openAlertsView}
+      newTaskSignal={newTaskSignal}
     />
   );
 
@@ -633,6 +647,14 @@ export function Workspace({
                     />
                   </>
                 ) : null}
+                <CommandPalette
+                  clients={clients}
+                  onOpenTask={openTaskPanel}
+                  onOpenClient={openClient}
+                  onOpenAlerts={() => goToView("alerts")}
+                  onOpenDirector={() => goToView("director")}
+                  onNewTask={focusNewTask}
+                />
                 {isCompact || !isDesktopCompanionOpen ? (
                   <Button
                     ref={companionTriggerRef}

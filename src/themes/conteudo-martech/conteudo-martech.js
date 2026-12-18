@@ -323,6 +323,9 @@ export const conteudoMartechTheme = {
         "fontFamily": "var(--font-family-heading)",
         "fontSize": "var(--text-display-3-size)",
         "lineHeight": "var(--text-display-3-leading)"
+      },
+      "color:error": {
+        "color": "var(--color-text-error)"
       }
     },
     "item": {
@@ -525,7 +528,19 @@ export const conteudoMartechTheme = {
       "base": {
         "paddingBlock": "var(--spacing-4)",
         "paddingInline": "var(--spacing-5)",
-        "gap": "var(--spacing-3)"
+        "gap": "var(--spacing-3)",
+        ":is([data-selected=\"selected\"])": {
+          "backgroundColor": "var(--color-background-muted)"
+        },
+        ":hover": {
+          "backgroundColor": "var(--color-background-muted)"
+        },
+        ":has(:focus-visible)": {
+          "outlineWidth": "var(--focus-outline-width)",
+          "outlineStyle": "var(--focus-outline-style)",
+          "outlineColor": "var(--focus-outline-color)",
+          "outlineOffset": "calc(-1 * var(--focus-outline-width))"
+        }
       }
     },
     "collapsible-trigger": {

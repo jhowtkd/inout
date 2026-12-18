@@ -423,6 +423,10 @@
     line-height: var(--text-display-3-leading);
   }
 
+  .astryx-text[data-color="error"] {
+    color: var(--color-text-error);
+  }
+
   .astryx-item[data-selected="selected"] {
     --color-text-secondary: light-dark(#474747, #c6c6c6);
   }
@@ -651,6 +655,21 @@
     padding-block: var(--spacing-4);
     padding-inline: var(--spacing-5);
     gap: var(--spacing-3);
+  }
+
+  .astryx-list-item:is([data-selected="selected"]) {
+    background-color: var(--color-background-muted);
+  }
+
+  .astryx-list-item:hover:where(:not(:disabled,[aria-disabled="true"])) {
+    background-color: var(--color-background-muted);
+  }
+
+  .astryx-list-item:has(:focus-visible) {
+    outline-width: var(--focus-outline-width);
+    outline-style: var(--focus-outline-style);
+    outline-color: var(--focus-outline-color);
+    outline-offset: calc(-1 * var(--focus-outline-width));
   }
 
   .astryx-collapsible-trigger {

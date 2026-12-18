@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useOptimistic, useState, useTransition } from "react";
+import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
 import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
 import { Divider } from "@astryxdesign/core/Divider";
@@ -23,7 +24,7 @@ import {
 } from "@/data/types";
 import { taskEditorVersion } from "@/task-editor-version";
 import { ChildTaskList, type ChildEditors } from "./ChildTaskList";
-import { dueLabel } from "./dates";
+import { dueLabel, dueState } from "./dates";
 import {
   CHANNEL_LABELS,
   HEALTH_DOT_VARIANT,
@@ -46,15 +47,24 @@ export function TaskRowToggle({
   title,
   isDone,
   isDisabled,
+  isLoading = false,
   onChange,
 }: {
   title: string;
   isDone: boolean;
   isDisabled: boolean;
+  isLoading?: boolean;
   onChange: (checked: boolean) => void;
 }) {
   return (
-    <CheckboxInput label={title} isLabelHidden value={isDone} onChange={onChange} isDisabled={isDisabled} />
+    <CheckboxInput
+      label={title}
+      isLabelHidden
+      value={isDone}
+      onChange={onChange}
+      isDisabled={isDisabled}
+      isLoading={isLoading}
+    />
   );
 }
 
@@ -249,8 +259,12 @@ export function TaskItem({
 }) {
   const runAction = useActionFeedback();
   const controlSize = useIsPhone() ? "md" : "sm";
-  const [, startTransition] = useTransition();
+  const [isPending, startTransition] = useTransition();
   const [status, setOptimisticStatus] = useOptimistic<TaskStatus>(task.status);
+  // A failed advance belongs to this saved version of the task: a newer server copy clears the notice.
+  const taskVersion = `${task.id}:${task.status}:${String(task.updatedAt)}`;
+  const [failedVersion, setFailedVersion] = useState<string | null>(null);
+  const saveFailed = failedVersion === taskVersion;
   const [localChildrenExpanded, setLocalChildrenExpanded] = useState(false);
   const childrenExpanded = isChildrenExpanded ?? localChildrenExpanded;
   const setChildrenExpanded = onChildrenExpandedChange ?? setLocalChildrenExpanded;
@@ -273,11 +287,13 @@ export function TaskItem({
     if (isUmbrella || isDone || !canAdvance || !nextStatus) return;
     const next = nextStatus;
     startTransition(async () => {
+      setFailedVersion(null);
       setOptimisticStatus(next);
-      await runAction(setTaskStatusAction(task.id, next), {
+      const result = await runAction(setTaskStatusAction(task.id, next), {
         errorToastId: `task:advance:${task.id}`,
         success: `${task.code} → ${STATUS_LABELS[next]}`,
       });
+      if (!result.ok) setFailedVersion(taskVersion);
     });
   };
 
@@ -287,22 +303,19 @@ export function TaskItem({
     onExpandedChange(!isExpanded);
   };
 
-  const meta = [
-    PRIORITY_LABELS[task.priority],
-    dueLabel(task.dueAt, today, { isDone }),
-    task.activityType ? task.activityType.name : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const isOverdue = !isDone && dueState(task.dueAt, today) === "overdue";
+  const dueText = dueLabel(task.dueAt, today, { isDone });
 
   return (
     <ListItem
       align="start"
+      isSelected={isExpanded}
       startContent={
         <TaskRowToggle
           title={task.title}
           isDone={isDone}
           isDisabled={isExpanded || isUmbrella || isDone || !canAdvance}
+          isLoading={isPending}
           onChange={advance}
         />
       }
@@ -314,6 +327,7 @@ export function TaskItem({
           <Text weight="semibold" hasStrikethrough={isDone}>
             {task.title}
           </Text>
+          {task.source === "agent" ? <Badge variant="purple" label="do agente" /> : null}
         </HStack>
       }
       description={
@@ -325,9 +339,26 @@ export function TaskItem({
             </Text>
             <StatusDot variant={PRIORITY_DOT_VARIANT[task.priority]} label={PRIORITY_LABELS[task.priority]} />
             <Text type="supporting" color="secondary">
-              {meta}
+              {PRIORITY_LABELS[task.priority]}
+              {" · "}
+              <Text
+                type="supporting"
+                color={isOverdue ? "error" : "secondary"}
+                weight={isOverdue ? "semibold" : undefined}
+              >
+                {dueText}
+              </Text>
+              {task.activityType ? ` · ${task.activityType.name}` : null}
             </Text>
           </HStack>
+          {saveFailed ? (
+            <HStack gap={2} vAlign="center" wrap="wrap">
+              <Text type="supporting" color="error" weight="semibold">
+                Não salvou
+              </Text>
+              <Button size={controlSize} variant="ghost" label="Tentar de novo" onClick={advance} />
+            </HStack>
+          ) : null}
           {totalChildren > 0 ? (
             <HStack hAlign="start">
               <Button

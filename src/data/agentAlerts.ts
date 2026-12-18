@@ -2,7 +2,7 @@ import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { getDb, type Database, type DbTransaction } from "@/db/client";
 import { adAccounts, agentAlerts, agentRuns, clients, tasks, users } from "@/db/schema";
 import { DataError } from "./errors";
-import { createTask } from "./tasks";
+import { createTask, lockStatusGroup } from "./tasks";
 import {
   AGENT_ALERT_STATES,
   type AgentAlert,
@@ -127,12 +127,14 @@ export async function createCorrectiveTask(alertId: unknown, userId: unknown): P
   const { db } = getDb();
 
   return db.transaction(async (tx) => {
-    // Planning read (no locks yet): the lock order is clients before agent_alerts, the same as
-    // updateClient archiving a client (UPDATE clients, then resolveClientAlerts). Locking the alert
-    // first would invert that order and deadlock while a client is archived.
+    // Planning read (no locks yet): the lock order is the single one used by every writer:
+    // status group -> clients -> agent_alerts -> tasks. createTask locks the status group before the
+    // client, and updateClient archiving a client locks clients before agent_alerts; taking any of
+    // these in the opposite order would deadlock with a concurrent create/update/archive.
     const [planned] = await tx.select({ clientId: agentAlerts.clientId }).from(agentAlerts).where(eq(agentAlerts.id, id));
     if (!planned) throw new DataError("not_found", "Aviso não encontrado.");
     if (planned.clientId) {
+      await lockStatusGroup(tx, "not_started");
       await tx.select({ id: clients.id }).from(clients).where(eq(clients.id, planned.clientId)).for("update");
     }
     const [alert] = await tx.select().from(agentAlerts).where(eq(agentAlerts.id, id)).for("update");

@@ -368,6 +368,48 @@ describe("createCorrectiveTask", () => {
     expect(await db.select().from(tasks).where(eq(tasks.clientId, client.id))).toEqual([]);
   });
 
+  it("locks the not_started group before the client row, like createTask", async () => {
+    const client = await createClient({ name: fx.name(), slug: fx.slug() });
+    const dedupeKey = `${fx.run}:ordem:overspend_month:2026-12`;
+    await applyDraft(
+      draft("overspend_month", dedupeKey),
+      { agent: "meta_ads", clientId: client.id, adAccountId: null },
+      new Date("2026-12-10T12:00:00-03:00"),
+    );
+    const [alert] = (await listAgentAlerts({ state: "open" })).filter((row) => row.dedupeKey === dedupeKey);
+    const owner = await fx.createUser();
+
+    // Another writer holds the not_started group advisory lock, like a concurrent createTask would.
+    const holder = await getDb().pool.connect();
+    await holder.query("BEGIN");
+    await holder.query("SELECT pg_advisory_xact_lock(hashtext('inout:tasks:position:not_started'))");
+    try {
+      const pending = createCorrectiveTask(alert.id, owner.id);
+      const state = await Promise.race([
+        pending.then(() => "finished", () => "finished"),
+        new Promise((resolve) => setTimeout(() => resolve("waiting"), 300)),
+      ]);
+      expect(state).toBe("waiting");
+
+      // While it waits for the group, the client row is still free: the order is group -> clients.
+      const probe = await getDb().pool.connect();
+      try {
+        await probe.query("BEGIN");
+        await probe.query("SELECT id FROM clients WHERE id = $1 FOR UPDATE NOWAIT", [client.id]);
+      } finally {
+        await probe.query("ROLLBACK").catch(() => undefined);
+        probe.release();
+      }
+
+      await holder.query("COMMIT");
+      const { task } = await pending;
+      expect(task.clientId).toBe(client.id);
+    } finally {
+      await holder.query("ROLLBACK").catch(() => undefined);
+      holder.release();
+    }
+  });
+
   it("pages the alert history in the database", async () => {
     const client = await createClient({ name: fx.name(), slug: fx.slug() });
     // Critical and notified in the future: ours sort before any seed or parallel-suite alert.

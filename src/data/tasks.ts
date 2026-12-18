@@ -125,8 +125,10 @@ function rethrowReference(error: unknown): never {
 /**
  * Serializes writers of one status group until the end of the transaction, so two tasks created (or moved) at
  * the same time never read the same max(position). Under READ COMMITTED the subquery alone is not enough.
+ * Exported so createCorrectiveTask takes it before the client row too, keeping the global lock order:
+ * status group -> clients -> agent_alerts -> tasks.
  */
-async function lockStatusGroup(tx: Pick<Database, "execute">, status: TaskStatus) {
+export async function lockStatusGroup(tx: Pick<Database, "execute">, status: TaskStatus) {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`inout:tasks:position:${status}`}))`);
 }
 

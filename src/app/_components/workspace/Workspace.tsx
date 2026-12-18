@@ -215,6 +215,7 @@ export function Workspace({
   const [isCompanionSheetOpen, setIsCompanionSheetOpen] = useState(false);
   const [isDesktopCompanionOpen, setDesktopCompanionOpen] = useDesktopCompanionOpen();
   const companionTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
 
   // Search text is typed locally and reaches the URL after a short pause; only a URL change from outside
   // (clearing the filters, back/forward) rewrites the field, never one of our own late landings
@@ -312,6 +313,23 @@ export function Workspace({
         ? "Alertas Preventivos do Agente"
         : (selectedClient?.name ?? "Minhas Tarefas");
 
+  useEffect(() => {
+    document.title = `${headerTitle} · Inout`;
+  }, [headerTitle]);
+
+  useEffect(() => {
+    const resetElement = (element: Element | null | undefined) => {
+      if (!(element instanceof HTMLElement)) return;
+      element.scrollTop = 0;
+      if (typeof element.scrollTo === "function") element.scrollTo({ top: 0 });
+    };
+    const container = contentRef.current;
+    if (!container) return;
+    resetElement(container);
+    // AppShell also mounts an outer LayoutContent[role="main"]; reset it too if a viewport lets main scroll.
+    resetElement(container.parentElement?.closest('[role="main"]'));
+  }, [navView, filter.clientSlug]);
+
   const headerSubtitle = formatWorkspaceSubtitle({
     navView,
     selectedClient,
@@ -408,7 +426,7 @@ export function Workspace({
             <HStack hAlign="between" vAlign="center" gap={3} wrap="wrap" width="100%">
               <VStack gap={0.5}>
                 <HStack gap={2} vAlign="center">
-                  <Heading level={2}>{headerTitle}</Heading>
+                  <Heading level={1}>{headerTitle}</Heading>
                   {isNavigating ? <Spinner size="sm" aria-label="Carregando" /> : null}
                 </HStack>
                 <Text type="supporting" color="secondary">
@@ -485,7 +503,7 @@ export function Workspace({
           </LayoutHeader>
         }
         content={
-          <LayoutContent padding={6} isScrollable>
+          <LayoutContent ref={contentRef} padding={6} isScrollable>
             {navView === "director" ? (
               <DirectorSummary
                 clients={clients}

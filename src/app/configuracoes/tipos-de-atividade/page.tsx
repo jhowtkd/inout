@@ -5,6 +5,10 @@ import { getCurrentSession } from "@/auth/session";
 import { getCompanionSummary, listActivityTypes, listAgentAlerts, listClients } from "@/data";
 import { ActivityTypesShell } from "./ActivityTypesShell";
 
+export const metadata = {
+  title: "Tipos de atividade · Inout",
+};
+
 export default async function ActivityTypesPage() {
   // Always rendered per request: the page reads the database
   await connection();

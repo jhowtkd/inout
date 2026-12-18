@@ -215,6 +215,7 @@ describe("ActivityTypesShell and non-truncating table actions (F-05, F-06)", () 
       (heading) => heading.textContent?.trim() === "Tipos de atividade",
     );
     expect(pageHeadings).toHaveLength(1);
+    expect(pageHeadings[0]!.tagName).toBe("H1");
 
     const clickNav = async (label: string) => {
       const target = [...host!.querySelectorAll<HTMLElement>("nav button, nav a, [role='navigation'] button, [role='navigation'] a")].find(

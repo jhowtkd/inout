@@ -46,11 +46,14 @@ export function AgentAlertsView({
   lastRun,
   onBack,
   onOpenClient,
+  onOpenTask,
 }: {
   alerts: AgentAlertListItem[];
   lastRun: AgentRun | null;
   onBack: () => void;
   onOpenClient: (slug: string) => void;
+  /** Opens the corrective task already linked to an alert in the detail panel. */
+  onOpenTask?: (taskCode: string) => void;
 }) {
   const isPhone = useIsPhone();
   const stickyColumns = useTableStickyColumns<AlertRow>({ endKeys: ALERT_STICKY_END });
@@ -183,7 +186,12 @@ export function AgentAlertsView({
       header: "Ações",
       width: proportional(1.9, { minWidth: 190 }),
       renderCell: ({ alert }) => (
-        <AlertActions alert={alert} onOpenClient={onOpenClient} onActionDone={reloadAfterAction} />
+        <AlertActions
+          alert={alert}
+          onOpenClient={onOpenClient}
+          onOpenTask={onOpenTask}
+          onActionDone={reloadAfterAction}
+        />
       ),
     },
   ];
@@ -253,7 +261,12 @@ export function AgentAlertsView({
                           {presented.summary}
                         </Text>
                         {presented.action ? <Text type="supporting">{presented.action}</Text> : null}
-                        <AlertActions alert={alert} onOpenClient={onOpenClient} onActionDone={reloadAfterAction} />
+                        <AlertActions
+                          alert={alert}
+                          onOpenClient={onOpenClient}
+                          onOpenTask={onOpenTask}
+                          onActionDone={reloadAfterAction}
+                        />
                         <AlertTechnicalDetails lines={presented.technical} />
                       </VStack>
                     }

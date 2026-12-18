@@ -2,7 +2,7 @@
 
 Gerenciador de tarefas para times de agência em que cada pessoa tem um agente que cruza as tarefas com o que está no ar e avisa antes da falha. Vai substituir o ClickUp do time e roda em uma VPS com Docker Compose. O repositório é público: nada de dado de cliente nem de segredo aqui.
 
-Hoje o repositório tem a fundação (web em Next.js com App Router, worker em Node para a fila dos agentes, Postgres e o módulo de banco compartilhado em `src/db`, com Drizzle), o gerenciador de clientes e tarefas na rota `/`, a fila de prioridades "Comece por aqui" no topo dessa rota, o login com Google (OpenID Connect do Workspace da agência, sem senha local) e o agente de Meta Ads, que roda no worker e lê as contas pela Nekt (veja "Agente de Meta Ads").
+Hoje o repositório tem a fundação (web em Next.js com App Router, worker em Node para a fila dos agentes, Postgres e o módulo de banco compartilhado em `src/db`, com Drizzle), o gerenciador de clientes e tarefas na rota `/` (com a fila de prioridades "Comece por aqui" no topo e o painel de detalhe com link direto `?tarefa=IN-123`), o login com Google (OpenID Connect do Workspace da agência, sem senha local) e o agente de Meta Ads, que roda no worker e lê as contas pela Nekt (veja "Agente de Meta Ads").
 
 ## Pré-requisitos
 
@@ -121,18 +121,27 @@ No topo de "Minhas Tarefas" e da tela de um cliente, o bloco **Comece por aqui**
 | Atrasada (prazo antes de hoje) | +4 |
 | Vence hoje | +2 |
 | Prioridade urgente / alta / baixa | +3 / +2 / −1 |
-| Cliente com alerta crítico aberto | +3 |
-| Cliente com alerta de atenção aberto (e nenhum crítico) | +1 |
+| Cliente com alerta crítico não resolvido | +3 |
+| Cliente com alerta de atenção não resolvido (e nenhum crítico) | +1 |
 | Criada pelo agente (`tasks.source = 'agent'`) | +1 |
 | Aguardando o cliente | −3 |
 
-Um alerta aberto que ainda não virou tarefa entra sozinho: crítico vale 6, atenção 3, informativo 1. Só entra o que soma 3 ou mais (`PRIORITY_MIN_SCORE`), então um alerta informativo nunca aparece. No empate vem primeiro o prazo mais antigo, depois a tarefa mais antiga, e uma tarefa vem antes de um alerta.
+Um alerta aberto (`state = 'open'`) que ainda não virou tarefa entra sozinho: crítico vale 6, atenção 3, informativo 1. Só entra o que soma 3 ou mais (`PRIORITY_MIN_SCORE`), então um alerta informativo nunca aparece. No empate vem primeiro o prazo mais antigo, depois a tarefa mais antiga, e uma tarefa vem antes de um alerta.
 
 - **Dias** em America/Sao_Paulo, como os avisos de prazo do Companion. Tarefa guarda-chuva não entra (o trabalho está nas filhas); cliente arquivado também não.
-- **"Aberto" é o estado `open`**: quando alguém cria a tarefa corretiva ou marca o alerta como visto, ele sai da fila e deixa de somar pontos nas tarefas do cliente. A tarefa corretiva entra como qualquer outra (urgente, alta ou normal conforme a severidade, mais 1 por vir do agente).
+- **Na fila, alerta aberto é o estado `open`**: quando alguém cria a tarefa corretiva ou marca o alerta como visto, ele sai da fila sozinho. **Nas tarefas do cliente (D11), o aviso pesa enquanto não estiver `resolved`**: `open` e `acknowledged` somam os mesmos pontos (crítico +3; atenção +1 sem nenhum crítico); resolver o aviso zera. A tarefa corretiva entra como qualquer outra (urgente, alta ou normal conforme a severidade, mais 1 por vir do agente).
 - **Quem vê o quê** segue o resumo diário: admin vê todos os clientes ativos e os alertas sem cliente; os demais veem só as tarefas atribuídas a eles e os alertas dos clientes em que têm alguma tarefa. Tarefa sem responsável só aparece para admin. A página passa quem está olhando (`getWorkspaceProps(params, viewer)`); sem isso a fila vem vazia.
-- **Na tela** (`PriorityBlock.tsx`): com um cliente selecionado a fila é só dele; com filtro de status, frente ou busca o bloco some (e a consulta nem roda). "Ver na lista" leva à lista com o cliente e o código na busca; como a lista e a busca só conhecem tarefas principais, uma filha abre pela tarefa-mãe (`rootCode`). Alerta com cliente oferece "Criar tarefa corretiva"; alerta sem cliente leva à tela de alertas.
+- **Na tela** (`PriorityBlock.tsx`): com um cliente selecionado a fila é só dele; com filtro de status, frente ou busca o bloco some (e a consulta nem roda). O primeiro item aparece em destaque (título maior, linha de contexto com cliente, código e prazo, motivos e botão primário); os itens 2 e 3 ficam compactos com código, título e o cliente na frente do motivo. "Abrir" abre a tarefa no painel de detalhe (`?tarefa=IN-123`), inclusive filha ou neta, sem mexer nos filtros da lista. Alerta com cliente oferece "Criar tarefa corretiva"; alerta sem cliente leva à tela de alertas. No painel do agente (Companion), quando a pessoa está nas telas de alertas ou diretoria, "Comece por" repete os mesmos itens; clicar numa tarefa abre o painel e num alerta leva aos alertas.
 - Mudar um peso é mudar `PRIORITY_WEIGHTS` e a tabela acima; `test/priorities.test.ts` trava os valores.
+
+## Painel de detalhe da tarefa
+
+`?tarefa=IN-123` abre a tarefa em um painel sobre a área de trabalho, sem perder a lista nem os filtros. O código precisa bater com `IN-\d{1,9}` (maiúsculas ou não; valor inválido é descartado). A página carrega a tarefa com `getTaskByCode` — mesmos detalhes de `getTask`, inclusive filhas e netas — e o painel já nasce preenchido no primeiro desenho; um código que não existe mostra "Tarefa não encontrada" dentro do painel e não quebra a lista.
+
+- **Caixa**: `Drawer` do Astryx no computador (`side="end"`, 480 px, sem cortina: a página atrás continua clicável) e `BottomSheet` no telefone. Reaproveita o `TaskEditor` existente com `draftOrigin="panel"`; o rascunho de cada tarefa e origem fica em `taskEditorState.ts`. Fechar pelo X ou Esc guarda o rascunho para a próxima abertura; "Fechar edição" limpa o rascunho do painel; excluir a tarefa limpa os rascunhos dela em todas as origens.
+- **Cabeçalho e avanço**: código e cliente no subtítulo, título, selo "Criada a partir de um aviso do agente" quando `tasks.source = 'agent'`, a trilha das 8 etapas com `Stepper` e **um único** botão para o próximo passo permitido (`nextPipelineStatus` + `allowedTransitions`, com o desvio de revisão interna do tipo de atividade). Tarefa guarda-chuva, briefing sem tipo e tarefa concluída não mostram botão. A volta para "A fazer" e o desvio continuam no seletor do editor.
+- **Abrir e fechar**: abre pelo bloco de prioridades ("Abrir"), pelos alertas ("Abrir tarefa" quando o alerta já tem `createdTaskId`, ao lado do código da tarefa) e pelo link direto. Fechar (X, Esc, botão, folha) tira `tarefa` da URL e devolve o foco a quem abriu; abrir e fechar preservam o cliente, os demais filtros e a visão (alertas ou diretoria) de onde o painel foi aberto na URL. Voltar/avançar do navegador segue a URL como fonte de verdade: sem `tarefa`, o painel fecha.
+- O assistente continua citando só o título e o código da tarefa, nunca um link (decisão da etapa 4).
 
 ## Agente de Meta Ads
 

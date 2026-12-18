@@ -185,7 +185,7 @@ describe("listPriorityQueue", () => {
     expect(await listPriorityQueue(viewer, { clientId: info.id, limit: 20 }, NOW)).toEqual([]);
   });
 
-  it("replaces an alert by its corrective task, which counts as created by the agent", async () => {
+  it("keeps the alert scoring its corrective task while it is only seen, until it is resolved", async () => {
     const viewer = await adminViewer();
     const client = await createClient({ name: fx.name(), slug: fx.slug() });
     const alert = await insertAlert({ clientId: client.id, severity: "critical", title: "alerta com tarefa" });
@@ -193,12 +193,13 @@ describe("listPriorityQueue", () => {
 
     const { task } = await createCorrectiveTask(alert.id, viewer.userId);
     const items = await listPriorityQueue(viewer, { clientId: client.id, limit: 20 }, NOW);
-    // The alert left the open state, so it is no longer an item and no longer raises the client's tasks
+    // The alert became acknowledged, so it is no longer a standalone item, but it still counts for the
+    // client's tasks until resolved (D11)
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({
       kind: "task",
-      score: PRIORITY_WEIGHTS.urgent + PRIORITY_WEIGHTS.fromAgent,
-      reasons: ["urgent", "from_agent"],
+      score: PRIORITY_WEIGHTS.urgent + PRIORITY_WEIGHTS.clientCriticalAlert + PRIORITY_WEIGHTS.fromAgent,
+      reasons: ["urgent", "client_critical_alert", "from_agent"],
       task: {
         id: task.id,
         code: task.code,
@@ -208,6 +209,44 @@ describe("listPriorityQueue", () => {
         rootTitle: null,
       },
     });
+
+    await getDb().db.update(agentAlerts).set({ state: "resolved" }).where(eq(agentAlerts.id, alert.id));
+    const resolved = await listPriorityQueue(viewer, { clientId: client.id, limit: 20 }, NOW);
+    expect(resolved[0]).toMatchObject({
+      score: PRIORITY_WEIGHTS.urgent + PRIORITY_WEIGHTS.fromAgent,
+      reasons: ["urgent", "from_agent"],
+    });
+  });
+
+  it("counts an acknowledged alert on the client's tasks but does not list it as a standalone item", async () => {
+    const viewer = await adminViewer();
+    const criticalClient = await createClient({ name: fx.name(), slug: fx.slug() });
+    const warningClient = await createClient({ name: fx.name(), slug: fx.slug() });
+    await insertTaskRow({ clientId: criticalClient.id, title: "tarefa do cliente crítico" });
+    await insertTaskRow({ clientId: warningClient.id, title: "alta do cliente com atenção", priority: "high" });
+    const critical = await insertAlert({
+      clientId: criticalClient.id,
+      severity: "critical",
+      state: "acknowledged",
+      title: "crítico visto",
+    });
+    await insertAlert({
+      clientId: warningClient.id,
+      severity: "warning",
+      state: "acknowledged",
+      title: "atenção visto",
+    });
+
+    const criticalItems = await listPriorityQueue(viewer, { clientId: criticalClient.id, limit: 20 }, NOW);
+    expect(criticalItems).toHaveLength(1);
+    expect(criticalItems[0]).toMatchObject({ kind: "task", score: 3, reasons: ["client_critical_alert"] });
+    const warningItems = await listPriorityQueue(viewer, { clientId: warningClient.id, limit: 20 }, NOW);
+    expect(warningItems).toHaveLength(1);
+    expect(warningItems[0]).toMatchObject({ kind: "task", score: 3, reasons: ["high", "client_warning_alert"] });
+
+    // Resolved: leaves the client's tasks and the standalone queue for good
+    await getDb().db.update(agentAlerts).set({ state: "resolved" }).where(eq(agentAlerts.id, critical.id));
+    expect(await listPriorityQueue(viewer, { clientId: criticalClient.id, limit: 20 }, NOW)).toEqual([]);
   });
 
   it("leaves out umbrella tasks and archived clients", async () => {

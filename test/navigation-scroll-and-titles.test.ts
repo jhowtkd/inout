@@ -135,7 +135,7 @@ describe("Navigation scroll reset and heading/title hierarchy (F-07, F-22)", () 
             summary,
             activityTypes: [],
             workstreams: [],
-            filter: { clientSlug, status: null, workstreamId: null, search: "" },
+            filter: { clientSlug, status: null, workstreamId: null, search: "", taskCode: null },
             pageClientSlug: clientSlug,
           }),
         );

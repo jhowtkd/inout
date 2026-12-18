@@ -116,7 +116,7 @@ function buildWorkspaceElement() {
     activityTypes: [],
     workstreams: [],
     alerts: [openAlert],
-    filter: { clientSlug: null, status: null, workstreamId: null, search: "" },
+    filter: { clientSlug: null, status: null, workstreamId: null, search: "", taskCode: null },
     pageClientSlug: null,
   });
 }

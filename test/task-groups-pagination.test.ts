@@ -198,7 +198,7 @@ describe("TaskGroups pagination and lazy loading", () => {
         activityTypes: [],
         workstreams: [],
         statusCounts,
-        filter: { clientSlug: null, status: null, workstreamId: null, search: "" },
+        filter: { clientSlug: null, status: null, workstreamId: null, search: "", taskCode: null },
         selectedClientId: null,
       }),
     );
@@ -247,8 +247,8 @@ describe("TaskGroups pagination and lazy loading", () => {
     const first = leanTask({ title: "Em andamento 1", status: "in_progress" });
     const staleNext = leanTask({ title: "Fantasma do filtro antigo", status: "in_progress" });
     const statusCounts: TaskStatusCounts = { ...EMPTY_COUNTS, in_progress: 2 };
-    const filterA = { clientSlug: null, status: null, workstreamId: null, search: "alfa" };
-    const filterB = { clientSlug: null, status: null, workstreamId: null, search: "beta" };
+    const filterA = { clientSlug: null, status: null, workstreamId: null, search: "alfa", taskCode: null };
+    const filterB = { clientSlug: null, status: null, workstreamId: null, search: "beta", taskCode: null };
 
     const pending = Promise.withResolvers<{ ok: true; data: { tasks: TaskListItem[]; hasMore: boolean } }>();
     hoisted.listTaskGroupAction.mockReturnValueOnce(pending.promise);
@@ -297,7 +297,7 @@ describe("TaskGroups pagination and lazy loading", () => {
         activityTypes: [],
         workstreams: [],
         statusCounts,
-        filter: { clientSlug: null, status: "done", workstreamId: null, search: "" },
+        filter: { clientSlug: null, status: "done", workstreamId: null, search: "", taskCode: null },
         selectedClientId: null,
       }),
     );
@@ -417,7 +417,7 @@ describe("TaskGroups pagination and lazy loading", () => {
         summary,
         activityTypes: [],
         workstreams: [],
-        filter: { clientSlug: CLIENT.slug, status: null, workstreamId: null, search: "" },
+        filter: { clientSlug: CLIENT.slug, status: null, workstreamId: null, search: "", taskCode: null },
         pageClientSlug: CLIENT.slug,
       }),
     );

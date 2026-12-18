@@ -6,7 +6,7 @@ import {
   type WorkspaceFilter,
 } from "@/app/workspace-filter";
 
-const EMPTY: WorkspaceFilter = { clientSlug: null, status: null, workstreamId: null, search: "" };
+const EMPTY: WorkspaceFilter = { clientSlug: null, status: null, workstreamId: null, search: "", taskCode: null };
 const FRONT_ID = "123e4567-e89b-12d3-a456-426614174000";
 
 function fromQuery(query: string) {
@@ -16,12 +16,19 @@ function fromQuery(query: string) {
 describe("parseWorkspaceFilter", () => {
   it("reads valid values from the Portuguese parameters", () => {
     expect(
-      parseWorkspaceFilter({ cliente: "demo-padaria", status: "in_progress", frente: FRONT_ID, busca: "  pixel  " }),
+      parseWorkspaceFilter({
+        cliente: "demo-padaria",
+        status: "in_progress",
+        frente: FRONT_ID,
+        busca: "  pixel  ",
+        tarefa: "in-123",
+      }),
     ).toEqual({
       clientSlug: "demo-padaria",
       status: "in_progress",
       workstreamId: FRONT_ID,
       search: "pixel",
+      taskCode: "IN-123",
     });
   });
 
@@ -40,17 +47,29 @@ describe("parseWorkspaceFilter", () => {
     ["a front that is not a uuid", { frente: "graduacao" }],
     ["an empty front", { frente: "" }],
     ["a blank search", { busca: "   " }],
-    ["parameters in English", { client: "demo", search: "x" }],
+    ["a task code without a number", { tarefa: "IN-" }],
+    ["a task code with letters", { tarefa: "IN-12x" }],
+    ["a task code from another prefix", { tarefa: "AB-123" }],
+    ["an empty task code", { tarefa: "" }],
+    ["parameters in English", { client: "demo", search: "x", task: "IN-123" }],
   ])("drops %s", (_case, params) => {
     expect(parseWorkspaceFilter(params)).toEqual(EMPTY);
   });
 
   it("uses the first value of a repeated parameter", () => {
-    expect(parseWorkspaceFilter({ cliente: ["demo-a", "demo-b"], status: ["blocked", "done"], busca: ["um", "dois"] })).toEqual({
+    expect(
+      parseWorkspaceFilter({
+        cliente: ["demo-a", "demo-b"],
+        status: ["blocked", "done"],
+        busca: ["um", "dois"],
+        tarefa: ["IN-101", "IN-102"],
+      }),
+    ).toEqual({
       clientSlug: "demo-a",
       status: null,
       workstreamId: null,
       search: "um",
+      taskCode: "IN-101",
     });
     expect(parseWorkspaceFilter({ cliente: [], status: [] })).toEqual(EMPTY);
   });
@@ -99,10 +118,12 @@ describe("workspaceFilterQuery", () => {
       status: "internal_review",
       workstreamId: FRONT_ID,
       search: "50% & ação #1",
+      taskCode: "IN-123",
     };
     const query = workspaceFilterQuery(filter);
     expect(query).toMatch(/^\?cliente=demo-loja&status=internal_review&frente=/);
     expect(query).toContain(`frente=${FRONT_ID}`);
+    expect(query).toContain("tarefa=IN-123");
     expect(query).not.toContain(" ");
     expect(fromQuery(query.slice(1))).toEqual(filter);
   });

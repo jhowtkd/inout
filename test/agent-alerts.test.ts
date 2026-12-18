@@ -295,6 +295,9 @@ describe("createCorrectiveTask", () => {
     expect(task.description).toContain("overspend_month");
     expect(linked).toMatchObject({ state: "acknowledged", acknowledgedBy: owner.id, createdTaskId: task.id });
     expect((await getAgentAlert(alert.id)).createdTaskId).toBe(task.id);
+    const listed = (await listAgentAlerts({ state: "acknowledged" })).find((row) => row.id === alert.id);
+    expect(listed?.createdTaskId).toBe(task.id);
+    expect(listed?.createdTaskCode).toBe(task.code);
 
     const second = await createCorrectiveTask(alert.id, owner.id);
     expect(second.task.id).toBe(task.id);

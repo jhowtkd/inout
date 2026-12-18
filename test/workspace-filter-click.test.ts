@@ -163,7 +163,7 @@ describe("Workspace filter click (real path)", () => {
             summary,
             activityTypes: [],
             workstreams: [],
-            filter: { clientSlug: null, status: null, workstreamId: null, search: "" },
+            filter: { clientSlug: null, status: null, workstreamId: null, search: "", taskCode: null },
             pageClientSlug: null,
           }),
         );
@@ -196,7 +196,7 @@ describe("Workspace filter click (real path)", () => {
             summary,
             activityTypes: [],
             workstreams: [],
-            filter: { clientSlug: LOJA.slug, status: null, workstreamId: null, search: "sal" },
+            filter: { clientSlug: LOJA.slug, status: null, workstreamId: null, search: "sal", taskCode: null },
             pageClientSlug: LOJA.slug,
           }),
         );
@@ -228,7 +228,7 @@ describe("Workspace filter click (real path)", () => {
             summary,
             activityTypes: [],
             workstreams: [],
-            filter: { clientSlug: null, status: null, workstreamId: null, search: "" },
+            filter: { clientSlug: null, status: null, workstreamId: null, search: "", taskCode: null },
             pageClientSlug: null,
           }),
         );
@@ -294,7 +294,7 @@ describe("Workspace filter click (real path)", () => {
             activityTypes: [],
             workstreams: [FRONT_LOJA],
             alerts: [clinicAlert()],
-            filter: { clientSlug: LOJA.slug, status: null, workstreamId: FRONT_LOJA_ID, search: "" },
+            filter: { clientSlug: LOJA.slug, status: null, workstreamId: FRONT_LOJA_ID, search: "", taskCode: null },
             pageClientSlug: LOJA.slug,
           }),
         );
@@ -335,7 +335,7 @@ describe("Workspace filter click (real path)", () => {
       await act(async () => root.render(createElement(Workspace, {
         user, clients: [LOJA], tasks: [], summary, activityTypes: [], workstreams: [FRONT_LOJA],
         initialChat: { id: null, turns: [] },
-        filter: { clientSlug: LOJA.slug, status: null, workstreamId: FRONT_LOJA_ID, search: "" },
+        filter: { clientSlug: LOJA.slug, status: null, workstreamId: FRONT_LOJA_ID, search: "", taskCode: null },
         pageClientSlug: LOJA.slug,
       })));
       if (menu) {
@@ -369,7 +369,7 @@ describe("Workspace filter click (real path)", () => {
             activityTypes: [],
             workstreams: [FRONT_LOJA],
             alerts: [clinicAlert()],
-            filter: { clientSlug: LOJA.slug, status: null, workstreamId: FRONT_LOJA_ID, search: "" },
+            filter: { clientSlug: LOJA.slug, status: null, workstreamId: FRONT_LOJA_ID, search: "", taskCode: null },
             pageClientSlug: LOJA.slug,
           }),
         );

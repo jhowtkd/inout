@@ -11,16 +11,16 @@ import { Text } from "@astryxdesign/core/Text";
 import { useToast } from "@astryxdesign/core/Toast";
 import { createCorrectiveTaskAction } from "@/app/actions";
 import type { PriorityItem, PriorityTaskItem } from "@/data/types";
-import { priorityTone, priorityToneLabel, priorityWhy } from "./priorityCopy";
+import { priorityContext, priorityReasons, priorityTone, priorityToneLabel, priorityWhy } from "./priorityCopy";
 import { useActionFeedback } from "./useActionFeedback";
 
 export const PRIORITY_HEADING_ID = "priority-queue-heading";
 
 /**
  * "Comece por aqui": the few items the data layer ranked first (src/data/priorities.ts), above the task list.
- * The first one is the one to act on now and carries the primary action; each row says why it is there. The
- * block only points: a task opens in the list below (where its editor lives), and an alert becomes a
- * corrective task. Nothing is ranked here.
+ * The first one is highlighted (larger title, context line and the primary action); the others stay compact.
+ * The block only points: a task opens in the detail panel (?tarefa=), and an alert becomes a corrective task.
+ * Nothing is ranked here.
  */
 export function PriorityBlock({
   items,
@@ -28,7 +28,7 @@ export function PriorityBlock({
   onOpenAlerts,
 }: {
   items: PriorityItem[];
-  /** Shows the task in the list below, where it can be advanced and edited. */
+  /** Opens the task in the detail panel, including a child or grandchild task. */
   onOpenTask: (task: PriorityTaskItem["task"]) => void;
   onOpenAlerts: () => void;
 }) {
@@ -65,43 +65,65 @@ export function PriorityBlock({
             return (
               <ListItem
                 key={key}
+                itemKey={key}
                 align="start"
                 startContent={
                   <HStack gap={2} vAlign="center">
-                    <Text type="code" color="secondary" hasTabularNumbers>
-                      {index + 1}
-                    </Text>
+                    {isFirst ? (
+                      <Text size="xl" color="secondary" hasTabularNumbers>
+                        {index + 1}
+                      </Text>
+                    ) : (
+                      <Text type="code" color="secondary" hasTabularNumbers>
+                        {index + 1}
+                      </Text>
+                    )}
                     <StatusDot variant={priorityTone(item)} label={priorityToneLabel(item)} />
                   </HStack>
                 }
                 label={
-                  <HStack gap={2} vAlign="center" wrap="wrap">
-                    {item.kind === "task" ? (
-                      <Text type="code" color="secondary">
-                        {item.task.code}
-                      </Text>
-                    ) : null}
-                    <Text weight={isFirst ? "semibold" : "medium"}>{title}</Text>
-                  </HStack>
+                  isFirst ? (
+                    <Text as="h3" size="xl" weight="semibold">
+                      {title}
+                    </Text>
+                  ) : (
+                    <HStack gap={2} vAlign="center" wrap="wrap">
+                      {item.kind === "task" ? (
+                        <Text type="code" color="secondary">
+                          {item.task.code}
+                        </Text>
+                      ) : null}
+                      <Text weight="medium">{title}</Text>
+                    </HStack>
+                  )
                 }
                 description={
-                  <Text type="supporting" color="secondary">
-                    {priorityWhy(item)}
-                  </Text>
+                  isFirst ? (
+                    <VStack gap={1}>
+                      <Text type="supporting" color="secondary">
+                        {priorityContext(item)}
+                      </Text>
+                      <Text type="supporting">{priorityReasons(item)}</Text>
+                    </VStack>
+                  ) : (
+                    <Text type="supporting" color="secondary">
+                      {priorityWhy(item)}
+                    </Text>
+                  )
                 }
                 endContent={
                   item.kind === "task" ? (
                     <Button
                       size="sm"
-                      variant={isFirst ? "primary" : "ghost"}
-                      label="Ver na lista"
-                      aria-label={`Ver na lista: ${item.task.code} — ${item.task.title}`}
+                      variant={isFirst ? "primary" : "secondary"}
+                      label="Abrir"
+                      aria-label={`Abrir: ${item.task.code} — ${item.task.title}`}
                       onClick={() => onOpenTask(item.task)}
                     />
                   ) : item.alert.clientId ? (
                     <Button
                       size="sm"
-                      variant={isFirst ? "primary" : "ghost"}
+                      variant={isFirst ? "primary" : "secondary"}
                       label="Criar tarefa corretiva"
                       aria-label={`Criar tarefa corretiva: ${item.alert.title}`}
                       isLoading={busyAlertId === item.alert.id}
@@ -111,7 +133,7 @@ export function PriorityBlock({
                     // An alert without a client (a missed round, a missing key) has no task to file
                     <Button
                       size="sm"
-                      variant={isFirst ? "primary" : "ghost"}
+                      variant={isFirst ? "primary" : "secondary"}
                       label="Ver alertas"
                       aria-label={`Ver alertas: ${item.alert.title}`}
                       onClick={onOpenAlerts}

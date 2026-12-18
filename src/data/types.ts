@@ -296,6 +296,8 @@ export interface AgentAlertListItem extends AgentAlert {
   clientName: string | null;
   clientSlug: string | null;
   accountName: string | null;
+  /** Code of the corrective task already linked to the alert, when it still exists. */
+  createdTaskCode?: string | null;
 }
 
 export interface AgentAlertFilter {

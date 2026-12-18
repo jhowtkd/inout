@@ -1,6 +1,8 @@
 import {
   getCompanionSummary,
   getLastAgentRun,
+  getTaskByCode,
+  isDataError,
   listActivityTypes,
   listAgentAlerts,
   listClients,
@@ -21,6 +23,7 @@ import type {
   WorkspaceTask,
   Workstream,
 } from "@/data/types";
+import type { TaskPanelData } from "./_components/workspace/TaskPanel";
 import { parseWorkspaceFilter, parseWorkspaceView, type WorkspaceFilter, type WorkspaceView } from "./workspace-filter";
 
 /** The props the home page hands to the workspace, built from the address and the database. */
@@ -46,6 +49,8 @@ export interface WorkspaceProps {
   pageClientSlug: string | null;
   /** Active view requested in the address (?visao=alertas|diretoria). */
   initialView: WorkspaceView;
+  /** Task requested by the direct link (?tarefa=IN-123); null task means the code does not exist. */
+  taskPanel: TaskPanelData | null;
 }
 
 const SEVERITY_RANK: Record<AgentAlertSeverity, number> = { critical: 0, warning: 1, info: 2 };
@@ -86,7 +91,17 @@ export async function getWorkspaceProps(
 
   const wantsPriorities = viewer !== null && !filter.status && !filter.workstreamId && !filter.search;
 
-  const [taskGroups, summary, activityTypes, workstreams, alerts, agentRun, priorities] = await Promise.all([
+  const taskCode = filter.taskCode;
+  const taskPanelPromise: Promise<TaskPanelData | null> = taskCode
+    ? getTaskByCode(taskCode)
+        .then((task) => ({ code: taskCode, task }))
+        .catch((error: unknown) => {
+          if (isDataError(error) && error.code === "not_found") return { code: taskCode, task: null };
+          throw error;
+        })
+    : Promise.resolve(null);
+
+  const [taskGroups, summary, activityTypes, workstreams, alerts, agentRun, priorities, taskPanel] = await Promise.all([
     listWorkspaceTaskGroups({
       ...(selectedClient ? { clientId: selectedClient.id } : {}),
       ...(filter.status ? { status: filter.status } : {}),
@@ -100,6 +115,7 @@ export async function getWorkspaceProps(
     listAgentAlerts({ state: "open" }),
     getLastAgentRun("meta_ads"),
     wantsPriorities ? listPriorityQueue(viewer, selectedClient ? { clientId: selectedClient.id } : {}) : [],
+    taskPanelPromise,
   ]);
 
   const clientAlertSeverity = buildClientAlertSeverity(alerts);
@@ -118,5 +134,6 @@ export async function getWorkspaceProps(
     filter: { ...filter, clientSlug: selectedClient?.slug ?? null },
     pageClientSlug: filter.clientSlug,
     initialView: parseWorkspaceView(searchParams),
+    taskPanel,
   };
 }

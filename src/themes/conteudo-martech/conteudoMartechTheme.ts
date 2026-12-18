@@ -20,52 +20,69 @@ export const conteudoMartechTheme = defineTheme({
   },
 
   tokens: {
-    // Primary Cyan (#44C5FF) + high-contrast plum ink (#100A18)
-    "--color-accent": ["#44C5FF", "#44C5FF"],
-    "--color-on-accent": ["#100A18", "#100A18"],
-    "--color-accent-muted": ["#44C5FF26", "#44C5FF33"],
-    "--color-text-accent": ["#0077B6", "#44C5FF"],
-    "--color-icon-accent": ["#0077B6", "#44C5FF"],
-    "--focus-outline-color": ["#006494", "#44C5FF"],
+    // Graphite palette: gray for everything, color only for state (light / dark).
+    // The accent stays blue because accent-variant status dots rely on it.
+    "--color-accent": ["#56C2FF", "#56C2FF"],
+    "--color-on-accent": ["#07080A", "#07080A"],
+    "--color-accent-muted": ["#56C2FF26", "#56C2FF33"],
+    "--color-text-accent": ["#0B6FA8", "#56C2FF"],
+    "--color-icon-accent": ["#0B6FA8", "#56C2FF"],
+    "--focus-outline-color": ["#0B6FA8", "#56C2FF"],
 
-    // Surfaces (Light: neutral #F4F4F7 + white #FFFFFF | Dark: #100A18 + #1A1226 + #1F102E)
-    "--color-background-body": ["#F4F4F7", "#100A18"],
-    "--color-background-surface": ["#FFFFFF", "#1A1226"],
-    "--color-background-card": ["#FFFFFF", "#1A1226"],
-    "--color-background-popover": ["#FFFFFF", "#1F102E"],
-    "--color-background-muted": ["#F4F4F7", "#1F102E"],
+    // Surfaces
+    "--color-background-body": ["#F2F2F3", "#07080A"],
+    "--color-background-surface": ["#FFFFFF", "#111214"],
+    "--color-background-card": ["#FFFFFF", "#111214"],
+    "--color-background-popover": ["#FFFFFF", "#1B1C1E"],
+    "--color-background-muted": ["#F2F2F3", "#1B1C1E"],
 
     // Text & Icons
-    "--color-text-primary": ["#1F1A2B", "#F4F4F7"],
-    "--color-text-secondary": ["#495057", "#C2B8D6"],
-    "--color-text-disabled": ["#6B7280", "#7D7294"],
-    "--color-icon-primary": ["#1F1A2B", "#F4F4F7"],
-    "--color-icon-secondary": ["#495057", "#B8AECB"],
+    "--color-text-primary": ["#07080A", "#FFFFFF"],
+    "--color-text-secondary": ["#545454", "#9C9C9D"],
+    "--color-text-disabled": ["#6A6B6C", "#6A6B6C"],
+    "--color-icon-primary": ["#07080A", "#FFFFFF"],
+    "--color-icon-secondary": ["#545454", "#9C9C9D"],
 
     // Borders
-    "--color-border": ["#E5E7EB", "#2E2242"],
-    "--color-border-emphasized": ["#D1D5DB", "#41315C"],
-    "--color-border-control": ["#9CA3AF", "#5B467D"],
+    "--color-border": ["#DCDCDE", "#262626"],
+    "--color-border-emphasized": ["#C9C9CC", "#2F3031"],
+    "--color-border-control": ["#8E8F91", "#6A6B6C"],
 
-    // Secondary Violet (#A55CFF) & Chip (#F3EEFF)
-    "--color-background-purple": ["#F3EEFF", "#A55CFF2B"],
-    "--color-border-purple": ["#D8C2FF", "#A55CFF"],
-    "--color-text-purple": ["#7C3AED", "#D0A6FF"],
-    "--color-icon-purple": ["#A55CFF", "#D0A6FF"],
+    // Agent blue: purple variant becomes the agent blue, since the "Agente IA"
+    // badge and suggested questions use it.
+    "--color-background-purple": ["#E3F3FC", "#56C2FF26"],
+    "--color-border-purple": ["#A9DCF7", "#56C2FF"],
+    "--color-text-purple": ["#0B6FA8", "#56C2FF"],
+    "--color-icon-purple": ["#0B6FA8", "#56C2FF"],
 
-    // Categorical Cyan (#44C5FF / #6FD3FF)
-    "--color-background-cyan": ["#E6F7FF", "#44C5FF26"],
-    "--color-border-cyan": ["#6FD3FF", "#44C5FF"],
-    "--color-text-cyan": ["#006494", "#6FD3FF"],
-    "--color-icon-cyan": ["#0088CC", "#44C5FF"],
+    // Categorical Cyan
+    "--color-background-cyan": ["#E3F3FC", "#56C2FF26"],
+    "--color-border-cyan": ["#A9DCF7", "#56C2FF"],
+    "--color-text-cyan": ["#0B6FA8", "#56C2FF"],
+    "--color-icon-cyan": ["#0B6FA8", "#56C2FF"],
 
-    // Status (success: #70E38A, error: #B42318 / #C92A2A)
-    "--color-success": ["#15803D", "#70E38A"],
-    "--color-on-success": ["#FFFFFF", "#100A18"],
-    "--color-success-muted": ["#70E38A33", "#70E38A26"],
-    "--color-error": ["#B42318", "#C92A2A"],
-    "--color-on-error": ["#FFFFFF", "#FFFFFF"],
-    "--color-error-muted": ["#E2555524", "#E2555533"],
+    // Status: red needs you now, yellow needs attention, green is done or on plan
+    "--color-success": ["#177245", "#59D499"],
+    "--color-on-success": ["#FFFFFF", "#07080A"],
+    "--color-success-muted": ["#59D49933", "#59D49926"],
+    "--color-text-success": ["#177245", "#59D499"],
+    "--color-error": ["#C42323", "#FF6363"],
+    "--color-on-error": ["#FFFFFF", "#07080A"],
+    "--color-error-muted": ["#C4232324", "#FF636333"],
+    "--color-text-error": ["#C42323", "#FF6363"],
+    "--color-warning": ["#FFC531", "#FFC531"],
+    "--color-on-warning": ["#07080A", "#07080A"],
+    "--color-warning-muted": ["#FFC53140", "#FFC53133"],
+    "--color-text-warning": ["#8A6100", "#FFC531"],
+    "--color-info": ["#0B6FA8", "#56C2FF"],
+    "--color-on-info": ["#FFFFFF", "#07080A"],
+    "--color-info-muted": ["#56C2FF33", "#56C2FF33"],
+    "--color-text-info": ["#0B6FA8", "#56C2FF"],
+
+    // Ink shadow instead of the old plum tone
+    "--shadow-low":
+      "0 1px 3px light-dark(rgba(7, 8, 10, 0.06), rgba(0, 0, 0, 0.35)), 0 1px 2px light-dark(rgba(7, 8, 10, 0.04), rgba(0, 0, 0, 0.25))",
+    "--shadow-med": "0 4px 12px light-dark(rgba(7, 8, 10, 0.08), rgba(0, 0, 0, 0.45))",
 
     // Shapes (4px controls, 16px cards, full pills)
     "--radius-none": "0px",
@@ -80,11 +97,6 @@ export const conteudoMartechTheme = defineTheme({
     "--size-element-sm": "32px",
     "--size-element-md": "36px",
     "--size-element-lg": "44px",
-
-    // Soft restrained elevation
-    "--shadow-low":
-      "0 1px 3px light-dark(rgba(31, 16, 46, 0.06), rgba(0, 0, 0, 0.35)), 0 1px 2px light-dark(rgba(31, 16, 46, 0.04), rgba(0, 0, 0, 0.25))",
-    "--shadow-med": "0 4px 12px light-dark(rgba(31, 16, 46, 0.08), rgba(0, 0, 0, 0.45))",
   },
 
   components: {
@@ -98,17 +110,17 @@ export const conteudoMartechTheme = defineTheme({
         paddingInline: "var(--spacing-4)",
       },
       "variant:primary": {
-        backgroundColor: "#44C5FF",
-        color: "#100A18",
+        backgroundColor: "light-dark(#07080A, #E6E6E6)",
+        color: "light-dark(#FFFFFF, #07080A)",
         ":hover": {
-          backgroundColor: "#6FD3FF",
+          backgroundColor: "light-dark(#2F3031, #FFFFFF)",
         },
       },
       "variant:secondary": {
-        backgroundColor: "light-dark(#1F102E, #2C1B40)",
-        color: "#FFFFFF",
+        backgroundColor: "light-dark(#EAEAEB, #262626)",
+        color: "var(--color-text-primary)",
         ":hover": {
-          backgroundColor: "light-dark(#2E1A42, #3D2757)",
+          backgroundColor: "light-dark(#DCDCDE, #2F3031)",
         },
       },
     },

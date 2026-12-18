@@ -30,25 +30,92 @@ describe("Conteúdo Martech Astryx theme", () => {
     expect((conteudoMartechTheme as { __built?: boolean }).__built).toBe(true);
   });
 
-  it("compiles expected brand tokens, focus contrast, and local Inter Variable font", async () => {
+  it("compiles the graphite palette tokens, focus contrast, and local Inter Variable font", async () => {
     const css = await readFile("src/themes/conteudo-martech/conteudo-martech.css", "utf8");
     expect(css).toContain('[data-astryx-theme="conteudo-martech"]');
-    expect(css).toContain("#44C5FF");
-    expect(css).toContain("#100A18");
+    expect(css).toContain("--color-background-body: light-dark(#F2F2F3, #07080A)");
+    expect(css).toContain("--color-background-surface: light-dark(#FFFFFF, #111214)");
+    expect(css).toContain("--color-background-popover: light-dark(#FFFFFF, #1B1C1E)");
+    expect(css).toContain("--color-text-primary: light-dark(#07080A, #FFFFFF)");
+    expect(css).toContain("--color-text-secondary: light-dark(#545454, #9C9C9D)");
+    expect(css).toContain("--color-border: light-dark(#DCDCDE, #262626)");
+    expect(css).toContain("--color-accent: light-dark(#56C2FF, #56C2FF)");
+    expect(css).toContain("--focus-outline-color: light-dark(#0B6FA8, #56C2FF)");
+    expect(css).toContain("--color-error: light-dark(#C42323, #FF6363)");
+    expect(css).toContain("--color-on-error: light-dark(#FFFFFF, #07080A)");
+    expect(css).toContain("--color-warning: light-dark(#FFC531, #FFC531)");
+    expect(css).toContain("--color-text-warning: light-dark(#8A6100, #FFC531)");
+    expect(css).toContain("--color-success: light-dark(#177245, #59D499)");
+    expect(css).toContain("--color-info: light-dark(#0B6FA8, #56C2FF)");
+    expect(css).toContain("--color-background-cyan: light-dark(#E3F3FC, #56C2FF26)");
+    expect(css).toContain("--color-text-purple: light-dark(#0B6FA8, #56C2FF)");
+    expect(css).not.toContain("#44C5FF");
+    expect(css).not.toContain("#100A18");
+    expect(css).not.toContain("#A55CFF");
+    expect(css).not.toContain("#1F102E");
     expect(css).toContain("--size-element-md: 36px");
-    expect(css).toContain("--focus-outline-color: light-dark(#006494, #44C5FF)");
-    expect(css).toContain("--color-error: light-dark(#B42318, #C92A2A)");
-    expect(css).toContain("--color-on-error: light-dark(#FFFFFF, #FFFFFF)");
     expect(css).toContain('"Inter Variable"');
   });
 
-  it("keeps WCAG contrast >= 4.5:1 on error badges and >= 3:1 against light/dark surfaces", () => {
-    expect(contrastRatio("#FFFFFF", "#B42318")).toBeGreaterThanOrEqual(4.5);
-    expect(contrastRatio("#FFFFFF", "#C92A2A")).toBeGreaterThanOrEqual(4.5);
-    expect(contrastRatio("#B42318", "#FFFFFF")).toBeGreaterThanOrEqual(3);
-    expect(contrastRatio("#B42318", "#F4F4F7")).toBeGreaterThanOrEqual(3);
-    expect(contrastRatio("#C92A2A", "#100A18")).toBeGreaterThanOrEqual(3);
-    expect(contrastRatio("#C92A2A", "#1A1226")).toBeGreaterThanOrEqual(3);
+  it("uses an ink primary button and a soft gray secondary button", async () => {
+    const css = await readFile("src/themes/conteudo-martech/conteudo-martech.css", "utf8");
+    expect(css).toContain("background-color: light-dark(#07080A, #E6E6E6);");
+    expect(css).toContain("color: light-dark(#FFFFFF, #07080A);");
+    expect(css).toContain("background-color: light-dark(#2F3031, #FFFFFF);");
+    expect(css).toContain("background-color: light-dark(#EAEAEB, #262626);");
+    expect(css).toContain("color: var(--color-text-primary);");
+    expect(css).toContain("background-color: light-dark(#DCDCDE, #2F3031);");
+  });
+
+  it("keeps WCAG contrast >= 4.5:1 for body text and status colors in both modes", () => {
+    // Status pairs called out in the plan.
+    expect(contrastRatio("#FFFFFF", "#C42323")).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio("#07080A", "#FF6363")).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio("#8A6100", "#FFFFFF")).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio("#0B6FA8", "#FFFFFF")).toBeGreaterThanOrEqual(4.5);
+
+    // Body text, light mode.
+    expect(contrastRatio("#07080A", "#F2F2F3")).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio("#07080A", "#FFFFFF")).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio("#545454", "#F2F2F3")).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio("#545454", "#FFFFFF")).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio("#8A6100", "#F2F2F3")).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio("#0B6FA8", "#F2F2F3")).toBeGreaterThanOrEqual(4.5);
+
+    // Body text, dark mode.
+    expect(contrastRatio("#FFFFFF", "#07080A")).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio("#FFFFFF", "#111214")).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio("#9C9C9D", "#07080A")).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio("#9C9C9D", "#111214")).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio("#9C9C9D", "#1B1C1E")).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio("#FFC531", "#111214")).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio("#59D499", "#111214")).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio("#56C2FF", "#111214")).toBeGreaterThanOrEqual(4.5);
+
+    // Status colors against surfaces stay at >= 3:1.
+    expect(contrastRatio("#C42323", "#FFFFFF")).toBeGreaterThanOrEqual(3);
+    expect(contrastRatio("#C42323", "#F2F2F3")).toBeGreaterThanOrEqual(3);
+    expect(contrastRatio("#FF6363", "#07080A")).toBeGreaterThanOrEqual(3);
+    expect(contrastRatio("#FF6363", "#111214")).toBeGreaterThanOrEqual(3);
+    expect(contrastRatio("#177245", "#F2F2F3")).toBeGreaterThanOrEqual(3);
+
+    // Button text against its fill in both modes.
+    expect(contrastRatio("#FFFFFF", "#07080A")).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio("#07080A", "#E6E6E6")).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio("#07080A", "#EAEAEB")).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio("#FFFFFF", "#262626")).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("documents the graphite palette and button hierarchy in DESIGN.md", async () => {
+    const design = await readFile("src/themes/conteudo-martech/DESIGN.md", "utf8");
+    expect(design).toContain('primary: "#07080A"');
+    expect(design).toContain('surface: "#FFFFFF"');
+    expect(design).toContain('error: "#C42323"');
+    expect(design).toContain("solid ink");
+    expect(design).not.toContain("#44C5FF");
+    expect(design).not.toContain("#100A18");
+    expect(design).not.toContain("#A55CFF");
+    expect(design).not.toContain("#1F102E");
   });
 
   it("ships visible :focus-visible outline rules in @astryxdesign/core", async () => {

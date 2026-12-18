@@ -142,7 +142,7 @@ export function AgentAlertsView({
     {
       key: "alert",
       header: "Aviso",
-      width: proportional(2.4, { minWidth: 200 }),
+      width: proportional(2, { minWidth: 200 }),
       renderCell: ({ alert }) => {
         const presented = presentAlert(alert);
         return (
@@ -163,7 +163,7 @@ export function AgentAlertsView({
     {
       key: "client",
       header: "Cliente e estado",
-      width: proportional(1.2, { minWidth: 120 }),
+      width: proportional(1.4, { minWidth: 140 }),
       renderCell: ({ alert }) => (
         <VStack gap={0.5} style={{ minWidth: 0 }}>
           <Text>{alert.clientName ?? "Todas as contas"}</Text>
@@ -181,7 +181,7 @@ export function AgentAlertsView({
     {
       key: "actions",
       header: "Ações",
-      width: proportional(1.3, { minWidth: 160 }),
+      width: proportional(1.9, { minWidth: 190 }),
       renderCell: ({ alert }) => (
         <AlertActions alert={alert} onOpenClient={onOpenClient} onActionDone={reloadAfterAction} />
       ),

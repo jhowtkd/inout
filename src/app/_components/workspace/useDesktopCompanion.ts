@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 
+export const DESKTOP_COMPANION_WIDTH = 408;
 export const DESKTOP_COMPANION_STORAGE_KEY = "inout:desktop-companion-open";
 
 const listeners = new Set<() => void>();

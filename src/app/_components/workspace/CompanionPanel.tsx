@@ -4,7 +4,7 @@ import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
 import { ChatComposer, ChatLayout, ChatMessageList, ChatMessage, ChatMessageBubble } from "@astryxdesign/core/Chat";
 import { Markdown, type MarkdownProps } from "@astryxdesign/core/Markdown";
-import { Fragment, useRef, useState } from "react";
+import { Fragment, useRef, useState, type Ref } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { Divider } from "@astryxdesign/core/Divider";
 import { Heading } from "@astryxdesign/core/Heading";
@@ -62,6 +62,7 @@ export function CompanionPanel({
   today,
   onOpenClient,
   onClose,
+  closeButtonRef,
   closeLabel = "Fechar agente",
   closeIcon = "close",
 }: {
@@ -73,8 +74,9 @@ export function CompanionPanel({
   today: string;
   onOpenClient: (slug: string) => void;
   onClose?: () => void;
+  closeButtonRef?: Ref<HTMLButtonElement>;
   closeLabel?: string;
-  closeIcon?: "close" | "chevronRight" | "chevronsRight";
+  closeIcon?: "close" | "chevronsRight";
 }) {
   const [showNotices, setShowNotices] = useState(false);
   const summaryKey = `${today}:${summary.warningCount}:${summary.warnings.map((w) => w.id).join(",")}`;
@@ -165,6 +167,7 @@ export function CompanionPanel({
                 <Button
                   size="sm"
                   variant="ghost"
+                  ref={closeButtonRef}
                   label={closeLabel}
                   tooltip={closeLabel}
                   icon={<Icon icon={closeIcon} color="inherit" />}

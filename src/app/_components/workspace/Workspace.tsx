@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition, type ComponentProps } from "react";
+import { flushSync } from "react-dom";
 import { useRouter } from "next/navigation";
 import { AppShell } from "@astryxdesign/core/AppShell";
 import { Badge } from "@astryxdesign/core/Badge";
@@ -54,7 +55,7 @@ import { initialSearchSync, markSearchSubmitted, resolveSearchSync } from "./sea
 import { TaskGroups } from "./TaskGroups";
 import type { Chat } from "@/assistant/history";
 import { useAssistant } from "./useAssistant";
-import { useDesktopCompanionOpen } from "./useDesktopCompanion";
+import { DESKTOP_COMPANION_WIDTH, useDesktopCompanionOpen } from "./useDesktopCompanion";
 import { useOverview } from "./useOverview";
 import { useToday } from "./useToday";
 import { useIsCompact, useIsPhone } from "./useViewport";
@@ -215,6 +216,7 @@ export function Workspace({
   const [accountsClient, setAccountsClient] = useState<ClientSummary | null>(null);
   const [isCompanionSheetOpen, setIsCompanionSheetOpen] = useState(false);
   const [isDesktopCompanionOpen, setDesktopCompanionOpen] = useDesktopCompanionOpen();
+  const companionCollapseRef = useRef<HTMLButtonElement | null>(null);
   const companionTriggerRef = useRef<HTMLButtonElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
 
@@ -347,9 +349,14 @@ export function Workspace({
     front: front?.id ?? null,
   } : { client: null, front: null });
   const overview = useOverview(today, isCompact, isCompanionSheetOpen, isCompact || isDesktopCompanionOpen);
+  // Focus in the same event: a focus left for the next frame steals it back from whoever already pressed Tab.
+  const openDesktopCompanion = () => {
+    flushSync(() => setDesktopCompanionOpen(true));
+    companionCollapseRef.current?.focus();
+  };
   const collapseDesktopCompanion = () => {
-    setDesktopCompanionOpen(false);
-    window.requestAnimationFrame(() => companionTriggerRef.current?.focus());
+    flushSync(() => setDesktopCompanionOpen(false));
+    companionTriggerRef.current?.focus();
   };
   const companion = (
     <CompanionPanel
@@ -361,6 +368,7 @@ export function Workspace({
       today={today}
       onOpenClient={openClient}
       onClose={isCompact ? () => setIsCompanionSheetOpen(false) : collapseDesktopCompanion}
+      closeButtonRef={companionCollapseRef}
       closeLabel={isCompact ? "Fechar agente" : "Recolher painel do agente"}
       closeIcon={isCompact ? "close" : "chevronsRight"}
     />
@@ -496,7 +504,7 @@ export function Workspace({
                     tooltip={assistantTriggerLabel}
                     aria-label={assistantTriggerLabel}
                     aria-expanded={isCompact ? isCompanionSheetOpen : false}
-                    onClick={() => (isCompact ? setIsCompanionSheetOpen(true) : setDesktopCompanionOpen(true))}
+                    onClick={() => (isCompact ? setIsCompanionSheetOpen(true) : openDesktopCompanion())}
                   />
                 ) : null}
               </HStack>
@@ -525,7 +533,7 @@ export function Workspace({
         }
         end={
           isCompact || !isDesktopCompanionOpen ? undefined : (
-            <LayoutPanel width={408} hasDivider padding={0} isScrollable={false} label="Agente Pessoal">
+            <LayoutPanel width={DESKTOP_COMPANION_WIDTH} hasDivider padding={0} isScrollable={false} label="Agente Pessoal">
               {companion}
             </LayoutPanel>
           )

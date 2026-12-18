@@ -225,6 +225,9 @@ export const tasks = pgTable(
     uniqueIndex("tasks_external_ref_unique")
       .on(table.externalRef)
       .where(sql`${table.externalRef} is not null`),
+    // Opening the home lists root tasks due before today / up to Sunday; a partial index keeps
+    // undated tasks out of the scan.
+    index("tasks_due_at_id_idx").on(table.dueAt, table.id).where(sql`${table.dueAt} is not null`),
   ],
 );
 
@@ -416,12 +419,15 @@ export const agentAlerts = pgTable(
     updatedAt: updatedAt(),
   },
   (table) => [
+    // A live alert is either open or acknowledged: a second row with the same dedupe key may only
+    // exist after the first one was resolved.
     uniqueIndex("agent_alerts_open_dedupe_uniq")
       .on(table.dedupeKey)
-      .where(sql`${table.state} = 'open'`),
+      .where(sql`${table.state} <> 'resolved'`),
     index("agent_alerts_client_state_idx").on(table.clientId, table.state),
     // The alerts view pages one state at a time; the open-only workspace query uses it too.
     index("agent_alerts_state_notified_idx").on(table.state, table.lastNotifiedAt),
+    index("agent_alerts_ad_account_live_idx").on(table.adAccountId).where(sql`${table.state} <> 'resolved'`),
   ],
 );
 

@@ -988,6 +988,7 @@ describe("fetchDailyInsights", () => {
       ["leads com decimal", `${ACCOUNT},2026-12-08,5,100,10,1.5`],
       ["dia mal formado", `${ACCOUNT},08/12/2026,5,100,10,1`],
       ["dia vazio", `${ACCOUNT},,5,100,10,1`],
+      ["dia impossível", `${ACCOUNT},2026-02-30,5,100,10,1`],
       ["dia repetido", `${ACCOUNT},2026-12-08,5,100,10,1\n${ACCOUNT},2026-12-08,6,100,10,1`],
       ["linha curta", `${ACCOUNT},2026-12-08,5`],
     ];

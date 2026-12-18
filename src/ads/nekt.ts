@@ -559,7 +559,7 @@ export class NektAdsClient implements AdsPlatformClient {
       // The columns and the names are checked in every part, before any row of it is read.
       assertColumns(part.header, columns);
       header ??= part.header;
-      records.push(...part.records);
+      for (const record of part.records) records.push(record);
     }
     // What does mean "no rows" is a result with no files at all, or whose files carry the header and no data lines
     // (which is what the platform answers for a range without spend).
@@ -668,7 +668,11 @@ export class NektAdsClient implements AdsPlatformClient {
 
   #toInsight(record: Record<string, string>): DailyInsight {
     const day = (record.day ?? "").trim();
-    if (!DATE_PATTERN.test(day)) throw invalid("data");
+    try {
+      assertIsoDate(day);
+    } catch {
+      throw invalid("data");
+    }
     const spend = (record.spend ?? "").trim();
     // An empty cell is a NULL (no row of the day had a readable spend), never zero: a zero would read as "no spend".
     if (!DECIMAL_PATTERN.test(spend)) throw invalid("spend");

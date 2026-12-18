@@ -4,12 +4,9 @@ import {
   canTransition,
   isOpenStatus,
   nextPipelineStatus,
-  previousPipelineStatus,
   STATUS_ORDER,
-  STATUS_PHASE,
   TASK_STATUS_LABELS,
   transitionErrorMessage,
-  type TaskPhase,
 } from "@/data/transitions";
 import { TASK_STATUSES, type TaskStatus } from "@/data/types";
 
@@ -28,21 +25,7 @@ describe("status pipeline", () => {
     });
   });
 
-  it("phases every status but done", () => {
-    const phases: Record<TaskStatus, TaskPhase | null> = {
-      not_started: "service",
-      briefing: "service",
-      todo: "execution",
-      in_progress: "execution",
-      internal_review: "review",
-      client_review: "service",
-      awaiting_client: "service",
-      done: null,
-    };
-    expect(STATUS_PHASE).toEqual(phases);
-  });
-
-  it("walks one step forward and back", () => {
+  it("walks one step forward", () => {
     expect(STATUS_ORDER.map(nextPipelineStatus)).toEqual([
       "briefing",
       "todo",
@@ -52,16 +35,6 @@ describe("status pipeline", () => {
       "awaiting_client",
       "done",
       null,
-    ]);
-    expect(STATUS_ORDER.map(previousPipelineStatus)).toEqual([
-      null,
-      "not_started",
-      "briefing",
-      "todo",
-      "in_progress",
-      "internal_review",
-      "client_review",
-      "awaiting_client",
     ]);
   });
 

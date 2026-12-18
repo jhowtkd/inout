@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { addDaysKey, AGENT_TIME_ZONE, monthKeyOf, previousDayKey, toAgentDayKey } from "@/agent/calendar";
 import {
-  authorsFor, dailyTotals, getTask, isDataError, isOpenStatus, listAdAccounts, listAgentAlerts,
-  listClients, listTaskEvents, listTasksForSearch, listWorkstreams, TASK_PRIORITIES, TASK_STATUSES,
+  authorsFor, dailyTotals, getClient, getTask, isDataError, isOpenStatus, listActiveClientRefs, listAdAccounts,
+  listAgentAlerts, listTaskEvents, listTasksForSearch, listWorkstreams, TASK_PRIORITIES, TASK_STATUSES,
   type TaskForSearch, type AdAccountWithBudgets,
 } from "@/data";
 
@@ -35,7 +35,7 @@ function fold(value: string) {
 
 async function resolveClient(name: string) {
   const key = fold(name);
-  const clients = await listClients();
+  const clients = await listActiveClientRefs();
   const bySlug = clients.find(c => fold(c.slug) === key);
   if (bySlug) return bySlug;
   const exact = clients.filter(c => fold(c.name) === key);
@@ -51,11 +51,17 @@ export function flatten(task: TaskForSearch): TaskForSearch[] {
   return [task, ...task.children.flatMap(flatten)];
 }
 
-export function taskDeadline(t: TaskForSearch) {
+export function taskDeadline(t: Pick<TaskForSearch, "derivedStatus" | "status" | "dueAt">) {
   return { status: t.derivedStatus ?? t.status, due: t.dueAt ? toAgentDayKey(t.dueAt) : null };
 }
 
-async function taskRows(tasks: TaskForSearch[]) {
+// Both the search projection and a full TaskWithDetails (detail tool) only need these fields to build a row.
+type TaskRowInput = Omit<TaskForSearch, "children" | "hasChildren"> & {
+  hasChildren?: boolean;
+  children: readonly unknown[];
+};
+
+async function taskRows(tasks: TaskRowInput[]) {
   const people = await authorsFor(tasks.flatMap(t => t.assigneeId ? [t.assigneeId] : []));
   return tasks.map(t => {
     const person = t.assigneeId ? people.get(t.assigneeId) : null;
@@ -63,7 +69,7 @@ async function taskRows(tasks: TaskForSearch[]) {
       id: t.id, code: t.code, title: t.title, client: t.client.name, front: t.workstream?.name ?? null,
       ...taskDeadline(t), priority: t.priority,
       assignee: person?.name ?? person?.email ?? null,
-      hasChildren: !!t.children.length,
+      hasChildren: t.hasChildren || t.children.length > 0,
       assigneeId: t.assigneeId, email: person?.email, name: person?.name,
     };
   });
@@ -102,7 +108,13 @@ function byAssignee(rows: Row[], value: string | undefined, userId: string) {
 async function findTasks(a: z.infer<typeof search>, { userId, today }: Context) {
   const owner = a.client && await resolveClient(a.client);
   if (owner && "error" in owner) return owner;
-  const roots = await listTasksForSearch(owner ? owner.id : undefined);
+  const overdueUntil = previousDayKey(today);
+  const roots = await listTasksForSearch(owner ? owner.id : undefined, undefined, {
+    openOnly: a.openOnly || a.overdue || undefined,
+    status: a.status,
+    from: a.from,
+    to: a.overdue && (!a.to || a.to > overdueUntil) ? overdueUntil : a.to,
+  });
   const tasks = roots.flatMap(flatten).filter(t =>
     !a.front || a.front === t.workstreamId || fold(t.workstream?.name ?? "") === fold(a.front));
   const rows = byAssignee(await taskRows(tasks), a.assignee, userId);
@@ -119,15 +131,28 @@ async function findTasks(a: z.infer<typeof search>, { userId, today }: Context) 
   return { total: matches.length, items: matches.slice(0, 50).map(present) };
 }
 
+const eventDateFormat = new Intl.DateTimeFormat("en-CA", {
+  timeZone: AGENT_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit",
+  hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+});
+
+function formatEventAt(date: Date): string {
+  const parts = eventDateFormat.formatToParts(date);
+  const value = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+  return `${value("year")}-${value("month")}-${value("day")} ${value("hour")}:${value("minute")}`;
+}
+
 async function detail({ id }: { id: string }) {
   const t = await getTask(id);
+  const owner = await getClient(t.client.id);
+  if (owner.archivedAt) return { error: "Tarefa não encontrada" };
   const [row, ...children] = await taskRows([t, ...t.children]);
   const events = await listTaskEvents(id, { limit: 20 });
   return {
     ...present(row), description: t.description?.slice(0, 4000) ?? null,
     children: page(children.map(present)),
     events: events.map(e => ({
-      kind: e.kind, at: e.createdAt, actor: e.author?.name ?? e.author?.email ?? e.actorLabel ?? e.actorType,
+      kind: e.kind, at: formatEventAt(e.createdAt), actor: e.author?.name ?? e.author?.email ?? e.actorLabel ?? e.actorType,
       ...(e.kind === "status_changed" ? { from: e.from, to: e.to } : {}),
     })),
   };
@@ -176,8 +201,10 @@ export function accountTotals(
 async function adSpend(a: z.infer<typeof spend>, { today }: Context) {
   const c = a.client && await resolveClient(a.client);
   if (c && "error" in c) return c;
+  const activeClientIds = c ? null : new Set((await listActiveClientRefs()).map(client => client.id));
   const accounts = (await listAdAccounts(c ? c.id : undefined)).filter(t =>
-    t.platform === "meta" && (!a.account || [t.id, t.externalAccountId, fold(t.name)].includes(fold(a.account))));
+    t.platform === "meta" && (!activeClientIds || activeClientIds.has(t.clientId)) &&
+    (!a.account || [t.id, t.externalAccountId, fold(t.name)].includes(fold(a.account))));
   if (!accounts.length) return { error: "Conta não encontrada" };
   if (a.account && accounts.length > 1) return { error: "Conta ambígua, peça o ID" };
   const through = a.to >= today ? previousDayKey(today) : a.to;

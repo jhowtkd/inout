@@ -249,16 +249,6 @@ export async function getAdAccount(id: unknown): Promise<AdAccountWithBudgets> {
   return withBudget;
 }
 
-/** Budgets of an account by month, oldest first. */
-export async function listAccountBudgets(accountId: string): Promise<AdAccountBudget[]> {
-  const { db } = getDb();
-  return db
-    .select()
-    .from(adAccountBudgets)
-    .where(eq(adAccountBudgets.adAccountId, accountId))
-    .orderBy(asc(adAccountBudgets.month));
-}
-
 /** Planned budget of an account in a month ("YYYY-MM"), or null when that month has none. */
 export async function getAccountBudgetForMonth(accountId: string, month: string): Promise<number | null> {
   const { db } = getDb();
@@ -384,7 +374,7 @@ export async function updateAdAccount(id: unknown, input: unknown): Promise<AdAc
   if (Object.keys(changes).length === 0 && !touchesBudgets) return getAdAccount(accountId);
 
   const { db } = getDb();
-  const account = await db.transaction(async (tx) => {
+  await db.transaction(async (tx) => {
     // The row is locked before the change, so the source it had is the one the change is compared with.
     let previousSource: string | null | undefined;
     if (fields.nektSourceSlug !== undefined) {
@@ -412,9 +402,9 @@ export async function updateAdAccount(id: unknown, input: unknown): Promise<AdAc
     if (fields.nextMonthBudgetCents !== undefined) {
       await syncBudget(tx, accountId, nextMonthKey(current), fields.nextMonthBudgetCents);
     }
+    if (fields.active === false) await resolveAccountAlerts(accountId, tx);
     return row;
   });
-  if (fields.active === false) await resolveAccountAlerts(account.id);
   return getAdAccount(accountId);
 }
 

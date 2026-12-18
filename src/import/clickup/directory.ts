@@ -17,7 +17,7 @@ export async function resolveUsers(tx: DbTransaction, file: PeopleFile | undefin
     byEmail.set(email, byEmail.has(email) ? null : user.id);
   }
   const pending = [];
-  for (const { name, email } of file.people) {
+  for (const { name, email } of file.byName.values()) {
     if (byEmail.has(email)) continue;
     const id = randomUUID();
     byEmail.set(email, id);

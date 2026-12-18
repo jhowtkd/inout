@@ -1,14 +1,9 @@
 // Due dates are calendar days. Every day comparison and every formatted date uses one fixed time zone, so the
 // server render and the browser agree (no hydration mismatch) whatever the machine's own zone is.
 // The team works in Brazil; when users get their own zone (PR 3), this becomes a user setting.
-export const APP_TIME_ZONE = "America/Sao_Paulo";
+import { addDaysKey, toAgentDayKey } from "@/agent/calendar";
 
-const dayKeyFormat = new Intl.DateTimeFormat("en-CA", {
-  timeZone: APP_TIME_ZONE,
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-});
+export const APP_TIME_ZONE = "America/Sao_Paulo";
 
 const shortDateFormat = new Intl.DateTimeFormat("pt-BR", { timeZone: APP_TIME_ZONE, day: "numeric", month: "short" });
 
@@ -24,11 +19,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** The calendar day of an instant in the app time zone, as "YYYY-MM-DD" (comparable as text). */
 export function toDayKey(date: Date): string {
-  const parts = dayKeyFormat.formatToParts(date);
-  const value = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
-  // Intl prints years below 1000 without leading zeros ("99-12-01"), which would sort after "2026-…"
-  // as text and hide that the deadline already passed; pad to four digits so text order is date order.
-  return `${value("year").padStart(4, "0")}-${value("month")}-${value("day")}`;
+  return toAgentDayKey(date);
 }
 
 export function todayKey(now: Date = new Date()): string {
@@ -50,9 +41,7 @@ export function msUntilNextMidnight(now: Date = new Date()): number {
 
 /** A day key plus a number of days, as a day key. */
 export function addDays(dayKey: string, days: number): string {
-  const [year, month, day] = dayKey.split("-").map(Number);
-  const date = new Date(Date.UTC(year, month - 1, day + days, 12));
-  return date.toISOString().slice(0, 10);
+  return addDaysKey(dayKey, days);
 }
 
 /** What is sent to the server for a day picked in the interface: noon UTC, the same day in every zone of the Americas. */

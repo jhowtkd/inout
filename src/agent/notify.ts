@@ -1,6 +1,7 @@
 import { and, desc, eq, inArray, isNull, ne } from "drizzle-orm";
 import { getDb, type Database, type DbTransaction } from "@/db/client";
 import { agentAlerts, type AgentAlertMetrics } from "@/db/schema";
+import { resolveAlerts } from "@/data/agentAlerts";
 import { pgErrorCode } from "@/data/errors";
 import type { AgentAlert, AgentAlertKind, AgentName } from "@/data/types";
 import { businessDaysAfter, toAgentDayKey } from "./calendar";
@@ -49,9 +50,9 @@ export function isWorse(kind: AgentAlertKind, previous: AgentAlertMetrics, curre
  * The anti-noise rule: notify once, then again only when the reading worsens or after 3 business
  * days without change. A change of currency certainty or failure cause alone refreshes the data
  * silently; otherwise leave the row untouched. Re-notifying an acknowledged alert puts
- * it back open (there is news again); a resolved alert never blocks a fresh one, since only open
- * rows are unique per dedupe key. A concurrent insert winning the race reads as silent, never as
- * an error.
+ * it back open (there is news again); a resolved alert never blocks a fresh one, since only live
+ * rows (open or acknowledged) are unique per dedupe key. A concurrent insert winning the race reads
+ * as silent, never as an error.
  */
 export async function applyDraft(
   draft: AlertDraft,
@@ -168,7 +169,7 @@ function monthOfDedupeKey(dedupeKey: string): string {
 
 /** Resolves the open and acknowledged collection failures of one account after a good collection. */
 export async function resolveAccountCollectionFailures(adAccountId: string): Promise<ResolveOutcome> {
-  return resolveMatching(
+  return resolveAlerts(
     and(
       eq(agentAlerts.adAccountId, adAccountId),
       eq(agentAlerts.kind, "collection_failed"),
@@ -184,7 +185,7 @@ export async function resolveAccountCollectionFailures(adAccountId: string): Pro
  * kind) stay open until their own conditions clear.
  */
 export async function resolveAccountMissingSource(adAccountId: string): Promise<ResolveOutcome> {
-  return resolveMatching(
+  return resolveAlerts(
     and(
       eq(agentAlerts.adAccountId, adAccountId),
       eq(agentAlerts.kind, "collection_failed"),
@@ -196,7 +197,7 @@ export async function resolveAccountMissingSource(adAccountId: string): Promise<
 
 /** Resolves the open and acknowledged unknown-balance warnings of one account after a good balance read. */
 export async function resolveAccountBalanceUnknown(adAccountId: string): Promise<ResolveOutcome> {
-  return resolveMatching(
+  return resolveAlerts(
     and(
       eq(agentAlerts.adAccountId, adAccountId),
       eq(agentAlerts.kind, "balance_unknown"),
@@ -215,7 +216,7 @@ export async function resolveAccountSourceAlerts(
   adAccountId: string,
   options: { exceptDedupeKey?: string } = {},
 ): Promise<ResolveOutcome> {
-  return resolveMatching(
+  return resolveAlerts(
     and(
       eq(agentAlerts.adAccountId, adAccountId),
       inArray(agentAlerts.kind, ["source_stale", "source_failed"]),
@@ -227,7 +228,7 @@ export async function resolveAccountSourceAlerts(
 
 /** Resolves the unsupported-currency warnings of one account once it reads as BRL. */
 export async function resolveAccountUnsupportedCurrency(adAccountId: string): Promise<ResolveOutcome> {
-  return resolveMatching(
+  return resolveAlerts(
     and(
       eq(agentAlerts.adAccountId, adAccountId),
       eq(agentAlerts.kind, "unsupported_currency"),
@@ -238,25 +239,9 @@ export async function resolveAccountUnsupportedCurrency(adAccountId: string): Pr
 
 /** Resolves the global alerts of a kind (no account) once their condition clears. */
 export async function resolveGlobalAlerts(kind: AgentAlertKind): Promise<ResolveOutcome> {
-  return resolveMatching(
+  return resolveAlerts(
     and(isNull(agentAlerts.adAccountId), eq(agentAlerts.kind, kind), inArray(agentAlerts.state, ["open", "acknowledged"])),
   );
-}
-
-async function resolveMatching(condition: ReturnType<typeof and>): Promise<ResolveOutcome> {
-  const { db } = getDb();
-  const rows = await db.select({ id: agentAlerts.id }).from(agentAlerts).where(condition);
-  if (rows.length === 0) return { resolved: 0 };
-  await db
-    .update(agentAlerts)
-    .set({ state: "resolved" })
-    .where(
-      inArray(
-        agentAlerts.id,
-        rows.map((row) => row.id),
-      ),
-    );
-  return { resolved: rows.length };
 }
 
 /** Latest open or acknowledged alert of a dedupe key, for tests and the interface. */

@@ -119,7 +119,7 @@ async function run(tx: DbTransaction, input: ParsedExport, people: PeopleFile | 
       description: renderDescription({ ...row, unknownStatus: row.statusKnown ? null : row.statusText }),
       status: row.status,
       priority: row.priority,
-      assigneeId: owners.get(nameKey(row.assignees[0] ?? "")) ?? null,
+      assigneeId: row.assignees[0] ? owners.get(nameKey(row.assignees[0])) ?? null : null,
       createdAt: row.createdAt,
       dueAt: row.dueAt,
       isNew: !old,

@@ -2,8 +2,6 @@
 import { allowedTransitions, STATUS_ORDER, TASK_STATUS_LABELS } from "@/data/transitions";
 import {
   ACTIVITY_AREAS,
-  AD_PLATFORMS,
-  AGENT_ALERT_SEVERITIES,
   AGENT_ALERT_STATES,
   CLIENT_CHANNELS,
   CLIENT_HEALTH_STATUSES,
@@ -153,28 +151,13 @@ export const PLATFORM_LABELS: Record<AdPlatform, string> = {
   google: "Google Ads",
 };
 
-export const SEVERITY_ORDER: readonly AgentAlertSeverity[] = ["critical", "warning", "info"];
-
 export const ALERT_STATE_OPTIONS = [
   { value: "all", label: "Todos os estados" },
   ...AGENT_ALERT_STATES.map((value) => ({ value, label: ALERT_STATE_LABELS[value] })),
 ];
 
-export const PLATFORM_OPTIONS = AD_PLATFORMS.map((value) => ({ value, label: PLATFORM_LABELS[value] }));
-
-/** Signup offers Meta only until the Google integration lands; the schema keeps both. */
-export const SIGNUP_PLATFORM_OPTIONS = PLATFORM_OPTIONS.filter((option) => option.value === "meta");
-
 export function isAlertState(value: string | null): value is AgentAlertState {
   return value !== null && (AGENT_ALERT_STATES as readonly string[]).includes(value);
-}
-
-export function isAdPlatform(value: string | null): value is AdPlatform {
-  return value !== null && (AD_PLATFORMS as readonly string[]).includes(value);
-}
-
-export function isAlertSeverity(value: string | null): value is AgentAlertSeverity {
-  return value !== null && (AGENT_ALERT_SEVERITIES as readonly string[]).includes(value);
 }
 
 /** "agora mesmo", "há 5 min", "há 3 h", "há 4 d": coarse on purpose, so server and client agree. */

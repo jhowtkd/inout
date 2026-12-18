@@ -3,12 +3,13 @@ import { addDaysKey, monthKeyOf, previousDayKey } from "@/agent/calendar";
 import { dailyTotals, isOpenStatus, listAdAccounts, listAgentAlerts, listTasksForSearch } from "@/data";
 import type { DbTransaction } from "@/db/client";
 import { clients, tasks as assignments } from "@/db/schema";
+import { clip } from "./text";
 import { accountTotals, flatten, page, taskDeadline } from "./tools";
 
 function short(value: string, limit = 80) {
   const clean = value.replace(/\S+/gu, word => word.includes("@") ? "[e-mail]" : word)
     .replace(/\s+/gu, " ").trim();
-  return clean.length <= limit ? clean : clean.slice(0, limit - 1).replace(/[\uD800-\uDBFF]$/, "") + "…";
+  return clip(clean, limit);
 }
 
 // All assignments confer client scope, even without a deadline or outside the displayed sample.
@@ -31,7 +32,9 @@ export async function collectOverview(
 ) {
   const sunday = addDaysKey(today, (7 - new Date(today).getUTCDay()) % 7);
   const empty = !admin && !scope.length;
-  const roots = empty ? [] : await listTasksForSearch(admin ? undefined : scope.map(c => c.id), db);
+  const roots = empty ? [] : await listTasksForSearch(admin ? undefined : scope.map(c => c.id), db, {
+    openOnly: true, to: sunday,
+  });
   const tasks = roots.flatMap(flatten).filter(t => admin || t.assigneeId === userId);
   const byClient = new Map(scope.map(c => [c.id, {
     client: short(c.name), overdue: 0, critical: 0, otherAlerts: 0,
@@ -58,9 +61,12 @@ export async function collectOverview(
   });
 
   const month = monthKeyOf(today);
-  const through = previousDayKey(today);
-  const accounts = empty ? [] : (await listAdAccounts(undefined, db)).filter(a => byClient.has(a.clientId));
-  const rows = !accounts.length ? [] : await dailyTotals(accounts.map(a => a.id), month + "-01", through, db);
+  const firstDay = month + "-01";
+  const yesterday = previousDayKey(today);
+  const through = yesterday >= firstDay ? yesterday : null;
+  const accounts = empty ? [] : (await listAdAccounts(undefined, db)).filter(a =>
+    a.active && a.platform === "meta" && byClient.has(a.clientId));
+  const rows = !accounts.length || !through ? [] : await dailyTotals(accounts.map(a => a.id), firstDay, through, db);
   const spending = accountTotals(accounts, rows, month).map(({ name, budget, spend, asOf }, i) => ({
     client: byClient.get(accounts[i].clientId)!.client, platform: accounts[i].platform,
     account: short(name), budget, spend, asOf,

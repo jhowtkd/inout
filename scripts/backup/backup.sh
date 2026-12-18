@@ -104,6 +104,8 @@ prune_local() {
 
 AGE_ARGS=()
 RCLONE_CONF_COPY=""
+# Path of the encrypted copy being uploaded (removed on every exit path, including TERM/INT via the EXIT trap)
+OFFSITE_ENCRYPTED=""
 # "remote:folder" as validated: the folder tidied up (see normalize_remote_path) and never the root. Every rclone call
 # uses this value, never the raw BACKUP_OFFSITE_REMOTE
 OFFSITE_REMOTE_DIR=""
@@ -134,6 +136,10 @@ validate_offsite() {
   OFFSITE_REMOTE_DIR="$remote_name:$folder"
   is_positive_int "$BACKUP_OFFSITE_RETENTION_DAYS" || {
     err "BACKUP_OFFSITE_RETENTION_DAYS inválido ('$BACKUP_OFFSITE_RETENTION_DAYS'): use um número inteiro de dias, no mínimo 1"
+    return 1
+  }
+  is_positive_int "$OFFSITE_TIMEOUT_SECONDS" || {
+    err "OFFSITE_TIMEOUT_SECONDS inválido ('$OFFSITE_TIMEOUT_SECONDS'): use um número inteiro de segundos, no mínimo 1"
     return 1
   }
 
@@ -180,16 +186,26 @@ validate_offsite() {
 # purpose, so rclone works on a private copy in /tmp (RAM) and the original is never touched.
 run_rclone() { RCLONE_CONFIG="$RCLONE_CONF_COPY" timeout "$OFFSITE_TIMEOUT_SECONDS" rclone "$@"; }
 
-offsite_cleanup() { # <encrypted copy>
-  rm -f -- "$1" "$RCLONE_CONF_COPY"
-  RCLONE_CONF_COPY=""
+offsite_cleanup() {
+  if [[ -n ${OFFSITE_ENCRYPTED:-} ]]; then
+    rm -f -- "$OFFSITE_ENCRYPTED"
+    OFFSITE_ENCRYPTED=""
+  fi
+  if [[ -n ${RCLONE_CONF_COPY:-} ]]; then
+    rm -f -- "$RCLONE_CONF_COPY"
+    RCLONE_CONF_COPY=""
+  fi
 }
+# A stop signal during an upload leaves through exit, so the EXIT trap also clears the credentials copy and the
+# encrypted file when the run is interrupted halfway.
+trap offsite_cleanup EXIT
 
 # Encrypts a dump, uploads the encrypted copy and applies the remote retention. Status 1 = it did not go through.
 offsite_push() { # <dump file>
   local dump=$1 name remote_dir encrypted output size listed deleted entry
   name="$(basename "$dump").age"
   encrypted="$WORK_DIR/$name"
+  OFFSITE_ENCRYPTED=$encrypted
 
   validate_offsite || return 1
   remote_dir=$OFFSITE_REMOTE_DIR
@@ -201,38 +217,38 @@ offsite_push() { # <dump file>
   log "cópia externa: cifrando $(basename "$dump") com age para $((${#AGE_ARGS[@]} / 2)) chave(s) pública(s)"
   if ! age --encrypt "${AGE_ARGS[@]}" --output "$encrypted" "$dump"; then
     err "o age não conseguiu cifrar $(basename "$dump")"
-    rm -f -- "$encrypted"
+    offsite_cleanup
     return 1
   fi
   # Only an age file may ever be uploaded; anything else would be the plain dump or an empty file
   if [[ $(head -c 21 "$encrypted") != "age-encryption.org/v1" ]]; then
     err "o arquivo cifrado não tem o cabeçalho do age; nada foi enviado"
-    rm -f -- "$encrypted"
+    offsite_cleanup
     return 1
   fi
   size=$(stat -c %s "$encrypted")
 
   RCLONE_CONF_COPY=$(mktemp /tmp/rclone-conf.XXXXXX) || {
     err "não consegui criar a cópia privada da configuração do rclone em /tmp"
-    rm -f -- "$encrypted"
+    offsite_cleanup
     return 1
   }
   if ! cp "$BACKUP_RCLONE_CONFIG_FILE" "$RCLONE_CONF_COPY" || ! chmod 600 "$RCLONE_CONF_COPY"; then
     err "não consegui copiar a configuração do rclone"
-    offsite_cleanup "$encrypted"
+    offsite_cleanup
     return 1
   fi
 
   log "cópia externa: enviando $name ($size bytes) para $remote_dir"
   if ! output=$(run_rclone copyto "$encrypted" "$remote_dir/$name" --retries 3 --low-level-retries 5 --contimeout 30s --timeout 5m --log-level ERROR 2>&1); then
     err "o rclone não conseguiu enviar para $remote_dir: $(tail -n 5 <<<"$output" | tr '\n' ' ')"
-    offsite_cleanup "$encrypted"
+    offsite_cleanup
     return 1
   fi
   # What the destination holds must be the size of what was sent
   if ! listed=$(run_rclone lsf "$remote_dir" --files-only --max-depth 1 --include "$name" --format s 2>&1) || [[ $listed != "$size" ]]; then
     err "o envio de $name não confere no destino (esperava $size bytes, o destino respondeu: $(tr '\n' ' ' <<<"$listed"))"
-    offsite_cleanup "$encrypted"
+    offsite_cleanup
     return 1
   fi
 
@@ -240,7 +256,7 @@ offsite_push() { # <dump file>
   # It runs after a good upload, so a remote that cannot be written to never loses what it already has.
   if ! output=$(run_rclone delete "$remote_dir" --min-age "${BACKUP_OFFSITE_RETENTION_DAYS}d" --include "$BACKUP_FILE_PREFIX-*.dump.age" --max-depth 1 --log-level INFO 2>&1); then
     err "o rclone não conseguiu aplicar a retenção de $BACKUP_OFFSITE_RETENTION_DAYS dias em $remote_dir: $(tail -n 5 <<<"$output" | tr '\n' ' ')"
-    offsite_cleanup "$encrypted"
+    offsite_cleanup
     return 1
   fi
   deleted=$(sed -n 's/^.*: \([^ :]*\): Deleted$/\1/p' <<<"$output")
@@ -248,7 +264,7 @@ offsite_push() { # <dump file>
     [[ -n $entry ]] && log "cópia externa: removido do destino pela retenção de $BACKUP_OFFSITE_RETENTION_DAYS dias: $entry"
   done <<<"$deleted"
 
-  offsite_cleanup "$encrypted"
+  offsite_cleanup
   log "cópia externa: concluída ($name em $remote_dir)"
 }
 

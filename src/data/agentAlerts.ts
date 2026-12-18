@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
-import { getDb, type Database } from "@/db/client";
+import { getDb, type Database, type DbTransaction } from "@/db/client";
 import { adAccounts, agentAlerts, agentRuns, clients, tasks, users } from "@/db/schema";
 import { DataError } from "./errors";
 import { createTask } from "./tasks";
@@ -161,36 +161,42 @@ export async function createCorrectiveTask(alertId: unknown, userId: unknown): P
 }
 
 /**
+ * Resolves every live alert matching the condition, without erasing the history. Returns the
+ * resolved count; accepts a transaction so the caller closes alerts in the same unit of work.
+ */
+export async function resolveAlerts(
+  condition: ReturnType<typeof and>,
+  db: Database | DbTransaction = getDb().db,
+): Promise<{ resolved: number }> {
+  const rows = await db
+    .update(agentAlerts)
+    .set({ state: "resolved" })
+    .where(condition)
+    .returning({ id: agentAlerts.id });
+  return { resolved: rows.length };
+}
+
+/**
  * Resolves every live alert of an account (deactivation) or a client (archiving), without erasing
  * the history: unwatched accounts and archived clients leave the open queue and the counters.
  */
-export async function resolveAccountAlerts(adAccountId: string): Promise<{ resolved: number }> {
-  return resolveLive(and(eq(agentAlerts.adAccountId, adAccountId), liveStates()));
+export async function resolveAccountAlerts(
+  adAccountId: string,
+  db: Database | DbTransaction = getDb().db,
+): Promise<{ resolved: number }> {
+  return resolveAlerts(and(eq(agentAlerts.adAccountId, adAccountId), liveStates()), db);
 }
 
 /** Resolves every live alert of a client, without erasing the history. */
-export async function resolveClientAlerts(clientId: string): Promise<{ resolved: number }> {
-  return resolveLive(and(eq(agentAlerts.clientId, clientId), liveStates()));
+export async function resolveClientAlerts(
+  clientId: string,
+  db: Database | DbTransaction = getDb().db,
+): Promise<{ resolved: number }> {
+  return resolveAlerts(and(eq(agentAlerts.clientId, clientId), liveStates()), db);
 }
 
 function liveStates() {
   return inArray(agentAlerts.state, ["open", "acknowledged"]);
-}
-
-async function resolveLive(condition: ReturnType<typeof and>): Promise<{ resolved: number }> {
-  const { db } = getDb();
-  const rows = await db.select({ id: agentAlerts.id }).from(agentAlerts).where(condition);
-  if (rows.length === 0) return { resolved: 0 };
-  await db
-    .update(agentAlerts)
-    .set({ state: "resolved" })
-    .where(
-      inArray(
-        agentAlerts.id,
-        rows.map((row) => row.id),
-      ),
-    );
-  return { resolved: rows.length };
 }
 
 /** Latest run of an agent (scheduled ones only when asked), or null when it never ran. */

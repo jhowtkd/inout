@@ -54,7 +54,9 @@ export interface RoundOptions {
   /** Re-check the schedule inside the lock and skip when another round already covered the slot. */
   skipUnlessDue?: boolean;
   /** The wait before the one second look at sources still syncing; tests pass an instant one. */
-  sleep?: (ms: number) => Promise<void>;
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+  /** Aborted on worker shutdown to cut the 5-minute source wait short. */
+  signal?: AbortSignal;
 }
 
 /**
@@ -64,7 +66,23 @@ export interface RoundOptions {
  */
 export const SOURCE_RETRY_DELAY_MS = 5 * 60_000;
 
-const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+class RoundAbortedError extends Error {}
+
+function defaultSleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (!signal) return new Promise((resolve) => setTimeout(resolve, ms));
+  if (signal.aborted) return Promise.reject(new RoundAbortedError());
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new RoundAbortedError());
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
 
 // The collection always rereads the last COLLECTION_DAYS days so late adjustments land on the stored rows,
 // on top of the backfill (first collection) and any gap left by an outage.
@@ -78,16 +96,36 @@ const ROUND_LOCK_KEY = "inout:agent:meta_ads:run";
 async function withRoundLock<T>(work: () => Promise<T>): Promise<T | { status: "locked" }> {
   const { pool } = getDb();
   const holder = await pool.connect();
+  let broken = false;
+  const onError = (error: Error) => {
+    broken = true;
+    console.error("agent round lock connection error:", error.message);
+  };
+  // pg removes the pool's idle error listener when a client is checked out. Without this listener a
+  // database restart during the round would emit an unhandled "error" and kill the worker process.
+  holder.on("error", onError);
   try {
-    const locked = await holder.query("select pg_try_advisory_lock(hashtext($1)) as locked", [ROUND_LOCK_KEY]);
-    if (!locked.rows[0].locked) return { status: "locked" };
+    let locked;
+    try {
+      locked = await holder.query("select pg_try_advisory_lock(hashtext($1)) as locked", [ROUND_LOCK_KEY]);
+    } catch (error) {
+      broken = true;
+      throw error;
+    }
+    if (!locked.rows[0]?.locked) return { status: "locked" };
     try {
       return await work();
     } finally {
-      await holder.query("select pg_advisory_unlock(hashtext($1))", [ROUND_LOCK_KEY]).catch(() => undefined);
+      try {
+        await holder.query("select pg_advisory_unlock(hashtext($1))", [ROUND_LOCK_KEY]);
+      } catch {
+        // Returning a connection whose unlock failed to the pool could keep the advisory lock held forever.
+        broken = true;
+      }
     }
   } finally {
-    holder.release();
+    holder.off("error", onError);
+    holder.release(broken);
   }
 }
 
@@ -113,7 +151,10 @@ export async function runMetaAdsRound(
   const trigger = options.trigger ?? "scheduled";
   return withRoundLock(async (): Promise<RoundResult> => {
     if (options.skipUnlessDue && !(await scheduledRoundDue(now))) return { status: "skipped" };
-    return { status: "ran", run: await collectAndEvaluate(client, now, trigger, options.sleep ?? defaultSleep) };
+    return {
+      status: "ran",
+      run: await collectAndEvaluate(client, now, trigger, options.sleep ?? defaultSleep, options.signal),
+    };
   });
 }
 
@@ -171,7 +212,8 @@ async function collectAndEvaluate(
   client: AdsPlatformClient,
   now: Date,
   trigger: AgentRunTrigger,
-  sleep: (ms: number) => Promise<void>,
+  sleep: (ms: number, signal?: AbortSignal) => Promise<void>,
+  signal?: AbortSignal,
 ): Promise<AgentRun> {
   const { db } = getDb();
   const [run] = await db
@@ -258,7 +300,7 @@ async function collectAndEvaluate(
       // Their sources were syncing: wait once for all of them, then look again. An account edited,
       // deactivated or archived during the wait is read again from the database, never from the list
       // taken before it.
-      await sleep(SOURCE_RETRY_DELAY_MS);
+      await sleep(SOURCE_RETRY_DELAY_MS, signal);
       const active = new Map((await listActiveAdAccounts("meta")).map((account) => [account.id, account]));
       for (const account of deferred) {
         const current = active.get(account.id);
@@ -287,18 +329,21 @@ async function collectAndEvaluate(
     // A late recovery leaves fresh data but keeps the miss: the morning stayed stale. Only a round
     // whose own running → ok write won (the watchdog did not fail it first) and that started on
     // time resolves the missed-run alert.
+    // Same rule as the watchdog: a scheduled on-time round satisfies the slot when it finished ok or,
+    // even if partial, when it consulted at least one account (the platform answered for the routine).
     if (
       finished.won &&
-      finished.run.status === "ok" &&
-      accountsConsulted > 0 &&
       trigger === "scheduled" &&
-      roundOnTime(run.startedAt)
+      roundOnTime(run.startedAt) &&
+      (finished.run.status === "ok" || accountsConsulted > 0)
     ) {
       await resolveGlobalAlerts("run_missed");
     }
     return finished.run;
   } catch (error) {
-    console.error("agent round failed:", shortError(error), pgErrorCode(error).code ?? "");
+    if (!(error instanceof RoundAbortedError)) {
+      console.error("agent round failed:", shortError(error), pgErrorCode(error).code ?? "");
+    }
     const finished = await finishRun(run.id, {
       status: "failed",
       finishedAt: now,
@@ -736,6 +781,7 @@ function failureMetrics(error: unknown): AgentAlertMetrics {
 
 /** Short failure note for the run row: safe data-layer and platform messages pass, nothing else. */
 function shortError(error: unknown): string {
+  if (error instanceof RoundAbortedError) return "Rodada interrompida pelo desligamento do worker.";
   if (error instanceof AdsApiError) return error.message;
   if (error instanceof DataError) return error.message;
   return "Falha inesperada na rodada.";

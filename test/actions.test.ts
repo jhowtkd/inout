@@ -12,7 +12,6 @@ import {
   listTaskEventsAction,
   reorderActivityTypesAction,
   setClientArchivedAction,
-  setTaskPriorityAction,
   updateActivityTypeAction,
   updateClientAction,
   updateTaskAction,
@@ -79,13 +78,12 @@ describe("server actions", () => {
       id: task.id,
       status: "briefing",
     });
-    expect(expectOk(await setTaskPriorityAction(task.id, "high"))).toMatchObject({ priority: "high" });
     const child = expectOk(await createTaskAction({ parentId: task.id, title: "Entrega" }));
     expect(child).toMatchObject({ parentId: task.id, clientId: client.id });
     const front = expectOk(await createWorkstreamAction({ clientId: client.id, name: "Varejo" }));
     expect(front).toMatchObject({ clientId: client.id, name: "Varejo" });
     expect(expectOk(await setClientArchivedAction(client.id, true)).archivedAt).toBeInstanceOf(Date);
-    expect(refresh).toHaveBeenCalledTimes(7);
+    expect(refresh).toHaveBeenCalledTimes(6);
   });
 
   it("reads task activity without refreshing the route", async () => {

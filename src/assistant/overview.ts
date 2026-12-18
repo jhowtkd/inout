@@ -13,6 +13,7 @@ export type Overview = { answer: string; generatedAt: Date };
 
 async function readScope(tx: DbTransaction, userId: string) {
   const [user] = await tx.select({ role: users.role }).from(users).where(eq(users.id, userId)).for("share");
+  if (!user) throw new Error("Usuário não encontrado.");
   const admin = user.role === "admin";
   const { scope, taskIds } = await overviewScope(tx, userId, admin);
   const clientIds = scope.map(c => c.id).join(",");
@@ -48,7 +49,7 @@ async function prepare(tx: DbTransaction, userId: string, day: string, refresh: 
   if (signal?.aborted) return null;
   if (Date.now() >= deadline) return null;
   const [lease] = await tx.insert(leases).values({
-    userId, day, expiresAt: sql`clock_timestamp() + interval '2 minutes'`,
+    userId, day, expiresAt: sql`clock_timestamp() + interval '75 seconds'`,
   }).returning();
   return { lease, admin, packet, scopeHash, key, start };
 }
@@ -86,32 +87,44 @@ export async function dailyOverview(userId: string, refresh: boolean, signal?: A
 
     // Once we own the lease, finish publishing even if the tab closes.
     const { lease, key, start } = job;
-    const settings = modelSettings();
-    const result = key ? await generate({ ...settings, packet: job.packet }, responsesClient(key)) : null;
-    const overview = await db.transaction(async tx => {
-      // Only the current owner can publish; a late response must not replace its successor.
-      const [claimed] = await tx.delete(leases).where(and(
-        eq(leases.userId, userId), eq(leases.day, day), eq(leases.token, lease.token),
-      )).returning({ valid: sql<boolean>`${leases.expiresAt} > clock_timestamp()` });
-      if (!claimed || (refresh && !claimed.valid)) return null;
+    try {
+      const settings = modelSettings();
+      const result = key ? await generate({ ...settings, packet: job.packet }, responsesClient(key)) : null;
+      const overview = await db.transaction(async tx => {
+        // Only the current owner can publish; a late response must not replace its successor.
+        const [claimed] = await tx.delete(leases).where(and(
+          eq(leases.userId, userId), eq(leases.day, day), eq(leases.token, lease.token),
+        )).returning({ valid: sql<boolean>`${leases.expiresAt} > clock_timestamp()` });
+        if (!claimed || (refresh && !claimed.valid)) return null;
 
-      const { admin, scope, scopeHash } = await readScope(tx, userId);
-      const changed = admin !== job.admin || scopeHash !== job.scopeHash;
-      const packet = changed ? await collectOverview(tx, userId, admin, day, scope) : job.packet;
-      const error = result?.error ?? null;
-      const answer = changed ? simpleOverview(packet) : result?.answer ??
-        ((error ? "Não foi possível gerar o texto com IA.\n\n" : "") + simpleOverview(packet));
-      const generatedAt = new Date();
-      const snapshot = {
-        admin, scopeHash, packet, answer, error, generatedAt, durationMs: generatedAt.getTime() - start,
-        model: key ? settings.model : null, inputTokens: result?.inputTokens ?? 0, outputTokens: result?.outputTokens ?? 0,
-      };
-      await tx.insert(overviews).values({ userId, day, ...snapshot })
-        .onConflictDoUpdate({ target: [overviews.userId, overviews.day], set: snapshot });
-      return { answer, generatedAt };
-    });
-    if (overview) return { overview };
-    if (refresh) return { error: "Não foi possível confirmar a atualização. Tente de novo.", status: 409 };
+        const { admin, scope, scopeHash } = await readScope(tx, userId);
+        const changed = admin !== job.admin || scopeHash !== job.scopeHash;
+        const packet = changed ? await collectOverview(tx, userId, admin, day, scope) : job.packet;
+        const error = result?.error ?? null;
+        const answer = changed ? simpleOverview(packet) : result?.answer ??
+          ((error ? "Não foi possível gerar o texto com IA.\n\n" : "") + simpleOverview(packet));
+        const generatedAt = new Date();
+        const snapshot = {
+          admin, scopeHash, packet, answer, error, generatedAt, durationMs: generatedAt.getTime() - start,
+          model: key ? settings.model : null, inputTokens: result?.inputTokens ?? 0, outputTokens: result?.outputTokens ?? 0,
+        };
+        await tx.insert(overviews).values({ userId, day, ...snapshot })
+          .onConflictDoUpdate({ target: [overviews.userId, overviews.day], set: snapshot });
+        return { answer, generatedAt };
+      });
+      if (overview) return { overview };
+      if (refresh) return { error: "Não foi possível confirmar a atualização. Tente de novo.", status: 409 };
+    } catch (error) {
+      // The publish transaction rolled back the lease claim; release it so the next tab can retry now.
+      try {
+        await db.delete(leases).where(and(
+          eq(leases.userId, userId), eq(leases.day, day), eq(leases.token, lease.token),
+        ));
+      } catch {
+        // Best effort: the lease expires on its own in 75 seconds.
+      }
+      throw error;
+    }
   }
   return { error: "Pedido cancelado.", status: 499 };
 }

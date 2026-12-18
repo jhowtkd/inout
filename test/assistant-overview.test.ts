@@ -320,11 +320,11 @@ it("pula consultas sem vínculos e restringe raízes sem perder o status das fil
   const [parent] = await db.insert(tasks).values({
     clientId: client.id, title: "Pai", assigneeId: owner, activityTypeId: type.id, dueAt: new Date(),
   }).returning();
-  await db.insert(tasks).values({ clientId: client.id, title: "Filha", parentId: parent.id, status: "done" });
+  await db.insert(tasks).values({ clientId: client.id, title: "Filha", parentId: parent.id, status: "in_progress" });
   await overview(true);
-  expect(roots).toHaveBeenCalledWith([client.id], expect.anything());
-  expect(await roots.mock.results[0].value).toMatchObject([{ derivedStatus: "done" }]);
-  expect(packet(1).thisWeek.total).toBe(0);
+  expect(roots).toHaveBeenCalledWith([client.id], expect.anything(), { openOnly: true, to: "2026-06-14" });
+  expect(await roots.mock.results[0].value).toMatchObject([{ derivedStatus: "in_progress" }]);
+  expect(packet(1).thisWeek.total).toBe(1);
 });
 
 async function sharedClient(role: "member" | "manager" | "admin", incoming = false) {

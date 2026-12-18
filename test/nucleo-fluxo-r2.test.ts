@@ -19,7 +19,7 @@ import {
   getTask,
   listClients,
   listTaskEvents,
-  listTasks,
+  listWorkspaceTaskGroups,
   updateTask,
 } from "@/data";
 import { createFixtures } from "./fixtures";
@@ -210,10 +210,10 @@ describe("finding 9: status filter uses the displayed status", () => {
     await updateTask(delivery.id, { status: "in_progress" });
     await expect(getTask(campaign.id)).resolves.toMatchObject({ status: "not_started", derivedStatus: "in_progress" });
 
-    const doing = await listTasks({ clientId: client.id, status: "in_progress" });
-    expect(doing.map((task) => task.id)).toContain(campaign.id);
-    const notStarted = await listTasks({ clientId: client.id, status: "not_started" });
-    expect(notStarted.map((task) => task.id)).not.toContain(campaign.id);
+    const doing = await listWorkspaceTaskGroups({ clientId: client.id, status: "in_progress" });
+    expect(doing.tasks.map((task) => task.id)).toContain(campaign.id);
+    const notStarted = await listWorkspaceTaskGroups({ clientId: client.id, status: "not_started" });
+    expect(notStarted.tasks.map((task) => task.id)).not.toContain(campaign.id);
   });
 });
 
@@ -277,8 +277,8 @@ describe("finding 12: the list carries no events", () => {
     await updateTask(task.id, { status: "briefing" });
     await updateTask(task.id, { status: "todo" });
 
-    const [listed] = await listTasks({ clientId: client.id });
-    expect(listed.events).toEqual([]);
+    const groups = await listWorkspaceTaskGroups({ clientId: client.id });
+    expect("events" in groups.tasks[0]!).toBe(false);
     await expect(getTask(task.id)).resolves.toMatchObject({ events: [] });
 
     const firstPage = await listTaskEvents(task.id, { limit: 2 });
@@ -324,7 +324,7 @@ describe("childless umbrella (product decision)", () => {
     await updateTask(task.id, { status: "todo" });
     await updateTask(task.id, { activityTypeId: umbrellaType.id });
     await expect(getTask(task.id)).resolves.toMatchObject({ status: "todo", derivedStatus: "not_started" });
-    const filtered = await listTasks({ clientId: client.id, status: "not_started" });
-    expect(filtered.map((entry) => entry.id)).toContain(task.id);
+    const filtered = await listWorkspaceTaskGroups({ clientId: client.id, status: "not_started" });
+    expect(filtered.tasks.map((entry) => entry.id)).toContain(task.id);
   });
 });

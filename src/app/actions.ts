@@ -20,13 +20,13 @@ import {
   deleteTask,
   getTask,
   isDataError,
+  listAdAccounts,
   listAgentAlerts,
   listDeadlineWarningsPage,
   listTaskEventsPage,
   listTaskGroupPage,
   pgErrorCode,
   reorderActivityTypes,
-  setTaskPriority,
   setTaskStatus,
   updateActivityType,
   updateAdAccount,
@@ -51,7 +51,6 @@ import {
   type TaskEventsPage,
   type TaskGroupPage,
   type TaskGroupPageInput,
-  type TaskPriority,
   type TaskStatus,
   type TaskWithDetails,
   type UpdateActivityTypeInput,
@@ -147,13 +146,6 @@ export async function setTaskStatusAction(id: string, status: TaskStatus): Promi
   return run("setTaskStatus", async () => {
     const { user } = await requireAuth();
     return setTaskStatus(id, status, userActor(user.id));
-  });
-}
-
-export async function setTaskPriorityAction(id: string, priority: TaskPriority): Promise<ActionResult<Task>> {
-  return run("setTaskPriority", async () => {
-    const { user } = await requireAuth();
-    return setTaskPriority(id, priority, userActor(user.id));
   });
 }
 
@@ -272,6 +264,17 @@ export async function setAdAccountActiveAction(id: string, active: boolean): Pro
   });
 }
 
+/**
+ * Ad accounts of one client with their monthly budgets. The workspace loads them only when the
+ * client's accounts dialog opens, instead of shipping every account on every home render.
+ */
+export async function listAdAccountsAction(clientId: string): Promise<ActionResult<AdAccountWithBudgets[]>> {
+  return run("listAdAccounts", async () => {
+    await requireAuth();
+    return listAdAccounts(clientId);
+  }, { readOnly: true });
+}
+
 export async function acknowledgeAlertAction(id: string): Promise<ActionResult<AgentAlert>> {
   return run("acknowledgeAlert", async () => {
     const { user } = await requireAuth();
@@ -298,8 +301,11 @@ export async function listAgentAlertsAction(input: {
   return run("listAgentAlerts", async () => {
     await requireAuth();
     const { state, limit, offset } = input ?? {};
-    return listAgentAlerts(state === "all" || state === undefined ? {} : { state }, { limit, offset });
-  });
+    return listAgentAlerts(state === "all" || state === undefined ? {} : { state }, {
+      limit: Math.min(limit ?? 50, 100),
+      offset,
+    });
+  }, { readOnly: true });
 }
 
 /** Signs out: deletes the session in the database and expires its cookie. */

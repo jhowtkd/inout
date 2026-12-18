@@ -17,6 +17,7 @@ import { Spinner } from "@astryxdesign/core/Spinner";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { useToast } from "@astryxdesign/core/Toast";
+import { listAdAccountsAction } from "@/app/actions";
 import { normalizeSearch, workspaceFilterQuery, type WorkspaceFilter } from "@/app/workspace-filter";
 import type { AuthUser } from "@/auth/users";
 import type {
@@ -177,7 +178,6 @@ export function Workspace({
   workstreams,
   alerts = [],
   agentRun = null,
-  adAccounts = [],
   clientAlertSeverity = {},
   filter,
   pageClientSlug,
@@ -195,8 +195,6 @@ export function Workspace({
   alerts?: AgentAlertListItem[];
   /** Latest Meta Ads round; defaulted so tests focused elsewhere omit the agent. */
   agentRun?: AgentRun | null;
-  /** Every ad account; defaulted so tests focused elsewhere omit the agent. */
-  adAccounts?: AdAccountWithBudgets[];
   /** Worst open alert severity per client; defaulted so tests focused elsewhere omit the agent. */
   clientAlertSeverity?: Partial<Record<string, AgentAlertSeverity>>;
   filter: WorkspaceFilter;
@@ -214,11 +212,52 @@ export function Workspace({
   const [navView, setNavView] = useState<NavView>(initialView);
   const [clientDialog, setClientDialog] = useState<ClientDialog>(null);
   const [accountsClient, setAccountsClient] = useState<ClientSummary | null>(null);
+  const [accounts, setAccounts] = useState<AdAccountWithBudgets[]>([]);
+  const [accountsLoading, setAccountsLoading] = useState(false);
+  const [accountsError, setAccountsError] = useState(false);
   const [isCompanionSheetOpen, setIsCompanionSheetOpen] = useState(false);
   const [isDesktopCompanionOpen, setDesktopCompanionOpen] = useDesktopCompanionOpen();
   const companionCollapseRef = useRef<HTMLButtonElement | null>(null);
   const companionTriggerRef = useRef<HTMLButtonElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
+
+  // Ad accounts load only when the client's dialog opens; the home page no longer ships every account.
+  const accountsRequest = useRef(0);
+  const loadAccounts = async (clientId: string) => {
+    const request = ++accountsRequest.current;
+    setAccountsLoading(true);
+    setAccountsError(false);
+    try {
+      const result = await listAdAccountsAction(clientId);
+      if (accountsRequest.current !== request) return;
+      if (result.ok) setAccounts(result.data);
+      else setAccountsError(true);
+    } catch {
+      if (accountsRequest.current !== request) return;
+      setAccountsError(true);
+    } finally {
+      if (accountsRequest.current === request) setAccountsLoading(false);
+    }
+  };
+
+  const openAccounts = (client: ClientSummary) => {
+    setAccounts([]);
+    setAccountsError(false);
+    setAccountsClient(client);
+    void loadAccounts(client.id);
+  };
+
+  const reloadAccounts = () => {
+    if (accountsClient) void loadAccounts(accountsClient.id);
+  };
+
+  const closeAccounts = () => {
+    accountsRequest.current += 1;
+    setAccountsClient(null);
+    setAccounts([]);
+    setAccountsError(false);
+    setAccountsLoading(false);
+  };
 
   // Search text is typed locally and reaches the URL after a short pause; only a URL change from outside
   // (clearing the filters, back/forward) rewrites the field, never one of our own late landings
@@ -450,7 +489,7 @@ export function Workspace({
                     isAdmin={user.role === "admin"}
                     onEdit={() => setClientDialog({ mode: "edit", client: selectedClient })}
                     onRemoved={showAllTasks}
-                    onManageAccounts={() => setAccountsClient(selectedClient)}
+                    onManageAccounts={() => openAccounts(selectedClient)}
                   />
                 ) : null}
                 {navView === "tasks" ? (
@@ -517,7 +556,7 @@ export function Workspace({
               <DirectorSummary
                 clients={clients}
                 onBack={() => setNavView("tasks")}
-                onManageAccounts={setAccountsClient}
+                onManageAccounts={openAccounts}
               />
             ) : navView === "alerts" ? (
               <AgentAlertsView
@@ -572,8 +611,12 @@ export function Workspace({
       {accountsClient ? (
         <AdAccountsDialog
           client={accountsClient}
-          accounts={adAccounts.filter((account) => account.clientId === accountsClient.id)}
-          onClose={() => setAccountsClient(null)}
+          accounts={accounts}
+          isLoading={accountsLoading}
+          loadError={accountsError}
+          onRetry={reloadAccounts}
+          onChanged={reloadAccounts}
+          onClose={closeAccounts}
         />
       ) : null}
     </AppShell>

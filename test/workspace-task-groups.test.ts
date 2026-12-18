@@ -174,6 +174,16 @@ describe("listWorkspaceTaskGroups and listTaskGroupPage", () => {
     }
   });
 
+  it("keeps source in the lean projection for root and child agent tasks", async () => {
+    const client = await createClient({ name: fx.name(), slug: fx.slug() });
+    const parent = await createTask({ clientId: client.id, title: "Do agente", source: "agent" });
+    const child = await createTask({ parentId: parent.id, title: "Etapa do agente", source: "agent" });
+    const page = await listTaskGroupPage({ clientId: client.id, status: "not_started" });
+    const row = page.tasks.find((item) => item.id === parent.id);
+    expect(row?.source).toBe("agent");
+    expect(row?.children.find((item) => item.id === child.id)?.source).toBe("agent");
+  });
+
   it("matches description search, respects workstream filters and hides archived clients", async () => {
     const active = await createClient({ name: fx.name("Ativo"), slug: fx.slug("ativo") });
     const archived = await createClient({ name: fx.name("Arquivado"), slug: fx.slug("arquivado") });

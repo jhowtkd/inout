@@ -47,22 +47,23 @@ function destination(state: QuickCreateState): string | null {
 describe("quickCreateReducer", () => {
   it("R1-1: reordering the list does not move the draft destination", () => {
     let state = start([CLINICA, LOJA], null);
+    state = choose(state, CLINICA);
     state = typeTitle(state, "tarefa");
     expect(destination(state)).toBe(CLINICA);
     state = sync(state, [LOJA, CLINICA], null);
     expect(destination(state)).toBe(CLINICA);
-    expect(state.kind).toBe("auto");
+    expect(state.kind).toBe("chosen");
   });
 
-  it("without a draft it follows the page client and then the initial client", () => {
+  it("without a draft it follows the page client and leaves home without an automatic destination", () => {
     let state = start([CLINICA, LOJA], null);
-    expect(destination(state)).toBe(CLINICA);
+    expect(destination(state)).toBeNull();
     state = sync(state, [CLINICA, LOJA], LOJA);
     expect(destination(state)).toBe(LOJA);
     state = sync(state, [CLINICA, LOJA], null);
-    expect(destination(state)).toBe(CLINICA);
+    expect(destination(state)).toBeNull();
     state = sync(state, [LOJA, CLINICA], null);
-    expect(destination(state)).toBe(CLINICA);
+    expect(destination(state)).toBeNull();
   });
 
   it("R2-1 / R3-1: archiving the page client loses the draft instead of falling back to the initial client", () => {
@@ -162,9 +163,12 @@ describe("quickCreateReducer", () => {
     expect(destination(state)).toBe(CLINICA);
   });
 
-  it("archiving the initial client while drafting on the home view loses the draft", () => {
+  it("starting to draft on home without picking a client leaves the draft without a destination", () => {
     let state = start([CLINICA, LOJA], null);
+    expect(destination(state)).toBeNull();
     state = typeTitle(state, "tarefa");
+    expect(state.kind).toBe("lost");
+    expect(destination(state)).toBeNull();
     state = sync(state, [LOJA], null);
     expect(state.kind).toBe("lost");
     expect(destination(state)).toBeNull();
@@ -219,11 +223,11 @@ describe("quickCreateReducer", () => {
     state = send(state);
     expect(state.hasDraft).toBe(false);
     expect(state.kind).toBe("auto");
-    // Automatic on the home view is the initial client, not the pick used for the sent draft.
-    expect(destination(state)).toBe(CLINICA);
+    // Home has no automatic client, and the pick used for the sent draft is forgotten.
+    expect(destination(state)).toBeNull();
     state = typeTitle(state, "outra tarefa");
-    expect(state.kind).toBe("auto");
-    expect(destination(state)).toBe(CLINICA);
+    expect(state.kind).toBe("lost");
+    expect(destination(state)).toBeNull();
   });
 
   it("clearing the title ends the draft and restores automatic behaviour", () => {
@@ -234,8 +238,10 @@ describe("quickCreateReducer", () => {
     state = typeTitle(state, "");
     expect(state.hasDraft).toBe(false);
     expect(state.kind).toBe("auto");
+    expect(destination(state)).toBeNull();
+    // Returning to an active client page without a draft restores that page as automatic destination.
+    state = sync(state, [CLINICA], CLINICA);
     expect(destination(state)).toBe(CLINICA);
-    // A new draft on the home view uses the automatic client again.
     state = typeTitle(state, "nova tarefa");
     expect(destination(state)).toBe(CLINICA);
   });
@@ -251,10 +257,10 @@ describe("quickCreateReducer", () => {
     expect(destination(state)).toBe(CLINICA);
   });
 
-  it("a draft started with no available destination is lost from the start", () => {
+  it("a draft started without a selected destination is lost from the start", () => {
     let state = start([CLINICA], null);
     state = sync(state, [LOJA], null);
-    // Without a draft the archived initial client leaves the selector blank, not switched to the shop.
+    // Without a draft on home the selector stays blank until a client is chosen.
     expect(destination(state)).toBeNull();
     state = typeTitle(state, "tarefa");
     expect(state.kind).toBe("lost");

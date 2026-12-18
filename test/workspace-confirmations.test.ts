@@ -52,6 +52,7 @@ describe.each([
 
   async function openConfirmation() {
     if (name === "delete task") {
+      await press("Mais ações para IN-1");
       await press("Excluir tarefa");
     } else {
       await press("Mais ações para Loja");

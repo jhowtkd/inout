@@ -174,7 +174,7 @@ describe("Workspace with no active clients", () => {
   it("keeps the quick create bar and blocks its send instead of dropping it with the list", () => {
     const html = workspaceHtml({ clients: [], filterClientSlug: null, pageClientSlug: null });
     // The bar (title field) is still there, above the message that there is no active client yet
-    expect(html).toContain("+ Nova tarefa");
+    expect(html).toContain('placeholder="Nova tarefa"');
     expect(html).toContain("Cadastre o primeiro cliente");
     expect(submitButtonTag(html)).toContain(DISABLED);
   });

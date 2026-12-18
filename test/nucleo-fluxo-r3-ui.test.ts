@@ -157,6 +157,20 @@ function buttonWithText(container: HTMLElement, label: string, index = 0): HTMLB
   return button;
 }
 
+async function clickDeleteFromMenu(container: HTMLElement, code: string): Promise<void> {
+  const more = container.querySelector<HTMLButtonElement>(`button[aria-label="Mais ações para ${code}"]`);
+  if (!more) throw new Error(`more actions button for ${code} not found`);
+  await click(more);
+  const menuId = more.getAttribute("aria-controls");
+  const menu = menuId ? document.getElementById(menuId) : null;
+  if (!menu) throw new Error(`menu for ${code} not found`);
+  const item = [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+    (element) => element.textContent?.trim() === "Excluir tarefa",
+  );
+  if (!item) throw new Error("Excluir tarefa menuitem not found");
+  await click(item);
+}
+
 async function expandRowChildren(container: HTMLElement, index = 0): Promise<void> {
   const button = [...container.querySelectorAll("button")]
     .filter((item) => /^Mostrar filhas? \(/.test(item.textContent ?? ""))
@@ -349,6 +363,7 @@ describe("collapsing child editors", () => {
       refresh: (...updated: TaskWithDetails[]) => act(async () => root.render(list(updated))),
       titles: () => [...container.querySelectorAll("input")].map((input) => input.value),
       press: (label: string, index = -1) => click(buttonWithText(container, label, index)),
+      deleteFromMenu: (target: TaskWithDetails) => clickDeleteFromMenu(container, target.code),
       draft: async (target: TaskWithDetails) => {
         const input = [...container.querySelectorAll("input")].find((item) => item.value === target.title);
         if (!input) throw new Error("title not found");
@@ -394,10 +409,10 @@ describe("collapsing child editors", () => {
     const { delivery, step } = hierarchy();
     const pending = Promise.withResolvers<Awaited<ReturnType<typeof deleteTaskAction>>>();
     vi.mocked(deleteTaskAction).mockReturnValueOnce(pending.promise);
-    const { titles, press, cleanup } = await mountList(deleted, delivery);
+    const { titles, press, deleteFromMenu, cleanup } = await mountList(deleted, delivery);
     try {
       await press("Editar", 0);
-      await press("Excluir tarefa");
+      await deleteFromMenu(deleted);
       await confirmDelete(deleted);
       expect(deleteTaskAction).toHaveBeenLastCalledWith(deleted.id);
       expect(titles()).toContain(deleted.title);
@@ -419,7 +434,7 @@ describe("collapsing child editors", () => {
     async (action) => {
       const other = task({ title: "Outra" });
       const { delivery, step, substep } = hierarchy();
-      const { titles, press, draft, cleanup } = await mountList(other, delivery);
+      const { titles, press, deleteFromMenu, draft, cleanup } = await mountList(other, delivery);
       try {
         await press("Editar"); // delivery
         await press("Editar"); // step
@@ -431,7 +446,7 @@ describe("collapsing child editors", () => {
           await press("Editar", 0);
           expect(titles()).toContain(other.title);
         } else if (action === "delete") {
-          await press("Excluir tarefa");
+          await deleteFromMenu(delivery);
           await confirmDelete(delivery);
         } else {
           await press("Fechar");
@@ -454,7 +469,7 @@ describe("collapsing child editors", () => {
     const { delivery, step, substep } = hierarchy();
     const sibling = task({ parentId: delivery.id, title: "Irmã" });
     delivery.children.push(sibling);
-    const { titles, press, draft, cleanup } = await mountList(delivery);
+    const { titles, press, deleteFromMenu, draft, cleanup } = await mountList(delivery);
     try {
       await press("Editar"); // delivery
       await press("Editar"); // sibling
@@ -462,7 +477,7 @@ describe("collapsing child editors", () => {
       await press("Editar"); // substep
       await draft(substep);
       if (action === "delete") {
-        await press("Excluir tarefa", 1);
+        await deleteFromMenu(step);
         await confirmDelete(step);
       } else {
         await press("Fechar", 0);
@@ -731,7 +746,7 @@ describe("changes by colleagues while the list is open", () => {
       await expandRowChildren(container);
       await click(buttonWithText(container, "Editar"));
       await click(buttonWithText(container, "Editar"));
-      await click(buttonWithText(container, "Excluir tarefa"));
+      await clickDeleteFromMenu(container, children[0].code);
       await click(buttonWithText(document.body, "Excluir"));
       expect(loadEditorDraft(`row:${children[0].id}`)).toBeNull();
       const titles = [...container.querySelectorAll("input")].map((input) => input.value);

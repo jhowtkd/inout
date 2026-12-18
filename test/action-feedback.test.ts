@@ -236,6 +236,7 @@ describe("action feedback", () => {
   });
 
   async function deleteTask() {
+    await press("Mais ações para IN-1");
     await press("Excluir tarefa");
     await press("Excluir", currentDialog());
   }
@@ -360,10 +361,12 @@ describe("other action feedback", () => {
     await changeInput(task.title, "Outro título");
     await retry(actions.updateTaskAction, "Salvar", "title");
     actions.deleteTaskAction.mockRejectedValueOnce(new Error());
+    await press("Mais ações para IN-1");
     await press("Excluir tarefa");
     await press("Excluir", currentDialog());
     expect(messages().sort()).toEqual(["Não foi possível falar com o servidor. Tente de novo.", "Salvar"]);
     actions.deleteTaskAction.mockResolvedValueOnce({ ok: true, data: null });
+    await press("Mais ações para IN-1");
     await press("Excluir tarefa");
     await press("Excluir", currentDialog());
     expect(messages().sort()).toEqual(["IN-1 excluída.", "Salvar"]);

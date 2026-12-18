@@ -2,12 +2,13 @@
 //
 // A task may only be created for a client that is in the active list at send time and that the person saw
 // and accepted for this draft: an explicit pick in the selector, or the automatic destination (the page
-// client, or the initial client when there is no page client) that was already in effect before typing
-// started and never left the list. While a draft exists (non-empty title), the destination is pinned: list
-// updates, filter clears, page navigations and reorderings never retarget it. If the pinned destination
-// leaves the list, the draft becomes "lost" (no destination) and only an explicit pick gives it one back,
-// however many times that happens. Ending the draft (successful send or clearing the title) returns the
-// bar to the automatic behaviour. Without a draft, the bar follows the page client or the initial client.
+// client, when on a listed client page) that was already in effect before typing started and never left
+// the list. On the home view (no page client), there is no automatic destination — the user must pick a
+// client explicitly. While a draft exists (non-empty title), the destination is pinned: list updates,
+// filter clears, page navigations and reorderings never retarget it. If the pinned destination leaves the
+// list, the draft becomes "lost" (no destination) and only an explicit pick gives it one back, however
+// many times that happens. Ending the draft (successful send or clearing the title) returns the bar to the
+// automatic behaviour (page client, or empty selector on home).
 //
 // The reducer is the only place that decides the destination. Every render syncs the latest list and page
 // client in one atomic event, so the order in which address and list arrive cannot resurrect a lost draft:
@@ -27,8 +28,6 @@ export interface QuickCreateState {
   clientId: string | null;
   /** Whether a draft exists (non-empty title). */
   hasDraft: boolean;
-  /** First client ever shown in this bar, captured once so a reorder never moves the automatic target. */
-  initialClientId: string | null;
   /** Page client from the latest sync; null when the address names no listed client. */
   pageClientId: string | null;
   /** Slug from the address from the latest sync, kept even when that client left the list. */
@@ -54,13 +53,9 @@ function sameIds(a: readonly string[], b: readonly string[]): boolean {
 
 function automaticClientId(
   pageClientId: string | null,
-  pageClientSlug: string | null,
-  initialClientId: string | null,
   availableClientIds: readonly string[],
 ): string | null {
   if (pageClientId !== null) return availableClientIds.includes(pageClientId) ? pageClientId : null;
-  if (pageClientSlug !== null) return null;
-  if (initialClientId !== null) return availableClientIds.includes(initialClientId) ? initialClientId : null;
   return null;
 }
 
@@ -71,12 +66,10 @@ export function createQuickCreateState(args: {
   pageClientSlug: string | null;
 }): QuickCreateState {
   const availableClientIds = [...args.availableClientIds];
-  const initialClientId = availableClientIds[0] ?? null;
   return {
     kind: "auto",
-    clientId: automaticClientId(args.pageClientId, args.pageClientSlug, initialClientId, availableClientIds),
+    clientId: automaticClientId(args.pageClientId, availableClientIds),
     hasDraft: false,
-    initialClientId,
     pageClientId: args.pageClientId,
     pageClientSlug: args.pageClientSlug,
     availableClientIds,
@@ -99,10 +92,8 @@ export function quickCreateReducer(state: QuickCreateState, event: QuickCreateEv
         return state;
       }
       const availableClientIds = [...event.availableClientIds];
-      const initialClientId = state.initialClientId ?? availableClientIds[0] ?? null;
       const base: QuickCreateState = {
         ...state,
-        initialClientId,
         pageClientId: event.pageClientId,
         pageClientSlug: event.pageClientSlug,
         availableClientIds,
@@ -144,7 +135,7 @@ export function quickCreateReducer(state: QuickCreateState, event: QuickCreateEv
         return {
           ...base,
           kind: "auto",
-          clientId: automaticClientId(null, null, initialClientId, availableClientIds),
+          clientId: automaticClientId(null, availableClientIds),
         };
       }
 
@@ -173,12 +164,7 @@ export function quickCreateReducer(state: QuickCreateState, event: QuickCreateEv
         ...state,
         hasDraft: false,
         kind: "auto",
-        clientId: automaticClientId(
-          state.pageClientId,
-          state.pageClientSlug,
-          state.initialClientId,
-          state.availableClientIds,
-        ),
+        clientId: automaticClientId(state.pageClientId, state.availableClientIds),
       };
     }
     case "clientChosen": {
@@ -194,12 +180,7 @@ export function quickCreateReducer(state: QuickCreateState, event: QuickCreateEv
       return { ...state, kind: "chosen", clientId: event.clientId };
     }
     case "submitSucceeded": {
-      const clientId = automaticClientId(
-        state.pageClientId,
-        state.pageClientSlug,
-        state.initialClientId,
-        state.availableClientIds,
-      );
+      const clientId = automaticClientId(state.pageClientId, state.availableClientIds);
       if (!state.hasDraft && state.kind === "auto" && state.clientId === clientId) return state;
       return { ...state, hasDraft: false, kind: "auto", clientId };
     }

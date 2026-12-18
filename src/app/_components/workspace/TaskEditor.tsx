@@ -7,8 +7,10 @@ import { Button } from "@astryxdesign/core/Button";
 import { DateInput } from "@astryxdesign/core/DateInput";
 import { Divider } from "@astryxdesign/core/Divider";
 import { Heading } from "@astryxdesign/core/Heading";
-import { HStack, VStack } from "@astryxdesign/core/Layout";
+import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { Link } from "@astryxdesign/core/Link";
+import { MoreMenu } from "@astryxdesign/core/MoreMenu";
+import { Section } from "@astryxdesign/core/Section";
 import { Selector } from "@astryxdesign/core/Selector";
 import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
@@ -414,10 +416,10 @@ export function TaskEditor({
   const [isSaving, setIsSaving] = useState(false);
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
-  const isDeletedRef = useRef(false);
+  const skipDraftSaveRef = useRef(false);
   // Every change lands in the draft store, so a remount (group move, server refresh) restores it.
   useEffect(() => {
-    if (isDeletedRef.current) return;
+    if (skipDraftSaveRef.current) return;
     saveEditorDraft(
       draftKey,
       { title, description, dueDay, status, priority, activityTypeId, workstreamId, ...links },
@@ -511,6 +513,12 @@ export function TaskEditor({
     setTouched(new Set());
   };
 
+  const close = () => {
+    skipDraftSaveRef.current = true;
+    clearEditorDraft(draftKey);
+    onClose();
+  };
+
   const remove = async () => {
     setIsDeleting(true);
     const result = await runAction(deleteTaskAction(task.id), {
@@ -520,7 +528,7 @@ export function TaskEditor({
     setIsDeleting(false);
     setIsConfirmingDelete(false);
     if (result.ok) {
-      isDeletedRef.current = true;
+      skipDraftSaveRef.current = true;
       clearTaskEditorDrafts(task.id);
       onClose();
     }
@@ -665,17 +673,52 @@ export function TaskEditor({
           )}
         />
       ) : null}
-      <HStack gap={2} hAlign="between" vAlign="center" wrap="wrap">
-        <Button size="sm" variant="destructive" label="Excluir tarefa" onClick={() => setIsConfirmingDelete(true)} />
-        <Button
-          size="sm"
-          variant="primary"
-          label="Salvar"
-          isDisabled={!hasChanges}
-          isLoading={isSaving}
-          onClick={save}
-        />
-      </HStack>
+      <Section
+        variant="section"
+        paddingBlock={2}
+        paddingInline={0}
+        dividers={["top"]}
+        style={{ position: "sticky", bottom: 0, zIndex: 1 }}
+      >
+        <HStack gap={2} hAlign="between" vAlign="center" wrap="wrap">
+          <StackItem size="static">
+            <MoreMenu
+              label={`Mais ações para ${task.code}`}
+              variant="secondary"
+              size="sm"
+              alignment="start"
+              items={[
+                {
+                  label: "Excluir tarefa",
+                  variant: "destructive",
+                  onClick: () => setIsConfirmingDelete(true),
+                },
+              ]}
+            />
+          </StackItem>
+          <HStack gap={2} vAlign="center" wrap="wrap">
+            <StackItem size="static">
+              <Button
+                size="sm"
+                variant="secondary"
+                label="Fechar edição"
+                isDisabled={isSaving || isDeleting}
+                onClick={close}
+              />
+            </StackItem>
+            <StackItem size="static">
+              <Button
+                size="sm"
+                variant="primary"
+                label="Salvar"
+                isDisabled={!hasChanges}
+                isLoading={isSaving}
+                onClick={save}
+              />
+            </StackItem>
+          </HStack>
+        </HStack>
+      </Section>
       <Divider />
       <VStack gap={2}>
         <Heading level={4}>Atividade</Heading>

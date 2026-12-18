@@ -181,14 +181,16 @@ export function AddChildInput({
           isDisabled={isDisabled}
         />
       </StackItem>
-      <Button
-        size="sm"
-        variant="secondary"
-        label="Adicionar"
-        isLoading={isSaving}
-        isDisabled={isDisabled}
-        onClick={add}
-      />
+      <StackItem size="static">
+        <Button
+          size="sm"
+          variant="secondary"
+          label="Adicionar"
+          isLoading={isSaving}
+          isDisabled={isDisabled}
+          onClick={add}
+        />
+      </StackItem>
     </HStack>
   );
 }

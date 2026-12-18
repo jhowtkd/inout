@@ -373,9 +373,9 @@ Vazios, carregando e falha de `Estados.dc.html` que ainda faltarem (`EmptyStates
 | --- | --- |
 | 0. Fila de prioridades | Feita (PR #87) |
 | 1. Paleta | Feita (PR #88) |
-| 2. Estados da linha de tarefa | Feita (PR #89; mergeado em `feat/paleta-grafite`, ainda não está na `main`) |
-| 3. Bloco de prioridades v2 | Feita na branch `feat/prioridades-e-painel`, junto com a etapa 4; D11 aplicada |
-| 4. Painel de detalhe com link direto | Feita na branch `feat/prioridades-e-painel` |
+| 2. Estados da linha de tarefa | Feita (PR #91, com o commit do #89) |
+| 3. Bloco de prioridades v2 | Feita (PR #90), junto com a etapa 4; D11 aplicada |
+| 4. Painel de detalhe com link direto | Feita (PR #90) |
 | 5 a 13 | Não iniciadas |
 
 ## 10. Texto para iniciar a execução em outro ambiente

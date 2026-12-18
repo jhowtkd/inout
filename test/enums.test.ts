@@ -39,6 +39,7 @@ describe("shared enum lists", () => {
       "moved",
       "field_changed",
       "archived",
+      "status_reverted",
     ]);
   });
 

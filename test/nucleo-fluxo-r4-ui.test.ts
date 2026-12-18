@@ -110,6 +110,7 @@ function event(n: number): TaskEventWithAuthor {
     kind: "field_changed",
     from: null,
     to: { field: `evento${n}` },
+    fromPosition: null,
     createdAt: new Date(`2027-01-10T12:0${n}:00.000Z`),
     author: null,
   };

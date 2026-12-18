@@ -1,7 +1,7 @@
-import { and, asc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gte, ilike, inArray, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { getDb, type Database, type DbTransaction } from "@/db/client";
-import { activityTypes, clients, tasks, workstreams } from "@/db/schema";
+import { activityTypes, clients, taskEvents, tasks, workstreams } from "@/db/schema";
 import { assertActiveClient } from "./clients";
 import { DataError, pgErrorCode } from "./errors";
 import { writeTaskEvent } from "./task-events";
@@ -732,11 +732,19 @@ interface EventDraft {
   kind: TaskEventKind;
   from?: unknown;
   to?: unknown;
+  fromPosition?: number | null;
 }
 
 async function appendEvents(tx: Tx, taskId: string, actor: TaskActor | undefined, drafts: EventDraft[]) {
   for (const draft of drafts) {
-    await writeTaskEvent(tx, { taskId, actor, kind: draft.kind, from: draft.from, to: draft.to });
+    await writeTaskEvent(tx, {
+      taskId,
+      actor,
+      kind: draft.kind,
+      from: draft.from,
+      to: draft.to,
+      fromPosition: draft.fromPosition,
+    });
   }
 }
 
@@ -1114,7 +1122,13 @@ export async function updateTask(id: unknown, input: unknown, actor?: TaskActor)
         // Only top-level tasks move to the end of the new group: a child keeps its checklist position,
         // so the mother's order never jumps when a step advances.
         if (finalParentId === null) changes.position = endOfStatus(fields.status);
-        drafts.push({ kind: "status_changed", from: current.status, to: fields.status });
+        drafts.push({
+          kind: "status_changed",
+          from: current.status,
+          to: fields.status,
+          // Stored so a quick undo returns the task to the exact position it had before the advance.
+          fromPosition: finalParentId === null ? current.position : null,
+        });
       }
 
       if (text.title !== undefined && text.title !== current.title) {
@@ -1205,6 +1219,158 @@ export async function updateTask(id: unknown, input: unknown, actor?: TaskActor)
 
 export function setTaskStatus(id: unknown, status: unknown, actor?: TaskActor): Promise<Task> {
   return updateTask(id, { status }, actor);
+}
+
+/** How long after a status advance its author may undo it. The toast disappears sooner on purpose. */
+export const REVERT_WINDOW_MS = 10_000;
+const REVERT_MAX_ATTEMPTS = 3;
+
+type TaskEventRow = typeof taskEvents.$inferSelect;
+
+/** Internal signal: the last event changed between planning the undo and locking the task. */
+class RevertPlanChanged extends Error {}
+
+function isKnownStatus(value: unknown): value is TaskStatus {
+  return typeof value === "string" && (TASK_STATUSES as readonly string[]).includes(value);
+}
+
+async function latestTaskEvent(tx: Tx, taskId: string): Promise<TaskEventRow | undefined> {
+  const [event] = await tx
+    .select()
+    .from(taskEvents)
+    .where(eq(taskEvents.taskId, taskId))
+    .orderBy(desc(taskEvents.createdAt), desc(taskEvents.id))
+    .limit(1);
+  return event;
+}
+
+/**
+ * Checks whether the last event of the task can be undone by this user at this moment and returns the
+ * status to restore. Every refusal is a conflict with a message the interface can show as is.
+ */
+function statusToRestore(
+  current: Pick<TaskRow, "status">,
+  isUmbrella: boolean,
+  last: TaskEventRow | undefined,
+  userId: string,
+  now: Date,
+): TaskStatus {
+  if (isUmbrella) {
+    throw new DataError("conflict", "Tarefa guarda-chuva não tem status próprio: não é possível desfazer.");
+  }
+  if (!last) throw new DataError("conflict", "Não há avanço para desfazer.");
+  if (last.kind === "status_reverted") throw new DataError("conflict", "O último avanço já foi desfeito.");
+  if (last.kind !== "status_changed") {
+    throw new DataError("conflict", "A última mudança da tarefa não foi um avanço de status.");
+  }
+  if (last.actorType !== "user" || last.actorUserId !== userId) {
+    throw new DataError("conflict", "Só quem avançou a tarefa pode desfazer.");
+  }
+  if (now.getTime() - last.createdAt.getTime() > REVERT_WINDOW_MS) {
+    throw new DataError("conflict", "Passaram mais de 10 segundos desde o avanço: não é possível desfazer.");
+  }
+  if (!isKnownStatus(last.from) || !isKnownStatus(last.to) || current.status !== last.to) {
+    throw new DataError("conflict", "A tarefa mudou depois do avanço: não é possível desfazer.");
+  }
+  return last.from;
+}
+
+/**
+ * Undoes the last status advance of a task when its last event is a status change made by the same
+ * person at most 10 seconds ago. A top-level task returns to its previous status group at the position
+ * it had before the advance (the advance moves it to the end of the new group; if another task took that
+ * position in the meantime, the tasks from there on move down one to make room). The reversal is a
+ * status_reverted event written in the same transaction, so the history shows the advance and the
+ * reversal. Any other situation is refused as a conflict. Umbrella tasks stay out: they have no status
+ * of their own.
+ */
+export async function revertLastTransition(
+  id: unknown,
+  userId: unknown,
+  now: Date = new Date(),
+): Promise<Task> {
+  const taskId = parseId(id, "Tarefa");
+  const actorId = parseId(userId, "Usuário");
+  if (!(now instanceof Date) || Number.isNaN(now.getTime())) {
+    throw new DataError("invalid_input", "Data inválida.");
+  }
+  const { db } = getDb();
+
+  const attempt = async (tx: Tx): Promise<Task> => {
+    const readTask = async () => {
+      const [row] = await tx
+        .select({
+          status: tasks.status,
+          parentId: tasks.parentId,
+          position: tasks.position,
+          isUmbrella: activityTypes.isUmbrella,
+        })
+        .from(tasks)
+        .leftJoin(activityTypes, eq(tasks.activityTypeId, activityTypes.id))
+        .where(eq(tasks.id, taskId));
+      return row;
+    };
+
+    // Planning read (no locks yet): the destination status comes from the last event, so the status
+    // group lock has to be taken before the task row, in the same order as updateTask.
+    const planned = await readTask();
+    if (!planned) throw new DataError("not_found", "Tarefa não encontrada.");
+    const plannedEvent = await latestTaskEvent(tx, taskId);
+    const plannedPrevious = statusToRestore(planned, planned.isUmbrella === true, plannedEvent, actorId, now);
+
+    await lockStatusGroup(tx, plannedPrevious);
+    await lockTreeForWrite(tx, [], [taskId]);
+
+    const current = await readTask();
+    if (!current) throw new DataError("not_found", "Tarefa não encontrada.");
+    const last = await latestTaskEvent(tx, taskId);
+    const previous = statusToRestore(current, current.isUmbrella === true, last, actorId, now);
+    // If another event arrived while the lock was taken, the advisory lock may be on the wrong group:
+    // roll back and plan again on the fresh last event.
+    if (!last || last.id !== plannedEvent?.id || previous !== plannedPrevious) {
+      throw new RevertPlanChanged();
+    }
+
+    const changes: PgUpdateSetSource<typeof tasks> = { status: previous };
+    if (current.parentId === null) {
+      if (last.fromPosition === null) {
+        // Older status events have no stored position: fall back to the end of the original group.
+        changes.position = endOfStatus(previous);
+      } else {
+        const restorePosition = last.fromPosition;
+        const [occupied] = await tx
+          .select({ id: tasks.id })
+          .from(tasks)
+          .where(and(eq(tasks.status, previous), eq(tasks.position, restorePosition), ne(tasks.id, taskId)))
+          .limit(1);
+        if (occupied) {
+          // Make room at the original position, keeping the relative order of the tasks that took it.
+          await tx
+            .update(tasks)
+            .set({ position: sql`${tasks.position} + 1`, updatedAt: tasks.updatedAt })
+            .where(and(eq(tasks.status, previous), gte(tasks.position, restorePosition), ne(tasks.id, taskId)));
+        }
+        changes.position = restorePosition;
+      }
+    }
+    const [updated] = await tx.update(tasks).set(changes).where(eq(tasks.id, taskId)).returning();
+    await appendEvents(tx, taskId, { type: "user", userId: actorId }, [
+      { kind: "status_reverted", from: current.status, to: previous },
+    ]);
+    return updated;
+  };
+
+  for (let attemptNumber = 1; ; attemptNumber += 1) {
+    try {
+      return await db.transaction(attempt);
+    } catch (error) {
+      if (error instanceof RevertPlanChanged) {
+        if (attemptNumber < REVERT_MAX_ATTEMPTS) continue;
+        throw new DataError("conflict", "A tarefa mudou enquanto o avanço era desfeito. Tente de novo.");
+      }
+      throw error;
+    }
+  }
 }
 
 // Same zone as the interface (APP_TIME_ZONE in the workspace dates module): the server and the browser

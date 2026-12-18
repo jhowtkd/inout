@@ -16,6 +16,7 @@ import type { ActivityType, ClientSummary, TaskStatus, TaskWithDetails, Workstre
 import { STATUS_LABELS, statusOptionsFor } from "./labels";
 import { TaskEditor } from "./TaskEditor";
 import { useActionFeedback } from "./useActionFeedback";
+import { useUndoAdvance } from "./useUndoAdvance";
 import { useIsPhone } from "./useViewport";
 
 /** What the page loads for the direct link (?tarefa=IN-123); task is null when the code does not exist. */
@@ -65,6 +66,7 @@ function TaskPanelDetails({
   const isPhone = useIsPhone();
   const controlSize = isPhone ? "md" : "sm";
   const runAction = useActionFeedback();
+  const showUndo = useUndoAdvance();
   const [isAdvancing, setIsAdvancing] = useState(false);
   const shownStatus = task.derivedStatus ?? task.status;
   const stepIndex = Math.max(0, STATUS_ORDER.indexOf(shownStatus));
@@ -72,12 +74,13 @@ function TaskPanelDetails({
 
   const advance = async () => {
     if (!forward || isAdvancing) return;
+    const previous = shownStatus;
     setIsAdvancing(true);
-    await runAction(setTaskStatusAction(task.id, forward), {
+    const result = await runAction(setTaskStatusAction(task.id, forward), {
       errorToastId: `task:advance:${task.id}`,
-      success: `${task.code} atualizada.`,
     });
     setIsAdvancing(false);
+    if (result.ok) showUndo({ id: task.id, code: task.code }, previous, forward);
   };
 
   return (

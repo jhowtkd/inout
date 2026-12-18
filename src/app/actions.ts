@@ -27,6 +27,7 @@ import {
   listTaskGroupPage,
   pgErrorCode,
   reorderActivityTypes,
+  revertLastTransition,
   setTaskStatus,
   updateActivityType,
   updateAdAccount,
@@ -146,6 +147,14 @@ export async function setTaskStatusAction(id: string, status: TaskStatus): Promi
   return run("setTaskStatus", async () => {
     const { user } = await requireAuth();
     return setTaskStatus(id, status, userActor(user.id));
+  });
+}
+
+/** Undoes the signed-in user's own last status advance, within the server's 10-second window. */
+export async function revertTaskStatusAction(id: string): Promise<ActionResult<Task>> {
+  return run("revertTaskStatus", async () => {
+    const { user } = await requireAuth();
+    return revertLastTransition(id, user.id);
   });
 }
 

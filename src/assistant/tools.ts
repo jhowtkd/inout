@@ -154,7 +154,7 @@ async function detail({ id }: { id: string }) {
     children: page(children.map(present)),
     events: events.map(e => ({
       kind: e.kind, at: formatEventAt(e.createdAt), actor: e.author?.name ?? e.author?.email ?? e.actorLabel ?? e.actorType,
-      ...(e.kind === "status_changed" ? { from: e.from, to: e.to } : {}),
+      ...(e.kind === "status_changed" || e.kind === "status_reverted" ? { from: e.from, to: e.to } : {}),
     })),
   };
 }

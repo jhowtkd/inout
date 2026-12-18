@@ -71,7 +71,9 @@ export async function generate(query: Query | SummaryQuery, respond: Respond, ti
       const calls = response.output.filter(item => item.type === "function_call");
       if (!calls.length) {
         const answer = response.output.flatMap(item =>
-          item.type === "message" ? item.content.map(part => part.type === "output_text" ? part.text : part.refusal) : [])
+          item.type === "message"
+            ? item.content.flatMap(part => part.type === "output_text" ? [part.text] : [])
+            : [])
           .join("\n").trim();
         if (!answer || answer.includes("\0")) throw new Error();
         return answer;
@@ -80,7 +82,7 @@ export async function generate(query: Query | SummaryQuery, respond: Respond, ti
       input.push(...response.output);
       for (const call of calls) {
         signal.throwIfAborted();
-        stats.tools.push({ name: call.name, arguments: clip(call.arguments, 4096) });
+        stats.tools.push({ name: clip(call.name, 64), arguments: clip(call.arguments, 4096) });
         const output = await toolOutput(call.name, call.arguments, { userId: query.userId, today });
         input.push({ type: "function_call_output", call_id: call.call_id, output });
       }

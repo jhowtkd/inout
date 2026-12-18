@@ -472,6 +472,17 @@ describe("updateTask", () => {
     });
   });
 
+  it("does not record title or description changes when the values are the same", async () => {
+    const client = await newClient();
+    const task = await createTask({ clientId: client.id, title: "Sem mudança", description: "Texto" });
+    const events = () => getDb().db.select().from(taskEvents).where(eq(taskEvents.taskId, task.id));
+    await updateTask(task.id, { title: "  Sem mudança  ", description: "Texto" });
+    expect((await events()).map((event) => event.kind)).toEqual(["created"]);
+    await updateTask(task.id, { title: "Outro título", description: "Texto" });
+    const changed = (await events()).filter((event) => event.kind === "field_changed").map((event) => event.to);
+    expect(changed).toEqual([{ field: "title" }]);
+  });
+
   it("returns the task unchanged for an empty update", async () => {
     const client = await newClient();
     const task = await createTask({ clientId: client.id, title: "Sem mudança" });

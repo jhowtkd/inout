@@ -271,6 +271,9 @@ export async function setAdAccountActiveAction(id: string, active: boolean): Pro
 export async function listAdAccountsAction(clientId: string): Promise<ActionResult<AdAccountWithBudgets[]>> {
   return run("listAdAccounts", async () => {
     await requireAuth();
+    if (typeof clientId !== "string" || !clientId.trim()) {
+      throw new DataError("invalid_input", "Cliente: obrigatório.", { clientId: "Cliente: obrigatório." });
+    }
     return listAdAccounts(clientId);
   }, { readOnly: true });
 }

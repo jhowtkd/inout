@@ -294,6 +294,7 @@ async function collectAndEvaluate(
     const accounts = await listActiveAdAccounts("meta");
     const deferred: AdAccountWithBudgets[] = [];
     for (const account of accounts) {
+      if (signal?.aborted) throw new RoundAbortedError();
       if ((await processAccount(account, false)) === "deferred") deferred.push(account);
     }
     if (deferred.length > 0) {
@@ -303,6 +304,7 @@ async function collectAndEvaluate(
       await sleep(SOURCE_RETRY_DELAY_MS, signal);
       const active = new Map((await listActiveAdAccounts("meta")).map((account) => [account.id, account]));
       for (const account of deferred) {
+        if (signal?.aborted) throw new RoundAbortedError();
         const current = active.get(account.id);
         // Gone from the active list during the wait: nothing to read, and no live alert left behind.
         if (!current) await resolveAccountAlerts(account.id);

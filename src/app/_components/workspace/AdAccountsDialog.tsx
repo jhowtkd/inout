@@ -87,36 +87,41 @@ export function AdAccountsDialog({
         </HStack>
       }
     >
-      {isLoading && accounts.length === 0 ? (
-        <HStack gap={2} vAlign="center" role="status" aria-live="polite">
-          <Spinner size="sm" aria-label="Carregando contas de anúncio" />
-          <Text type="supporting" color="secondary">
-            Carregando contas de anúncio…
-          </Text>
-        </HStack>
-      ) : loadError && accounts.length === 0 ? (
-        <VStack gap={2}>
-          <Text type="supporting" color="secondary">
-            Não foi possível carregar as contas agora. Tente de novo.
-          </Text>
-          {onRetry ? <Button size="sm" variant="secondary" label="Tentar de novo" onClick={onRetry} /> : null}
-        </VStack>
-      ) : accounts.length === 0 ? (
-        <Text type="supporting" color="secondary">
-          Nenhuma conta cadastrada. Cadastre a primeira para o agente acompanhar o gasto dela.
-        </Text>
-      ) : (
-        <List hasDividers>
-          {accounts.map((account) => (
-            <AdAccountRow
-              key={account.id}
-              account={account}
-              onEdit={() => setForm({ account })}
-              onChanged={onChanged}
-            />
-          ))}
-        </List>
-      )}
+      <VStack gap={2}>
+        {loadError ? (
+          <VStack gap={2}>
+            <Text type="supporting" color="secondary">
+              Não foi possível carregar as contas agora. Tente de novo.
+            </Text>
+            {onRetry ? <Button size="sm" variant="secondary" label="Tentar de novo" onClick={onRetry} /> : null}
+          </VStack>
+        ) : null}
+        {isLoading && accounts.length === 0 ? (
+          <HStack gap={2} vAlign="center" role="status" aria-live="polite">
+            <Spinner size="sm" aria-label="Carregando contas de anúncio" />
+            <Text type="supporting" color="secondary">
+              Carregando contas de anúncio…
+            </Text>
+          </HStack>
+        ) : accounts.length === 0 ? (
+          loadError ? null : (
+            <Text type="supporting" color="secondary">
+              Nenhuma conta cadastrada. Cadastre a primeira para o agente acompanhar o gasto dela.
+            </Text>
+          )
+        ) : (
+          <List hasDividers>
+            {accounts.map((account) => (
+              <AdAccountRow
+                key={account.id}
+                account={account}
+                onEdit={() => setForm({ account })}
+                onChanged={onChanged}
+              />
+            ))}
+          </List>
+        )}
+      </VStack>
     </ResponsiveDialog>
   );
 }

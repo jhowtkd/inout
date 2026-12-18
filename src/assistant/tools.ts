@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { addDaysKey, AGENT_TIME_ZONE, monthKeyOf, previousDayKey, toAgentDayKey } from "@/agent/calendar";
+import { clip } from "./text";
 import {
   authorsFor, dailyTotals, getClient, getTask, isDataError, isOpenStatus, listActiveClientRefs, listAdAccounts,
   listAgentAlerts, listTaskEvents, listTasksForSearch, listWorkstreams, TASK_PRIORITIES, TASK_STATUSES,
@@ -81,8 +82,8 @@ function present(row: Row) {
   const { id, code, title, client, front, status, priority, assignee, due, hasChildren } = row;
   // Imported titles can exceed the editor limit. Keep the ID and count usable.
   return {
-    id, code, title: title.length > 250 ? title.slice(0, 249) + "…" : title,
-    client, front, status, priority, assignee: assignee?.slice(0, 120) ?? null, due, hasChildren,
+    id, code, title: clip(title, 250),
+    client, front, status, priority, assignee: typeof assignee === "string" ? clip(assignee, 120) : null, due, hasChildren,
   };
 }
 
@@ -149,7 +150,7 @@ async function detail({ id }: { id: string }) {
   const [row, ...children] = await taskRows([t, ...t.children]);
   const events = await listTaskEvents(id, { limit: 20 });
   return {
-    ...present(row), description: t.description?.slice(0, 4000) ?? null,
+    ...present(row), description: typeof t.description === "string" ? clip(t.description, 4000) : null,
     children: page(children.map(present)),
     events: events.map(e => ({
       kind: e.kind, at: formatEventAt(e.createdAt), actor: e.author?.name ?? e.author?.email ?? e.actorLabel ?? e.actorType,
@@ -161,7 +162,7 @@ async function detail({ id }: { id: string }) {
 async function alerts(clientId?: string) {
   const open = await listAgentAlerts({ state: "open" });
   return page(open.filter(a => !clientId || clientId === a.clientId).map(a => ({
-    title: a.title, detail: a.detail.slice(0, 500), severity: a.severity, client: a.clientName,
+    title: a.title, detail: clip(a.detail, 500), severity: a.severity, client: a.clientName,
     account: a.accountName, asOf: a.dataAsOf,
   })), 20);
 }

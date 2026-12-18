@@ -756,6 +756,21 @@ describe("AgentAlertsView", () => {
 });
 
 describe("AdAccountsDialog signup", () => {
+  it("shows the load error with retry above accounts already on screen", async () => {
+    const onRetry = vi.fn();
+    await act(async () => {
+      root!.render(createElement(AdAccountsDialog, {
+        client: client(), accounts: [adAccount()], onClose: () => undefined, loadError: true, onRetry,
+      }));
+    });
+    expect(host!.textContent).toContain("Não foi possível carregar as contas agora. Tente de novo.");
+    expect(host!.textContent).toContain("Conta principal");
+    await act(async () => {
+      click("Tentar de novo");
+    });
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
   it("creates Meta accounts without asking for a platform", async () => {
     await act(async () => {
       root!.render(createElement(AdAccountsDialog, { client: client(), accounts: [], onClose: () => undefined }));

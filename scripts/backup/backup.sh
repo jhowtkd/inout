@@ -197,8 +197,11 @@ offsite_cleanup() {
   fi
 }
 # A stop signal during an upload leaves through exit, so the EXIT trap also clears the credentials copy and the
-# encrypted file when the run is interrupted halfway.
+# encrypted file when the run is interrupted halfway. "once" has no trap of its own, and a bare EXIT trap does not
+# run on TERM/INT, so those signals also clean up and leave with the conventional exit status.
 trap offsite_cleanup EXIT
+trap 'offsite_cleanup; exit 143' TERM
+trap 'offsite_cleanup; exit 130' INT
 
 # Encrypts a dump, uploads the encrypted copy and applies the remote retention. Status 1 = it did not go through.
 offsite_push() { # <dump file>

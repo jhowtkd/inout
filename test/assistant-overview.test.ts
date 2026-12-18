@@ -254,6 +254,23 @@ it("inclui conta sem tarefas só para admin e exclui cliente arquivado", async (
   expect(packet(1).spending.total).toBe(0);
 });
 
+it("no dia 1º do mês não lê gasto do mês anterior e ignora conta inativa", async () => {
+  const { db } = getDb();
+  const [client] = await db.insert(clients).values({ name: "Virada de Mês", slug: "virada-mes" }).returning();
+  const [active] = await db.insert(adAccounts).values([
+    { clientId: client.id, name: "Virada Ativa", platform: "meta", externalAccountId: "310", active: true },
+    { clientId: client.id, name: "Virada Inativa", platform: "meta", externalAccountId: "311", active: false },
+  ]).returning();
+  await db.insert(adAccountDaily).values({ adAccountId: active.id, day: "2026-06-30", spendCents: 5000 });
+  vi.setSystemTime(new Date("2026-07-01T12:00:00Z"));
+  await login("admin");
+  await overview();
+  const items = packet().spending.items;
+  expect(items.map((item) => item.account)).toContain("Virada Ativa");
+  expect(items.map((item) => item.account)).not.toContain("Virada Inativa");
+  expect(items.find((item) => item.account === "Virada Ativa")).toMatchObject({ spend: null, asOf: null });
+});
+
 it("limita todas as listas e os textos sem perder totais nem depender do corte de tarefas", async () => {
   const { db } = getDb();
   const assigneeId = await login();

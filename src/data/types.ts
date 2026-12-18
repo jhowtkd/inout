@@ -139,6 +139,15 @@ export interface TaskGroupPage {
   hasMore: boolean;
 }
 
+/** One task row of the command palette search: code or title, children included, read-only. */
+export interface TaskSearchHit {
+  id: string;
+  code: string;
+  title: string;
+  clientName: string;
+  status: TaskStatus;
+}
+
 export const TASK_GROUP_PAGE_SIZE = 50;
 
 export interface TaskGroupPageInput {

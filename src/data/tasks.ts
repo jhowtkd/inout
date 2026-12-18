@@ -22,6 +22,7 @@ import {
   type TaskEventKind,
   type TaskGroupPage,
   type TaskListItem,
+  type TaskSearchHit,
   type TaskStatus,
   type TaskStatusCounts,
   type TaskWithDetails,
@@ -530,6 +531,57 @@ export async function listTasksForSearch(
 }
 
 export type TaskForSearch = Awaited<ReturnType<typeof listTasksForSearch>>[number];
+
+/** How many tasks the command palette shows for one query. */
+export const PALETTE_TASK_LIMIT = 8;
+
+function normalizeForSearch(value: string): string {
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
+function flattenForSearch(roots: TaskForSearch[], out: TaskForSearch[] = []): TaskForSearch[] {
+  for (const root of roots) {
+    out.push(root);
+    flattenForSearch(root.children, out);
+  }
+  return out;
+}
+
+/**
+ * Read-only command palette search: tasks by code or title, children included (the list search only sees
+ * root tasks), same visibility as the list (active clients), limited to 8. Exact and prefix code matches
+ * come first, then title matches, preserving the list order on ties. Empty query returns no tasks.
+ */
+export async function searchTasksForPalette(query: unknown): Promise<TaskSearchHit[]> {
+  const reader = new InputReader({ query }, ["query"]);
+  const text = reader.nullableText("query", { max: SEARCH_MAX, label: "Busca" });
+  reader.done();
+  if (!text) return [];
+
+  const needle = normalizeForSearch(text);
+  const rows = flattenForSearch(await listTasksForSearch());
+  const scored: Array<{ row: TaskForSearch; score: number; index: number }> = [];
+  rows.forEach((row, index) => {
+    const code = normalizeForSearch(row.code);
+    const title = normalizeForSearch(row.title);
+    const score =
+      code === needle ? 0
+        : code.startsWith(needle) ? 1
+          : code.includes(needle) ? 2
+            : title.startsWith(needle) ? 3
+              : title.includes(needle) ? 4
+                : -1;
+    if (score >= 0) scored.push({ row, score, index });
+  });
+  scored.sort((a, b) => a.score - b.score || a.index - b.index);
+  return scored.slice(0, PALETTE_TASK_LIMIT).map(({ row }) => ({
+    id: row.id,
+    code: row.code,
+    title: row.title,
+    clientName: row.client.name,
+    status: row.derivedStatus ?? row.status,
+  }));
+}
 
 /**
  * Initial workspace projection: counts matching root tasks per displayed status and returns up to

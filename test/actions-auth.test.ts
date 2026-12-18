@@ -92,6 +92,7 @@ describe("server actions without a session", () => {
       "updateTaskAction",
       "setTaskStatusAction",
       "revertTaskStatusAction",
+      "listTaskDueGroupAction",
       "searchTasksAction",
       "deleteTaskAction",
       "createActivityTypeAction",
@@ -212,6 +213,28 @@ describe("server actions with a session", () => {
       ok: false,
       fieldErrors: { query: expect.any(String) },
     });
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("pages a due bucket read-only without refreshing the page", async () => {
+    const user = await fx.createUser();
+    cookieJar.sessionToken = await fx.createSession(user.id);
+    const client = await createClient({ name: fx.name(), slug: fx.slug() });
+    const done = await insertTaskRow({ clientId: client.id, title: "Concluída do prazo", status: "done" });
+
+    const result = await actions.listTaskDueGroupAction({
+      clientId: client.id,
+      group: "done",
+      limit: 5,
+      offset: 0,
+    });
+    if (!result.ok) throw new Error(`expected ok, got ${JSON.stringify(result)}`);
+    expect(result.data.tasks.map((task) => task.id)).toEqual([done.id]);
+    expect(refresh).not.toHaveBeenCalled();
+
+    await expect(
+      actions.listTaskDueGroupAction({ group: "invalid" } as unknown as Parameters<typeof actions.listTaskDueGroupAction>[0]),
+    ).resolves.toMatchObject({ ok: false, fieldErrors: { group: expect.any(String) } });
     expect(refresh).not.toHaveBeenCalled();
   });
 });

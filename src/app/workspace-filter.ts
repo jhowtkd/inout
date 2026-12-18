@@ -5,6 +5,8 @@ import { TASK_STATUSES, type TaskStatus } from "@/data/types";
  * filtered view can be reloaded and shared. Invalid values are dropped, never passed on to the data layer.
  */
 export type WorkspaceView = "tasks" | "alerts" | "director";
+/** How the task list groups rows: by pipeline status (default, "etapa") or by due bucket ("prazo"). */
+export type WorkspaceGroup = "status" | "due";
 
 export interface WorkspaceFilter {
   clientSlug: string | null;
@@ -13,11 +15,14 @@ export interface WorkspaceFilter {
   search: string;
   /** Code of the task open in the detail panel (?tarefa=IN-123); null when the panel is closed. */
   taskCode: string | null;
+  /** Due grouping requested in the address (?grupo=prazo); omitted means the default status grouping. */
+  groupBy?: WorkspaceGroup;
 }
 
 export const FILTER_PARAMS = { client: "cliente", status: "status", workstream: "frente", search: "busca" } as const;
 export const VIEW_PARAM = "visao";
 export const TASK_PARAM = "tarefa";
+export const GROUP_PARAM = "grupo";
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -58,12 +63,14 @@ export function parseWorkspaceFilter(params: SearchParams): WorkspaceFilter {
   const workstreamId = first(params[FILTER_PARAMS.workstream]);
   const search = normalizeSearch(first(params[FILTER_PARAMS.search]) ?? "");
   const taskCode = first(params[TASK_PARAM])?.trim();
+  const group = first(params[GROUP_PARAM])?.trim();
   return {
     clientSlug: clientSlug && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(clientSlug) ? clientSlug : null,
     status: (TASK_STATUSES as readonly string[]).includes(status ?? "") ? (status as TaskStatus) : null,
     workstreamId: workstreamId && UUID.test(workstreamId) ? workstreamId.toLowerCase() : null,
     search,
     taskCode: taskCode && TASK_CODE.test(taskCode) ? taskCode.toUpperCase() : null,
+    ...(group === "prazo" ? { groupBy: "due" as const } : {}),
   };
 }
 
@@ -74,6 +81,7 @@ export function workspaceFilterQuery(filter: WorkspaceFilter): string {
   if (filter.status) query.set(FILTER_PARAMS.status, filter.status);
   if (filter.workstreamId) query.set(FILTER_PARAMS.workstream, filter.workstreamId);
   if (filter.search) query.set(FILTER_PARAMS.search, filter.search);
+  if (filter.groupBy === "due") query.set(GROUP_PARAM, "prazo");
   if (filter.taskCode) query.set(TASK_PARAM, filter.taskCode);
   const text = query.toString();
   return text ? `?${text}` : "";

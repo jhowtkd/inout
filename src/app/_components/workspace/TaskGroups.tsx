@@ -36,7 +36,7 @@ const MAX_REFRESH_LIMIT = 100;
 const EMPTY_IDS: ReadonlySet<string> = new Set();
 const noop = () => {};
 
-const TaskGroupRow = memo(function TaskGroupRow({
+export const TaskGroupRow = memo(function TaskGroupRow({
   task,
   clientChannel,
   today,

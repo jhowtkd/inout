@@ -56,6 +56,14 @@ describe("parseWorkspaceFilter", () => {
     expect(parseWorkspaceFilter(params)).toEqual(EMPTY);
   });
 
+  it("reads the due grouping from grupo=prazo and drops other values", () => {
+    expect(parseWorkspaceFilter({ grupo: "prazo" })).toEqual({ ...EMPTY, groupBy: "due" });
+    expect(parseWorkspaceFilter({ grupo: ["prazo", "etapa"] })).toEqual({ ...EMPTY, groupBy: "due" });
+    expect(parseWorkspaceFilter({ grupo: "Prazo" })).toEqual(EMPTY);
+    expect(parseWorkspaceFilter({ grupo: "etapa" })).toEqual(EMPTY);
+    expect(parseWorkspaceFilter({ group: "prazo" })).toEqual(EMPTY);
+  });
+
   it("uses the first value of a repeated parameter", () => {
     expect(
       parseWorkspaceFilter({
@@ -131,5 +139,13 @@ describe("workspaceFilterQuery", () => {
   it("gives back the same filter when a parsed filter is serialized and parsed again", () => {
     const parsed = parseWorkspaceFilter({ cliente: "demo-x", busca: `${"a".repeat(199)} fim` });
     expect(fromQuery(workspaceFilterQuery(parsed))).toEqual(parsed);
+  });
+
+  it("writes grupo=prazo only for the due grouping and round-trips", () => {
+    const due: WorkspaceFilter = { ...EMPTY, clientSlug: "demo-x", search: "campanha", groupBy: "due" };
+    const query = workspaceFilterQuery(due);
+    expect(query).toContain("grupo=prazo");
+    expect(fromQuery(query.slice(1))).toEqual(due);
+    expect(workspaceFilterQuery({ ...EMPTY, groupBy: "status" })).toBe("");
   });
 });

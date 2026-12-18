@@ -19,7 +19,8 @@ export function sameWorkspaceFilter(a: WorkspaceFilter, b: WorkspaceFilter): boo
     a.status === b.status &&
     a.workstreamId === b.workstreamId &&
     a.search === b.search &&
-    a.taskCode === b.taskCode
+    a.taskCode === b.taskCode &&
+    (a.groupBy ?? "status") === (b.groupBy ?? "status")
   );
 }
 

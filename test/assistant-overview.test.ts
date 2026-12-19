@@ -4,7 +4,7 @@ import { eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import * as overviewRoute from "@/app/api/assistant/overview/route";
 import { GET as health } from "@/app/api/health/route";
-import { dailyOverview } from "@/assistant/overview";
+import { dailyOverview, latestOverviewAt } from "@/assistant/overview";
 import { currentChat, reserve, reserveRefresh, startChat } from "@/assistant/history";
 import * as data from "@/data";
 import { collectOverview, type OverviewPacket } from "@/assistant/overview-packet";
@@ -103,6 +103,19 @@ it("exige sessão, grava uma vez mesmo em paralelo e vira à meia-noite de São 
   expect(send).toHaveBeenCalledTimes(2);
   expect(packet(1).today).toBe("2026-06-09");
   expect(await saved(owner)).toHaveLength(2);
+});
+
+it("informa quando o resumo do dia foi gerado, e nada antes do primeiro ou na virada do dia", async () => {
+  const owner = await login();
+  expect(await latestOverviewAt(owner)).toBeNull();
+  const first = await overview();
+  expect(await latestOverviewAt(owner)).toEqual(new Date(first.overview.generatedAt));
+  vi.setSystemTime(new Date("2026-06-09T02:59:59Z"));
+  expect(await latestOverviewAt(owner)).toEqual(new Date(first.overview.generatedAt));
+  vi.setSystemTime(new Date("2026-06-09T03:00:00Z"));
+  expect(await latestOverviewAt(owner)).toBeNull();
+  const other = await login();
+  expect(await latestOverviewAt(other)).toBeNull();
 });
 
 it("reserva só atualizações manuais na mesma janela das perguntas, sem inserir mensagens", async () => {

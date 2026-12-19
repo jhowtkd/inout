@@ -193,3 +193,115 @@ describe("PriorityBlock", () => {
     expect(hoisted.createCorrectiveTaskAction).not.toHaveBeenCalled();
   });
 });
+
+describe("PriorityBlock on the phone", () => {
+  const originalMatchMedia = window.matchMedia;
+  let host: HTMLElement | null = null;
+  let root: Root | null = null;
+
+  beforeEach(() => {
+    hoisted.createCorrectiveTaskAction.mockClear();
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes("767"),
+      media: query,
+      onchange: null,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      dispatchEvent: () => false,
+    })) as typeof window.matchMedia;
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+  });
+
+  afterEach(async () => {
+    if (root) {
+      await act(async () => root!.unmount());
+      root = null;
+    }
+    host?.remove();
+    host = null;
+    window.matchMedia = originalMatchMedia;
+  });
+
+  it("turns each item into its own card with the action as a full-width touch button", async () => {
+    const onOpenTask = vi.fn();
+    const onOpenAlerts = vi.fn();
+    const first = taskItem();
+    await act(async () => {
+      root!.render(
+        createElement(PriorityBlock, {
+          items: [
+            first,
+            alertItem(),
+            taskItem({ id: "task-2", code: "IN-311", title: "Subir públicos" }, ["due_today", "high"]),
+          ],
+          onOpenTask,
+          onOpenAlerts,
+        }),
+      );
+    });
+
+    // No list on the phone: one card per item inside the labelled region
+    expect(host!.querySelectorAll("li")).toHaveLength(0);
+    const region = host!.querySelector('[role="region"]');
+    expect(region).not.toBeNull();
+    expect(document.getElementById(region!.getAttribute("aria-labelledby")!)?.textContent).toBe("Comece por aqui");
+    const cards = Array.from(region!.children[1].children);
+    expect(cards).toHaveLength(3);
+
+    const firstCard = cards[0] as HTMLElement;
+    expect(firstCard.querySelector("h3")?.textContent).toBe("Revisar criativos");
+    expect(firstCard.textContent).toContain("Loja Aurora · IN-310 · Prazo 17 de dez.");
+    expect(firstCard.textContent).toContain("Atrasada desde 17 de dez. · Urgente");
+
+    const secondCard = cards[1] as HTMLElement;
+    expect(secondCard.textContent).toContain("Clínica Boreal · Alerta crítico ainda sem tarefa");
+
+    const thirdCard = cards[2] as HTMLElement;
+    expect(thirdCard.textContent).toContain("IN-311");
+    expect(thirdCard.textContent).toContain("Loja Aurora · Vence hoje · Prioridade alta");
+
+    const actions = Array.from(host!.querySelectorAll("button"));
+    expect(actions.map((action) => action.getAttribute("aria-label"))).toEqual([
+      "Abrir: IN-310 — Revisar criativos",
+      "Criar tarefa corretiva: Gasto acima da verba",
+      "Abrir: IN-311 — Subir públicos",
+    ]);
+    expect(actions[0].textContent?.trim()).toBe("Abrir");
+    expect(actions[1].textContent?.trim()).toBe("Criar tarefa corretiva");
+
+    await act(async () => actions[0].click());
+    expect(onOpenTask).toHaveBeenCalledWith(first.task);
+    await act(async () => actions[2].click());
+    expect(onOpenTask).toHaveBeenCalledTimes(2);
+
+    await act(async () => actions[1].click());
+    expect(hoisted.createCorrectiveTaskAction).toHaveBeenCalledWith("alert-1");
+    expect(onOpenAlerts).not.toHaveBeenCalled();
+  });
+
+  it("keeps the alerts shortcut for an alert without a client", async () => {
+    const onOpenAlerts = vi.fn();
+    await act(async () => {
+      root!.render(
+        createElement(PriorityBlock, {
+          items: [alertItem({ clientId: null, clientName: null, clientSlug: null })],
+          onOpenTask: vi.fn(),
+          onOpenAlerts,
+        }),
+      );
+    });
+
+    const byLabel = (name: string) =>
+      Array.from(host!.querySelectorAll("button")).find((element) => element.getAttribute("aria-label") === name) ?? null;
+    expect(byLabel("Criar tarefa corretiva: Gasto acima da verba")).toBeNull();
+    const openAlerts = byLabel("Ver alertas: Gasto acima da verba");
+    expect(openAlerts).not.toBeNull();
+    expect(openAlerts!.textContent?.trim()).toBe("Ver alertas");
+    await act(async () => openAlerts!.click());
+    expect(onOpenAlerts).toHaveBeenCalledTimes(1);
+  });
+});

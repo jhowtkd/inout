@@ -238,6 +238,51 @@ describe("Inline TaskEditor footer and QuickCreateBar improvements (F-15, F-20)"
         }),
       );
     });
+    // On the phone the bar starts folded so the priority block stays on the first screen
+    expect(host!.querySelector("input")).toBeNull();
+    const trigger = [...host!.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "Nova tarefa",
+    );
+    expect(trigger).toBeDefined();
+    expect(trigger!.getAttribute("aria-expanded")).toBe("false");
+
+    await act(async () => trigger!.click());
+    expect(trigger!.getAttribute("aria-expanded")).toBe("true");
+    const phoneInput = host!.querySelector("input");
+    expect(phoneInput?.placeholder).toBe("Nova tarefa");
     expect(host!.textContent).toContain("Toque em Adicionar para criar a tarefa.");
+
+    // Folding keeps the typed title for the next open
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!;
+      setter.call(phoneInput!, "Tarefa guardada");
+      phoneInput!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => trigger!.click());
+    expect(trigger!.getAttribute("aria-expanded")).toBe("false");
+    expect(host!.querySelector("input")).toBeNull();
+    await act(async () => trigger!.click());
+    expect(host!.querySelector("input")?.value).toBe("Tarefa guardada");
+  });
+
+  it("expands the phone quick create before focusing the title when the palette asks", async () => {
+    stubMatchMedia(true);
+    const props = {
+      clients: [sampleClient],
+      selectedClient: sampleClient,
+      pageClientSlug: sampleClient.slug,
+      workstreams: [],
+    };
+    await act(async () => {
+      root!.render(createElement(QuickCreateBar, { ...props, focusSignal: 0 }));
+    });
+    expect(host!.querySelector('input[placeholder="Nova tarefa"]')).toBeNull();
+
+    await act(async () => {
+      root!.render(createElement(QuickCreateBar, { ...props, focusSignal: 1 }));
+    });
+    const input = host!.querySelector<HTMLInputElement>('input[placeholder="Nova tarefa"]');
+    expect(input).not.toBeNull();
+    expect(document.activeElement).toBe(input);
   });
 });

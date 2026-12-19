@@ -36,6 +36,7 @@ import { quietState } from "./quietState";
 import { RevealingMarkdown } from "./RevealingMarkdown";
 import type { useOverview } from "./useOverview";
 import type { useAssistant } from "./useAssistant";
+import { useIsPhone } from "./useViewport";
 
 const MAX_DEADLINE_BANNERS = 3;
 const STARTER_QUESTIONS = [
@@ -109,6 +110,7 @@ export function CompanionPanel({
   closeLabel?: string;
   closeIcon?: "close" | "chevronsRight";
 }) {
+  const isPhone = useIsPhone();
   const [showNotices, setShowNotices] = useState(false);
   const summaryKey = `${today}:${summary.warningCount}:${summary.warnings.map((w) => w.id).join(",")}`;
   const [syncedSummaryKey, setSyncedSummaryKey] = useState(summaryKey);
@@ -199,7 +201,7 @@ export function CompanionPanel({
             {onClose ? (
               <StackItem size="static">
                 <Button
-                  size="sm"
+                  size={isPhone ? "lg" : "sm"}
                   variant="ghost"
                   ref={closeButtonRef}
                   label={closeLabel}
@@ -228,55 +230,71 @@ export function CompanionPanel({
         <Section paddingInline={5} paddingBlock={2} dividers={["bottom"]}>
           <HStack hAlign="between" vAlign="center" gap={2}>
             <Button
-              size="sm"
+              size={isPhone ? "lg" : "sm"}
               label={showNotices ? (assistant ? "Voltar ao chat" : "Voltar ao resumo") : `Avisos (${formatCount(noticeCount)})`}
               tooltip={!showNotices && noticeCount > 0 ? noticeBreakdown : undefined}
               onClick={() => setShowNotices(open => !open)}
             />
-            {assistant && !showNotices && <Button size="sm" label="Nova conversa" onClick={assistant.reset} isDisabled={assistant.busy} />}
+            {assistant && !showNotices && <Button size={isPhone ? "lg" : "sm"} label="Nova conversa" onClick={assistant.reset} isDisabled={assistant.busy} />}
           </HStack>
         </Section>
       ) : null}
-      {overview && !showNotices && <DailySummary state={overview} hasChat={!!assistant} today={today} />}
-      {showFocus && priorities.length > 0 && !showNotices ? (
-        <Section paddingInline={5} paddingBlock={3} dividers={["bottom"]}>
-          <VStack gap={2}>
-            <Heading level={3}>Comece por</Heading>
-            <List density="compact" edge="flush">
-              {priorities.map((item) => {
-                const key = item.kind === "task" ? `task:${item.task.id}` : `alert:${item.alert.id}`;
-                const title = item.kind === "task" ? item.task.title : item.alert.title;
-                const tag = item.kind === "task" ? item.task.code : "AVISO";
-                return (
-                  <ListItem
-                    key={key}
-                    itemKey={key}
-                    align="start"
-                    startContent={<StatusDot variant={priorityTone(item)} label={priorityToneLabel(item)} />}
-                    label={
-                      <HStack gap={1.5} vAlign="center" wrap="wrap">
-                        <Text type="code" color="secondary">
-                          {tag}
+      {(() => {
+        const summary = overview && !showNotices ? (
+          <DailySummary state={overview} hasChat={!!assistant} today={today} />
+        ) : null;
+        const focus = showFocus && priorities.length > 0 && !showNotices ? (
+          <Section paddingInline={5} paddingBlock={3} dividers={["bottom"]} style={{ flexShrink: 0 }}>
+            <VStack gap={2}>
+              <Heading level={3}>Comece por</Heading>
+              <List density={isPhone ? "balanced" : "compact"} edge="flush">
+                {priorities.map((item) => {
+                  const key = item.kind === "task" ? `task:${item.task.id}` : `alert:${item.alert.id}`;
+                  const title = item.kind === "task" ? item.task.title : item.alert.title;
+                  const tag = item.kind === "task" ? item.task.code : "AVISO";
+                  return (
+                    <ListItem
+                      key={key}
+                      itemKey={key}
+                      align="start"
+                      startContent={<StatusDot variant={priorityTone(item)} label={priorityToneLabel(item)} />}
+                      label={
+                        <HStack gap={1.5} vAlign="center" wrap="wrap">
+                          <Text type="code" color="secondary">
+                            {tag}
+                          </Text>
+                          <Text weight="medium">{title}</Text>
+                        </HStack>
+                      }
+                      description={
+                        <Text type="supporting" color="secondary">
+                          {priorityWhy(item)}
                         </Text>
-                        <Text weight="medium">{title}</Text>
-                      </HStack>
-                    }
-                    description={
-                      <Text type="supporting" color="secondary">
-                        {priorityWhy(item)}
-                      </Text>
-                    }
-                    onClick={() => {
-                      if (item.kind === "task") onOpenPriorityTask?.(item.task);
-                      else onOpenAlerts?.();
-                    }}
-                  />
-                );
-              })}
-            </List>
+                      }
+                      onClick={() => {
+                        if (item.kind === "task") onOpenPriorityTask?.(item.task);
+                        else onOpenAlerts?.();
+                      }}
+                    />
+                  );
+                })}
+              </List>
+            </VStack>
+          </Section>
+        ) : null;
+        // On the phone sheet the summary and the focus queue scroll together, keeping the chat below usable
+        return isPhone ? (
+          <VStack isScrollable gap={0} style={{ maxHeight: "46%", minHeight: 0, flexShrink: 1 }}>
+            {summary}
+            {focus}
           </VStack>
-        </Section>
-      ) : null}
+        ) : (
+          <>
+            {summary}
+            {focus}
+          </>
+        );
+      })()}
       {overview && assistant && !showNotices ? <Divider label="Conversa" /> : null}
       {((!assistant && !overview) || showNotices) && (
         <VStack isScrollable style={{ minHeight: 0, flex: 1 }} paddingInline={5} paddingBlock={3} gap={3}>
@@ -309,7 +327,7 @@ export function CompanionPanel({
               {WARNING_FILTER_OPTIONS.map((option) => (
                 <Button
                   key={option.value}
-                  size="sm"
+                  size={isPhone ? "lg" : "sm"}
                   variant={warningFilter === option.value ? "secondary" : "ghost"}
                   label={option.label}
                   aria-pressed={warningFilter === option.value}
@@ -341,7 +359,7 @@ export function CompanionPanel({
             <VStack gap={2} hAlign="start">
               <Text type="supporting">{warningsError}</Text>
               <Button
-                size="sm"
+                size={isPhone ? "lg" : "sm"}
                 variant="secondary"
                 label="Tentar de novo"
                 onClick={() => {
@@ -355,7 +373,7 @@ export function CompanionPanel({
           {hasMoreWarnings && !warningsError ? (
             <HStack gap={2} wrap="wrap">
               <Button
-                size="sm"
+                size={isPhone ? "lg" : "sm"}
                 variant="secondary"
                 label={
                   remainingWarnings > 0
@@ -369,7 +387,7 @@ export function CompanionPanel({
           ) : null}
           {loadedWarnings !== null && warningFilter === "all" && loadedWarnings.length > MAX_DEADLINE_BANNERS && !isLoadingWarnings ? (
             <HStack hAlign="start">
-              <Button size="sm" variant="ghost" label="Mostrar menos" onClick={() => setLoadedWarnings(null)} />
+              <Button size={isPhone ? "lg" : "sm"} variant="ghost" label="Mostrar menos" onClick={() => setLoadedWarnings(null)} />
             </HStack>
           ) : null}
           {alerts.length === 0 && summary.warningCount === 0 ? <QuietBanner lastRun={lastRun} now={now} /> : null}
@@ -459,11 +477,12 @@ export function CompanionPanel({
 
 // Keep the summary above the auto-scrolling transcript, with room for the composer on phones.
 function DailySummary({ state, hasChat, today }: { state: ReturnType<typeof useOverview>; hasChat: boolean; today: string }) {
+  const isPhone = useIsPhone();
   const [collapsed, setCollapsed] = useState(false);
   const { snapshot, busy, error, refresh, retry } = state;
   const generatedDay = snapshot ? toDayKey(snapshot.generatedAt) : null;
   return (
-    <VStack paddingInline={5} paddingBlock={3} gap={2} style={{ maxHeight: hasChat ? "40%" : undefined, minHeight: 0, overflowWrap: "anywhere" }}>
+    <VStack paddingInline={5} paddingBlock={3} gap={2} style={{ maxHeight: hasChat && !isPhone ? "40%" : undefined, minHeight: 0, flexShrink: 0, overflowWrap: "anywhere" }}>
       <HStack hAlign="between" vAlign="center" gap={2}>
         <VStack gap={0.5}>
           <Heading level={3}>Resumo do dia</Heading>
@@ -475,15 +494,15 @@ function DailySummary({ state, hasChat, today }: { state: ReturnType<typeof useO
             </Text>
           )}
         </VStack>
-        {snapshot && hasChat && <Button size="sm" label={collapsed ? "Mostrar" : "Ocultar"} onClick={() => setCollapsed(!collapsed)} />}
-        <Button size="sm" label={busy ? "Gerando…" : "Atualizar"} isDisabled={busy}
+        {snapshot && hasChat && <Button size={isPhone ? "lg" : "sm"} label={collapsed ? "Mostrar" : "Ocultar"} onClick={() => setCollapsed(!collapsed)} />}
+        <Button size={isPhone ? "lg" : "sm"} label={busy ? "Gerando…" : "Atualizar"} isDisabled={busy}
           onClick={() => { setCollapsed(false); void refresh(); }} />
       </HStack>
       {error && (
         <VStack gap={2} hAlign="start">
           <Text type="supporting">{error}</Text>
           <Button
-            size="sm"
+            size={isPhone ? "lg" : "sm"}
             variant="secondary"
             label="Tentar de novo"
             onClick={() => {

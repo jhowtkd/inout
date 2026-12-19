@@ -43,9 +43,20 @@ export function QuickCreateBar({
   const runAction = useActionFeedback();
   const isPhone = useIsPhone();
   const titleRef = useRef<HTMLInputElement | null>(null);
+  const [isExpanded, setIsExpanded] = useState(false);
+  // A new command-palette request expands the phone bar while rendering, so the focus effect below finds the field
+  const [seenFocusSignal, setSeenFocusSignal] = useState(focusSignal);
+  if (focusSignal !== seenFocusSignal) {
+    setSeenFocusSignal(focusSignal);
+    if (isPhone && focusSignal > 0 && !isExpanded) setIsExpanded(true);
+  }
+  const focusedSignalRef = useRef(0);
   useEffect(() => {
-    if (focusSignal > 0) titleRef.current?.focus();
-  }, [focusSignal]);
+    if (focusSignal <= 0 || focusSignal === focusedSignalRef.current) return;
+    if (isPhone && !isExpanded) return;
+    focusedSignalRef.current = focusSignal;
+    titleRef.current?.focus();
+  }, [focusSignal, isPhone, isExpanded]);
   const [title, setTitle] = useState("");
   const [destination, setDestination] = useState(() =>
     createQuickCreateState({
@@ -116,7 +127,18 @@ export function QuickCreateBar({
     setFieldErrors(result.fieldErrors);
   };
 
-  return (
+  const trigger = isPhone ? (
+    <Button
+      variant="secondary"
+      size="lg"
+      width="100%"
+      label="Nova tarefa"
+      aria-expanded={isExpanded}
+      onClick={() => setIsExpanded((open) => !open)}
+    />
+  ) : null;
+
+  const form = (
     <Card padding={4}>
       <VStack gap={2}>
         <HStack gap={3} wrap="wrap" vAlign="start">
@@ -125,7 +147,7 @@ export function QuickCreateBar({
               ref={titleRef}
               label="Nova tarefa"
               isLabelHidden
-              size="md"
+              size={isPhone ? "lg" : "md"}
               placeholder="Nova tarefa"
               value={title}
               onChange={(value) => {
@@ -143,7 +165,7 @@ export function QuickCreateBar({
             <Selector
               label="Cliente"
               isLabelHidden
-              size="md"
+              size={isPhone ? "lg" : "md"}
               placeholder="Cliente"
               options={clients.map((client) => ({ value: client.id, label: client.name }))}
               value={clientId ?? undefined}
@@ -159,7 +181,7 @@ export function QuickCreateBar({
             <Selector
               label="Frente"
               isLabelHidden
-              size="md"
+              size={isPhone ? "lg" : "md"}
               placeholder="Frente"
               hasClear
               options={destinationFronts.map((candidate) => ({ value: candidate.id, label: candidate.name }))}
@@ -175,7 +197,7 @@ export function QuickCreateBar({
           <Selector
             label="Prioridade"
             isLabelHidden
-            size="md"
+            size={isPhone ? "lg" : "md"}
             options={PRIORITY_OPTIONS}
             value={priority}
             onChange={(value) => {
@@ -185,7 +207,7 @@ export function QuickCreateBar({
           />
           <StackItem size="static">
             <Button
-              size="md"
+              size={isPhone ? "lg" : "md"}
               variant="primary"
               label="Adicionar"
               isLoading={isSaving}
@@ -208,4 +230,14 @@ export function QuickCreateBar({
       </VStack>
     </Card>
   );
+
+  if (isPhone) {
+    return (
+      <VStack gap={2}>
+        {trigger}
+        {isExpanded ? form : null}
+      </VStack>
+    );
+  }
+  return form;
 }

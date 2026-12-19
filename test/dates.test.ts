@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dueLabel, msUntilNextMidnight, toDayKey, todayKey } from "@/app/_components/workspace/dates";
+import { dueLabel, formatTime, msUntilNextMidnight, toDayKey, todayKey } from "@/app/_components/workspace/dates";
 
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -51,5 +51,13 @@ describe("todayKey", () => {
   it("changes day at São Paulo midnight", () => {
     expect(todayKey(new Date("2027-01-16T02:59:59.999Z"))).toBe("2027-01-15");
     expect(todayKey(new Date("2027-01-16T03:00:00.000Z"))).toBe("2027-01-16");
+  });
+});
+
+describe("formatTime", () => {
+  it("formats the hour in São Paulo time with two digits", () => {
+    expect(formatTime(new Date("2026-12-18T11:31:00.000Z"))).toBe("08:31");
+    expect(formatTime(new Date("2026-12-18T03:05:00.000Z"))).toBe("00:05");
+    expect(formatTime(new Date("2026-12-18T14:59:00.000Z"))).toBe("11:59");
   });
 });

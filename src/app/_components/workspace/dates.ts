@@ -97,6 +97,17 @@ export function formatDateTime(date: Date): string {
   return dateTimeFormat.format(date);
 }
 
+const timeFormat = new Intl.DateTimeFormat("pt-BR", {
+  timeZone: APP_TIME_ZONE,
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+/** "08:31": the time of day in the app time zone, as the phone agent strip shows it. */
+export function formatTime(date: Date): string {
+  return timeFormat.format(date);
+}
+
 export type DueState = "overdue" | "today" | "tomorrow" | "later";
 
 export function dueState(dueAt: Date | null, today: string): DueState | null {

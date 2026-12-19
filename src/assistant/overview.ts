@@ -11,6 +11,16 @@ import { collectOverview, overviewScope, simpleOverview, type OverviewPacket } f
 
 export type Overview = { answer: string; generatedAt: Date };
 
+/** When today's saved summary was generated, if one exists; null before the first load of the day. */
+export async function latestOverviewAt(userId: string): Promise<Date | null> {
+  const { db } = getDb();
+  const [saved] = await db
+    .select({ generatedAt: overviews.generatedAt })
+    .from(overviews)
+    .where(and(eq(overviews.userId, userId), eq(overviews.day, toAgentDayKey(new Date()))));
+  return saved?.generatedAt ?? null;
+}
+
 async function readScope(tx: DbTransaction, userId: string) {
   const [user] = await tx.select({ role: users.role }).from(users).where(eq(users.id, userId)).for("share");
   if (!user) throw new Error("Usuário não encontrado.");

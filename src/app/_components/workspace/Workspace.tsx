@@ -11,7 +11,7 @@ import { Card } from "@astryxdesign/core/Card";
 import { Heading } from "@astryxdesign/core/Heading";
 import { useAnimatedLayout, type AnimatedLayout } from "@astryxdesign/core/hooks";
 import { Icon } from "@astryxdesign/core/Icon";
-import { HStack, Layout, LayoutContent, LayoutHeader, LayoutPanel, VStack } from "@astryxdesign/core/Layout";
+import { HStack, Layout, LayoutContent, LayoutFooter, LayoutHeader, LayoutPanel, VStack } from "@astryxdesign/core/Layout";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { Selector } from "@astryxdesign/core/Selector";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
@@ -48,6 +48,7 @@ import { CommandPalette } from "./CommandPalette";
 import { CompanionPanel } from "./CompanionPanel";
 import { DirectorSummary } from "./DirectorSummary";
 import { NoClientsState, NoResultsState, NoTasksState } from "./EmptyStates";
+import { PhoneAgentStrip, PhoneTabBar, type PhoneTab } from "./PhoneNav";
 import { PriorityBlock } from "./PriorityBlock";
 import { STATUS_OPTIONS, formatCount, isTaskStatus, plural } from "./labels";
 import { formatWorkspaceSubtitle } from "./workspaceSubtitle";
@@ -110,6 +111,8 @@ export function WorkspaceTaskArea({
   onOpenAlerts,
   newTaskSignal = 0,
   animatedLayout,
+  lastOverviewAt = null,
+  onOpenAgent,
 }: {
   clients: ClientSummary[];
   selectedClient: ClientSummary | null;
@@ -135,9 +138,15 @@ export function WorkspaceTaskArea({
   onOpenAlerts?: () => void;
   /** Increments when the command palette asks to focus the quick create title. */
   newTaskSignal?: number;
+  /** When today's summary was generated, for the phone agent strip. */
+  lastOverviewAt?: Date | null;
+  /** Opens the agent sheet from the phone strip. */
+  onOpenAgent?: (opener: HTMLButtonElement | null) => void;
 }) {
+  const isPhone = useIsPhone();
   return (
-    <VStack gap={5} paddingBlockEnd={6}>
+    <VStack gap={isPhone ? 4 : 5} paddingBlockEnd={6}>
+      {isPhone && onOpenAgent ? <PhoneAgentStrip generatedAt={lastOverviewAt} onOpen={onOpenAgent} /> : null}
       <QuickCreateBar
         clients={clients}
         selectedClient={selectedClient}
@@ -240,6 +249,7 @@ export function Workspace({
   pageClientSlug,
   initialView = "tasks",
   taskPanel = null,
+  lastOverviewAt = null,
 }: {
   user: AuthUser;
   initialChat?: Chat | null;
@@ -272,6 +282,8 @@ export function Workspace({
   initialView?: NavView;
   /** Task requested by the direct link (?tarefa=IN-123); defaulted so tests focused elsewhere omit it. */
   taskPanel?: TaskPanelData | null;
+  /** When today's saved overview was generated, so the phone agent strip shows its time before opening. */
+  lastOverviewAt?: Date | null;
 }) {
   const router = useRouter();
   const showToast = useToast();
@@ -293,6 +305,7 @@ export function Workspace({
   const [focusedAlert, setFocusedAlert] = useState<AgentAlertListItem | null>(null);
   const companionCollapseRef = useRef<HTMLButtonElement | null>(null);
   const companionTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const companionSheetReturnRef = useRef<HTMLButtonElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const animatedLayout = useAnimatedLayout({ containerRef: contentRef });
 
@@ -583,6 +596,11 @@ export function Workspace({
     flushSync(() => setDesktopCompanionOpen(false));
     companionTriggerRef.current?.focus();
   };
+  // The sheet returns focus to whichever button opened it (header trigger, Agent tab or the day strip).
+  const openCompanionSheet = (opener?: HTMLButtonElement | null) => {
+    companionSheetReturnRef.current = opener ?? companionTriggerRef.current;
+    setIsCompanionSheetOpen(true);
+  };
   const companion = (
     <CompanionPanel
       overview={overview}
@@ -592,11 +610,23 @@ export function Workspace({
       lastRun={agentRun}
       today={today}
       priorities={priorities}
-      showFocus={navView !== "tasks"}
-      onOpenClient={openClient}
-      onOpenTask={openTaskPanel}
-      onOpenPriorityTask={openPriorityTask}
-      onOpenAlerts={openAlertsView}
+      showFocus={isCompact || navView !== "tasks"}
+      onOpenClient={(slug) => {
+        if (isCompact) setIsCompanionSheetOpen(false);
+        openClient(slug);
+      }}
+      onOpenTask={(code) => {
+        if (isCompact) setIsCompanionSheetOpen(false);
+        openTaskPanel(code);
+      }}
+      onOpenPriorityTask={(task) => {
+        if (isCompact) setIsCompanionSheetOpen(false);
+        openPriorityTask(task);
+      }}
+      onOpenAlerts={() => {
+        if (isCompact) setIsCompanionSheetOpen(false);
+        openAlertsView();
+      }}
       onClose={isCompact ? () => setIsCompanionSheetOpen(false) : collapseDesktopCompanion}
       closeButtonRef={companionCollapseRef}
       closeLabel={isCompact ? "Fechar agente" : "Recolher painel do agente"}
@@ -613,6 +643,21 @@ export function Workspace({
     pendingFilter !== null &&
     pendingFilter.search !== filter.search &&
     pendingFilter.search !== "";
+  const agentSummaryAt = overview.snapshot?.generatedAt ?? lastOverviewAt;
+  const selectPhoneTab = (tab: PhoneTab) => {
+    if (tab === "agent") {
+      openCompanionSheet(companionTriggerRef.current);
+      return;
+    }
+    setIsCompanionSheetOpen(false);
+    if (tab === "alerts") {
+      openAlertsView();
+      return;
+    }
+    setFocusedAlert(null);
+    if (panelCode) closeTaskPanelTo("tasks");
+    setNavView("tasks");
+  };
 
   const taskArea = (
     <WorkspaceTaskArea
@@ -637,6 +682,8 @@ export function Workspace({
       onOpenAlerts={openAlertsView}
       newTaskSignal={newTaskSignal}
       animatedLayout={animatedLayout}
+      lastOverviewAt={agentSummaryAt}
+      onOpenAgent={openCompanionSheet}
     />
   );
 
@@ -744,10 +791,10 @@ export function Workspace({
                   onOpenDirector={() => goToView("director")}
                   onNewTask={focusNewTask}
                 />
-                {isCompact || !isDesktopCompanionOpen ? (
+                {!isPhone && (isCompact || !isDesktopCompanionOpen) ? (
                   <Button
                     ref={companionTriggerRef}
-                    size={isPhone ? "md" : "sm"}
+                    size={isCompact ? "md" : "sm"}
                     variant={isCompact ? "primary" : "secondary"}
                     icon={isCompact ? undefined : <Icon icon="chevronsLeft" color="inherit" />}
                     label="Assistente"
@@ -759,7 +806,7 @@ export function Workspace({
                     tooltip={assistantTriggerLabel}
                     aria-label={assistantTriggerLabel}
                     aria-expanded={isCompact ? isCompanionSheetOpen : false}
-                    onClick={() => (isCompact ? setIsCompanionSheetOpen(true) : openDesktopCompanion())}
+                    onClick={(event) => (isCompact ? openCompanionSheet(event.currentTarget) : openDesktopCompanion())}
                   />
                 ) : null}
               </HStack>
@@ -801,13 +848,26 @@ export function Workspace({
             </LayoutPanel>
           )
         }
+        footer={
+          isPhone ? (
+            <LayoutFooter hasDivider padding={0}>
+              <PhoneTabBar
+                view={navView}
+                isAgentOpen={isCompanionSheetOpen}
+                alertCount={openAlerts.length}
+                onSelect={selectPhoneTab}
+                agentTabRef={companionTriggerRef}
+              />
+            </LayoutFooter>
+          ) : undefined
+        }
       />
 
       {isCompact ? (
         <BottomSheet
           isOpen={isCompanionSheetOpen}
           onOpenChange={setIsCompanionSheetOpen}
-          finalFocusRef={companionTriggerRef}
+          finalFocusRef={companionSheetReturnRef}
           label="Seu Agente Pessoal"
           height="tall"
           padding={0}

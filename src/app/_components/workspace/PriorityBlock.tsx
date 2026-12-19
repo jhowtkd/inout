@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { Heading } from "@astryxdesign/core/Heading";
-import { HStack, VStack } from "@astryxdesign/core/Layout";
+import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { List, ListItem } from "@astryxdesign/core/List";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { Text } from "@astryxdesign/core/Text";
@@ -13,6 +13,7 @@ import { createCorrectiveTaskAction } from "@/app/actions";
 import type { PriorityItem, PriorityTaskItem } from "@/data/types";
 import { priorityContext, priorityReasons, priorityTone, priorityToneLabel, priorityWhy } from "./priorityCopy";
 import { useActionFeedback } from "./useActionFeedback";
+import { useIsPhone } from "./useViewport";
 
 export const PRIORITY_HEADING_ID = "priority-queue-heading";
 
@@ -34,6 +35,7 @@ export function PriorityBlock({
 }) {
   const runAction = useActionFeedback();
   const showToast = useToast();
+  const isPhone = useIsPhone();
   const [busyAlertId, setBusyAlertId] = useState<string | null>(null);
 
   if (items.length === 0) return null;
@@ -45,6 +47,92 @@ export function PriorityBlock({
     setBusyAlertId(null);
     if (result.ok) showToast({ body: `Tarefa corretiva criada (${result.data.task.code}).` });
   };
+
+  if (isPhone) {
+    return (
+      <VStack gap={2} role="region" aria-labelledby={PRIORITY_HEADING_ID}>
+        <Heading level={2} id={PRIORITY_HEADING_ID}>
+          Comece por aqui
+        </Heading>
+        <VStack gap={2}>
+          {items.map((item, index) => {
+            const isFirst = index === 0;
+            const title = item.kind === "task" ? item.task.title : item.alert.title;
+            const key = item.kind === "task" ? `task:${item.task.id}` : `alert:${item.alert.id}`;
+            return (
+              <Card key={key} padding={isFirst ? 4 : 3}>
+                <VStack gap={3}>
+                  <HStack gap={2} vAlign="start">
+                    {isFirst ? (
+                      <Text size="xl" color="secondary" hasTabularNumbers>
+                        {index + 1}
+                      </Text>
+                    ) : (
+                      <Text type="code" color="secondary" hasTabularNumbers>
+                        {index + 1}
+                      </Text>
+                    )}
+                    <StatusDot variant={priorityTone(item)} label={priorityToneLabel(item)} />
+                    <StackItem size="fill">
+                      <VStack gap={1}>
+                        {isFirst ? (
+                          <Text as="h3" size="xl" weight="semibold">
+                            {title}
+                          </Text>
+                        ) : (
+                          <HStack gap={1.5} vAlign="center" wrap="wrap">
+                            {item.kind === "task" ? (
+                              <Text type="code" color="secondary">
+                                {item.task.code}
+                              </Text>
+                            ) : null}
+                            <Text weight="medium">{title}</Text>
+                          </HStack>
+                        )}
+                        <Text type="supporting" color="secondary">
+                          {isFirst ? priorityContext(item) : priorityWhy(item)}
+                        </Text>
+                        {isFirst ? <Text type="supporting">{priorityReasons(item)}</Text> : null}
+                      </VStack>
+                    </StackItem>
+                  </HStack>
+                  {item.kind === "task" ? (
+                    <Button
+                      size="lg"
+                      width="100%"
+                      variant={isFirst ? "primary" : "secondary"}
+                      label="Abrir"
+                      aria-label={`Abrir: ${item.task.code} — ${item.task.title}`}
+                      onClick={() => onOpenTask(item.task)}
+                    />
+                  ) : item.alert.clientId ? (
+                    <Button
+                      size="lg"
+                      width="100%"
+                      variant={isFirst ? "primary" : "secondary"}
+                      label="Criar tarefa corretiva"
+                      aria-label={`Criar tarefa corretiva: ${item.alert.title}`}
+                      isLoading={busyAlertId === item.alert.id}
+                      onClick={() => fileTask(item.alert.id)}
+                    />
+                  ) : (
+                    <Button
+                      size="lg"
+                      width="100%"
+                      variant={isFirst ? "primary" : "secondary"}
+                      label="Ver alertas"
+                      aria-label={`Ver alertas: ${item.alert.title}`}
+                      onClick={onOpenAlerts}
+                    />
+                  )}
+                </VStack>
+              </Card>
+            );
+          })}
+        </VStack>
+      </VStack>
+    );
+  }
 
   return (
     <VStack gap={2} role="region" aria-labelledby={PRIORITY_HEADING_ID}>

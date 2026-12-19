@@ -42,6 +42,7 @@ export function formatWorkspaceSubtitle({
   tasks,
   summary,
   openAlertCount,
+  isAgencyWide = false,
 }: {
   navView: NavView;
   selectedClient: ClientSummary | null;
@@ -50,7 +51,12 @@ export function formatWorkspaceSubtitle({
   tasks: readonly WorkspaceTask[];
   summary: CompanionSummary;
   openAlertCount: number;
+  /** Whose numbers the "Hoje" view shows: the agency's (admin) or the viewer's own. */
+  isAgencyWide?: boolean;
 }): string {
+  if (navView === "today") {
+    return `${isAgencyWide ? "Agência toda" : "Suas tarefas"} · números calculados agora, sem IA`;
+  }
   if (navView === "director") {
     return "Consolidado por cliente · inclui tarefas principais, entregas e etapas";
   }

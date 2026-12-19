@@ -4,7 +4,6 @@ import { useEffect, useRef, useState, useTransition, type ComponentProps } from 
 import { flushSync } from "react-dom";
 import { useRouter } from "next/navigation";
 import { AppShell } from "@astryxdesign/core/AppShell";
-import { Badge } from "@astryxdesign/core/Badge";
 import { BottomSheet } from "@astryxdesign/core/BottomSheet";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
@@ -37,6 +36,7 @@ import type {
   PriorityTaskItem,
   TaskDueGroup,
   TaskStatus,
+  TodayOverview,
   WorkspaceTask,
   Workstream,
 } from "@/data/types";
@@ -49,9 +49,10 @@ import { CommandPalette } from "./CommandPalette";
 import { CompanionPanel } from "./CompanionPanel";
 import { DirectorSummary } from "./DirectorSummary";
 import { NoClientsState, NoResultsState, NoTasksState } from "./EmptyStates";
-import { PhoneAgentStrip, PhoneTabBar, type PhoneTab } from "./PhoneNav";
+import { PhoneTabBar, type PhoneTab } from "./PhoneNav";
 import { PriorityBlock } from "./PriorityBlock";
-import { STATUS_OPTIONS, formatCount, isTaskStatus, plural } from "./labels";
+import { formatTodayTitle } from "./dates";
+import { STATUS_OPTIONS, isTaskStatus } from "./labels";
 import { formatWorkspaceSubtitle } from "./workspaceSubtitle";
 import {
   filterClickRequest,
@@ -66,10 +67,10 @@ import { initialSearchSync, markSearchSubmitted, resolveSearchSync } from "./sea
 import { TaskDueGroups } from "./TaskDueGroups";
 import { TaskGroups } from "./TaskGroups";
 import { TaskPanel, type TaskPanelData, type TaskPanelView } from "./TaskPanel";
+import { TodayView } from "./TodayView";
 import type { AssistantQuota, Chat } from "@/assistant/history";
 import { useAssistant } from "./useAssistant";
 import { DESKTOP_COMPANION_WIDTH, useDesktopCompanionOpen } from "./useDesktopCompanion";
-import { useOverview } from "./useOverview";
 import { useToday } from "./useToday";
 import { useIsCompact, useIsPhone } from "./useViewport";
 
@@ -80,7 +81,7 @@ const SEARCH_DEBOUNCE_MS = 300;
 function panelAddress(next: WorkspaceFilter, view: NavView): string {
   const query = workspaceFilterQuery(next);
   if (view === "tasks") return `/${query}`;
-  const viewQuery = `${VIEW_PARAM}=${view === "alerts" ? "alertas" : "diretoria"}`;
+  const viewQuery = `${VIEW_PARAM}=${view === "today" ? "hoje" : view === "alerts" ? "alertas" : "diretoria"}`;
   return `/${query ? `${query}&${viewQuery}` : `?${viewQuery}`}`;
 }
 
@@ -112,8 +113,6 @@ export function WorkspaceTaskArea({
   onOpenAlerts,
   newTaskSignal = 0,
   animatedLayout,
-  lastOverviewAt = null,
-  onOpenAgent,
 }: {
   clients: ClientSummary[];
   selectedClient: ClientSummary | null;
@@ -139,15 +138,10 @@ export function WorkspaceTaskArea({
   onOpenAlerts?: () => void;
   /** Increments when the command palette asks to focus the quick create title. */
   newTaskSignal?: number;
-  /** When today's summary was generated, for the phone agent strip. */
-  lastOverviewAt?: Date | null;
-  /** Opens the agent sheet from the phone strip. */
-  onOpenAgent?: (opener: HTMLButtonElement | null) => void;
 }) {
   const isPhone = useIsPhone();
   return (
     <VStack gap={isPhone ? 4 : 5} paddingBlockEnd={6}>
-      {isPhone && onOpenAgent ? <PhoneAgentStrip generatedAt={lastOverviewAt} onOpen={onOpenAgent} /> : null}
       <QuickCreateBar
         clients={clients}
         selectedClient={selectedClient}
@@ -251,7 +245,7 @@ export function Workspace({
   pageClientSlug,
   initialView = "tasks",
   taskPanel = null,
-  lastOverviewAt = null,
+  todayOverview = null,
 }: {
   user: AuthUser;
   initialChat?: Chat | null;
@@ -282,12 +276,12 @@ export function Workspace({
   filter: WorkspaceFilter;
   /** The client slug from the address, even when that client is no longer listed. */
   pageClientSlug: string | null;
-  /** Initial view requested in the URL (?visao=alertas|diretoria). */
+  /** Initial view requested in the URL (?visao=hoje|alertas|diretoria). */
   initialView?: NavView;
   /** Task requested by the direct link (?tarefa=IN-123); defaulted so tests focused elsewhere omit it. */
   taskPanel?: TaskPanelData | null;
-  /** When today's saved overview was generated, so the phone agent strip shows its time before opening. */
-  lastOverviewAt?: Date | null;
+  /** Numbers of the "Hoje" view; defaulted so tests focused elsewhere omit it. */
+  todayOverview?: TodayOverview | null;
 }) {
   const router = useRouter();
   const showToast = useToast();
@@ -436,17 +430,6 @@ export function Workspace({
   const selectedClient = clients.find((client) => client.slug === filter.clientSlug) ?? null;
   const openTaskCount = summary.openRootTaskCount ?? summary.openTaskCount;
   const openAlerts = alerts.filter((alert) => alert.state === "open");
-  const noticeCount = openAlerts.length + summary.warningCount;
-  const noticeBreakdown = [
-    openAlerts.length > 0 ? plural(openAlerts.length, "alerta de mídia", "alertas de mídia") : null,
-    summary.warningCount > 0 ? plural(summary.warningCount, "prazo apertado", "prazos apertados") : null,
-  ]
-    .filter(Boolean)
-    .join(" e ");
-  const assistantTriggerLabel =
-    noticeCount > 0
-      ? `Abrir assistente (${plural(noticeCount, "aviso", "avisos")}: ${noticeBreakdown})`
-      : "Abrir assistente";
   const hasNarrowingFilter = Boolean(filter.status || filter.workstreamId || filter.search);
   const activeWorkstreams = workstreams.filter((front) => !front.archivedAt);
   const hasAnyTasks = statusCounts
@@ -509,28 +492,42 @@ export function Workspace({
     openTaskPanel(task.code);
   };
 
-  const openAlertsView = () => {
+  // "Hoje" lives in the address, so entering or leaving it writes the new one; the other views only change the
+  // screen, as before, unless a task panel has to close.
+  const showView = (view: NavView) => {
     setFocusedAlert(null);
-    if (panelCode) closeTaskPanelTo("alerts");
-    setNavView("alerts");
+    if (view === "today" || navView === "today") {
+      if (panelCode) setPanelOverride({ closed: true });
+      navigatePanel({ ...navigationBase(filterSync, filter), taskCode: null }, view);
+    } else if (panelCode) {
+      closeTaskPanelTo(view);
+    }
+    setNavView(view);
   };
+
+  const openAlertsView = () => showView("alerts");
 
   // Command palette "Nova tarefa": go to the task list and focus the quick create title.
   const focusNewTask = () => {
-    setFocusedAlert(null);
-    if (panelCode) closeTaskPanelTo("tasks");
-    setNavView("tasks");
+    showView("tasks");
     setNewTaskSignal((signal) => signal + 1);
   };
 
   const goToView = (view: NavView) => {
-    setFocusedAlert(null);
     if (view === "tasks") {
+      setFocusedAlert(null);
       showAllTasks();
       return;
     }
-    if (panelCode) closeTaskPanelTo(view);
-    setNavView(view);
+    showView(view);
+  };
+
+  // A line of the "Hoje" view: the task list grouped by deadline, of one client or of all, with no other filter.
+  const openTasksByDue = (clientSlug: string | null) => {
+    setFocusedAlert(null);
+    setNavView("tasks");
+    setSearchText("");
+    navigate({ clientSlug, status: null, workstreamId: null, search: "", taskCode: null, groupBy: "due" });
   };
 
   // The front filter lists the selected client's fronts, or every client's grouped, when none is selected
@@ -546,7 +543,9 @@ export function Workspace({
       });
 
   const headerTitle =
-    navView === "director"
+    navView === "today"
+      ? formatTodayTitle(todayOverview?.today ?? today)
+      : navView === "director"
       ? "Resumo Executivo · Diretoria"
       : navView === "alerts"
         ? "Alertas Preventivos do Agente"
@@ -577,6 +576,7 @@ export function Workspace({
     tasks,
     summary,
     openAlertCount: openAlerts.length,
+    isAgencyWide: todayOverview?.isAgencyWide ?? user.role === "admin",
   });
 
   const front = activeWorkstreams.find(f => f.id === filter.workstreamId);
@@ -590,7 +590,6 @@ export function Workspace({
       : { client: null, front: null },
     { quota, onQuota: setQuota },
   );
-  const overview = useOverview(today, isCompact, isCompanionSheetOpen, isCompact || isDesktopCompanionOpen, setQuota);
   // Focus in the same event: a focus left for the next frame steals it back from whoever already pressed Tab.
   const openDesktopCompanion = () => {
     flushSync(() => setDesktopCompanionOpen(true));
@@ -600,37 +599,16 @@ export function Workspace({
     flushSync(() => setDesktopCompanionOpen(false));
     companionTriggerRef.current?.focus();
   };
-  // The sheet returns focus to whichever button opened it (header trigger, Agent tab or the day strip).
+  // The sheet returns focus to whichever button opened it (header trigger or Agent tab).
   const openCompanionSheet = (opener?: HTMLButtonElement | null) => {
     companionSheetReturnRef.current = opener ?? companionTriggerRef.current;
     setIsCompanionSheetOpen(true);
   };
   const companion = (
     <CompanionPanel
-      overview={overview}
       assistant={assistant}
-      summary={summary}
-      alerts={openAlerts}
       lastRun={agentRun}
       today={today}
-      priorities={priorities}
-      showFocus={isCompact || navView !== "tasks"}
-      onOpenClient={(slug) => {
-        if (isCompact) setIsCompanionSheetOpen(false);
-        openClient(slug);
-      }}
-      onOpenTask={(code) => {
-        if (isCompact) setIsCompanionSheetOpen(false);
-        openTaskPanel(code);
-      }}
-      onOpenPriorityTask={(task) => {
-        if (isCompact) setIsCompanionSheetOpen(false);
-        openPriorityTask(task);
-      }}
-      onOpenAlerts={() => {
-        if (isCompact) setIsCompanionSheetOpen(false);
-        openAlertsView();
-      }}
       onClose={isCompact ? () => setIsCompanionSheetOpen(false) : collapseDesktopCompanion}
       closeButtonRef={companionCollapseRef}
       closeLabel={isCompact ? "Fechar agente" : "Recolher painel do agente"}
@@ -647,20 +625,13 @@ export function Workspace({
     pendingFilter !== null &&
     pendingFilter.search !== filter.search &&
     pendingFilter.search !== "";
-  const agentSummaryAt = overview.snapshot?.generatedAt ?? lastOverviewAt;
   const selectPhoneTab = (tab: PhoneTab) => {
     if (tab === "agent") {
       openCompanionSheet(companionTriggerRef.current);
       return;
     }
     setIsCompanionSheetOpen(false);
-    if (tab === "alerts") {
-      openAlertsView();
-      return;
-    }
-    setFocusedAlert(null);
-    if (panelCode) closeTaskPanelTo("tasks");
-    setNavView("tasks");
+    showView(tab);
   };
 
   const taskArea = (
@@ -686,8 +657,6 @@ export function Workspace({
       onOpenAlerts={openAlertsView}
       newTaskSignal={newTaskSignal}
       animatedLayout={animatedLayout}
-      lastOverviewAt={agentSummaryAt}
-      onOpenAgent={openCompanionSheet}
     />
   );
 
@@ -791,6 +760,7 @@ export function Workspace({
                   clients={clients}
                   onOpenTask={openTaskPanel}
                   onOpenClient={openClient}
+                  onOpenToday={() => goToView("today")}
                   onOpenAlerts={() => goToView("alerts")}
                   onOpenDirector={() => goToView("director")}
                   onNewTask={focusNewTask}
@@ -802,13 +772,8 @@ export function Workspace({
                     variant={isCompact ? "primary" : "secondary"}
                     icon={isCompact ? undefined : <Icon icon="chevronsLeft" color="inherit" />}
                     label="Assistente"
-                    endContent={
-                      noticeCount > 0 ? (
-                        <Badge variant={openAlerts.length > 0 ? "error" : "neutral"} label={formatCount(noticeCount)} />
-                      ) : undefined
-                    }
-                    tooltip={assistantTriggerLabel}
-                    aria-label={assistantTriggerLabel}
+                    tooltip="Abrir assistente"
+                    aria-label="Abrir assistente"
                     aria-expanded={isCompact ? isCompanionSheetOpen : false}
                     onClick={(event) => (isCompact ? openCompanionSheet(event.currentTarget) : openDesktopCompanion())}
                   />
@@ -819,7 +784,17 @@ export function Workspace({
         }
         content={
           <LayoutContent ref={contentRef} padding={6} isScrollable>
-            {navView === "director" ? (
+            {navView === "today" ? (
+              todayOverview ? (
+                <TodayView
+                  overview={todayOverview}
+                  lastRun={agentRun}
+                  onOpenClient={openTasksByDue}
+                  onOpenAllTasks={() => openTasksByDue(null)}
+                  onOpenTask={openTaskPanel}
+                />
+              ) : null
+            ) : navView === "director" ? (
               <DirectorSummary
                 clients={clients}
                 director={director}
@@ -875,7 +850,7 @@ export function Workspace({
           isOpen={isCompanionSheetOpen}
           onOpenChange={setIsCompanionSheetOpen}
           finalFocusRef={companionSheetReturnRef}
-          label="Seu Agente Pessoal"
+          label="Seu agente"
           height="tall"
           padding={0}
         >

@@ -50,7 +50,8 @@ export function ActivityTypesShell({
           selectedSlug={null}
           isAdmin={user.role === "admin"}
           onNavigate={(view) => {
-            if (view === "alerts") router.push("/?visao=alertas");
+            if (view === "today") router.push("/?visao=hoje");
+            else if (view === "alerts") router.push("/?visao=alertas");
             else if (view === "director") router.push("/?visao=diretoria");
             else router.push("/");
           }}

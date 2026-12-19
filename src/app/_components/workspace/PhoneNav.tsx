@@ -2,17 +2,31 @@
 
 import type { Ref, SVGProps } from "react";
 import { Badge } from "@astryxdesign/core/Badge";
-import { Button } from "@astryxdesign/core/Button";
 import { Icon } from "@astryxdesign/core/Icon";
 import { Tab, TabList } from "@astryxdesign/core/TabList";
-import { Text } from "@astryxdesign/core/Text";
 import type { NavView } from "./AppSideNav";
-import { formatTime } from "./dates";
 import { formatCount } from "./labels";
 
-export type PhoneTab = "tasks" | "alerts" | "agent";
+export type PhoneTab = "today" | "tasks" | "alerts" | "agent";
 
 type GlyphProps = SVGProps<SVGSVGElement>;
+
+function TodayGlyph(props: GlyphProps) {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.6}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      {...props}
+    >
+      <path d="M4 4.8h12V16H4zM4 8.2h12M7 3v3M13 3v3M9 12.2h2" />
+    </svg>
+  );
+}
 
 function TasksGlyph(props: GlyphProps) {
   return (
@@ -66,38 +80,7 @@ function AgentGlyph(props: GlyphProps) {
 }
 
 /**
- * Phone tasks view: one tap opens the agent sheet, showing when the day's summary was ordered.
- * Before the first summary of the day loads on the phone, the strip invites the same tap.
- */
-export function PhoneAgentStrip({
-  generatedAt,
-  onOpen,
-}: {
-  generatedAt?: Date | null;
-  onOpen: (opener: HTMLButtonElement | null) => void;
-}) {
-  const text = generatedAt
-    ? `Seu agente ordenou o dia às ${formatTime(generatedAt)}`
-    : "Seu agente prepara o resumo do dia";
-  return (
-    <Button
-      variant="secondary"
-      size="lg"
-      width="100%"
-      label={text}
-      icon={<Icon icon="clock" color="accent" />}
-      endContent={<Icon icon="chevronRight" color="secondary" />}
-      onClick={(event) => onOpen(event.currentTarget)}
-    >
-      <Text as="span" type="supporting" weight="medium" color="inherit">
-        {text}
-      </Text>
-    </Button>
-  );
-}
-
-/**
- * Bottom tab bar for phones (D7): Tarefas, Alertas and Agente. Tabs change views; the Agent tab opens
+ * Bottom tab bar for phones (D7): Hoje, Tarefas, Alertas and Agente. Tabs change views; the Agent tab opens
  * the bottom sheet and stays selected while it is open.
  */
 export function PhoneTabBar({
@@ -113,17 +96,18 @@ export function PhoneTabBar({
   onSelect: (tab: PhoneTab) => void;
   agentTabRef?: Ref<HTMLButtonElement>;
 }) {
-  const value = isAgentOpen ? "agent" : view === "alerts" ? "alerts" : view === "tasks" ? "tasks" : "";
+  const value = isAgentOpen ? "agent" : view === "today" || view === "tasks" || view === "alerts" ? view : "";
   return (
     <TabList
       value={value}
       onChange={(next) => {
-        if (next === "tasks" || next === "alerts" || next === "agent") onSelect(next);
+        if (next === "today" || next === "tasks" || next === "alerts" || next === "agent") onSelect(next);
       }}
       layout="fill"
       size="lg"
       aria-label="Seções"
     >
+      <Tab value="today" label="Hoje" icon={<Icon icon={TodayGlyph} color="inherit" />} />
       <Tab value="tasks" label="Tarefas" icon={<Icon icon={TasksGlyph} color="inherit" />} />
       <Tab
         value="alerts"

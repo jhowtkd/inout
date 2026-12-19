@@ -276,14 +276,14 @@ describe("Workspace filter click (real path)", () => {
     }
   });
 
-  it("drops the previous client's front when opening a client from the Companion alert", async () => {
+  it("drops the previous client's front when opening a client from an alert", async () => {
     const container = document.createElement("div");
     document.body.appendChild(container);
     let root: Root | undefined;
     try {
       root = createRoot(container);
       const workspaceRoot = root;
-      // The analyst filters the shop by its own front, then follows the clinic alert in the Companion.
+      // The analyst filters the shop by its own front, then follows the clinic alert.
       await act(async () => {
         workspaceRoot.render(
           createElement(Workspace, {
@@ -296,14 +296,12 @@ describe("Workspace filter click (real path)", () => {
             alerts: [clinicAlert()],
             filter: { clientSlug: LOJA.slug, status: null, workstreamId: FRONT_LOJA_ID, search: "", taskCode: null },
             pageClientSlug: LOJA.slug,
+            initialView: "alerts",
           }),
         );
       });
 
-      await act(async () => {
-        buttonByLabel(container, "Avisos (1)").dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
-      });
-      await act(async () => {
+await act(async () => {
         buttonByLabel(container, "Abrir conta").dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
       });
       await act(async () => {});

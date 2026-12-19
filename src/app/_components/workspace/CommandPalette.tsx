@@ -61,6 +61,7 @@ export function CommandPalette({
   clients,
   onOpenTask,
   onOpenClient,
+  onOpenToday,
   onOpenAlerts,
   onOpenDirector,
   onNewTask,
@@ -68,6 +69,7 @@ export function CommandPalette({
   clients: ClientSummary[];
   onOpenTask: (code: string) => void;
   onOpenClient: (slug: string) => void;
+  onOpenToday: () => void;
   onOpenAlerts: () => void;
   onOpenDirector: () => void;
   onNewTask: () => void;
@@ -123,7 +125,8 @@ export function CommandPalette({
       onOpenClient(value.slice("client:".length));
       return;
     }
-    if (value === PALETTE_ACTION_IDS.alerts) onOpenAlerts();
+    if (value === PALETTE_ACTION_IDS.today) onOpenToday();
+    else if (value === PALETTE_ACTION_IDS.alerts) onOpenAlerts();
     else if (value === PALETTE_ACTION_IDS.director) onOpenDirector();
     else if (value === PALETTE_ACTION_IDS.theme) toggleMode();
     else if (value === PALETTE_ACTION_IDS.newTask) onNewTask();

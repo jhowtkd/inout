@@ -4,7 +4,7 @@ import { TASK_STATUSES, type TaskStatus } from "@/data/types";
  * Filters of the work area live in the URL (?cliente=<slug>&status=<status>&frente=<id>&busca=<texto>), so a
  * filtered view can be reloaded and shared. Invalid values are dropped, never passed on to the data layer.
  */
-export type WorkspaceView = "tasks" | "alerts" | "director";
+export type WorkspaceView = "tasks" | "today" | "alerts" | "director";
 /** How the task list groups rows: by pipeline status (default, "etapa") or by due bucket ("prazo"). */
 export type WorkspaceGroup = "status" | "due";
 
@@ -52,6 +52,7 @@ export function normalizeSearch(value: string): string {
 
 export function parseWorkspaceView(params: SearchParams): WorkspaceView {
   const view = first(params[VIEW_PARAM])?.trim();
+  if (view === "hoje") return "today";
   if (view === "alertas") return "alerts";
   if (view === "diretoria") return "director";
   return "tasks";

@@ -56,7 +56,6 @@ vi.mock("@/app/actions", () => ({
 import { listAgentAlertsAction } from "@/app/actions";
 import { Workspace } from "@/app/_components/workspace/Workspace";
 import type { TaskPanelData } from "@/app/_components/workspace/TaskPanel";
-import { setDesktopCompanionOpen } from "@/app/_components/workspace/useDesktopCompanion";
 import type { AuthUser } from "@/auth/users";
 import type { AgentAlertListItem, ClientSummary, CompanionSummary, PriorityTaskItem, TaskWithDetails } from "@/data/types";
 
@@ -382,43 +381,33 @@ describe("Workspace task panel navigation", () => {
     expect(closedUrl).not.toContain("tarefa=");
   });
 
-  it("opens a task from the Companion Comece por keeping the view behind it", async () => {
-    setDesktopCompanionOpen(true);
-    window.localStorage.clear();
+  it("opens a late task from the Hoje view keeping the view behind it", async () => {
     await act(async () => {
       root.render(
         createElement(Workspace, {
           ...base,
-          initialView: "alerts",
+          initialView: "today",
           filter: { ...EMPTY },
-          priorities: [priority],
+          todayOverview: {
+            today: "2026-12-18",
+            isAgencyWide: true,
+            totals: { upToWeek: 1, upToMonth: 0, older: 0, overdue: 1, dueByWeekEnd: 0, alerts: 0, criticalAlerts: 0 },
+            clients: [],
+            others: null,
+            withoutClient: null,
+            recent: [{ id: "t", code: "IN-310", title: "Revisar criativos", clientName: "Loja", dueAt: new Date("2026-12-17T15:00:00Z") }],
+          },
         }),
       );
     });
-    const companion = host.querySelector('[aria-label="Agente Pessoal"]');
-    expect(companion).not.toBeNull();
-    expect(companion!.textContent).toContain("Comece por");
-    const item = Array.from(companion!.querySelectorAll("button")).find((b) => (b.textContent ?? "").includes("IN-310"));
+    const item = Array.from(host.querySelectorAll("button")).find((b) => (b.textContent ?? "").includes("IN-310"));
     expect(item).toBeDefined();
     await act(async () => {
       item!.click();
     });
-    expect(lastUrl()).toContain("visao=alertas");
+    expect(lastUrl()).toContain("visao=hoje");
     expect(lastUrl()).toContain("tarefa=IN-310");
-    expect(host.querySelector("h1")?.textContent).toBe("Alertas Preventivos do Agente");
-    await act(async () => {
-      root.render(
-        createElement(Workspace, {
-          ...base,
-          initialView: "alerts",
-          filter: { ...EMPTY, taskCode: "IN-310" },
-          priorities: [priority],
-          taskPanel: { code: "IN-310", task: linkedTask() },
-        }),
-      );
-    });
-    expect(host.querySelector("h1")?.textContent).toBe("Alertas Preventivos do Agente");
-    expect(host.textContent).toContain("Revisar criativos");
+    expect(host.querySelector("h1")?.textContent).toBe("Hoje, sexta 18/12");
   });
 
   it("closes the panel when the address drops the task (browser back)", async () => {

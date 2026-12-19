@@ -6,6 +6,7 @@ import {
   getLastAgentSync,
   getLatestAgentRunRequest,
   getTaskByCode,
+  getTodayOverview,
   isDataError,
   listActivityTypes,
   listAgentAlerts,
@@ -28,6 +29,7 @@ import type {
   PriorityViewer,
   TaskDueCounts,
   TaskStatusCounts,
+  TodayOverview,
   WorkspaceTask,
   Workstream,
 } from "@/data/types";
@@ -49,6 +51,8 @@ export interface WorkspaceProps {
   alerts: AgentAlertListItem[];
   /** Accounts of the director summary: month spend through yesterday, budget and pace. */
   director: DirectorSummaryData;
+  /** Numbers of the "Hoje" view, scoped to the viewer; null without one. */
+  todayOverview: TodayOverview | null;
   /** Latest Meta Ads round, or null when the agent never ran. */
   agentRun: AgentRun | null;
   /** Latest "Rodar agora" request with the round that answered it, or null when nobody ever asked. */
@@ -63,7 +67,7 @@ export interface WorkspaceProps {
   filter: WorkspaceFilter;
   /** The client slug from the address, before the lookup erases it when the client left the list. */
   pageClientSlug: string | null;
-  /** Active view requested in the address (?visao=alertas|diretoria). */
+  /** Active view requested in the address (?visao=hoje|alertas|diretoria). */
   initialView: WorkspaceView;
   /** Task requested by the direct link (?tarefa=IN-123); null task means the code does not exist. */
   taskPanel: TaskPanelData | null;
@@ -140,6 +144,7 @@ export async function getWorkspaceProps(
     agentSyncedAt,
     priorities,
     taskPanel,
+    todayOverview,
   ] = await Promise.all([
       filter.groupBy === "due" ? Promise.resolve(null) : listWorkspaceTaskGroups(taskFilter),
       filter.groupBy === "due" ? listWorkspaceTaskGroupsByDue(taskFilter) : Promise.resolve(null),
@@ -154,6 +159,7 @@ export async function getWorkspaceProps(
       getLastAgentSync("meta_ads"),
       wantsPriorities ? listPriorityQueue(viewer, selectedClient ? { clientId: selectedClient.id } : {}) : [],
       taskPanelPromise,
+      viewer ? getTodayOverview(viewer) : null,
     ]);
 
   const clientAlertSeverity = buildClientAlertSeverity(alerts);
@@ -169,6 +175,7 @@ export async function getWorkspaceProps(
     workstreams,
     alerts,
     director,
+    todayOverview,
     agentRun,
     agentRunRequest,
     agentSyncedAt,

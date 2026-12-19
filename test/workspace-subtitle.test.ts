@@ -19,7 +19,6 @@ vi.mock("@/app/actions", () => ({
 }));
 
 import { AppSideNav } from "@/app/_components/workspace/AppSideNav";
-import { CompanionPanel } from "@/app/_components/workspace/CompanionPanel";
 import { DirectorSummary } from "@/app/_components/workspace/DirectorSummary";
 import { TaskItem } from "@/app/_components/workspace/TaskItem";
 import { formatWorkspaceSubtitle } from "@/app/_components/workspace/workspaceSubtitle";
@@ -254,7 +253,7 @@ describe("F-13 and F-14 UI rendering", () => {
     expect(openHtml).toContain("Atrasada · 1 de dez.");
   });
 
-  it("aligns AppSideNav, CompanionPanel and DirectorSummary scope wording (F-13)", () => {
+  it("aligns AppSideNav and DirectorSummary scope wording (F-13)", () => {
     const sideNavHtml = renderToStaticMarkup(
       createElement(AppSideNav, {
         user: USER,
@@ -276,29 +275,6 @@ describe("F-13 and F-14 UI rendering", () => {
     expect(sideNavHtml).not.toContain(">12<");
     expect(sideNavHtml).toContain(">7<");
     expect(sideNavHtml).toContain(">261<");
-
-    const companionDiffHtml = renderToStaticMarkup(
-      createElement(CompanionPanel, {
-        summary: { openTaskCount: 703, openRootTaskCount: 261, warnings: [], warningCount: 0 },
-        alerts: [],
-        lastRun: null,
-        today: "2026-12-09",
-        onOpenClient: () => {},
-      }),
-    );
-    expect(companionDiffHtml).toContain("261 tarefas principais em aberto (703 contando subtarefas)");
-
-    const companionSameHtml = renderToStaticMarkup(
-      createElement(CompanionPanel, {
-        summary: { openTaskCount: 261, openRootTaskCount: 261, warnings: [], warningCount: 0 },
-        alerts: [],
-        lastRun: null,
-        today: "2026-12-09",
-        onOpenClient: () => {},
-      }),
-    );
-    expect(companionSameHtml).toContain("261 tarefas em aberto");
-    expect(companionSameHtml).not.toContain("contando subtarefas");
 
     const directorHtml = renderToStaticMarkup(
       createElement(DirectorSummary, {

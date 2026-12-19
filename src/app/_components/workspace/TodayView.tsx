@@ -1,0 +1,268 @@
+"use client";
+
+import { Button } from "@astryxdesign/core/Button";
+import { Card } from "@astryxdesign/core/Card";
+import { Grid } from "@astryxdesign/core/Grid";
+import { Heading } from "@astryxdesign/core/Heading";
+import { Icon } from "@astryxdesign/core/Icon";
+import { HStack, VStack } from "@astryxdesign/core/Layout";
+import { List, ListItem } from "@astryxdesign/core/List";
+import { StatusDot } from "@astryxdesign/core/StatusDot";
+import { Table, TableBody, TableCell, TableFooter, TableHeader, TableHeaderCell, TableRow } from "@astryxdesign/core/Table";
+import { Text } from "@astryxdesign/core/Text";
+import { toAgentDayKey } from "@/agent/calendar";
+import type { AgentRun, TodayCounts, TodayOverview } from "@/data/types";
+import { AgentStatus } from "./AgentStatus";
+import { formatDayKeyShort } from "./dates";
+import { formatCount, plural } from "./labels";
+import { useIsPhone } from "./useViewport";
+
+const AGES = [
+  { key: "upToWeek", label: "há até 7 dias", column: "até 7 d" },
+  { key: "upToMonth", label: "de 8 a 30 dias", column: "8–30 d" },
+  { key: "older", label: "há mais de 30 dias", column: "+30 d" },
+] as const;
+
+/** A table line or a phone list item: a client, the rest of them added up, or the alerts without a client. */
+interface Row {
+  key: string;
+  name: string;
+  counts: TodayCounts;
+  /** Opens the tasks behind the line grouped by deadline; absent when there is no task list to open. */
+  open?: () => void;
+}
+
+function AlertCount({ counts }: { counts: TodayCounts }) {
+  if (counts.alerts === 0) return <Text color="secondary">—</Text>;
+  return (
+    <HStack gap={1.5} vAlign="center">
+      {counts.criticalAlerts > 0 ? (
+        <StatusDot variant="error" label={plural(counts.criticalAlerts, "alerta crítico", "alertas críticos")} />
+      ) : null}
+      <Text hasTabularNumbers>{formatCount(counts.alerts)}</Text>
+    </HStack>
+  );
+}
+
+function phoneDetail(counts: TodayCounts): string {
+  return [
+    `${formatCount(counts.upToWeek)} nos últimos 7 dias`,
+    counts.dueByWeekEnd > 0 ? `${formatCount(counts.dueByWeekEnd)} até domingo` : null,
+    counts.alerts > 0 ? plural(counts.alerts, "alerta", "alertas") : null,
+    counts.criticalAlerts > 0 ? plural(counts.criticalAlerts, "crítico", "críticos") : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/**
+ * The "Hoje" view: how much is overdue and for how long, where it concentrates and what slipped last. Every
+ * number is a database count (getTodayOverview), with no AI. It only counts and leads to the screens that
+ * already exist; it is not another work queue ("Comece por aqui" is that one).
+ */
+export function TodayView({
+  overview,
+  lastRun = null,
+  onOpenClient,
+  onOpenAllTasks,
+  onOpenTask,
+}: {
+  overview: TodayOverview;
+  lastRun?: AgentRun | null;
+  /** Opens one client's tasks grouped by deadline. */
+  onOpenClient: (slug: string) => void;
+  /** Opens every task grouped by deadline. */
+  onOpenAllTasks: () => void;
+  onOpenTask: (code: string) => void;
+}) {
+  const isPhone = useIsPhone();
+  const { totals, others, withoutClient, recent } = overview;
+  const year = overview.today.slice(0, 4);
+  const dueDay = (date: Date) => {
+    const key = toAgentDayKey(new Date(date));
+    return key.startsWith(year) ? formatDayKeyShort(key) : `${formatDayKeyShort(key)}/${key.slice(2, 4)}`;
+  };
+
+  const rows: Row[] = [
+    ...overview.clients.map((client) => ({
+      key: client.clientId,
+      name: client.clientName,
+      counts: client,
+      open: () => onOpenClient(client.clientSlug),
+    })),
+    ...(others
+      ? [
+          {
+            key: "others",
+            name:
+              others.clientCount === 1 ? "1 outro cliente" : `Outros ${formatCount(others.clientCount)} clientes`,
+            counts: others,
+            open: onOpenAllTasks,
+          },
+        ]
+      : []),
+    ...(withoutClient ? [{ key: "no-client", name: "Sem cliente", counts: withoutClient }] : []),
+  ];
+
+  return (
+    <VStack gap={isPhone ? 4 : 5} paddingBlockEnd={6}>
+      {isPhone ? (
+        <HStack gap={1.5} vAlign="center" wrap="wrap">
+          <AgentStatus lastRun={lastRun} now={new Date()} />
+        </HStack>
+      ) : null}
+
+      <HStack gap={3} vAlign="center">
+        <Text type="display-1" hasTabularNumbers>
+          {formatCount(totals.overdue)}
+        </Text>
+        <VStack gap={0}>
+          <Heading level={2}>{totals.overdue === 1 ? "tarefa atrasada" : "tarefas atrasadas"}</Heading>
+          <Text type="supporting" color="secondary">
+            {`${overview.isAgencyWide ? "na agência toda" : "atribuídas a você"}, contando subtarefas`}
+          </Text>
+        </VStack>
+      </HStack>
+
+      <Grid columns={3} gap={2}>
+        {AGES.map((age) => (
+          <Card key={age.key} padding={3}>
+            <VStack gap={0.5}>
+              <Text type="large" weight="semibold" hasTabularNumbers>
+                {formatCount(totals[age.key])}
+              </Text>
+              <Text type="supporting" color="secondary">
+                {age.label}
+              </Text>
+            </VStack>
+          </Card>
+        ))}
+      </Grid>
+
+      <VStack gap={2}>
+        <Heading level={2}>{isPhone ? "Atrasadas por cliente" : "Por cliente"}</Heading>
+        {rows.length === 0 ? (
+          <Card padding={4}>
+            <Text color="secondary">Nada atrasado, nada vencendo até domingo e nenhum alerta aberto.</Text>
+          </Card>
+        ) : isPhone ? (
+          <Card padding={0}>
+            <List hasDividers edge="bleed" density="balanced">
+              {rows.map((row) => (
+                <ListItem
+                  key={row.key}
+                  label={row.name}
+                  description={phoneDetail(row.counts)}
+                  endContent={
+                    <HStack gap={2} vAlign="center">
+                      <Text weight="semibold" hasTabularNumbers>
+                        {formatCount(row.counts.overdue)}
+                      </Text>
+                      {row.open ? <Icon icon="chevronRight" color="secondary" /> : null}
+                    </HStack>
+                  }
+                  {...(row.open ? { onClick: row.open } : {})}
+                />
+              ))}
+            </List>
+          </Card>
+        ) : (
+          <Card padding={0}>
+            <Table density="balanced" verticalAlign="middle">
+              <TableHeader>
+                <TableRow>
+                  <TableHeaderCell scope="col">Cliente</TableHeaderCell>
+                  {AGES.map((age) => (
+                    <TableHeaderCell key={age.key} scope="col">
+                      {age.column}
+                    </TableHeaderCell>
+                  ))}
+                  <TableHeaderCell scope="col">Atrasadas</TableHeaderCell>
+                  <TableHeaderCell scope="col">Até dom.</TableHeaderCell>
+                  <TableHeaderCell scope="col">Alertas</TableHeaderCell>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((row) => (
+                  <TableRow key={row.key}>
+                    <TableCell scope="row">
+                      {row.open ? (
+                        <Button size="sm" variant="ghost" label={row.name} onClick={row.open} />
+                      ) : (
+                        <Text>{row.name}</Text>
+                      )}
+                    </TableCell>
+                    {AGES.map((age) => (
+                      <TableCell key={age.key}>
+                        <Text hasTabularNumbers color={age.key === "older" ? "secondary" : "primary"}>
+                          {formatCount(row.counts[age.key])}
+                        </Text>
+                      </TableCell>
+                    ))}
+                    <TableCell>
+                      <Text weight="semibold" hasTabularNumbers>
+                        {formatCount(row.counts.overdue)}
+                      </Text>
+                    </TableCell>
+                    <TableCell>
+                      <Text hasTabularNumbers>{formatCount(row.counts.dueByWeekEnd)}</Text>
+                    </TableCell>
+                    <TableCell>
+                      <AlertCount counts={row.counts} />
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+              <TableFooter>
+                <TableRow>
+                  <TableCell>
+                    <Text weight="semibold">Total</Text>
+                  </TableCell>
+                  {[...AGES.map((age) => age.key), "overdue" as const, "dueByWeekEnd" as const].map((key) => (
+                    <TableCell key={key}>
+                      <Text weight="semibold" hasTabularNumbers>
+                        {formatCount(totals[key])}
+                      </Text>
+                    </TableCell>
+                  ))}
+                  <TableCell>
+                    <AlertCount counts={totals} />
+                  </TableCell>
+                </TableRow>
+              </TableFooter>
+            </Table>
+          </Card>
+        )}
+      </VStack>
+
+      <Card padding={4}>
+        <VStack gap={2}>
+          <HStack hAlign="between" vAlign="center" gap={2} wrap="wrap">
+            <Heading level={2}>Atrasaram há pouco</Heading>
+            {totals.overdue > 0 ? (
+              <Button size={isPhone ? "lg" : "sm"} variant="ghost" label="Ver todas" onClick={onOpenAllTasks} />
+            ) : null}
+          </HStack>
+          {recent.length === 0 ? (
+            <Text type="supporting" color="secondary">
+              Nada atrasou nos últimos 7 dias.
+            </Text>
+          ) : (
+            <List density="balanced" edge="flush">
+              {recent.map((task) => (
+                <ListItem
+                  key={task.id}
+                  align="start"
+                  startContent={<StatusDot variant="error" label="Atrasada" />}
+                  label={task.title}
+                  description={`${task.clientName} · venceu ${dueDay(task.dueAt)} · ${task.code}`}
+                  onClick={() => onOpenTask(task.code)}
+                />
+              ))}
+            </List>
+          )}
+        </VStack>
+      </Card>
+    </VStack>
+  );
+}

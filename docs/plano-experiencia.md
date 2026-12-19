@@ -381,7 +381,8 @@ Vazios, carregando e falha de `Estados.dc.html` que ainda faltarem (`EmptyStates
 | 7. Agrupar por prazo | Feita (PR #94) |
 | 8. Alertas do agente | Feita (PR #95) |
 | 9. Resumo da diretoria e painel do agente | Feita (PR #96) |
-| 10 a 13 | Não iniciadas |
+| 10. Movimento | Feita (PR #98) |
+| 11 a 13 | Não iniciadas |
 
 ## 10. Texto para iniciar a execução em outro ambiente
 

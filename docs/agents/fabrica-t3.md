@@ -55,7 +55,7 @@ Listagem nas duas rotinas: `gh api --paginate 'repos/jhowtkd/inout/issues?state=
 ## O que depende do Jhonatan
 
 - Criar os 4 rótulos de estado.
-- Ligar a escrita da triagem (rótulo + comentário).
+- Ligar a escrita da triagem: rótulo, comentário e, em `wontfix`, o fechamento da issue. Ao ligar, o trecho "[Etapa de escrita desligada: não comente nem rotule.]" do prompt da triagem é trocado pelo passo 3 do Fluxo.
 - Ligar as rotinas no T3 e a frequência.
 - Modelo de cada etapa.
 - Decidir as issues de outras contas que aparecerem no resumo.

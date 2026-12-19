@@ -1,6 +1,8 @@
 import {
+  getAgentAlertForTask,
   getCompanionSummary,
   getLastAgentRun,
+  getLastAgentSync,
   getTaskByCode,
   isDataError,
   listActivityTypes,
@@ -43,6 +45,8 @@ export interface WorkspaceProps {
   alerts: AgentAlertListItem[];
   /** Latest Meta Ads round, or null when the agent never ran. */
   agentRun: AgentRun | null;
+  /** Newest sync instant the agent recorded in its alerts, for the source line; null when none did. */
+  agentSyncedAt: Date | null;
   /** Worst open alert severity per client, for the side navigation dots. */
   clientAlertSeverity: Partial<Record<string, AgentAlertSeverity>>;
   /** "Comece por aqui": the few items ranked first for whoever is looking; empty under a narrowing filter. */
@@ -98,7 +102,11 @@ export async function getWorkspaceProps(
   const taskCode = filter.taskCode;
   const taskPanelPromise: Promise<TaskPanelData | null> = taskCode
     ? getTaskByCode(taskCode)
-        .then((task) => ({ code: taskCode, task }))
+        .then(async (task): Promise<TaskPanelData> => {
+          // A task born from an alert carries the alert back, so the panel badge leads to it.
+          const sourceAlert = task.source === "agent" ? await getAgentAlertForTask(task.id) : null;
+          return { code: taskCode, task, ...(sourceAlert ? { sourceAlert } : {}) };
+        })
         .catch((error: unknown) => {
           if (isDataError(error) && error.code === "not_found") return { code: taskCode, task: null };
           throw error;
@@ -111,8 +119,18 @@ export async function getWorkspaceProps(
     ...(filter.workstreamId ? { workstreamId: filter.workstreamId } : {}),
     ...(filter.search ? { search: filter.search } : {}),
   };
-  const [taskGroups, dueGroups, summary, activityTypes, workstreams, alerts, agentRun, priorities, taskPanel] =
-    await Promise.all([
+  const [
+    taskGroups,
+    dueGroups,
+    summary,
+    activityTypes,
+    workstreams,
+    alerts,
+    agentRun,
+    agentSyncedAt,
+    priorities,
+    taskPanel,
+  ] = await Promise.all([
       filter.groupBy === "due" ? Promise.resolve(null) : listWorkspaceTaskGroups(taskFilter),
       filter.groupBy === "due" ? listWorkspaceTaskGroupsByDue(taskFilter) : Promise.resolve(null),
       // Only the open count and the first deadline warnings: the open tasks themselves stay on the server
@@ -121,6 +139,7 @@ export async function getWorkspaceProps(
       listWorkstreams(undefined, { includeArchived: true }),
       listAgentAlerts({ state: "open" }),
       getLastAgentRun("meta_ads"),
+      getLastAgentSync("meta_ads"),
       wantsPriorities ? listPriorityQueue(viewer, selectedClient ? { clientId: selectedClient.id } : {}) : [],
       taskPanelPromise,
     ]);
@@ -138,6 +157,7 @@ export async function getWorkspaceProps(
     workstreams,
     alerts,
     agentRun,
+    agentSyncedAt,
     clientAlertSeverity,
     priorities,
     filter: { ...filter, clientSlug: selectedClient?.slug ?? null },

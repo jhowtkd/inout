@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vites
 import { inArray, like } from "drizzle-orm";
 import { getWorkspaceProps } from "@/app/workspace-props";
 import { applyDraft } from "@/agent/notify";
-import { acknowledgeAlert, createAdAccount, createClient } from "@/data";
+import { acknowledgeAlert, createAdAccount, createClient, getLastAgentSync } from "@/data";
 import { closeSharedDb, getDb } from "@/db/client";
 import { adAccounts, agentAlerts, clients } from "@/db/schema";
 import { createFixtures, stubTestAuthEnv } from "./fixtures";
@@ -79,5 +79,29 @@ describe("workspaceProps alerts", () => {
     expect(ours).toHaveLength(1);
     expect(ours[0].state).toBe("open");
     expect(props.alerts.every((alert) => alert.state === "open")).toBe(true);
+  });
+
+  it("exposes the newest sync instant recorded by the agent for the source line", async () => {
+    const client = await createClient({ name: fx.name(), slug: fx.slug() });
+    const syncedAt = new Date("2099-01-02T09:05:00.000Z");
+    await getDb()
+      .db.insert(agentAlerts)
+      .values({
+        agent: "meta_ads",
+        clientId: client.id,
+        adAccountId: null,
+        kind: "collection_failed",
+        severity: "warning",
+        state: "resolved",
+        title: "Aviso com sincronização",
+        detail: "Detalhe.",
+        metrics: { syncedAt: syncedAt.toISOString() },
+        dataAsOf: null,
+        dedupeKey: `${fx.run}:sync`,
+        lastNotifiedAt: new Date("2099-01-02T12:00:00.000Z"),
+      });
+    expect((await getLastAgentSync("meta_ads"))?.toISOString()).toBe(syncedAt.toISOString());
+    const props = await getWorkspaceProps({});
+    expect(props.agentSyncedAt?.toISOString()).toBe(syncedAt.toISOString());
   });
 });

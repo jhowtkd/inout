@@ -80,6 +80,55 @@ export async function listAgentAlerts(
   }));
 }
 
+/**
+ * The alert that created a task (the round trip link of a corrective task), or null when the task did
+ * not come from an alert or the alert no longer points to it. Same shape as listAgentAlerts, so the
+ * alerts view can show and focus the alert straight from the task panel.
+ */
+export async function getAgentAlertForTask(taskId: unknown): Promise<AgentAlertListItem | null> {
+  const id = parseId(taskId, "Tarefa");
+  const { db } = getDb();
+  const [row] = await db
+    .select({
+      alert: agentAlerts,
+      clientName: clients.name,
+      clientSlug: clients.slug,
+      accountName: adAccounts.name,
+      createdTaskCode: tasks.code,
+    })
+    .from(agentAlerts)
+    .leftJoin(clients, eq(agentAlerts.clientId, clients.id))
+    .leftJoin(adAccounts, eq(agentAlerts.adAccountId, adAccounts.id))
+    .leftJoin(tasks, eq(agentAlerts.createdTaskId, tasks.id))
+    .where(eq(agentAlerts.createdTaskId, id))
+    .orderBy(desc(agentAlerts.createdAt), asc(agentAlerts.id))
+    .limit(1);
+  if (!row) return null;
+  return {
+    ...row.alert,
+    clientName: row.clientName,
+    clientSlug: row.clientSlug,
+    accountName: row.accountName,
+    createdTaskCode: row.createdTaskCode ?? null,
+  };
+}
+
+/**
+ * When the data source last finished a sync that produced alerts (the newest metrics.syncedAt of the
+ * agent), or null when no alert carries a sync instant yet. The alerts view shows it in the source line.
+ */
+export async function getLastAgentSync(agent: AgentName = "meta_ads"): Promise<Date | null> {
+  const { db } = getDb();
+  const [row] = await db
+    .select({ syncedAt: sql<string | null>`max(${agentAlerts.metrics}->>'syncedAt')` })
+    .from(agentAlerts)
+    .where(eq(agentAlerts.agent, agent));
+  const raw = row?.syncedAt;
+  if (!raw) return null;
+  const date = new Date(raw);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
 export async function getAgentAlert(id: unknown): Promise<AgentAlert> {
   const alertId = parseId(id, "Aviso");
   const { db } = getDb();

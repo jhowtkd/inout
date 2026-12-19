@@ -754,6 +754,143 @@ describe("AgentAlertsView", () => {
       hoisted.listAgentAlertsAction.mockImplementation(async () => ({ ok: true, data: [] }));
     }
   });
+
+  it("keeps the source line visible with the last sync, with or without alerts", async () => {
+    await act(async () => {
+      root!.render(
+        createElement(AgentAlertsView, {
+          ...props,
+          lastRun: null,
+          alerts: [],
+          syncedAt: new Date("2026-12-18T09:05:00.000Z"),
+        }),
+      );
+    });
+    expect(host!.textContent).toContain("Fonte: Nekt, sincronizado em 18/12 às 06:05");
+    expect(host!.textContent).toContain("O agente ainda não rodou");
+
+    await act(async () => {
+      root!.render(createElement(AgentAlertsView, { ...props, alerts: [alert()] }));
+    });
+    expect(host!.textContent).toContain("Fonte: Nekt");
+    expect(host!.textContent).not.toContain("sincronizado em");
+  });
+
+  it("shows the collection failure text from the prototype even when there are open alerts", async () => {
+    const failed = freshRun({ status: "failed", error: "O gasto de nenhuma conta pôde ser lido." });
+    const failureCopy =
+      "A última rodada falhou e os dados podem estar desatualizados. Confira se o worker está no ar e avise o responsável.";
+    await act(async () => {
+      root!.render(createElement(AgentAlertsView, { ...props, lastRun: failed, alerts: [alert()] }));
+    });
+    const text = host!.textContent ?? "";
+    expect(text).toContain("Agente de Meta Ads · falha na última rodada");
+    expect(text).toContain("Falha na coleta");
+    expect(text).toContain(failureCopy);
+    expect(text.split("Falha na coleta")).toHaveLength(2);
+
+    // With no open alerts the empty state already carries the same text, so it is not repeated.
+    await act(async () => {
+      root!.render(createElement(AgentAlertsView, { ...props, lastRun: failed, alerts: [] }));
+    });
+    const empty = host!.textContent ?? "";
+    expect(empty).toContain(failureCopy);
+    expect(empty.split("Falha na coleta")).toHaveLength(2);
+  });
+
+  it("shows the pace bar with month spend, budget and the expected mark on a budget alert", async () => {
+    const pacing = alert({
+      id: "alerta-ritmo",
+      kind: "pace_above",
+      severity: "critical",
+      title: "Ritmo de gasto acima do planejado",
+      dataAsOf: "2026-12-17",
+      metrics: { monthTotalCents: 1475600, monthlyBudgetCents: 2100000, expectedCents: 1151600, diffCents: 324000 },
+    });
+    await act(async () => {
+      root!.render(createElement(AgentAlertsView, { ...props, alerts: [pacing] }));
+    });
+    const text = (host!.textContent ?? "").replaceAll("\u00a0", " ");
+    expect(text).toContain("R$ 14.756,00 de R$ 21.000,00");
+    expect(text).toContain("esperado até 17/12: R$ 11.516,00");
+    const bar = host!.querySelector('[role="progressbar"]');
+    expect(bar).not.toBeNull();
+    expect(bar!.getAttribute("aria-valuenow")).toBe("1475600");
+    expect(bar!.getAttribute("aria-valuemax")).toBe("2100000");
+    const labelId = bar!.getAttribute("aria-labelledby");
+    const label = [...host!.querySelectorAll("[id]")].find((element) => element.id === labelId);
+    expect(label?.textContent?.replaceAll("\u00a0", " ")).toBe(
+      "Gasto R$ 14.756,00 de R$ 21.000,00, esperado até 17/12: R$ 11.516,00",
+    );
+    const mark = [...host!.querySelectorAll('[role="img"]')].find(
+      (element) =>
+        (element.getAttribute("aria-label") ?? "").replaceAll("\u00a0", " ") ===
+        "Esperado até 17/12: R$ 11.516,00",
+    );
+    expect(mark).not.toBeNull();
+
+    // An alert without the expected figure keeps only the text summary.
+    await act(async () => {
+      root!.render(createElement(AgentAlertsView, { ...props, alerts: [alert()] }));
+    });
+    expect(host!.querySelector('[role="progressbar"]')).toBeNull();
+  });
+
+  it("returns to the linked alert from the task badge: switches to its state, loads and highlights it", async () => {
+    const linked = alert({
+      id: "alerta-vinculado",
+      state: "acknowledged",
+      kind: "pace_above",
+      title: "Ritmo de gasto acima do planejado",
+      createdTaskId: "tarefa-1",
+      createdTaskCode: "IN-310",
+    });
+    hoisted.listAgentAlertsAction.mockResolvedValueOnce({ ok: true, data: [linked] });
+    await act(async () => {
+      root!.render(createElement(AgentAlertsView, { ...props, alerts: [], focusAlert: linked }));
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(hoisted.listAgentAlertsAction).toHaveBeenCalledWith(
+      expect.objectContaining({ state: "acknowledged", offset: 0 }),
+    );
+    const text = host!.textContent ?? "";
+    expect(text).toContain("Ritmo de gasto acima do planejado");
+    expect(text).toContain("Aviso vinculado à tarefa");
+    expect(text).toContain("IN-310");
+    expect(text).toContain("Visto");
+  });
+
+  it("keeps the focused alert at the top when the state page does not bring it", async () => {
+    const linked = alert({ id: "alerta-fora", state: "resolved", title: "Aviso antigo resolvido" });
+    hoisted.listAgentAlertsAction.mockResolvedValueOnce({
+      ok: true,
+      data: [alert({ id: "outro", state: "resolved", title: "Outro resolvido" })],
+    });
+    await act(async () => {
+      root!.render(createElement(AgentAlertsView, { ...props, alerts: [], focusAlert: linked }));
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const text = host!.textContent ?? "";
+    expect(text).toContain("Aviso antigo resolvido");
+    expect(text).toContain("Outro resolvido");
+    expect(text).toContain("Aviso vinculado à tarefa");
+  });
+
+  it("focuses an open alert without reloading the open list shipped with the page", async () => {
+    const linked = alert({ id: "alerta-aberto", state: "open" });
+    await act(async () => {
+      root!.render(createElement(AgentAlertsView, { ...props, alerts: [linked], focusAlert: linked }));
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(hoisted.listAgentAlertsAction).not.toHaveBeenCalled();
+    expect(host!.textContent).toContain("Aviso vinculado à tarefa");
+  });
 });
 
 describe("AdAccountsDialog signup", () => {
@@ -1025,7 +1162,9 @@ describe("quiet states", () => {
 
   it("celebrates only a fresh successful round", async () => {
     expect(await companionText(freshRun())).toContain("Tudo dentro do planejado");
-    expect(await emptyViewText(freshRun())).toContain("Tudo dentro do planejado");
+    const empty = await emptyViewText(freshRun());
+    expect(empty).toContain("Nada em aberto por aqui");
+    expect(empty).toContain("Você concluiu tudo desta lista. O agente segue conferindo as contas.");
   });
 
   it("explains a running round instead of celebrating", async () => {
@@ -1043,10 +1182,15 @@ describe("quiet states", () => {
 
   it("keeps the failure and never-ran explanations", async () => {
     const failed = freshRun({ status: "failed", error: "O gasto de nenhuma conta pôde ser lido." });
+    const failureCopy =
+      "A última rodada falhou e os dados podem estar desatualizados. Confira se o worker está no ar e avise o responsável.";
     expect(await companionText(failed)).toContain("Falha na coleta");
+    expect(await companionText(failed)).toContain(failureCopy);
     expect(await emptyViewText(failed)).toContain("Falha na coleta");
+    expect(await emptyViewText(failed)).toContain(failureCopy);
     expect(await companionText(null)).toContain("O agente ainda não rodou");
     expect(await emptyViewText(null)).toContain("O agente ainda não rodou");
+    expect(await emptyViewText(null)).toContain("A primeira rodada acontece em dia útil às 8h30.");
   });
 });
 

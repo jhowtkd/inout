@@ -224,6 +224,7 @@ export function Workspace({
   workstreams,
   alerts = [],
   agentRun = null,
+  agentSyncedAt = null,
   clientAlertSeverity = {},
   priorities = [],
   filter,
@@ -245,6 +246,8 @@ export function Workspace({
   alerts?: AgentAlertListItem[];
   /** Latest Meta Ads round; defaulted so tests focused elsewhere omit the agent. */
   agentRun?: AgentRun | null;
+  /** Newest sync instant recorded in the agent alerts; defaulted so tests focused elsewhere omit the agent. */
+  agentSyncedAt?: Date | null;
   /** Worst open alert severity per client; defaulted so tests focused elsewhere omit the agent. */
   clientAlertSeverity?: Partial<Record<string, AgentAlertSeverity>>;
   /** "Comece por aqui": the items ranked first; defaulted so tests focused elsewhere omit it. */
@@ -272,6 +275,8 @@ export function Workspace({
   const [accountsError, setAccountsError] = useState(false);
   const [isCompanionSheetOpen, setIsCompanionSheetOpen] = useState(false);
   const [isDesktopCompanionOpen, setDesktopCompanionOpen] = useDesktopCompanionOpen();
+  // Alert the task panel badge leads back to; the alerts view switches to its state and highlights it.
+  const [focusedAlert, setFocusedAlert] = useState<AgentAlertListItem | null>(null);
   const companionCollapseRef = useRef<HTMLButtonElement | null>(null);
   const companionTriggerRef = useRef<HTMLButtonElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
@@ -358,7 +363,12 @@ export function Workspace({
         : panelOverride.code;
   const panel: TaskPanelView | null = panelCode
     ? taskPanel && taskPanel.code === panelCode
-      ? { code: panelCode, task: taskPanel.task, isLoading: false }
+      ? {
+          code: panelCode,
+          task: taskPanel.task,
+          ...(taskPanel.sourceAlert ? { sourceAlert: taskPanel.sourceAlert } : {}),
+          isLoading: false,
+        }
       : { code: panelCode, task: null, isLoading: true }
     : null;
 
@@ -412,6 +422,7 @@ export function Workspace({
     : tasks.length > 0;
 
   const showAllTasks = () => {
+    setFocusedAlert(null);
     setNavView("tasks");
     if (panelCode) setPanelOverride({ closed: true });
     // Clear the field at once: our own late landing must not resurrect the search being cleared
@@ -429,6 +440,7 @@ export function Workspace({
 
   // A front belongs to one client: switching clients drops a front of the previous one
   const openClient = (slug: string) => {
+    setFocusedAlert(null);
     setNavView("tasks");
     navigateFilter({ clientSlug: slug, workstreamId: null });
   };
@@ -451,6 +463,14 @@ export function Workspace({
   };
   const closeTaskPanel = () => closeTaskPanelTo(navView);
 
+  // The badge of a task created by an agent alert leads back to the alert: closes the panel, goes to
+  // the alerts view and focuses that alert in its state.
+  const openAlertFromTask = (alert: AgentAlertListItem) => {
+    setFocusedAlert(alert);
+    if (panelCode) closeTaskPanelTo("alerts");
+    setNavView("alerts");
+  };
+
   // A task of the priority block (or the Companion "Comece por") opens in the detail panel, including a child
   // or grandchild; the list and its filters stay where they were.
   const openPriorityTask = (task: PriorityTaskItem["task"]) => {
@@ -458,18 +478,21 @@ export function Workspace({
   };
 
   const openAlertsView = () => {
+    setFocusedAlert(null);
     if (panelCode) closeTaskPanelTo("alerts");
     setNavView("alerts");
   };
 
   // Command palette "Nova tarefa": go to the task list and focus the quick create title.
   const focusNewTask = () => {
+    setFocusedAlert(null);
     if (panelCode) closeTaskPanelTo("tasks");
     setNavView("tasks");
     setNewTaskSignal((signal) => signal + 1);
   };
 
   const goToView = (view: NavView) => {
+    setFocusedAlert(null);
     if (view === "tasks") {
       showAllTasks();
       return;
@@ -733,7 +756,12 @@ export function Workspace({
               <AgentAlertsView
                 alerts={alerts}
                 lastRun={agentRun}
-                onBack={() => setNavView("tasks")}
+                syncedAt={agentSyncedAt}
+                focusAlert={focusedAlert}
+                onBack={() => {
+                  setFocusedAlert(null);
+                  setNavView("tasks");
+                }}
                 onOpenClient={openClient}
                 onOpenTask={openTaskPanel}
               />
@@ -772,6 +800,7 @@ export function Workspace({
         clients={clients}
         returnFocusRef={panelOpenerRef}
         onClose={closeTaskPanel}
+        onOpenAlert={openAlertFromTask}
       />
 
       {clientDialog ? (

@@ -3,10 +3,32 @@ import { inArray, like } from "drizzle-orm";
 import { getWorkspaceProps } from "@/app/workspace-props";
 import { closeSharedDb, getDb } from "@/db/client";
 import { agentAlerts, clients } from "@/db/schema";
-import { createClient, getTaskByCode, listAgentAlerts } from "@/data";
+import { createClient, createTask, getAgentAlertForTask, getTaskByCode, listAgentAlerts } from "@/data";
 import { createFixtures, insertTaskRow } from "./fixtures";
 
 const fx = createFixtures();
+
+/** Inserts an acknowledged alert linked to the task, like createCorrectiveTask leaves it. */
+async function linkAlert(clientId: string, task: { id: string }) {
+  const [alert] = await getDb()
+    .db.insert(agentAlerts)
+    .values({
+      agent: "meta_ads",
+      clientId,
+      adAccountId: null,
+      kind: "overspend_month",
+      severity: "critical",
+      state: "acknowledged",
+      title: "Gasto acima da verba",
+      detail: "Detalhe da conta.",
+      metrics: {},
+      dataAsOf: "2026-12-09",
+      dedupeKey: `${fx.run}:alert:${task.id}`,
+      createdTaskId: task.id,
+    })
+    .returning();
+  return alert;
+}
 
 async function cleanup() {
   const { db } = getDb();
@@ -64,6 +86,54 @@ describe("getWorkspaceProps task panel", () => {
     const props = await getWorkspaceProps({ tarefa: "invalido" });
     expect(props.filter.taskCode).toBeNull();
     expect(props.taskPanel).toBeNull();
+  });
+
+  it("brings the linked alert along with an agent task for the panel badge", async () => {
+    const client = await createClient({ name: fx.name(), slug: fx.slug() });
+    const task = await createTask({ clientId: client.id, title: "Tarefa do aviso", source: "agent" });
+    const alert = await linkAlert(client.id, task);
+    const props = await getWorkspaceProps({ tarefa: task.code });
+    expect(props.taskPanel?.task?.id).toBe(task.id);
+    expect(props.taskPanel?.sourceAlert).toMatchObject({
+      id: alert.id,
+      state: "acknowledged",
+      createdTaskCode: task.code,
+      clientName: client.name,
+      clientSlug: client.slug,
+    });
+  });
+
+  it("leaves the linked alert out for a task that did not come from an alert", async () => {
+    const client = await createClient({ name: fx.name(), slug: fx.slug() });
+    const row = await insertTaskRow({ clientId: client.id, title: "Tarefa comum" });
+    const props = await getWorkspaceProps({ tarefa: row.code });
+    expect(props.taskPanel?.task?.id).toBe(row.id);
+    expect(props.taskPanel?.sourceAlert).toBeUndefined();
+  });
+});
+
+describe("getAgentAlertForTask", () => {
+  it("finds the alert that created a task and returns its list shape", async () => {
+    const client = await createClient({ name: fx.name(), slug: fx.slug() });
+    const task = await createTask({ clientId: client.id, title: "Corrigir aviso", source: "agent" });
+    const alert = await linkAlert(client.id, task);
+    expect(await getAgentAlertForTask(task.id)).toMatchObject({
+      id: alert.id,
+      state: "acknowledged",
+      clientName: client.name,
+      clientSlug: client.slug,
+      accountName: null,
+      createdTaskCode: task.code,
+    });
+  });
+
+  it("returns null when the task has no linked alert and refuses an invalid id", async () => {
+    const client = await createClient({ name: fx.name(), slug: fx.slug() });
+    const row = await insertTaskRow({ clientId: client.id, title: "Sem aviso" });
+    expect(await getAgentAlertForTask(row.id)).toBeNull();
+    for (const invalid of [null, "", "nao-e-uuid", 42]) {
+      await expect(getAgentAlertForTask(invalid)).rejects.toMatchObject({ code: "invalid_input" });
+    }
   });
 });
 

@@ -2,7 +2,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { InternationalizationProvider, type InternationalizationProviderProps } from "@astryxdesign/core/i18n";
 import { StackItem } from "@astryxdesign/core/Layout";
+import ptBR from "@astryxdesign/core/locales/pt-BR.generated.js";
 
 const router = vi.hoisted(() => ({ replace: vi.fn(), refresh: vi.fn() }));
 const showToast = vi.hoisted(() => vi.fn());
@@ -17,6 +19,7 @@ vi.mock("@/app/actions", () => ({
   listTaskEventsAction: vi.fn(async () => ({ ok: true as const, data: { events: [] } })),
 }));
 
+import { createTaskAction } from "@/app/actions";
 import { AddChildInput } from "@/app/_components/workspace/ChildTaskList";
 import { QuickCreateBar } from "@/app/_components/workspace/QuickCreateBar";
 import { TaskEditor } from "@/app/_components/workspace/TaskEditor";
@@ -40,6 +43,28 @@ function stubMatchMedia(isPhone: boolean) {
     removeListener: () => undefined,
     dispatchEvent: () => false,
   })) as typeof window.matchMedia;
+}
+
+async function typeInto(input: HTMLInputElement, value: string) {
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!;
+    setter.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+function quickCreate() {
+  const props: InternationalizationProviderProps = {
+    locale: "pt-BR",
+    messages: { "pt-BR": ptBR },
+    children: createElement(QuickCreateBar, {
+      clients: [sampleClient],
+      selectedClient: sampleClient,
+      pageClientSlug: sampleClient.slug,
+      workstreams: [],
+    }),
+  };
+  return createElement(InternationalizationProvider, props);
 }
 
 const sampleClient: ClientSummary = {
@@ -284,5 +309,56 @@ describe("Inline TaskEditor footer and QuickCreateBar improvements (F-15, F-20)"
     const input = host!.querySelector<HTMLInputElement>('input[placeholder="Nova tarefa"]');
     expect(input).not.toBeNull();
     expect(document.activeElement).toBe(input);
+  });
+
+  it("sends the optional due date chosen in quick create and clears it after success (D9)", async () => {
+    const createMock = vi.mocked(createTaskAction);
+    createMock.mockClear();
+    await act(async () => root!.render(quickCreate()));
+
+    const titleInput = host!.querySelector<HTMLInputElement>('input[placeholder="Nova tarefa"]')!;
+    const dueInput = host!.querySelector<HTMLInputElement>('input[placeholder="Sem prazo"]')!;
+    expect(dueInput).not.toBeNull();
+    await typeInto(titleInput, "Tarefa com prazo");
+    await typeInto(dueInput, "20/12/2026");
+
+    const addBtn = [...host!.querySelectorAll("button")].find((button) => button.textContent?.trim() === "Adicionar")!;
+    await act(async () => addBtn.click());
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(createMock).toHaveBeenCalledWith({
+      clientId: sampleClient.id,
+      title: "Tarefa com prazo",
+      priority: "normal",
+      dueAt: "2026-12-20T12:00:00.000Z",
+    });
+    expect(createMock.mock.calls.at(-1)?.[0]).not.toHaveProperty("status");
+    expect(host!.querySelector<HTMLInputElement>('input[placeholder="Sem prazo"]')?.value).toBe("");
+    expect(host!.querySelector<HTMLInputElement>('input[placeholder="Nova tarefa"]')?.value).toBe("");
+  });
+
+  it("creates the quick task without dueAt when the optional date stays empty (D9)", async () => {
+    const createMock = vi.mocked(createTaskAction);
+    createMock.mockClear();
+    await act(async () => root!.render(quickCreate()));
+
+    const titleInput = host!.querySelector<HTMLInputElement>('input[placeholder="Nova tarefa"]')!;
+    await typeInto(titleInput, "Tarefa sem prazo");
+    const addBtn = [...host!.querySelectorAll("button")].find((button) => button.textContent?.trim() === "Adicionar")!;
+    await act(async () => addBtn.click());
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const payload = createMock.mock.calls.at(-1)?.[0];
+    expect(payload).toEqual({
+      clientId: sampleClient.id,
+      title: "Tarefa sem prazo",
+      priority: "normal",
+    });
+    expect(payload).not.toHaveProperty("status");
+    expect(payload).not.toHaveProperty("dueAt");
   });
 });

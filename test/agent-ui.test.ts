@@ -455,8 +455,12 @@ describe("CompanionPanel", () => {
     const question = "Tem algum alerta aberto?";
     await act(async () => click(question));
     expect(askAction).toHaveBeenCalledWith({ question, screen, id: null });
-    expect(host!.textContent).toContain("Pensando…");
+    const thinking = host!.querySelector('[role="img"][aria-label="Três pontos pulsando"]');
+    expect(thinking).not.toBeNull();
+    expect(thinking!.querySelectorAll(".inout-thinking-dots-dot")).toHaveLength(3);
+    expect(host!.textContent).not.toContain("Pensando…");
     await act(async () => waiting.resolve({ id: "chat", answer: "Não encontrei alertas.", error: null }));
+    expect(host!.querySelector('[role="img"][aria-label="Três pontos pulsando"]')).toBeNull();
     expect(host!.textContent).toContain("Não encontrei alertas.");
     await act(async () => click("Nova conversa"));
     expect(host!.textContent).not.toContain("Não encontrei alertas.");
@@ -531,6 +535,7 @@ describe("CompanionPanel", () => {
     });
     expect(host!.textContent).toContain("Nunca rodou");
     expect(host!.textContent).toContain("O agente ainda não rodou");
+    expect(host!.textContent).toContain("Quando ela terminar, os avisos preventivos aparecem aqui.");
   });
 
   it("renders a close button in the header when onClose is provided and keeps badge and status readable", async () => {

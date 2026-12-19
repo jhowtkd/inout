@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
+import { DateInput } from "@astryxdesign/core/DateInput";
 import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { Selector } from "@astryxdesign/core/Selector";
 import { Text } from "@astryxdesign/core/Text";
@@ -10,6 +11,7 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { createTaskAction } from "@/app/actions";
 import type { ClientSummary, TaskPriority, Workstream } from "@/data/types";
 import { PRIORITY_OPTIONS, isTaskPriority } from "./labels";
+import { dayKeyToDueAt, formatDay } from "./dates";
 import { errorStatus, withoutError } from "./fieldErrors";
 import {
   createQuickCreateState,
@@ -20,10 +22,13 @@ import {
 import { useActionFeedback } from "./useActionFeedback";
 import { useIsPhone } from "./useViewport";
 
+// The day format DateInput works with (YYYY-MM-DD), as in TaskEditor.
+type IsoDay = NonNullable<ComponentProps<typeof DateInput>["value"]>;
+
 /**
  * One-line task creation (prototype): title, client (only when no client is selected), front (optional, of
- * the destination client), priority, "Adicionar". Enter in the title also creates. The destination is decided
- * only by the reducer in quickCreateClient.ts.
+ * the destination client), priority, optional due date (D9), "Adicionar". Enter in the title also creates.
+ * The destination is decided only by the reducer in quickCreateClient.ts.
  */
 export function QuickCreateBar({
   clients,
@@ -67,6 +72,7 @@ export function QuickCreateBar({
   );
   const [priority, setPriority] = useState<TaskPriority>("normal");
   const [workstreamId, setWorkstreamId] = useState<string | null>(null);
+  const [dueDay, setDueDay] = useState<IsoDay | undefined>(undefined);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [isSaving, setIsSaving] = useState(false);
 
@@ -110,6 +116,7 @@ export function QuickCreateBar({
         title,
         priority,
         ...(current && current.clientId === clientId ? { workstreamId: current.id } : {}),
+        ...(dueDay ? { dueAt: dayKeyToDueAt(dueDay) } : {}),
       }),
       {
         hasInlineFieldErrors: true,
@@ -121,6 +128,7 @@ export function QuickCreateBar({
     if (result.ok) {
       setDestination((state) => quickCreateReducer(state, { type: "submitSucceeded" }));
       setTitle("");
+      setDueDay(undefined);
       setFieldErrors({});
       return;
     }
@@ -204,6 +212,21 @@ export function QuickCreateBar({
               if (isTaskPriority(value)) setPriority(value);
             }}
             width={130}
+          />
+          <DateInput
+            label="Prazo"
+            isLabelHidden
+            size={isPhone ? "lg" : "md"}
+            value={dueDay}
+            onChange={(value) => {
+              setDueDay(value);
+              setFieldErrors((errors) => withoutError(errors, "dueAt"));
+            }}
+            hasClear
+            format={(value) => formatDay(new Date(dayKeyToDueAt(value)))}
+            placeholder="Sem prazo"
+            width={150}
+            status={errorStatus(fieldErrors.dueAt)}
           />
           <StackItem size="static">
             <Button

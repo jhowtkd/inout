@@ -475,6 +475,18 @@
     background-color: light-dark(#2F3031, #FFFFFF);
   }
 
+  @media not all and (pointer: coarse) {
+  .astryx-button[data-variant="primary"]:active:where(:not(:disabled,[aria-disabled="true"])) {
+    background-color: light-dark(#444546, #C9C9CA);
+  }
+  }
+
+  @media (pointer: coarse) {
+  .astryx-button[data-variant="primary"]:is([data-astryx-press="on"], [data-astryx-press="on"] :where(:not([data-astryx-pressable], [data-astryx-press="on"] [data-astryx-pressable] *)), :where(:not([data-astryx-pressable])):has([data-astryx-press="on"])):where(:not(:disabled,[aria-disabled="true"])) {
+    background-color: light-dark(#444546, #C9C9CA);
+  }
+  }
+
   .astryx-button[data-variant="secondary"] {
     background-color: light-dark(#EAEAEB, #262626);
     color: var(--color-text-primary);
@@ -482,6 +494,34 @@
 
   .astryx-button[data-variant="secondary"]:hover:where(:not(:disabled,[aria-disabled="true"])) {
     background-color: light-dark(#DCDCDE, #2F3031);
+  }
+
+  @media not all and (pointer: coarse) {
+  .astryx-button[data-variant="secondary"]:active:where(:not(:disabled,[aria-disabled="true"])) {
+    background-color: light-dark(#C9C9CC, #3A3B3C);
+  }
+  }
+
+  @media (pointer: coarse) {
+  .astryx-button[data-variant="secondary"]:is([data-astryx-press="on"], [data-astryx-press="on"] :where(:not([data-astryx-pressable], [data-astryx-press="on"] [data-astryx-pressable] *)), :where(:not([data-astryx-pressable])):has([data-astryx-press="on"])):where(:not(:disabled,[aria-disabled="true"])) {
+    background-color: light-dark(#C9C9CC, #3A3B3C);
+  }
+  }
+
+  .astryx-button[data-variant="ghost"]:hover:where(:not(:disabled,[aria-disabled="true"])) {
+    background-color: light-dark(#EAEAEB, #262626);
+  }
+
+  @media not all and (pointer: coarse) {
+  .astryx-button[data-variant="ghost"]:active:where(:not(:disabled,[aria-disabled="true"])) {
+    background-color: light-dark(#DCDCDE, #2F3031);
+  }
+  }
+
+  @media (pointer: coarse) {
+  .astryx-button[data-variant="ghost"]:is([data-astryx-press="on"], [data-astryx-press="on"] :where(:not([data-astryx-pressable], [data-astryx-press="on"] [data-astryx-pressable] *)), :where(:not([data-astryx-pressable])):has([data-astryx-press="on"])):where(:not(:disabled,[aria-disabled="true"])) {
+    background-color: light-dark(#DCDCDE, #2F3031);
+  }
   }
 
   .astryx-badge[data-variant="neutral"] {

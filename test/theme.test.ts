@@ -83,6 +83,21 @@ describe("Conteúdo Martech Astryx theme", () => {
     expect(css).toContain("background-color: light-dark(#DCDCDE, #2F3031);");
   });
 
+  it("covers hover and press for the three button hierarchies, with the disabled guard and touch press", async () => {
+    const css = await readFile("src/themes/conteudo-martech/conteudo-martech.css", "utf8");
+    for (const variant of ["primary", "secondary", "ghost"]) {
+      expect(css).toContain(
+        `.astryx-button[data-variant="${variant}"]:hover:where(:not(:disabled,[aria-disabled="true"]))`,
+      );
+      expect(css).toContain(
+        `.astryx-button[data-variant="${variant}"]:active:where(:not(:disabled,[aria-disabled="true"]))`,
+      );
+    }
+    expect(css).toContain('[data-astryx-press="on"]');
+    expect(css).toContain("background-color: light-dark(#444546, #C9C9CA);");
+    expect(css).toContain("background-color: light-dark(#C9C9CC, #3A3B3C);");
+  });
+
   it("keeps WCAG contrast >= 4.5:1 for body text and status colors in both modes", () => {
     // Status pairs called out in the plan.
     expect(contrastRatio("#FFFFFF", "#C42323")).toBeGreaterThanOrEqual(4.5);
@@ -115,11 +130,15 @@ describe("Conteúdo Martech Astryx theme", () => {
     expect(contrastRatio("#FF6363", "#111214")).toBeGreaterThanOrEqual(3);
     expect(contrastRatio("#177245", "#F2F2F3")).toBeGreaterThanOrEqual(3);
 
-    // Button text against its fill in both modes.
+    // Button text against its fill in both modes, including the pressed fill.
     expect(contrastRatio("#FFFFFF", "#07080A")).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio("#07080A", "#E6E6E6")).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio("#07080A", "#EAEAEB")).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio("#FFFFFF", "#262626")).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio("#FFFFFF", "#444546")).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio("#07080A", "#C9C9CA")).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio("#07080A", "#C9C9CC")).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio("#FFFFFF", "#3A3B3C")).toBeGreaterThanOrEqual(4.5);
   });
 
   it("documents the graphite palette and button hierarchy in DESIGN.md", async () => {

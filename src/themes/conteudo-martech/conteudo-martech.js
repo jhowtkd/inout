@@ -376,12 +376,26 @@ export const conteudoMartechTheme = {
         "color": "light-dark(#FFFFFF, #07080A)",
         ":hover": {
           "backgroundColor": "light-dark(#2F3031, #FFFFFF)"
+        },
+        ":active:where(:not(:disabled,[aria-disabled=\"true\"]))": {
+          "backgroundColor": "light-dark(#444546, #C9C9CA)"
         }
       },
       "variant:secondary": {
         "backgroundColor": "light-dark(#EAEAEB, #262626)",
         "color": "var(--color-text-primary)",
         ":hover": {
+          "backgroundColor": "light-dark(#DCDCDE, #2F3031)"
+        },
+        ":active:where(:not(:disabled,[aria-disabled=\"true\"]))": {
+          "backgroundColor": "light-dark(#C9C9CC, #3A3B3C)"
+        }
+      },
+      "variant:ghost": {
+        ":hover": {
+          "backgroundColor": "light-dark(#EAEAEB, #262626)"
+        },
+        ":active:where(:not(:disabled,[aria-disabled=\"true\"]))": {
           "backgroundColor": "light-dark(#DCDCDE, #2F3031)"
         }
       }

@@ -139,17 +139,33 @@ export const conteudoMartechTheme = defineTheme({
       "size:md": {
         paddingInline: "var(--spacing-4)",
       },
+      // Padrão, hover, clique, inativo e espera (Estados.dc.html). Inativo (opacidade) e espera (Spinner)
+      // vêm do Button; o tema define as cores de repouso, hover e clique das três hierarquias.
       "variant:primary": {
         backgroundColor: "light-dark(#07080A, #E6E6E6)",
         color: "light-dark(#FFFFFF, #07080A)",
         ":hover": {
           backgroundColor: "light-dark(#2F3031, #FFFFFF)",
         },
+        ":active:where(:not(:disabled,[aria-disabled=\"true\"]))": {
+          backgroundColor: "light-dark(#444546, #C9C9CA)",
+        },
       },
       "variant:secondary": {
         backgroundColor: "light-dark(#EAEAEB, #262626)",
         color: "var(--color-text-primary)",
         ":hover": {
+          backgroundColor: "light-dark(#DCDCDE, #2F3031)",
+        },
+        ":active:where(:not(:disabled,[aria-disabled=\"true\"]))": {
+          backgroundColor: "light-dark(#C9C9CC, #3A3B3C)",
+        },
+      },
+      "variant:ghost": {
+        ":hover": {
+          backgroundColor: "light-dark(#EAEAEB, #262626)",
+        },
+        ":active:where(:not(:disabled,[aria-disabled=\"true\"]))": {
           backgroundColor: "light-dark(#DCDCDE, #2F3031)",
         },
       },

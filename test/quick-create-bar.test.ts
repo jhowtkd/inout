@@ -105,6 +105,13 @@ describe("QuickCreateBar", () => {
     expect(submitButtonTag(page)).not.toContain(DISABLED);
   });
 
+  it("shows the optional due date field with the Sem prazo placeholder (D9)", () => {
+    const page = barHtml({ clients: [LOJA], selectedClient: LOJA, pageClientSlug: LOJA.slug });
+    expect(page).toContain("Prazo");
+    expect(page).toContain('placeholder="Sem prazo"');
+    expect(submitButtonTag(page)).not.toContain(DISABLED);
+  });
+
   it("keeps the selector empty and submission blocked when a lost draft navigates to an active client page", () => {
     // Prepare the state with the bar's own rule: type on the shop page, lose the destination when the
     // shop leaves the list, then navigate to the clinic page, which is active and listed.

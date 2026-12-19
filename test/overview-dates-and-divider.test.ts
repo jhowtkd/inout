@@ -29,7 +29,7 @@ import type { CompanionSummary } from "@/data/types";
 const summary: CompanionSummary = { openTaskCount: 0, warnings: [], warningCount: 0 };
 
 function overviewState(snapshot: { answer: string; generatedAt: Date } | null): ReturnType<typeof useOverview> {
-  return { snapshot, busy: false, error: null, refresh: vi.fn(async () => {}) };
+  return { snapshot, busy: false, error: null, refresh: vi.fn(async () => {}), retry: vi.fn(async () => {}) };
 }
 
 describe("Daily summary date anchoring and chat divider", () => {

@@ -3,9 +3,9 @@
 import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
 import { ChatComposer, ChatLayout, ChatMessageList, ChatMessage, ChatMessageBubble } from "@astryxdesign/core/Chat";
-import { Markdown, type MarkdownProps } from "@astryxdesign/core/Markdown";
-import { Fragment, useRef, useState, type Ref } from "react";
+import { Fragment, useEffect, useRef, useState, type Ref } from "react";
 import { Button } from "@astryxdesign/core/Button";
+import { Card } from "@astryxdesign/core/Card";
 import { Divider } from "@astryxdesign/core/Divider";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Icon } from "@astryxdesign/core/Icon";
@@ -33,10 +33,25 @@ import { dueLabel, formatDateTime, formatDayKeyBR, formatDayKeyShort, toDayKey }
 import { COLLECTION_FAILED_DESCRIPTION, COLLECTION_FAILED_TITLE, plural, timeAgo, formatCount } from "./labels";
 import { priorityTone, priorityToneLabel, priorityWhy } from "./priorityCopy";
 import { quietState } from "./quietState";
+import { RevealingMarkdown } from "./RevealingMarkdown";
 import type { useOverview } from "./useOverview";
 import type { useAssistant } from "./useAssistant";
 
 const MAX_DEADLINE_BANNERS = 3;
+const STARTER_QUESTIONS = [
+  "O que vence esta semana?",
+  "Quais tarefas minhas estão atrasadas?",
+  "Tem algum alerta aberto?",
+] as const;
+
+/** "Perguntas liberadas de novo em 12 min", never promising an instant the server did not give. */
+function releaseLabel(resetAt: string | null, now: Date): string {
+  if (!resetAt) return "Perguntas liberadas de novo em até 1 hora";
+  const remaining = new Date(resetAt).getTime() - now.getTime();
+  if (!Number.isFinite(remaining)) return "Perguntas liberadas de novo em até 1 hora";
+  const minutes = Math.max(1, Math.ceil(remaining / 60000));
+  return `Perguntas liberadas de novo em ${minutes} min`;
+}
 
 function dayKeyOf(value?: Date | string): string | null {
   if (!value) return null;
@@ -124,6 +139,9 @@ export function CompanionPanel({
   const noticeBreakdown = `${plural(alerts.length, "alerta de mídia", "alertas de mídia")} e ${plural(summary.warningCount, "prazo apertado", "prazos apertados")}`;
   // Like useToday: each side renders with its own clock (they agree except at a minute boundary).
   const now = new Date();
+  const quota = assistant?.quota ?? null;
+  const quotaExhausted = quota !== null && quota.remaining <= 0;
+  const assistantWorking = Boolean(assistant?.pending) || Boolean(overview?.busy);
 
   const loadWarnings = async (nextFilter: DeadlineWarningFilter, offset: number, append: boolean) => {
     const id = ++warningsRequestId.current;
@@ -200,7 +218,7 @@ export function CompanionPanel({
                 : plural(summary.openTaskCount, "tarefa em aberto", "tarefas em aberto")}
             </Text>
             <HStack gap={1.5} vAlign="center" style={{ whiteSpace: "nowrap", flexShrink: 0 }}>
-              <AgentStatus lastRun={lastRun} now={now} />
+              <AgentStatus lastRun={lastRun} now={now} isActive={assistantWorking} />
             </HStack>
           </HStack>
         </VStack>
@@ -359,33 +377,61 @@ export function CompanionPanel({
       )}
       {!assistant ? (
         <Section paddingInline={5} paddingBlock={3}>
-          <Text color="secondary">Assistente não configurado</Text>
+          <VStack gap={1}>
+            <HStack gap={1.5} vAlign="center">
+              <StatusDot variant="warning" label="Assistente não configurado" />
+              <Text weight="semibold">Assistente não configurado</Text>
+            </HStack>
+            <Text type="supporting" color="secondary">
+              O resumo do dia continua disponível, em texto fixo e sem IA. A conversa fica desligada.
+            </Text>
+          </VStack>
+        </Section>
+      ) : !showNotices && quotaExhausted ? (
+        <Section paddingInline={5} paddingBlock={3}>
+          <VStack gap={2}>
+            <HStack gap={1.5} vAlign="center">
+              <StatusDot variant="warning" label="Cota da hora esgotada" />
+              <Text weight="semibold">Cota da hora esgotada</Text>
+            </HStack>
+            <Text type="supporting" color="secondary">
+              {`${quota.remaining} de ${quota.limit} perguntas nesta hora. O resumo e os avisos seguem funcionando.`}
+            </Text>
+            <QuotaRelease resetAt={quota.resetAt} />
+          </VStack>
         </Section>
       ) : !showNotices ? (
         <StackItem size="fill" style={{ minHeight: 0, display: "flex", flexDirection: "column" }}>
           <ChatLayout
             density="compact"
             composer={
-              <ChatComposer
-                density="compact"
-                elevation="none"
-                placeholder="Perguntar ao seu agente..."
-                value={assistant.draft}
-                onChange={value => assistant.edit(value)}
-                onSubmit={value => assistant.submit(value)}
-                isDisabled={assistant.busy}
-                status={assistant.error ? { type: "error", message: assistant.error } : undefined}
-              />
+              <VStack gap={1.5}>
+                {!assistant.turns.length && !assistant.pending ? (
+                  <HStack gap={1} wrap="wrap">
+                    {STARTER_QUESTIONS.map(q => (
+                      <Token key={q} color="purple" size="sm" label={q} isDisabled={assistant.busy} onClick={() => assistant.submit(q)} />
+                    ))}
+                  </HStack>
+                ) : null}
+                <ChatComposer
+                  density="compact"
+                  elevation="none"
+                  placeholder="Perguntar ao seu agente..."
+                  value={assistant.draft}
+                  onChange={value => assistant.edit(value)}
+                  onSubmit={value => assistant.submit(value)}
+                  isDisabled={assistant.busy}
+                  status={assistant.error ? { type: "error", message: assistant.error } : undefined}
+                />
+                {quota ? (
+                  <Text type="supporting" color="secondary">
+                    {`${quota.remaining} de ${quota.limit} perguntas nesta hora`}
+                  </Text>
+                ) : null}
+              </VStack>
             }
           >
             <ChatMessageList density="compact" align="top" gap={5}>
-              {!assistant.turns.length && !assistant.pending ? (
-                <VStack gap={2} hAlign="start">
-                  {["O que vence esta semana?", "Quais tarefas minhas estão atrasadas?", "Tem algum alerta aberto?"].map(q => (
-                    <Token key={q} color="purple" size="sm" label={q} onClick={() => assistant.submit(q)} />
-                  ))}
-                </VStack>
-              ) : null}
               {assistant.turns.map((turn, i) => {
                 const turnDay = dayKeyOf(turn.createdAt);
                 const previousDay = i > 0 ? dayKeyOf(assistant.turns[i - 1]?.createdAt) : null;
@@ -394,7 +440,11 @@ export function CompanionPanel({
                     {turnDay !== null && turnDay !== previousDay ? (
                       <Divider label={turnDay === today ? `Hoje, ${formatDayKeyShort(turnDay)}` : formatDayKeyBR(turnDay)} />
                     ) : null}
-                    <Exchange question={turn.question} reply={turn.answer ?? turn.error ?? "Resposta indisponível."} />
+                    <Exchange
+                      question={turn.question}
+                      reply={turn.answer ?? turn.error ?? "Resposta indisponível."}
+                      reveal={Boolean(turn.reveal)}
+                    />
                   </Fragment>
                 );
               })}
@@ -407,20 +457,10 @@ export function CompanionPanel({
   );
 }
 
-// Replies may quote imported text. Keep destinations inert and never fetch remote images.
-const replyComponents: MarkdownProps["components"] = {
-  link: ({ children }) => <>{children}</>,
-  image: ({ alt }) => <>{alt}</>,
-};
-
-function SafeMarkdown({ text }: { text: string }) {
-  return <Markdown density="compact" headingLevelStart={4} components={replyComponents}>{text}</Markdown>;
-}
-
 // Keep the summary above the auto-scrolling transcript, with room for the composer on phones.
 function DailySummary({ state, hasChat, today }: { state: ReturnType<typeof useOverview>; hasChat: boolean; today: string }) {
   const [collapsed, setCollapsed] = useState(false);
-  const { snapshot, busy, error, refresh } = state;
+  const { snapshot, busy, error, refresh, retry } = state;
   const generatedDay = snapshot ? toDayKey(snapshot.generatedAt) : null;
   return (
     <VStack paddingInline={5} paddingBlock={3} gap={2} style={{ maxHeight: hasChat ? "40%" : undefined, minHeight: 0, overflowWrap: "anywhere" }}>
@@ -439,28 +479,56 @@ function DailySummary({ state, hasChat, today }: { state: ReturnType<typeof useO
         <Button size="sm" label={busy ? "Gerando…" : "Atualizar"} isDisabled={busy}
           onClick={() => { setCollapsed(false); void refresh(); }} />
       </HStack>
-      {error && <Text type="supporting">{error}</Text>}
+      {error && (
+        <VStack gap={2} hAlign="start">
+          <Text type="supporting">{error}</Text>
+          <Button
+            size="sm"
+            variant="secondary"
+            label="Tentar de novo"
+            onClick={() => {
+              setCollapsed(false);
+              void retry();
+            }}
+          />
+        </VStack>
+      )}
       {snapshot && !collapsed && (
         <VStack isScrollable style={{ minHeight: 0, minWidth: 0 }}>
-          <SafeMarkdown text={snapshot.answer} />
+          <RevealingMarkdown key={snapshot.generatedAt.getTime()} text={snapshot.answer} reveal />
         </VStack>
       )}
     </VStack>
   );
 }
 
-function Exchange({ question, reply }: { question: string; reply: string }) {
+function Exchange({ question, reply, reveal = false }: { question: string; reply: string; reveal?: boolean }) {
   return (
     <VStack gap={3} style={{ overflowWrap: "anywhere", minWidth: 0 }}>
       <ChatMessage sender="user" style={{ whiteSpace: "pre-wrap" }}><ChatMessageBubble>{question}</ChatMessageBubble></ChatMessage>
       <ChatMessage sender="assistant">
-        <SafeMarkdown text={reply} />
+        <RevealingMarkdown text={reply} reveal={reveal} />
       </ChatMessage>
     </VStack>
   );
 }
 
-function AgentStatus({ lastRun, now }: { lastRun: AgentRun | null; now: Date }) {
+function QuotaRelease({ resetAt }: { resetAt: string | null }) {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+  return (
+    <Card padding={3}>
+      <Text type="supporting" color="secondary">
+        {releaseLabel(resetAt, now)}
+      </Text>
+    </Card>
+  );
+}
+
+function AgentStatus({ lastRun, now, isActive }: { lastRun: AgentRun | null; now: Date; isActive: boolean }) {
   if (!lastRun) {
     return (
       <>
@@ -494,7 +562,7 @@ function AgentStatus({ lastRun, now }: { lastRun: AgentRun | null; now: Date }) 
   const when = lastRun.finishedAt ?? lastRun.startedAt;
   return (
     <>
-      <StatusDot variant="success" label="Agente online" />
+      <StatusDot variant="success" label="Agente online" isPulsing={isActive} />
       <Text type="supporting" weight="medium">
         {`Online · rodada ${timeAgo(when, now)}`}
       </Text>

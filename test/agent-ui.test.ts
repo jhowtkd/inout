@@ -54,7 +54,7 @@ vi.mock("@/app/assistant-actions", () => ({ askAction: vi.fn(), newChatAction: v
 import { CompanionPanel } from "@/app/_components/workspace/CompanionPanel";
 import { lastSlotBefore } from "@/agent/schedule";
 import type { AuthUser } from "@/auth/users";
-import type { AdAccountWithBudgets, AgentAlertListItem, AgentRun, ClientSummary, CompanionSummary } from "@/data/types";
+import type { AdAccountWithBudgets, AgentAlertListItem, AgentRun, ClientSummary, CompanionSummary, DirectorAccountRow, DirectorSummaryData } from "@/data/types";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 if (!window.matchMedia) {
@@ -208,53 +208,132 @@ function click(label: string) {
 describe("DirectorSummary", () => {
   const title = "Nenhuma conta de anúncio conectada";
   const description = "Cadastre as contas em cada cliente para o agente conferir o gasto.";
+  const note = "Dados até ontem. O dia de hoje chega parcial e nunca entra na avaliação.";
 
-  function render(clients: ClientSummary[]) {
-    return renderToStaticMarkup(createElement(DirectorSummary, { clients, onBack: vi.fn() }));
+  function directorAccount(overrides: Partial<DirectorAccountRow> = {}): DirectorAccountRow {
+    return {
+      accountId: "conta-1",
+      accountName: "Aurora · Meta Principal",
+      clientId: "cliente-1",
+      clientName: "Padaria Aurora",
+      clientSlug: "padaria-aurora",
+      platform: "meta",
+      spendCents: 1_475_600,
+      asOf: "2026-12-17",
+      budgetCents: 2_100_000,
+      expectedCents: 1_151_613,
+      paceTolerancePct: 10,
+      paceMinDiffCents: 20_000,
+      ...overrides,
+    };
   }
 
-  it("shows Meta account counts even for other channels and hides the notice in a mixed list", () => {
-    const html = render([
+  function directorData(accounts: DirectorAccountRow[], overrides: Partial<DirectorSummaryData> = {}): DirectorSummaryData {
+    return { month: "2026-12", through: "2026-12-17", elapsedDays: 17, monthDays: 31, accounts, ...overrides };
+  }
+
+  function render(clients: ClientSummary[], data?: DirectorSummaryData, alerts: AgentAlertListItem[] = []) {
+    return renderToStaticMarkup(
+      createElement(DirectorSummary, { clients, director: data, alerts, onBack: vi.fn() }),
+    ).replaceAll("\u00a0", " ");
+  }
+
+  it("renders the accounts table with spend, budget, pace mark, situation and the yesterday note", () => {
+    const html = render(
+      [client({ connectedAdAccountCount: 1 })],
+      directorData([
+        directorAccount(),
+        directorAccount({
+          accountId: "conta-2",
+          accountName: "Nautilus · Meta",
+          clientId: "cliente-2",
+          clientName: "Escola Nautilus",
+          clientSlug: "escola-nautilus",
+          spendCents: null,
+          asOf: null,
+          budgetCents: null,
+          expectedCents: null,
+        }),
+      ]),
+      [alert({ kind: "overspend_month", adAccountId: "conta-1", metrics: { overCents: 324_000 } })],
+    );
+    for (const value of [
+      "Contas de anúncio em dezembro de 2026",
+      "Gasto até 17/12",
+      "Verba mensal",
+      "Ritmo (marca: esperado)",
+      "Situação",
+      "Padaria Aurora",
+      "Aurora · Meta Principal",
+      "R$ 14.756,00",
+      "R$ 21.000,00",
+      "R$ 3.240,00 acima",
+      "Escola Nautilus",
+      "Sem dados",
+      "Verba a definir",
+      "Esperado até 17/12: R$ 11.516,13",
+      "Total",
+      note,
+    ]) {
+      expect(html).toContain(value);
+    }
+    expect(html).toContain('aria-valuenow="1475600"');
+    expect(html).toContain('aria-valuemax="2100000"');
+  });
+
+  it("does not turn missing spend or budget into zero in rows or totals", () => {
+    const html = render(
+      [client({ connectedAdAccountCount: 1 })],
+      directorData([
+        directorAccount({ accountId: "conta-1", spendCents: 500_000, budgetCents: 1_000_000, expectedCents: 548_387 }),
+        directorAccount({
+          accountId: "conta-2",
+          clientName: "Clínica Horizonte",
+          clientSlug: "clinica-horizonte",
+          spendCents: null,
+          asOf: null,
+          budgetCents: null,
+          expectedCents: null,
+        }),
+      ]),
+    );
+    expect(html).toContain("R$ 5.000,00");
+    expect(html).toContain("R$ 10.000,00");
+    expect(html).toContain("50% da verba, 55% do mês");
+    expect(html).toContain("Sem dados");
+    expect(html).not.toContain("R$ 0,00");
+  });
+
+  it("shows an explicit empty state without a zero total when there are no active accounts", () => {
+    const html = render([client({ connectedAdAccountCount: 1 })], directorData([]));
+    expect(html).toContain("Nenhuma conta de anúncio ativa para acompanhar neste mês.");
+    expect(html).not.toContain("Total");
+    expect(html).not.toContain("R$ 0,00");
+    expect(html).toContain(note);
+  });
+
+  it("hides the notice in a mixed list and shows it when no client has a connected account", () => {
+    const mixed = render([
       client(),
       client({ id: "cliente-2", channel: "google_ads", connectedAdAccountCount: 1 }),
       client({ id: "cliente-3", channel: "both", connectedAdAccountCount: 3 }),
     ]);
-    expect(html).toContain("Contas de anúncio");
-    expect(html).toContain("Meta Ads · sem conta conectada");
-    expect(html).toContain("Meta Ads · 1 conta<");
-    expect(html).toContain("Meta Ads · 3 contas<");
-    expect(html).not.toContain(title);
-    expect(html).not.toContain(description);
-  });
+    expect(mixed).not.toContain(title);
+    expect(mixed).not.toContain(description);
 
-  it("shows the notice and each channel when no client has a connected account", () => {
-    const html = render([
+    const unconnected = render([
       client(),
       client({ id: "cliente-2", channel: "google_ads" }),
       client({ id: "cliente-3", channel: "both" }),
       client({ id: "cliente-4", channel: "other" }),
     ]);
-    for (const label of ["Meta Ads", "Google Ads", "Meta Ads + Google Ads", "Outro"]) {
-      expect(html).toContain(`>${label} · sem conta conectada<`);
-    }
-    expect(html).toContain(title);
-    expect(html).toContain(description);
-    expect(html).not.toContain("Mídia no ar");
-    expect(html).not.toContain("não conectada");
-    expect(html).not.toContain("Conecte Meta Ads no próximo passo");
-    expect(html).not.toContain("CPA ao vivo");
+    expect(unconnected).toContain(title);
+    expect(unconnected).toContain(description);
   });
 
-  it("hides the notice when all clients have connected accounts", () => {
-    const html = render([client({ connectedAdAccountCount: 1 })]);
-    expect(html).not.toContain(title);
-    expect(html).not.toContain(description);
-  });
-
-  it("hides the notice for an empty list", () => {
-    const html = render([]);
-    expect(html).not.toContain(title);
-    expect(html).not.toContain(description);
+  it("hides the notice when all clients have connected accounts and for an empty list", () => {
+    expect(render([client({ connectedAdAccountCount: 1 })])).not.toContain(title);
+    expect(render([])).not.toContain(title);
   });
 });
 

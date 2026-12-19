@@ -23,7 +23,7 @@ import { AgentAlertsView } from "@/app/_components/workspace/AgentAlertsView";
 import { DESKTOP_COMPANION_WIDTH } from "@/app/_components/workspace/useDesktopCompanion";
 import { DirectorSummary } from "@/app/_components/workspace/DirectorSummary";
 import { ActivityTypesManager } from "@/app/configuracoes/tipos-de-atividade/ActivityTypesManager";
-import type { ActivityType, AgentAlertListItem, ClientSummary } from "@/data/types";
+import type { ActivityType, AgentAlertListItem, ClientSummary, DirectorSummaryData } from "@/data/types";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -202,6 +202,7 @@ describe("Responsive tables on desktop and phone", () => {
   });
 
   describe("DirectorSummary", () => {
+    const plain = (value: string) => value.replaceAll("\u00a0", " ");
     const clients = [
       createClient(),
       createClient({
@@ -216,30 +217,84 @@ describe("Responsive tables on desktop and phone", () => {
         connectedAdAccountCount: 0,
       }),
     ];
-    const summaryView = createElement(DirectorSummary, { clients, onBack: vi.fn() });
+    const director: DirectorSummaryData = {
+      month: "2026-12",
+      through: "2026-12-17",
+      elapsedDays: 17,
+      monthDays: 31,
+      accounts: [
+        {
+          accountId: "conta-1",
+          accountName: "Conta principal",
+          clientId: "cliente-1",
+          clientName: "Cliente Aurora",
+          clientSlug: "cliente-aurora",
+          platform: "meta",
+          spendCents: 1_475_600,
+          asOf: "2026-12-17",
+          budgetCents: 2_100_000,
+          expectedCents: 1_151_613,
+          paceTolerancePct: 10,
+          paceMinDiffCents: 20_000,
+        },
+        {
+          accountId: "conta-2",
+          accountName: "Reserva",
+          clientId: "cliente-2",
+          clientName: "Cliente Brisa",
+          clientSlug: "cliente-brisa",
+          platform: "meta",
+          spendCents: null,
+          asOf: null,
+          budgetCents: null,
+          expectedCents: null,
+          paceTolerancePct: 10,
+          paceMinDiffCents: 20_000,
+        },
+      ],
+    };
+    const summaryView = createElement(DirectorSummary, { clients, director, onBack: vi.fn() });
 
-    it("renders the 4-column table on desktop", async () => {
+    it("renders the 5-column accounts table with a total row on desktop", async () => {
       const host = await mount(summaryView, false);
       const table = host.querySelector("table");
       expect(table).not.toBeNull();
-      const headers = [...table!.querySelectorAll("th")].map((th) => (th.textContent ?? "").trim());
-      expect(headers).toEqual(["Cliente", "Contas de anúncio", "Abertas", "SLA"]);
-      expect(table!.textContent).toContain("1.200");
-      expect(table!.textContent).toContain("Meta Ads · 2 contas");
+      const headers = [...table!.querySelectorAll("thead th")].map((th) => (th.textContent ?? "").trim());
+      expect(headers).toEqual(["Cliente", "Gasto até 17/12", "Verba mensal", "Ritmo (marca: esperado)", "Situação"]);
+      const text = plain(table!.textContent ?? "");
+      expect(text).toContain("Cliente Aurora");
+      expect(text).toContain("Conta principal");
+      expect(text).toContain("R$ 14.756,00");
+      expect(text).toContain("R$ 21.000,00");
+      expect(text).toContain("R$ 3.239,87 acima");
+      expect(text).toContain("Sem dados");
+      expect(text).toContain("Verba a definir");
+      const footer = table!.querySelector("tfoot");
+      expect(footer).not.toBeNull();
+      const total = plain(footer!.textContent ?? "");
+      expect(total).toContain("Total");
+      expect(total).toContain("R$ 14.756,00");
+      expect(total).toContain("R$ 21.000,00");
+      expect(total).toContain("70% da verba, 55% do mês");
+      expect(plain(host.textContent ?? "")).toContain(
+        "Dados até ontem. O dia de hoje chega parcial e nunca entra na avaliação.",
+      );
     });
 
-    it("renders a vertical list without table on phone while preserving metrics and labels", async () => {
+    it("renders a vertical list and the total block on phone without a table", async () => {
       const host = await mount(summaryView, true);
       expect(host.querySelector("table")).toBeNull();
-      const text = host.textContent ?? "";
+      const text = plain(host.textContent ?? "");
       expect(text).toContain("Cliente Aurora");
-      expect(text).toContain("Meta Ads · 2 contas");
-      expect(text).toContain("Meta de 2 h");
-      expect(text).toContain("1.200");
-      expect(text).toContain("abertas");
+      expect(text).toContain("Conta principal");
+      expect(text).toContain("R$ 14.756,00");
+      expect(text).toContain("R$ 3.239,87 acima");
       expect(text).toContain("Cliente Brisa");
-      expect(text).toContain("Google Ads · sem conta conectada");
-      expect(text).toContain("Sem meta");
+      expect(text).toContain("Sem dados");
+      expect(text).toContain("Verba a definir");
+      expect(text).toContain("Total");
+      expect(text).toContain("70% da verba, 55% do mês");
+      expect(text).toContain("Dados até ontem. O dia de hoje chega parcial e nunca entra na avaliação.");
     });
   });
 

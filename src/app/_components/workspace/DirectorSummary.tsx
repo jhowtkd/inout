@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
+import { formatCentsBRL, formatMonthKey } from "@/agent/format";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
@@ -8,74 +9,80 @@ import { Grid } from "@astryxdesign/core/Grid";
 import { Heading } from "@astryxdesign/core/Heading";
 import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { List, ListItem } from "@astryxdesign/core/List";
+import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
-import { Table, pixel, proportional, useTableStickyColumns, type TableColumn } from "@astryxdesign/core/Table";
+import { Table, TableBody, TableCell, TableFooter, TableHeader, TableHeaderCell, TableRow } from "@astryxdesign/core/Table";
 import { Text } from "@astryxdesign/core/Text";
-import type { ClientSummary } from "@/data/types";
-import { CHANNEL_LABELS, HEALTH_DOT_VARIANT, HEALTH_LABELS, formatCount, formatSla } from "./labels";
+import type { AgentAlertListItem, ClientSummary, DirectorSummaryData } from "@/data/types";
+import { formatDayKeyShort, toDayKey } from "./dates";
+import { directorAccountSituation, directorTotals, type DirectorSituation } from "./directorTable";
+import { CHANNEL_LABELS, formatCount } from "./labels";
 import { ResponsiveDialog } from "./ResponsiveDialog";
 import { useIsPhone } from "./useViewport";
 
-interface DirectorRow extends Record<string, unknown> {
-  id: string;
-  client: ClientSummary;
+type PaceVariant = "error" | "warning" | "accent";
+
+function paceVariant(situation: DirectorSituation): PaceVariant {
+  if (situation.variant === "error") return "error";
+  if (situation.variant === "warning") return "warning";
+  return "accent";
 }
 
-const DIRECTOR_STICKY_START = ["name"];
-
-function adAccountsLabel({
-  channel,
-  connectedAdAccountCount: count,
-}: Pick<ClientSummary, "channel" | "connectedAdAccountCount">): string {
-  return count > 0
-    ? `Meta Ads · ${count} ${count === 1 ? "conta" : "contas"}`
-    : `${CHANNEL_LABELS[channel]} · sem conta conectada`;
-}
-
-function slaLabel(slaTargetMinutes: number | null): string {
-  return slaTargetMinutes ? `Meta de ${formatSla(slaTargetMinutes)}` : "Sem meta";
-}
-
-const columns: TableColumn<DirectorRow>[] = [
-  {
-    key: "name",
-    header: "Cliente",
-    width: proportional(1.4, { minWidth: 120 }),
-    renderCell: ({ client }) => (
-      <HStack gap={2} vAlign="center">
-        <StatusDot variant={HEALTH_DOT_VARIANT[client.healthStatus]} label={HEALTH_LABELS[client.healthStatus]} />
-        <Text weight="semibold">{client.name}</Text>
-      </HStack>
-    ),
-  },
-  {
-    key: "adAccounts",
-    header: "Contas de anúncio",
-    width: proportional(1.4, { minWidth: 130 }),
-    renderCell: ({ client }) => (
+function PaceBar({
+  spendCents,
+  budgetCents,
+  expectedCents,
+  through,
+  variant,
+  total = false,
+}: {
+  spendCents: number | null;
+  budgetCents: number | null;
+  expectedCents: number | null;
+  through: string | null;
+  variant: PaceVariant;
+  total?: boolean;
+}) {
+  if (spendCents === null || budgetCents === null || budgetCents <= 0) {
+    return (
       <Text type="supporting" color="secondary">
-        {adAccountsLabel(client)}
+        —
       </Text>
-    ),
-  },
-  {
-    key: "openCount",
-    header: "Abertas",
-    width: pixel(84),
-    align: "center",
-    renderCell: ({ client }) => <Text hasTabularNumbers>{formatCount(client.openTaskCount)}</Text>,
-  },
-  {
-    key: "sla",
-    header: "SLA",
-    width: proportional(1, { minWidth: 96 }),
-    renderCell: ({ client }) => (
-      <Text type="supporting" color="secondary">
-        {slaLabel(client.slaTargetMinutes)}
-      </Text>
-    ),
-  },
-];
+    );
+  }
+  const spent = `${formatCentsBRL(spendCents)}`;
+  const budget = formatCentsBRL(budgetCents);
+  const day = through ? formatDayKeyShort(through) : null;
+  const expectedLabel =
+    expectedCents !== null
+      ? day
+        ? `esperado até ${day}: ${formatCentsBRL(expectedCents)}`
+        : `esperado: ${formatCentsBRL(expectedCents)}`
+      : null;
+  const label = `${total ? "Gasto total" : "Gasto"} ${spent} de ${budget}${expectedLabel ? `, ${expectedLabel}` : ""}`;
+  const marks =
+    expectedCents !== null && expectedLabel !== null
+      ? [{ value: expectedCents, label: expectedLabel.charAt(0).toUpperCase() + expectedLabel.slice(1) }]
+      : undefined;
+  return (
+    <ProgressBar
+      label={label}
+      value={spendCents}
+      max={budgetCents}
+      variant={variant}
+      isLabelHidden
+      marks={marks}
+    />
+  );
+}
+
+function moneyLabel(cents: number | null): string {
+  return cents === null ? "Sem dados" : formatCentsBRL(cents);
+}
+
+function budgetLabel(cents: number | null): string {
+  return cents === null ? "Verba a definir" : formatCentsBRL(cents);
+}
 
 function Metric({ label, value }: { label: string; value: string }) {
   return (
@@ -90,24 +97,52 @@ function Metric({ label, value }: { label: string; value: string }) {
   );
 }
 
-/** "Resumo Diretoria" shows client health, tasks, connected ad accounts and SLA targets. */
+function SituationCell({ situation }: { situation: DirectorSituation }) {
+  return (
+    <HStack gap={1.5} vAlign="center">
+      <StatusDot variant={situation.variant} label={situation.label} />
+      <Text type="supporting" weight="medium">
+        {situation.label}
+      </Text>
+    </HStack>
+  );
+}
+
+/** "Resumo Diretoria" shows client health, tasks, ad account spend/pace against budget and the CTA to connect accounts. */
 export function DirectorSummary({
   clients,
+  director,
+  alerts = [],
   onBack,
   onManageAccounts,
 }: {
   clients: ClientSummary[];
+  /** Accounts, month spend through yesterday and budgets; omitted in tests focused on the CTA. */
+  director?: DirectorSummaryData;
+  /** Open alerts, critical first: the situation column gives them priority over the pace reading. */
+  alerts?: AgentAlertListItem[];
   onBack: () => void;
   onManageAccounts?: (client: ClientSummary) => void;
 }) {
   const isPhone = useIsPhone();
   const [isPickingClient, setIsPickingClient] = useState(false);
-  const stickyColumns = useTableStickyColumns<DirectorRow>({ startKeys: DIRECTOR_STICKY_START });
-  const tablePlugins = useMemo(() => ({ stickyColumns }), [stickyColumns]);
   const total = clients.reduce((sum, client) => sum + client.totalTaskCount, 0);
   const open = clients.reduce((sum, client) => sum + client.openTaskCount, 0);
   const critical = clients.filter((client) => client.healthStatus === "critical").length;
   const warning = clients.filter((client) => client.healthStatus === "warning").length;
+
+  const data: DirectorSummaryData =
+    director ?? { month: toDayKey(new Date()).slice(0, 7), through: null, elapsedDays: 0, monthDays: 0, accounts: [] };
+  const totals = directorTotals(data);
+  const spendHeader = data.through ? `Gasto até ${formatDayKeyShort(data.through)}` : "Gasto até ontem";
+  const rows = data.accounts.map((account) => ({
+    account,
+    situation: directorAccountSituation(account, alerts, data),
+  }));
+  const totalVariant: PaceVariant =
+    totals.spendCents !== null && totals.budgetCents !== null && totals.budgetCents > 0 && totals.spendCents > totals.budgetCents
+      ? "error"
+      : "accent";
 
   return (
     <VStack gap={5} paddingBlockEnd={6}>
@@ -185,46 +220,146 @@ export function DirectorSummary({
         </ResponsiveDialog>
       ) : null}
 
-      <Card padding={0}>
-        {isPhone ? (
-          <List hasDividers edge="bleed" density="balanced">
-            {clients.map((client) => (
-              <ListItem
-                key={client.id}
-                align="start"
-                startContent={
-                  <StatusDot variant={HEALTH_DOT_VARIANT[client.healthStatus]} label={HEALTH_LABELS[client.healthStatus]} />
-                }
-                label={<Text weight="semibold">{client.name}</Text>}
-                description={
-                  <Text type="supporting" color="secondary">
-                    {`${adAccountsLabel(client)} · ${slaLabel(client.slaTargetMinutes)}`}
-                  </Text>
-                }
-                endContent={
-                  <VStack gap={0} hAlign="end">
-                    <Text weight="semibold" hasTabularNumbers>
-                      {formatCount(client.openTaskCount)}
-                    </Text>
-                    <Text type="supporting" color="secondary">
-                      abertas
-                    </Text>
-                  </VStack>
-                }
-              />
-            ))}
-          </List>
+      <VStack gap={2}>
+        <Heading level={2}>Contas de anúncio em {formatMonthKey(data.month)}</Heading>
+        {rows.length === 0 ? (
+          <Card padding={4}>
+            <Text color="secondary">Nenhuma conta de anúncio ativa para acompanhar neste mês.</Text>
+          </Card>
+        ) : isPhone ? (
+          <>
+            <Card padding={0}>
+              <List hasDividers edge="bleed" density="balanced">
+                {rows.map(({ account, situation }) => (
+                  <ListItem
+                    key={account.accountId}
+                    align="start"
+                    label={
+                      <VStack gap={0}>
+                        <Text weight="semibold">{account.clientName}</Text>
+                        <Text type="supporting" color="secondary">
+                          {account.accountName}
+                        </Text>
+                      </VStack>
+                    }
+                    description={
+                      <VStack gap={1.5} width="100%">
+                        <Text type="supporting" color="secondary">
+                          {`Gasto ${moneyLabel(account.spendCents)} · Verba ${budgetLabel(account.budgetCents)}`}
+                        </Text>
+                        <PaceBar
+                          spendCents={account.spendCents}
+                          budgetCents={account.budgetCents}
+                          expectedCents={account.expectedCents}
+                          through={data.through}
+                          variant={paceVariant(situation)}
+                        />
+                        <SituationCell situation={situation} />
+                      </VStack>
+                    }
+                  />
+                ))}
+              </List>
+            </Card>
+            <Card padding={4}>
+              <VStack gap={1.5}>
+                <Text weight="semibold">Total</Text>
+                <Text type="supporting" color="secondary">
+                  {`Gasto ${moneyLabel(totals.spendCents)} · Verba ${budgetLabel(totals.budgetCents)}`}
+                </Text>
+                <PaceBar
+                  spendCents={totals.spendCents}
+                  budgetCents={totals.budgetCents}
+                  expectedCents={totals.expectedCents}
+                  through={data.through}
+                  variant={totalVariant}
+                  total
+                />
+                <Text type="supporting" color="secondary">
+                  {totals.label}
+                </Text>
+              </VStack>
+            </Card>
+          </>
         ) : (
-          <Table
-            data={clients.map((client) => ({ id: client.id, client }))}
-            columns={columns}
-            idKey="id"
-            hasHover
-            density="balanced"
-            plugins={tablePlugins}
-          />
+          <Card padding={0}>
+            <Table density="balanced" verticalAlign="middle">
+              <TableHeader>
+                <TableRow>
+                  <TableHeaderCell scope="col">Cliente</TableHeaderCell>
+                  <TableHeaderCell scope="col">{spendHeader}</TableHeaderCell>
+                  <TableHeaderCell scope="col">Verba mensal</TableHeaderCell>
+                  <TableHeaderCell scope="col">Ritmo (marca: esperado)</TableHeaderCell>
+                  <TableHeaderCell scope="col">Situação</TableHeaderCell>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map(({ account, situation }) => (
+                  <TableRow key={account.accountId}>
+                    <TableCell scope="row">
+                      <VStack gap={0}>
+                        <Text weight="semibold">{account.clientName}</Text>
+                        <Text type="supporting" color="secondary">
+                          {account.accountName}
+                        </Text>
+                      </VStack>
+                    </TableCell>
+                    <TableCell>
+                      <Text hasTabularNumbers>{moneyLabel(account.spendCents)}</Text>
+                    </TableCell>
+                    <TableCell>
+                      <Text hasTabularNumbers>{budgetLabel(account.budgetCents)}</Text>
+                    </TableCell>
+                    <TableCell>
+                      <PaceBar
+                        spendCents={account.spendCents}
+                        budgetCents={account.budgetCents}
+                        expectedCents={account.expectedCents}
+                        through={data.through}
+                        variant={paceVariant(situation)}
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <SituationCell situation={situation} />
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+              <TableFooter>
+                <TableRow>
+                  <TableCell>
+                    <Text weight="semibold">Total</Text>
+                  </TableCell>
+                  <TableCell>
+                    <Text hasTabularNumbers>{moneyLabel(totals.spendCents)}</Text>
+                  </TableCell>
+                  <TableCell>
+                    <Text hasTabularNumbers>{budgetLabel(totals.budgetCents)}</Text>
+                  </TableCell>
+                  <TableCell>
+                    <PaceBar
+                      spendCents={totals.spendCents}
+                      budgetCents={totals.budgetCents}
+                      expectedCents={totals.expectedCents}
+                      through={data.through}
+                      variant={totalVariant}
+                      total
+                    />
+                  </TableCell>
+                  <TableCell>
+                    <Text type="supporting" weight="medium">
+                      {totals.label}
+                    </Text>
+                  </TableCell>
+                </TableRow>
+              </TableFooter>
+            </Table>
+          </Card>
         )}
-      </Card>
+        <Text type="supporting" color="secondary">
+          Dados até ontem. O dia de hoje chega parcial e nunca entra na avaliação.
+        </Text>
+      </VStack>
     </VStack>
   );
 }

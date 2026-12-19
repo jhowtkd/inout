@@ -2,22 +2,41 @@
 
 import { useState } from "react";
 import { askAction, newChatAction } from "@/app/assistant-actions";
-import type { Chat } from "@/assistant/history";
+import type { AssistantQuota, Chat } from "@/assistant/history";
 
 const offline = "Não consegui conectar. Atualize a página e tente de novo.";
 
+export interface AssistantOptions {
+  /** Questions left in the rolling hour; the workspace owns it so the overview refresh shares it. */
+  quota?: AssistantQuota | null;
+  onQuota?: (quota: AssistantQuota) => void;
+}
+
 // Keep the state above the responsive panel: closing a sheet doesn't drop an in-flight reply.
-export function useAssistant(initial: Chat | null, screen: { client: string | null; front: string | null }) {
+export function useAssistant(
+  initial: Chat | null,
+  screen: { client: string | null; front: string | null },
+  options?: AssistantOptions,
+) {
   const [chat, setChat] = useState(initial);
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState<string | null>(null);
   const [resetting, setResetting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [localQuota, setLocalQuota] = useState<AssistantQuota | null>(options?.quota ?? null);
+  const controlled = options?.onQuota !== undefined;
+  const quota = controlled ? (options?.quota ?? null) : localQuota;
   const busy = pending !== null || resetting;
+
+  function applyQuota(next: AssistantQuota) {
+    if (options?.onQuota) options.onQuota(next);
+    else setLocalQuota(next);
+  }
 
   async function submit(value: string) {
     const question = value.trim();
     if (!chat || busy || !question) return;
+    if (quota !== null && quota.remaining <= 0) return;
     if (question.length > 2000) {
       // ChatComposer clears immediately after onSubmit, even on validation failure.
       await Promise.resolve();
@@ -29,12 +48,20 @@ export function useAssistant(initial: Chat | null, screen: { client: string | nu
     setDraft("");
     try {
       const result = await askAction({ question, screen, id: chat.id });
+      if (result.quota) applyQuota(result.quota);
       if (!result.id) {
         setError(result.error ?? offline);
         setDraft(question);
         return;
       }
-      const turn = { question, answer: result.answer, error: result.error, createdAt: new Date() };
+      const turn = {
+        question,
+        answer: result.answer,
+        error: result.error,
+        createdAt: new Date(),
+        // The answer that just arrived is revealed in this tab; history stays static.
+        reveal: result.answer !== null,
+      };
       setChat({ id: result.id, turns: [...chat.turns, turn].slice(-50) });
     } catch {
       setError(offline);
@@ -66,7 +93,7 @@ export function useAssistant(initial: Chat | null, screen: { client: string | nu
   }
 
   return chat && {
-    turns: chat.turns, draft, edit, pending, busy, submit, reset,
+    turns: chat.turns, draft, edit, pending, busy, submit, reset, quota,
     error: draft.length > 2000 ? "Use até 2.000 caracteres." : error,
   };
 }

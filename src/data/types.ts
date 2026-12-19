@@ -69,6 +69,39 @@ export type AdAccountBudget = typeof adAccountBudgets.$inferSelect;
 export interface AdAccountWithBudgets extends AdAccount {
   budgets: AdAccountBudget[];
 }
+
+/** One account row of the director summary: month spend through yesterday, budget and expected pace. */
+export interface DirectorAccountRow {
+  accountId: string;
+  accountName: string;
+  clientId: string;
+  clientName: string;
+  clientSlug: string;
+  platform: AdPlatform;
+  /** Spend in cents from the month start through yesterday; null when there is no stored data. */
+  spendCents: number | null;
+  /** Last day with stored data in the month, YYYY-MM-DD; null when there is none. */
+  asOf: string | null;
+  /** Planned budget of the month in cents; null when the budget is to be defined. */
+  budgetCents: number | null;
+  /** Expected spend through yesterday (budget × elapsed days ÷ month days); null when not computable. */
+  expectedCents: number | null;
+  paceTolerancePct: number;
+  paceMinDiffCents: number;
+}
+
+/** Snapshot the director summary table shows, built from the accounts and daily spend. */
+export interface DirectorSummaryData {
+  /** "YYYY-MM" of the month shown. */
+  month: string;
+  /** Last day of data, "yesterday"; null on the first day of the month. */
+  through: string | null;
+  /** Fully elapsed days before today (0 on the first day of the month). */
+  elapsedDays: number;
+  monthDays: number;
+  accounts: DirectorAccountRow[];
+}
+
 export type AdAccountDaily = typeof adAccountDaily.$inferSelect;
 export type AdAccountBalance = typeof adAccountBalance.$inferSelect;
 export type AgentRun = typeof agentRuns.$inferSelect;

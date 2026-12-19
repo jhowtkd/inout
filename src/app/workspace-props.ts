@@ -1,6 +1,7 @@
 import {
   getAgentAlertForTask,
   getCompanionSummary,
+  getDirectorSummary,
   getLastAgentRun,
   getLastAgentSync,
   getTaskByCode,
@@ -20,6 +21,7 @@ import type {
   AgentRun,
   ClientSummary,
   CompanionSummary,
+  DirectorSummaryData,
   PriorityItem,
   PriorityViewer,
   TaskDueCounts,
@@ -43,6 +45,8 @@ export interface WorkspaceProps {
   workstreams: Workstream[];
   /** Open agent alerts, critical first; the alerts view pages the other states on demand. */
   alerts: AgentAlertListItem[];
+  /** Accounts of the director summary: month spend through yesterday, budget and pace. */
+  director: DirectorSummaryData;
   /** Latest Meta Ads round, or null when the agent never ran. */
   agentRun: AgentRun | null;
   /** Newest sync instant the agent recorded in its alerts, for the source line; null when none did. */
@@ -126,6 +130,7 @@ export async function getWorkspaceProps(
     activityTypes,
     workstreams,
     alerts,
+    director,
     agentRun,
     agentSyncedAt,
     priorities,
@@ -138,6 +143,7 @@ export async function getWorkspaceProps(
       listActivityTypes(),
       listWorkstreams(undefined, { includeArchived: true }),
       listAgentAlerts({ state: "open" }),
+      getDirectorSummary(),
       getLastAgentRun("meta_ads"),
       getLastAgentSync("meta_ads"),
       wantsPriorities ? listPriorityQueue(viewer, selectedClient ? { clientId: selectedClient.id } : {}) : [],
@@ -156,6 +162,7 @@ export async function getWorkspaceProps(
     activityTypes,
     workstreams,
     alerts,
+    director,
     agentRun,
     agentSyncedAt,
     clientAlertSeverity,

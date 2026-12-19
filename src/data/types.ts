@@ -1,5 +1,5 @@
 // One line on purpose: the enum-sharing test rejects any other line mentioning @/db/.
-import type { activityTypes, adAccountBalance, adAccountBudgets, adAccountDaily, adAccounts, agentAlerts, agentRuns, clients, taskEvents, tasks, users, workstreams } from "@/db/schema";
+import type { activityTypes, adAccountBalance, adAccountBudgets, adAccountDaily, adAccounts, agentAlerts, agentRunRequests, agentRuns, clients, taskEvents, tasks, users, workstreams } from "@/db/schema";
 import { isOpenStatus } from "./transitions";
 import {
   ACTIVITY_AREAS,
@@ -8,6 +8,7 @@ import {
   AGENT_ALERT_SEVERITIES,
   AGENT_ALERT_STATES,
   AGENT_NAMES,
+  AGENT_RUN_REQUEST_STATUSES,
   AGENT_RUN_STATUSES,
   AGENT_RUN_TRIGGERS,
   CLIENT_CHANNELS,
@@ -27,6 +28,7 @@ export {
   AGENT_ALERT_SEVERITIES,
   AGENT_ALERT_STATES,
   AGENT_NAMES,
+  AGENT_RUN_REQUEST_STATUSES,
   AGENT_RUN_STATUSES,
   AGENT_RUN_TRIGGERS,
   CLIENT_CHANNELS,
@@ -52,6 +54,7 @@ export type AdPlatform = (typeof AD_PLATFORMS)[number];
 export type AgentName = (typeof AGENT_NAMES)[number];
 export type AgentRunStatus = (typeof AGENT_RUN_STATUSES)[number];
 export type AgentRunTrigger = (typeof AGENT_RUN_TRIGGERS)[number];
+export type AgentRunRequestStatus = (typeof AGENT_RUN_REQUEST_STATUSES)[number];
 export type AgentAlertKind = (typeof AGENT_ALERT_KINDS)[number];
 export type AgentAlertSeverity = (typeof AGENT_ALERT_SEVERITIES)[number];
 export type AgentAlertState = (typeof AGENT_ALERT_STATES)[number];
@@ -106,6 +109,12 @@ export type AdAccountDaily = typeof adAccountDaily.$inferSelect;
 export type AdAccountBalance = typeof adAccountBalance.$inferSelect;
 export type AgentRun = typeof agentRuns.$inferSelect;
 export type AgentAlert = typeof agentAlerts.$inferSelect;
+export type AgentRunRequest = typeof agentRunRequests.$inferSelect;
+
+/** A run request with the round that answered it, when there is one. */
+export interface AgentRunRequestWithRun extends AgentRunRequest {
+  run: AgentRun | null;
+}
 
 /** A client with the counters shown in the workspace. */
 export interface ClientSummary extends Client {

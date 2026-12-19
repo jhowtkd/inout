@@ -28,6 +28,7 @@ import type {
   AgentAlertListItem,
   AgentAlertSeverity,
   AgentRun,
+  AgentRunRequestWithRun,
   Client,
   ClientSummary,
   CompanionSummary,
@@ -242,6 +243,7 @@ export function Workspace({
   alerts = [],
   director,
   agentRun = null,
+  agentRunRequest = null,
   agentSyncedAt = null,
   clientAlertSeverity = {},
   priorities = [],
@@ -269,6 +271,8 @@ export function Workspace({
   director?: DirectorSummaryData;
   /** Latest Meta Ads round; defaulted so tests focused elsewhere omit the agent. */
   agentRun?: AgentRun | null;
+  /** Latest "Rodar agora" request with its answering run; defaulted for tests. */
+  agentRunRequest?: AgentRunRequestWithRun | null;
   /** Newest sync instant recorded in the agent alerts; defaulted so tests focused elsewhere omit the agent. */
   agentSyncedAt?: Date | null;
   /** Worst open alert severity per client; defaulted so tests focused elsewhere omit the agent. */
@@ -827,6 +831,8 @@ export function Workspace({
               <AgentAlertsView
                 alerts={alerts}
                 lastRun={agentRun}
+                runRequest={agentRunRequest}
+                isAdmin={user.role === "admin"}
                 syncedAt={agentSyncedAt}
                 focusAlert={focusedAlert}
                 onBack={() => {
@@ -835,6 +841,7 @@ export function Workspace({
                 }}
                 onOpenClient={openClient}
                 onOpenTask={openTaskPanel}
+                onRunFinished={() => router.refresh()}
               />
             ) : (
               taskArea

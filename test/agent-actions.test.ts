@@ -6,13 +6,15 @@ import {
   createAdAccountAction,
   createClientAction,
   createCorrectiveTaskAction,
+  getAgentRunRequestAction,
   listAdAccountsAction,
   listAgentAlertsAction,
+  requestAgentRunAction,
   updateAdAccountAction,
 } from "@/app/actions";
 import { applyDraft } from "@/agent/notify";
 import { closeSharedDb, getDb } from "@/db/client";
-import { adAccountBalance, adAccountDaily, adAccounts, agentAlerts, clients } from "@/db/schema";
+import { adAccountBalance, adAccountDaily, adAccounts, agentAlerts, clients, users } from "@/db/schema";
 import { getAgentAlert, getTask } from "@/data";
 import { createFixtures, stubTestAuthEnv } from "./fixtures";
 
@@ -206,6 +208,40 @@ describe("agent server actions", () => {
     });
     expect(refused.ok).toBe(false);
     if (!refused.ok) expect(refused.error).toContain("Meta");
+  });
+
+  it("requests a manual round only for admins and refuses a second while one is pending", async () => {
+    const member = await requestAgentRunAction();
+    expect(member).toMatchObject({ ok: false, error: "Apenas administradores podem fazer isso." });
+    expect(refresh).not.toHaveBeenCalled();
+
+    const admin = await fx.createUser();
+    await getDb().db.update(users).set({ role: "admin" }).where(eq(users.id, admin.id));
+    cookieJar.sessionToken = await fx.createSession(admin.id);
+    vi.mocked(refresh).mockClear();
+
+    const requested = await requestAgentRunAction();
+    if (!requested.ok) throw new Error(`expected ok, got ${JSON.stringify(requested)}`);
+    expect(requested.data).toMatchObject({
+      agent: "meta_ads",
+      requestedBy: admin.id,
+      status: "pending",
+      runId: null,
+    });
+    expect(refresh).toHaveBeenCalledTimes(1);
+
+    const duplicate = await requestAgentRunAction();
+    expect(duplicate).toMatchObject({
+      ok: false,
+      error: "Já existe um pedido de rodada aguardando o worker.",
+      fieldErrors: {},
+    });
+    expect(refresh).toHaveBeenCalledTimes(1);
+
+    const latest = await getAgentRunRequestAction();
+    if (!latest.ok) throw new Error(`expected ok, got ${JSON.stringify(latest)}`);
+    expect(latest.data).toMatchObject({ id: requested.data.id, status: "pending", run: null });
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 
   it("refuses every agent action without a session", async () => {

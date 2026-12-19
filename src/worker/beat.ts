@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { checkMissedRun, shouldRunNow } from "@/agent";
 import { getLastAgentRun } from "@/data/agentAlerts";
 import { getDb } from "@/db/client";
+import { processAgentRunRequests } from "./requests";
 import { runConfiguredRound, type ConfiguredRoundDeps } from "./round";
 
 export const HEARTBEAT_INTERVAL_MS = 30_000;
@@ -54,9 +55,10 @@ export async function beat(now: Date = new Date(), deps: BeatDeps = {}): Promise
 
 /**
  * The agent schedule, checked on every beat: first the watchdog turns a missing round into an
- * alert, then the Meta Ads round (read through Nekt) runs once per business-day slot (8:30 São Paulo).
- * Checking the miss first keeps a late recovery from hiding the stale morning it replaces. Agent
- * failures are logged and recorded, never fatal to the worker.
+ * alert, then the Meta Ads round (read through Nekt) runs once per business-day slot (8:30 São Paulo),
+ * and finally any pending "Rodar agora" request runs as a manual round. Checking the miss first keeps
+ * a late recovery from hiding the stale morning it replaces. Agent failures are logged and recorded,
+ * never fatal to the worker.
  */
 export async function agentBeat(now: Date = new Date(), deps: BeatDeps = {}, signal?: AbortSignal): Promise<void> {
   try {
@@ -68,6 +70,11 @@ export async function agentBeat(now: Date = new Date(), deps: BeatDeps = {}, sig
         { now, buildClient: deps.buildClient },
       );
     }
+    // "Rodar agora": pending admin requests run as manual rounds, never as the scheduled slot.
+    await processAgentRunRequests(now, {
+      buildClient: deps.buildClient,
+      ...(signal ? { signal } : {}),
+    });
   } catch (error) {
     console.error("agent beat failed:", error instanceof Error ? error.message : error);
   }

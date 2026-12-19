@@ -23,6 +23,7 @@ import {
   AGENT_ALERT_SEVERITIES,
   AGENT_ALERT_STATES,
   AGENT_NAMES,
+  AGENT_RUN_REQUEST_STATUSES,
   AGENT_RUN_STATUSES,
   AGENT_RUN_TRIGGERS,
   CLIENT_CHANNELS,
@@ -48,6 +49,7 @@ export const adPlatform = pgEnum("ad_platform", AD_PLATFORMS);
 export const agentName = pgEnum("agent_name", AGENT_NAMES);
 export const agentRunStatus = pgEnum("agent_run_status", AGENT_RUN_STATUSES);
 export const agentRunTrigger = pgEnum("agent_run_trigger", AGENT_RUN_TRIGGERS);
+export const agentRunRequestStatus = pgEnum("agent_run_request_status", AGENT_RUN_REQUEST_STATUSES);
 export const agentAlertKind = pgEnum("agent_alert_kind", AGENT_ALERT_KINDS);
 export const agentAlertSeverity = pgEnum("agent_alert_severity", AGENT_ALERT_SEVERITIES);
 export const agentAlertState = pgEnum("agent_alert_state", AGENT_ALERT_STATES);
@@ -368,6 +370,30 @@ export const agentRuns = pgTable(
     error: text("error"),
   },
   (table) => [index("agent_runs_agent_started_idx").on(table.agent, table.startedAt)],
+);
+
+// "Rodar agora": an admin asks the worker to run the round as soon as it can. The web only records
+// the request; the worker reads pending requests, runs a manual round and links the resulting run.
+// At most one live request per agent: two clicks or two admins never queue two rounds.
+export const agentRunRequests = pgTable(
+  "agent_run_requests",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    agent: agentName("agent").notNull(),
+    requestedBy: uuid("requested_by")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    requestedAt: timestamp("requested_at", { withTimezone: true }).defaultNow().notNull(),
+    status: agentRunRequestStatus("status").notNull().default("pending"),
+    // The round that answered the request; null while pending or if the round row is removed
+    runId: uuid("run_id").references(() => agentRuns.id, { onDelete: "set null" }),
+  },
+  (table) => [
+    uniqueIndex("agent_run_requests_live_uniq")
+      .on(table.agent)
+      .where(sql`${table.status} in ('pending', 'running')`),
+    index("agent_run_requests_requested_idx").on(table.agent, table.requestedAt),
+  ],
 );
 
 export interface AgentAlertMetrics {

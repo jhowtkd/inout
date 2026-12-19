@@ -18,6 +18,7 @@ import {
   DataError,
   deleteClient,
   deleteTask,
+  getLatestAgentRunRequest,
   getTask,
   isDataError,
   listAdAccounts,
@@ -28,6 +29,7 @@ import {
   listTaskGroupPage,
   pgErrorCode,
   reorderActivityTypes,
+  requestAgentRun,
   revertLastTransition,
   searchTasksForPalette,
   setTaskStatus,
@@ -41,6 +43,8 @@ import {
   type AgentAlert,
   type AgentAlertListItem,
   type AgentAlertState,
+  type AgentRunRequest,
+  type AgentRunRequestWithRun,
   type Client,
   type CreateActivityTypeInput,
   type CreateAdAccountInput,
@@ -341,6 +345,29 @@ export async function listAgentAlertsAction(input: {
       offset,
     });
   }, { readOnly: true });
+}
+
+/**
+ * "Rodar agora" (D4): only an admin asks, and the action only records the pending request — the
+ * worker reads it on its next beat and runs a manual round. The web never touches the Nekt key.
+ */
+export async function requestAgentRunAction(): Promise<ActionResult<AgentRunRequest>> {
+  return run("requestAgentRun", async () => {
+    const { user } = await requireAdmin();
+    return requestAgentRun(user.id);
+  });
+}
+
+/** Latest run request with its answering run; read-only, polled while a request is live. */
+export async function getAgentRunRequestAction(): Promise<ActionResult<AgentRunRequestWithRun | null>> {
+  return run(
+    "getAgentRunRequest",
+    async () => {
+      await requireAuth();
+      return getLatestAgentRunRequest("meta_ads");
+    },
+    { readOnly: true },
+  );
 }
 
 /** Signs out: deletes the session in the database and expires its cookie. */

@@ -287,13 +287,23 @@ Uma conta deixada de fora não é avaliada com dados velhos e os avisos de verba
 
 O saldo pré-pago não está disponível pela Nekt: na tabela de contas, `balance` é a fatura a pagar, não o saldo. `fetchBalance` devolve sempre `null`, então conta pré-paga abre "Saldo não conferido" (`balance_unknown`). É uma dívida da issue #15; `balance`, `amount_spent` e `spend_cap` nunca são lidos como saldo.
 
+### "Rodar agora" na tela
+
+A D4 foi aplicada na etapa 13: só o admin pede uma rodada manual pela tela, e a web continua sem a chave da Nekt.
+
+- **Fila no banco** (`agent_run_requests`): quem pediu (`requested_by`), quando (`requested_at`), o estado (`pending`, `running`, `done`, `failed`) e a rodada resultante (`run_id`). Um índice único parcial garante um pedido vivo por agente.
+- **Pedido** (`requestAgentRun` em `src/data/agentRunRequests.ts`, `requestAgentRunAction`): `requireAdmin` na ação; a camada de dados recusa com `conflict` enquanto há pedido pendente ou em rodada ("Já existe um pedido de rodada aguardando o worker." / "A rodada pedida ainda está em andamento.") e por 10 minutos depois do último pedido ("Aguarde 10 minutos entre pedidos de rodada."). Uma trava de transação (`pg_advisory_xact_lock`) serializa cliques simultâneos, e o índice único é a última defesa: dois cliques nunca viram duas rodadas.
+- **Worker** (`src/worker/requests.ts`, chamado por `agentBeat` a cada batida): concilia pedidos `running` com a rodada ligada (rodada `ok` vira `done`, `failed` vira `failed`, sumiu volta a `pending`) e roda o pedido `pending` mais antigo por `runConfiguredRound({ trigger: "manual" })`, pelo mesmo caminho da rodada manual do CLI. Se outra rodada está em andamento (trava única de rodada), o pedido continua `pending` para a próxima batida. A rodada manual não segura o horário agendado nem resolve os avisos dele; `onRunStarted` em `RoundOptions` liga o pedido à rodada assim que a linha de `agent_runs` existe.
+- **Tela** (`AgentAlertsView` → `AgentRunRequestButton`): o botão "Rodar agora" aparece só para admin, ao lado da linha de estado dos alertas. Enquanto o pedido está vivo o botão fica desabilitado como "Rodando…", com texto explícito: pendente mostra "Pedido enviado às HH:MM. Aguardando o worker rodar." (sem worker no ar o pedido fica pendente em vez de girar para sempre); em rodada mostra "Rodada em andamento desde HH:MM.". Ao terminar, a tela mostra o resultado ("Rodada concluída: N avisos novos" / "Rodada concluída, sem avisos novos") ou a falha ("Falha na rodada: …") e recarrega alertas e última rodada; a consulta é `getAgentRunRequestAction` (somente leitura), sondada enquanto o pedido está vivo.
+- Testes: `test/agent-run-requests.test.ts` (dados, fila, trava de rodada, conciliação e batida), `test/agent-actions.test.ts` e `test/actions-auth.test.ts` (admin, duplicidade e sessão), `test/agent-run-request-ui.test.ts` (botão, pendente, sondagem, resultado e falha).
+
 ### Testes
 
 Nenhum teste chama a rede: `test/setup-no-network.ts` troca o `fetch` global por um que recusa tudo, e cada teste injeta o `fetch` simulado (`test/nekt-fake.ts`). Não há chave da Nekt nos testes nem no repositório.
 
 ## Papéis de usuário
 
-Toda conta tem um papel (`users.role`): `admin`, `manager` ou `member` (padrão). Por enquanto só o `admin` abre portas: configurar tipos de atividade e gerenciar frentes. A verificação é no servidor, em cada Server Action (`requireAdmin` em `src/app/actions.ts`); a interface só esconde os atalhos.
+Toda conta tem um papel (`users.role`): `admin`, `manager` ou `member` (padrão). Por enquanto só o `admin` abre portas: configurar tipos de atividade, gerenciar frentes e pedir "Rodar agora" no agente. A verificação é no servidor, em cada Server Action (`requireAdmin` em `src/app/actions.ts`); a interface só esconde os atalhos.
 
 Para dar ou tirar o papel de alguém:
 

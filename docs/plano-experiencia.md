@@ -83,7 +83,7 @@ Cada uma tem um padrão. Sem resposta, vale o padrão.
 | D1 | A lista agrupa por etapa ou por prazo? | Manter por etapa e acrescentar a opção "Agrupar por: Etapa / Prazo", guardada na URL (`?grupo=prazo`) | A paginação e as contagens são por status no servidor; trocar tudo de uma vez arrisca a tela principal. O bloco de prioridades já responde "por onde começo". |
 | D2 | Um clique conclui a tarefa? Existe "Desfazer"? | Não mudar o fluxo de 8 etapas. O clique continua avançando **uma** etapa. Acrescentar "Desfazer" só para a própria pessoa, até 10 s depois do avanço | "Concluído" é final hoje (`src/data/transitions.ts`). Concluir em um clique pularia revisão interna e do cliente. O desfazer de 10 s cobre o clique errado sem abrir uma volta geral. |
 | D3 | Painel lateral substitui o editor embutido? | Painel primeiro como caminho adicional (bloco, paleta de comandos, alertas, link direto). O editor embutido só sai depois de duas semanas de uso | O editor embutido tem muita lógica de rascunho e muitos testes. Trocar de uma vez é o maior risco do plano. |
-| D4 | "Rodar agora" na tela? | Sim, só para admin, com espera mínima de 10 min entre pedidos, e por último | A web não pode ter a chave da Nekt; o pedido precisa passar por uma fila que o worker lê. Cada rodada lê dados pagos por volume. |
+| D4 | "Rodar agora" na tela? | Sim, só para admin, com espera mínima de 10 min entre pedidos, e por último | A web não pode ter a chave da Nekt; o pedido precisa passar por uma fila que o worker lê. Cada rodada lê dados pagos por volume. **Respondida: sim; aplicada na etapa 13.** |
 | D5 | A paleta nova substitui as cores do tema atual ou entra como segundo tema? | Substituir os valores no tema atual, em um commit só | Um tema só para manter, sem CSS dobrado; desfazer é reverter um commit. O nome do tema fica `conteudo-martech`. |
 | D6 | Transmitir a resposta do agente de verdade? | Não. Revelar o texto palavra a palavra no navegador, depois que a resposta chega | Transmissão real pede rota nova, mudança no laço de ferramentas e nos limites. O ganho percebido é quase o mesmo. |
 | D7 | Barra de abas no telefone? | Sim, com três abas: Tarefas, Alertas, Agente | No telefone o menu escondido custa dois toques para o que mais se usa. |
@@ -384,7 +384,7 @@ Vazios, carregando e falha de `Estados.dc.html` que ainda faltarem (`EmptyStates
 | 10. Movimento | Feita (PR #98) |
 | 11. Telefone | Feita (PR #99) |
 | 12. Acabamento | Feita (PR #100); D9 aplicada, D8 adiada |
-| 13. "Rodar agora" | Não iniciada (opcional), depende da D4 |
+| 13. "Rodar agora" | Feita (PR #101), D4 aplicada |
 
 ## 10. Texto para iniciar a execução em outro ambiente
 

@@ -258,6 +258,10 @@ describe("CompanionPanel assistant states (Etapa 9)", () => {
       screen: { client: null, front: null },
       id: "chat-1",
     });
+    const thinking = container!.querySelector<HTMLElement>('[role="img"][aria-label="Três pontos pulsando"]');
+    expect(thinking).not.toBeNull();
+    expect(thinking!.querySelectorAll(".inout-thinking-dots-dot")).toHaveLength(3);
+    expect(hasText("Pensando…")).toBe(false);
 
     await act(async () => {
       waiting.resolve({
@@ -267,6 +271,7 @@ describe("CompanionPanel assistant states (Etapa 9)", () => {
         quota: { limit: 30, remaining: 25, resetAt: null },
       });
     });
+    expect(container!.querySelector('[role="img"][aria-label="Três pontos pulsando"]')).toBeNull();
     expect(hasText("25 de 30 perguntas nesta hora")).toBe(true);
 
     const live = liveRegion();

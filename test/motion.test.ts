@@ -169,6 +169,13 @@ describe("motion.css", () => {
     expect(css).toContain("var(--color-accent)");
     expect(css).toContain("@keyframes inout-caret-blink");
 
+    // Agente respondendo: três pontos azuis em onda de 1,1 s, com atraso entre eles.
+    expect(css).toContain(".inout-thinking-dots-dot");
+    expect(css).toContain("animation: inout-thinking-dot 1.1s infinite");
+    expect(css).toContain("animation-delay: 0.15s");
+    expect(css).toContain("animation-delay: 0.3s");
+    expect(css).toContain("@keyframes inout-thinking-dot");
+
     // Barra de ritmo: cresce até o gasto em 600 ms.
     expect(css).toContain(".inout-pace-bar .astryx-progress-bar-fill");
     expect(css).toContain("@keyframes inout-pace-fill");
@@ -185,6 +192,7 @@ describe("motion.css", () => {
       ".inout-agent-enter",
       ".inout-panel-enter",
       ".inout-caret",
+      ".inout-thinking-dots-dot",
       ".inout-pace-bar .astryx-progress-bar-fill",
     ]) {
       expect(reduced).toContain(selector);

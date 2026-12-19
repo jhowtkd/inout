@@ -466,7 +466,7 @@ export function CompanionPanel({
                   </Fragment>
                 );
               })}
-              {assistant.pending ? <Exchange question={assistant.pending} reply="Pensando…" /> : null}
+              {assistant.pending ? <Exchange question={assistant.pending} pending /> : null}
             </ChatMessageList>
           </ChatLayout>
         </StackItem>
@@ -521,14 +521,35 @@ function DailySummary({ state, hasChat, today }: { state: ReturnType<typeof useO
   );
 }
 
-function Exchange({ question, reply, reveal = false }: { question: string; reply: string; reveal?: boolean }) {
+function Exchange({
+  question,
+  reply,
+  pending = false,
+  reveal = false,
+}: {
+  question: string;
+  reply?: string;
+  pending?: boolean;
+  reveal?: boolean;
+}) {
   return (
     <VStack gap={3} style={{ overflowWrap: "anywhere", minWidth: 0 }}>
       <ChatMessage sender="user" style={{ whiteSpace: "pre-wrap" }}><ChatMessageBubble>{question}</ChatMessageBubble></ChatMessage>
       <ChatMessage sender="assistant">
-        <RevealingMarkdown text={reply} reveal={reveal} />
+        {pending ? <ThinkingDots /> : <RevealingMarkdown text={reply ?? ""} reveal={reveal} />}
       </ChatMessage>
     </VStack>
+  );
+}
+
+/** "Agente respondendo" (Estados.dc.html): three pulsing dots while the reply is on its way. */
+function ThinkingDots() {
+  return (
+    <HStack gap={1} vAlign="center" role="img" aria-label="Três pontos pulsando">
+      <VStack as="span" gap={0} className="inout-thinking-dots-dot" aria-hidden="true" />
+      <VStack as="span" gap={0} className="inout-thinking-dots-dot" aria-hidden="true" />
+      <VStack as="span" gap={0} className="inout-thinking-dots-dot" aria-hidden="true" />
+    </HStack>
   );
 }
 
@@ -596,7 +617,7 @@ function QuietBanner({ lastRun, now }: { lastRun: AgentRun | null; now: Date }) 
         <Banner
           status="info"
           title="O agente ainda não rodou"
-          description="A primeira rodada acontece em dia útil às 8h30. Os avisos preventivos aparecem aqui."
+          description="A primeira rodada acontece em dia útil às 8h30. Quando ela terminar, os avisos preventivos aparecem aqui."
           collapsible={false}
         />
       );

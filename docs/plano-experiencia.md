@@ -383,7 +383,8 @@ Vazios, carregando e falha de `Estados.dc.html` que ainda faltarem (`EmptyStates
 | 9. Resumo da diretoria e painel do agente | Feita (PR #96) |
 | 10. Movimento | Feita (PR #98) |
 | 11. Telefone | Feita (PR #99) |
-| 12 a 13 | Não iniciadas |
+| 12. Acabamento | Feita (PR #100); D9 aplicada, D8 adiada |
+| 13. "Rodar agora" | Não iniciada (opcional), depende da D4 |
 
 ## 10. Texto para iniciar a execução em outro ambiente
 

@@ -198,7 +198,10 @@ describe("TaskPanel", () => {
   const titleInput = (value: string) =>
     Array.from(host.querySelectorAll("input")).find((input) => input.value === value) ?? null;
 
-  async function renderPanel(panel: TaskPanelView | null, options: { isOpen?: boolean; onClose?: () => void } = {}) {
+  async function renderPanel(
+    panel: TaskPanelView | null,
+    options: { isOpen?: boolean; onClose?: () => void; onOpenAlert?: (alert: AgentAlertListItem) => void } = {},
+  ) {
     const onClose = options.onClose ?? vi.fn();
     await act(async () => {
       root.render(
@@ -209,6 +212,7 @@ describe("TaskPanel", () => {
           workstreams: [],
           clients: [client],
           onClose,
+          ...(options.onOpenAlert ? { onOpenAlert: options.onOpenAlert } : {}),
         }),
       );
     });
@@ -313,6 +317,26 @@ describe("TaskPanel", () => {
     const manualTask = buildTask({ id: "task-8", code: "IN-17", source: "manual" });
     await renderPanel({ code: manualTask.code, task: manualTask, isLoading: false });
     expect(host.textContent).not.toContain("Criada a partir de um aviso do agente");
+  });
+
+  it("leads from the agent badge back to the alert that created the task", async () => {
+    const agentTask = buildTask({ id: "task-9", code: "IN-18", source: "agent" });
+    const sourceAlert = alertFixture({ state: "acknowledged", createdTaskId: "task-9", createdTaskCode: "IN-18" });
+    const onOpenAlert = vi.fn();
+    await renderPanel({ code: agentTask.code, task: agentTask, sourceAlert, isLoading: false }, { onOpenAlert });
+    const badge = button("Criada a partir de um aviso do agente");
+    expect(badge).not.toBeNull();
+    expect(badge!.getAttribute("aria-label")).toBe("Criada a partir de um aviso do agente — abrir o aviso");
+    await act(async () => {
+      badge!.click();
+    });
+    expect(onOpenAlert).toHaveBeenCalledWith(sourceAlert);
+
+    // Without the linked alert, the badge stays a plain label.
+    await renderPanel({ code: agentTask.code, task: agentTask, isLoading: false }, { onOpenAlert });
+    expect(button("Criada a partir de um aviso do agente")).toBeNull();
+    expect(host.textContent).toContain("Criada a partir de um aviso do agente");
+    expect(host.querySelector('button[aria-label^="Criada a partir de um aviso do agente"]')).toBeNull();
   });
 
   it("shows a loading state while the direct link lands", async () => {

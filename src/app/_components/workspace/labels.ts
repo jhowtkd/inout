@@ -164,6 +164,11 @@ export const SEVERITY_DOT_VARIANT: Record<AgentAlertSeverity, "error" | "warning
   info: "accent",
 };
 
+/** "Falha na coleta" state copy from the prototype, shared by the alerts view and the Companion. */
+export const COLLECTION_FAILED_TITLE = "Falha na coleta";
+export const COLLECTION_FAILED_DESCRIPTION =
+  "A última rodada falhou e os dados podem estar desatualizados. Confira se o worker está no ar e avise o responsável.";
+
 export const ALERT_STATE_LABELS: Record<AgentAlertState, string> = {
   open: "Aberto",
   acknowledged: "Visto",

@@ -102,7 +102,7 @@ const summary: CompanionSummary = { openTaskCount: 0, warnings: [], warningCount
 
 const EMPTY = { clientSlug: null, status: null, workstreamId: null, search: "", taskCode: null } as const;
 
-function linkedTask(): TaskWithDetails {
+function linkedTask(overrides: Partial<TaskWithDetails> = {}): TaskWithDetails {
   return {
     id: "task-1",
     number: 310,
@@ -133,6 +133,7 @@ function linkedTask(): TaskWithDetails {
     children: [],
     derivedStatus: null,
     events: [],
+    ...overrides,
   };
 }
 
@@ -529,5 +530,44 @@ describe("Workspace task panel navigation", () => {
       alertsOption!.click();
     });
     expect(host.querySelector("h1")?.textContent).toBe("Alertas Preventivos do Agente");
+  });
+
+  it("returns from the task badge to the alert that created it", async () => {
+    const alert = linkedAlert();
+    vi.mocked(listAgentAlertsAction).mockResolvedValueOnce({ ok: true, data: [alert] });
+    const task = linkedTask({ source: "agent" });
+    await act(async () => {
+      root.render(
+        createElement(Workspace, {
+          ...base,
+          initialView: "alerts",
+          filter: { ...EMPTY, taskCode: "IN-310" },
+          taskPanel: { code: "IN-310", task, sourceAlert: alert },
+        }),
+      );
+    });
+    expect(panelDialog()).not.toBeNull();
+    const badge = Array.from(panelDialog()!.querySelectorAll("button")).find((button) =>
+      (button.getAttribute("aria-label") ?? "").startsWith("Criada a partir de um aviso do agente"),
+    );
+    expect(badge).toBeDefined();
+    await act(async () => {
+      badge!.click();
+    });
+
+    // The panel closes and the address keeps only the alerts view, without the task.
+    const url = lastUrl();
+    expect(url).toContain("visao=alertas");
+    expect(url).not.toContain("tarefa=");
+
+    // The alerts view switches to the alert state (Visto), loads the page and highlights the alert.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(vi.mocked(listAgentAlertsAction)).toHaveBeenCalledWith(
+      expect.objectContaining({ state: "acknowledged", offset: 0 }),
+    );
+    expect(host.textContent).toContain("Aviso vinculado à tarefa");
+    expect(host.textContent).toContain("Gasto acima da verba");
   });
 });

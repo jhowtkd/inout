@@ -1,6 +1,8 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Badge } from "@astryxdesign/core/Badge";
+import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
@@ -10,20 +12,26 @@ import { Selector } from "@astryxdesign/core/Selector";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { Table, proportional, useTableStickyColumns, type TableColumn } from "@astryxdesign/core/Table";
 import { Text } from "@astryxdesign/core/Text";
+import { formatSyncStamp } from "@/agent/format";
 import { listAgentAlertsAction } from "@/app/actions";
 import type { AgentAlertListItem, AgentAlertState, AgentRun } from "@/data/types";
 import { AlertActions } from "./AlertActions";
 import { presentAlert } from "./alertCopy";
 import { AlertTechnicalDetails } from "./AlertDetails";
+import { AlertPaceBar } from "./AlertPaceBar";
 import { AgentAlertsEmptyState } from "./EmptyStates";
 import {
   ALERT_STATE_LABELS,
   ALERT_STATE_OPTIONS,
+  COLLECTION_FAILED_DESCRIPTION,
+  COLLECTION_FAILED_TITLE,
   SEVERITY_DOT_VARIANT,
   SEVERITY_LABELS,
   isAlertState,
   plural,
+  timeAgo,
 } from "./labels";
+import { quietState } from "./quietState";
 import { useIsPhone } from "./useViewport";
 
 interface AlertRow extends Record<string, unknown> {
@@ -33,9 +41,53 @@ interface AlertRow extends Record<string, unknown> {
 
 const ALL_STATES = "all";
 const ALERT_STICKY_END = ["actions"];
+const FOCUSED_ALERT_LABEL = "Aviso vinculado à tarefa";
 
 /** History page size for the non-open states (the open alerts ship with the page). */
 export const ALERTS_PAGE_LIMIT = 50;
+
+interface AgentRunSummary {
+  dot: "neutral" | "accent" | "success" | "warning" | "error";
+  pulsing: boolean;
+  dotLabel: string;
+  text: string;
+}
+
+/** Status line above the alerts list: what the latest round did, mirroring the Companion status. */
+function agentRunSummary(lastRun: AgentRun | null, now: Date): AgentRunSummary {
+  if (!lastRun) {
+    return {
+      dot: "neutral",
+      pulsing: false,
+      dotLabel: "Agente nunca rodou",
+      text: "Agente de Meta Ads · nunca rodou",
+    };
+  }
+  if (lastRun.status === "running") {
+    return {
+      dot: "accent",
+      pulsing: true,
+      dotLabel: "Rodada em andamento",
+      text: "Agente de Meta Ads · rodada em andamento",
+    };
+  }
+  if (lastRun.status === "failed") {
+    return {
+      dot: "error",
+      pulsing: false,
+      dotLabel: COLLECTION_FAILED_TITLE,
+      text: "Agente de Meta Ads · falha na última rodada",
+    };
+  }
+  const when = lastRun.finishedAt ?? lastRun.startedAt;
+  const state = quietState(lastRun, now);
+  return {
+    dot: state === "stale" ? "warning" : "success",
+    pulsing: false,
+    dotLabel: state === "stale" ? "Rodada atrasada" : "Agente online",
+    text: `Agente de Meta Ads · última rodada ${timeAgo(when, now)}`,
+  };
+}
 
 /**
  * "Alertas do Agente" view: the open alerts ship with the page; every other state loads from the
@@ -44,12 +96,18 @@ export const ALERTS_PAGE_LIMIT = 50;
 export function AgentAlertsView({
   alerts,
   lastRun,
+  syncedAt = null,
+  focusAlert = null,
   onBack,
   onOpenClient,
   onOpenTask,
 }: {
   alerts: AgentAlertListItem[];
   lastRun: AgentRun | null;
+  /** Newest sync instant recorded by the agent, shown in the always-visible source line. */
+  syncedAt?: Date | null;
+  /** Alert led back from a task badge: switches the filter to its state and highlights it. */
+  focusAlert?: AgentAlertListItem | null;
   onBack: () => void;
   onOpenClient: (slug: string) => void;
   /** Opens the corrective task already linked to an alert in the detail panel. */
@@ -59,29 +117,52 @@ export function AgentAlertsView({
   const stickyColumns = useTableStickyColumns<AlertRow>({ endKeys: ALERT_STICKY_END });
   const tablePlugins = useMemo(() => ({ stickyColumns }), [stickyColumns]);
 
-  const [stateFilter, setStateFilter] = useState<AgentAlertState | typeof ALL_STATES>("open");
+  const initialFilter: AgentAlertState | typeof ALL_STATES = focusAlert?.state ?? "open";
+  const [stateFilter, setStateFilter] = useState<AgentAlertState | typeof ALL_STATES>(initialFilter);
   const [fetched, setFetched] = useState<AgentAlertListItem[]>([]);
   const [fetchedOffset, setFetchedOffset] = useState(0);
   const [hasMore, setHasMore] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(initialFilter !== "open");
   const [loadError, setLoadError] = useState(false);
   const requestId = useRef(0);
+  // The focus already reflected in the filter below (render-time state sync, like TaskGroups).
+  const [syncedFocus, setSyncedFocus] = useState<AgentAlertListItem | null>(focusAlert ?? null);
   // The filter on screen right now: an action finishing after a filter switch must reload this
   // one, not the filter captured when the action was clicked.
-  const stateFilterRef = useRef<AgentAlertState | typeof ALL_STATES>("open");
+  const stateFilterRef = useRef<AgentAlertState | typeof ALL_STATES>(initialFilter);
+
+  // Back from the task badge: the alert may no longer be open, so switch to its state instead of
+  // leaving it hidden behind the default open filter. Adjusting during render avoids a flash of the
+  // old filter; the effect below only starts the page load for the non-open states.
+  if (focusAlert !== syncedFocus) {
+    setSyncedFocus(focusAlert);
+    if (focusAlert) {
+      const next = focusAlert.state;
+      setStateFilter(next);
+      setFetched([]);
+      setFetchedOffset(0);
+      setHasMore(false);
+      setLoadError(false);
+      setIsLoading(next !== "open");
+    }
+  }
 
   const showingOpen = stateFilter === "open";
-  const visible = showingOpen ? alerts : fetched;
 
-  const loadPage = useCallback(
+  // Keeps the ref used after actions in step with the filter on screen (refs are updated outside render).
+  useEffect(() => {
+    stateFilterRef.current = stateFilter;
+  }, [stateFilter]);
+
+  // The request part of a page load: sets state only after the server answers, so effects can start
+  // it without synchronously setting state. loadPage below adds the loading flags for event handlers.
+  const fetchPage = useCallback(
     async (
       filter: Exclude<AgentAlertState | typeof ALL_STATES, "open">,
       offset: number,
       append: boolean,
     ): Promise<void> => {
       const id = ++requestId.current;
-      setIsLoading(true);
-      setLoadError(false);
       let result: Awaited<ReturnType<typeof listAgentAlertsAction>>;
       try {
         result = await listAgentAlertsAction({ state: filter, limit: ALERTS_PAGE_LIMIT, offset });
@@ -104,32 +185,55 @@ export function AgentAlertsView({
     [],
   );
 
-  function changeFilter(value: string | null): void {
-    requestId.current += 1;
-    const next = isAlertState(value) ? value : ALL_STATES;
-    stateFilterRef.current = next;
-    setStateFilter(next);
-    if (next === "open") {
+  const loadPage = useCallback(
+    (
+      filter: Exclude<AgentAlertState | typeof ALL_STATES, "open">,
+      offset: number,
+      append: boolean,
+    ): void => {
+      setIsLoading(true);
+      setLoadError(false);
+      void fetchPage(filter, offset, append);
+    },
+    [fetchPage],
+  );
+
+  const changeFilter = useCallback(
+    (value: string | null): void => {
+      requestId.current += 1;
+      const next = isAlertState(value) ? value : ALL_STATES;
+      setStateFilter(next);
       setFetched([]);
       setFetchedOffset(0);
       setHasMore(false);
       setLoadError(false);
-    } else {
-      setFetched([]);
-      setFetchedOffset(0);
-      setHasMore(false);
-      void loadPage(next, 0, false);
-    }
-  }
+      if (next === "open") {
+        setIsLoading(false);
+      } else {
+        loadPage(next, 0, false);
+      }
+    },
+    [loadPage],
+  );
+
+  // Starts the page of the focused alert's state when the view lands with it (or switches to it).
+  useEffect(() => {
+    if (!focusAlert || focusAlert.state === "open") return;
+    const state = focusAlert.state;
+    const timer = setTimeout(() => {
+      void fetchPage(state, 0, false);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [focusAlert, fetchPage]);
 
   function loadMore(): void {
     if (showingOpen || isLoading) return;
-    void loadPage(stateFilter, fetchedOffset, true);
+    loadPage(stateFilter, fetchedOffset, true);
   }
 
   function retry(): void {
     if (showingOpen) return;
-    void loadPage(stateFilter, 0, false);
+    loadPage(stateFilter, 0, false);
   }
 
   // After the table's own actions, reload the first page of the current filter so the row shows
@@ -138,8 +242,36 @@ export function AgentAlertsView({
   const reloadAfterAction = useCallback((): void => {
     const current = stateFilterRef.current;
     if (current === "open") return;
-    void loadPage(current, 0, false);
+    loadPage(current, 0, false);
   }, [loadPage]);
+
+  const visible = showingOpen ? alerts : fetched;
+  // Long histories page 50 at a time: if the focused alert fell outside the first page of its
+  // state, it is still shown at the top so the way back from the task never lands on nothing.
+  const focusedOutsidePage =
+    focusAlert &&
+    !showingOpen &&
+    stateFilter === focusAlert.state &&
+    !isLoading &&
+    !loadError &&
+    !visible.some((alert) => alert.id === focusAlert.id)
+      ? focusAlert
+      : null;
+  const rows = useMemo(
+    () => (focusedOutsidePage ? [focusedOutsidePage, ...visible] : visible),
+    [focusedOutsidePage, visible],
+  );
+
+  const focusedId = focusAlert?.id ?? null;
+  useEffect(() => {
+    if (!focusedId || !rows.some((alert) => alert.id === focusedId)) return;
+    const node = Array.from(document.querySelectorAll("[data-alert-id]")).find(
+      (element) => element.getAttribute("data-alert-id") === focusedId,
+    );
+    if (node && typeof node.scrollIntoView === "function") {
+      node.scrollIntoView({ block: "center" });
+    }
+  }, [focusedId, rows]);
 
   const columns: TableColumn<AlertRow>[] = [
     {
@@ -148,14 +280,19 @@ export function AgentAlertsView({
       width: proportional(2, { minWidth: 200 }),
       renderCell: ({ alert }) => {
         const presented = presentAlert(alert);
+        const isFocused = focusAlert?.id === alert.id;
         return (
           <HStack gap={2} vAlign="start">
             <StatusDot variant={SEVERITY_DOT_VARIANT[alert.severity]} label={SEVERITY_LABELS[alert.severity]} />
-            <VStack gap={1} style={{ minWidth: 0 }}>
-              <Text weight="semibold">{presented.title}</Text>
+            <VStack gap={1} style={{ minWidth: 0 }} data-alert-id={alert.id}>
+              <HStack gap={1.5} vAlign="center" wrap="wrap">
+                <Text weight="semibold">{presented.title}</Text>
+                {isFocused ? <Badge variant="purple" label={FOCUSED_ALERT_LABEL} /> : null}
+              </HStack>
               <Text type="supporting" color="secondary">
                 {presented.summary}
               </Text>
+              <AlertPaceBar alert={alert} />
               {presented.action ? <Text type="supporting">{presented.action}</Text> : null}
               <AlertTechnicalDetails lines={presented.technical} />
             </VStack>
@@ -196,11 +333,37 @@ export function AgentAlertsView({
     },
   ];
 
+  const now = new Date();
+  const run = agentRunSummary(lastRun, now);
+  const sourceLine = syncedAt
+    ? `Fonte: Nekt, sincronizado em ${formatSyncStamp(syncedAt)}`
+    : "Fonte: Nekt";
+  const isEmptyOpen = showingOpen && rows.length === 0;
+
   return (
     <VStack gap={5} paddingBlockEnd={6}>
+      <HStack gap={2} vAlign="center" wrap="wrap">
+        <StatusDot variant={run.dot} label={run.dotLabel} isPulsing={run.pulsing} />
+        <Text type="supporting" weight="medium">
+          {run.text}
+        </Text>
+        <Text type="supporting" color="secondary">
+          {sourceLine}
+        </Text>
+      </HStack>
+
+      {lastRun?.status === "failed" && !isEmptyOpen ? (
+        <Banner
+          status="warning"
+          title={COLLECTION_FAILED_TITLE}
+          description={COLLECTION_FAILED_DESCRIPTION}
+          collapsible={false}
+        />
+      ) : null}
+
       <HStack hAlign="between" vAlign="center" wrap="wrap" gap={2}>
         <Text type="body" color="secondary">
-          {plural(visible.length, "aviso do agente", "avisos do agente")}
+          {plural(rows.length, "aviso do agente", "avisos do agente")}
           {hasMore && !showingOpen ? " (mostrando os primeiros)" : ""}
         </Text>
         <HStack gap={2} vAlign="center" wrap="wrap">
@@ -218,7 +381,7 @@ export function AgentAlertsView({
         </HStack>
       </HStack>
 
-      {showingOpen && visible.length === 0 ? (
+      {isEmptyOpen ? (
         <AgentAlertsEmptyState lastRun={lastRun} onBack={onBack} />
       ) : loadError && !showingOpen ? (
         <EmptyState
@@ -226,17 +389,24 @@ export function AgentAlertsView({
           description="Tente de novo em alguns segundos."
           actions={<Button size="sm" variant="secondary" label="Tentar de novo" onClick={retry} />}
         />
-      ) : visible.length === 0 && !isLoading ? (
-        <EmptyState
-          title="Nenhum aviso neste estado"
-          description="Ajuste o filtro de estado para ver os outros avisos."
-        />
+      ) : rows.length === 0 ? (
+        isLoading ? (
+          <Text type="supporting" color="secondary">
+            Carregando avisos…
+          </Text>
+        ) : (
+          <EmptyState
+            title="Nenhum aviso neste estado"
+            description="Ajuste o filtro de estado para ver os outros avisos."
+          />
+        )
       ) : (
         <Card padding={0}>
           {isPhone ? (
             <List hasDividers edge="bleed" density="balanced">
-              {visible.map((alert) => {
+              {rows.map((alert) => {
                 const presented = presentAlert(alert);
+                const isFocused = focusAlert?.id === alert.id;
                 return (
                   <ListItem
                     key={alert.id}
@@ -253,13 +423,15 @@ export function AgentAlertsView({
                       </HStack>
                     }
                     description={
-                      <VStack gap={2}>
+                      <VStack gap={2} data-alert-id={alert.id}>
                         <Text type="supporting" color="secondary">
                           {[alert.clientName ?? "Todas as contas", alert.accountName].filter(Boolean).join(" · ")}
                         </Text>
+                        {isFocused ? <Badge variant="purple" label={FOCUSED_ALERT_LABEL} /> : null}
                         <Text type="supporting" color="secondary">
                           {presented.summary}
                         </Text>
+                        <AlertPaceBar alert={alert} />
                         {presented.action ? <Text type="supporting">{presented.action}</Text> : null}
                         <AlertActions
                           alert={alert}
@@ -276,7 +448,7 @@ export function AgentAlertsView({
             </List>
           ) : (
             <Table
-              data={visible.map((alert) => ({ id: alert.id, alert }))}
+              data={rows.map((alert) => ({ id: alert.id, alert }))}
               columns={columns}
               idKey="id"
               hasHover
@@ -287,7 +459,7 @@ export function AgentAlertsView({
           )}
         </Card>
       )}
-      {isLoading ? (
+      {isLoading && rows.length > 0 ? (
         <Text type="supporting" color="secondary">
           Carregando avisos…
         </Text>

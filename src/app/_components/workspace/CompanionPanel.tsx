@@ -30,7 +30,7 @@ import { AlertActions } from "./AlertActions";
 import { presentAlert } from "./alertCopy";
 import { AlertTechnicalDetails } from "./AlertDetails";
 import { dueLabel, formatDateTime, formatDayKeyBR, formatDayKeyShort, toDayKey } from "./dates";
-import { plural, timeAgo, formatCount } from "./labels";
+import { COLLECTION_FAILED_DESCRIPTION, COLLECTION_FAILED_TITLE, plural, timeAgo, formatCount } from "./labels";
 import { priorityTone, priorityToneLabel, priorityWhy } from "./priorityCopy";
 import { quietState } from "./quietState";
 import type { useOverview } from "./useOverview";
@@ -526,8 +526,8 @@ function QuietBanner({ lastRun, now }: { lastRun: AgentRun | null; now: Date }) 
       return (
         <Banner
           status="warning"
-          title="Falha na coleta"
-          description="A última rodada falhou, então os dados podem estar desatualizados. Confira se o worker está no ar."
+          title={COLLECTION_FAILED_TITLE}
+          description={COLLECTION_FAILED_DESCRIPTION}
           collapsible={false}
         />
       );

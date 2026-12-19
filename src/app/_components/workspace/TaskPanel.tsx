@@ -12,7 +12,14 @@ import { Step, Stepper } from "@astryxdesign/core/Stepper";
 import { Text } from "@astryxdesign/core/Text";
 import { setTaskStatusAction } from "@/app/actions";
 import { allowedTransitions, nextPipelineStatus, STATUS_ORDER } from "@/data/transitions";
-import type { ActivityType, ClientSummary, TaskStatus, TaskWithDetails, Workstream } from "@/data/types";
+import type {
+  ActivityType,
+  AgentAlertListItem,
+  ClientSummary,
+  TaskStatus,
+  TaskWithDetails,
+  Workstream,
+} from "@/data/types";
 import { STATUS_LABELS, statusOptionsFor } from "./labels";
 import { TaskEditor } from "./TaskEditor";
 import { useActionFeedback } from "./useActionFeedback";
@@ -23,6 +30,8 @@ import { useIsPhone } from "./useViewport";
 export interface TaskPanelData {
   code: string;
   task: TaskWithDetails | null;
+  /** Alert that created the task (source "agent"), when it still points to it; feeds the badge back to the alert. */
+  sourceAlert?: AgentAlertListItem;
 }
 
 /** The panel view while the navigation that opens a task is still on the way. */
@@ -52,16 +61,20 @@ function nextStep(task: TaskWithDetails): TaskStatus | null {
 
 function TaskPanelDetails({
   task,
+  sourceAlert,
   activityTypes,
   workstreams,
   clients,
   onClose,
+  onOpenAlert,
 }: {
   task: TaskWithDetails;
+  sourceAlert?: AgentAlertListItem;
   activityTypes: ActivityType[];
   workstreams: Workstream[];
   clients: ClientSummary[];
   onClose: () => void;
+  onOpenAlert?: (alert: AgentAlertListItem) => void;
 }) {
   const isPhone = useIsPhone();
   const controlSize = isPhone ? "md" : "sm";
@@ -85,7 +98,23 @@ function TaskPanelDetails({
 
   return (
     <VStack gap={4}>
-      {task.source === "agent" ? <Badge variant="purple" label="Criada a partir de um aviso do agente" /> : null}
+      {task.source === "agent" ? (
+        sourceAlert && onOpenAlert ? (
+          <HStack gap={2} hAlign="start">
+            <Button
+              size={controlSize}
+              variant="ghost"
+              label="Criada a partir de um aviso do agente — abrir o aviso"
+              tooltip="Abrir o aviso que originou esta tarefa"
+              onClick={() => onOpenAlert(sourceAlert)}
+            >
+              <Badge variant="purple" label="Criada a partir de um aviso do agente" />
+            </Button>
+          </HStack>
+        ) : (
+          <Badge variant="purple" label="Criada a partir de um aviso do agente" />
+        )
+      ) : null}
       <VStack gap={2}>
         <HStack gap={2} vAlign="center" wrap="wrap">
           <Text weight="semibold">{STATUS_LABELS[shownStatus]}</Text>
@@ -143,6 +172,7 @@ export function TaskPanel({
   clients,
   returnFocusRef,
   onClose,
+  onOpenAlert,
 }: {
   isOpen: boolean;
   /** Current panel: the requested code, the loaded task (or null when missing) and whether it is loading. */
@@ -154,13 +184,19 @@ export function TaskPanel({
   returnFocusRef?: RefObject<HTMLElement | null>;
   /** Closes the panel: the address drops ?tarefa and focus goes back to whoever opened it. */
   onClose: () => void;
+  /** Returns to the alert that created the task: closes the panel and focuses the alert in the alerts view. */
+  onOpenAlert?: (alert: AgentAlertListItem) => void;
 }) {
   const isPhone = useIsPhone();
   // Keep the last content while the panel slides out, so the exit never flashes an empty sheet.
   const [shown, setShown] = useState<TaskPanelView | null>(panel);
   if (
     panel &&
-    (!shown || shown.code !== panel.code || shown.task !== panel.task || shown.isLoading !== panel.isLoading)
+    (!shown ||
+      shown.code !== panel.code ||
+      shown.task !== panel.task ||
+      shown.sourceAlert !== panel.sourceAlert ||
+      shown.isLoading !== panel.isLoading)
   ) {
     setShown(panel);
   }
@@ -201,10 +237,12 @@ export function TaskPanel({
     <TaskPanelDetails
       key={`${task.id}:${session}`}
       task={task}
+      sourceAlert={view.sourceAlert}
       activityTypes={activityTypes}
       workstreams={workstreams}
       clients={clients}
       onClose={onClose}
+      onOpenAlert={onOpenAlert}
     />
   ) : (
     <EmptyState

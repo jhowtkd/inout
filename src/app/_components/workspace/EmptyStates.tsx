@@ -3,7 +3,7 @@
 import { Button } from "@astryxdesign/core/Button";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import type { AgentRun } from "@/data/types";
-import { timeAgo } from "./labels";
+import { COLLECTION_FAILED_DESCRIPTION, COLLECTION_FAILED_TITLE } from "./labels";
 import { quietState } from "./quietState";
 
 /** No client yet: the first step of the product. */
@@ -61,8 +61,8 @@ export function AgentAlertsEmptyState({ lastRun, onBack }: { lastRun: AgentRun |
     case "failed":
       return (
         <EmptyState
-          title="Falha na coleta"
-          description="A última rodada falhou e os dados podem estar desatualizados. Confira se o worker está no ar e avise o responsável."
+          title={COLLECTION_FAILED_TITLE}
+          description={COLLECTION_FAILED_DESCRIPTION}
           actions={back}
         />
       );
@@ -74,15 +74,13 @@ export function AgentAlertsEmptyState({ lastRun, onBack }: { lastRun: AgentRun |
           actions={back}
         />
       );
-    case "ok": {
-      const when = lastRun!.finishedAt ?? lastRun!.startedAt;
+    case "ok":
       return (
         <EmptyState
-          title="Tudo dentro do planejado"
-          description={`Última rodada ${timeAgo(when, new Date())}, sem avisos. Quando o ritmo sair do plano, o aviso aparece aqui.`}
+          title="Nada em aberto por aqui"
+          description="Você concluiu tudo desta lista. O agente segue conferindo as contas."
           actions={back}
         />
       );
-    }
   }
 }

@@ -73,24 +73,24 @@ export const conteudoMartechTheme = {
     "--text-display-3-size": "var(--font-size-3xl)",
     "--text-display-3-weight": "var(--font-weight-normal)",
     "--text-display-3-leading": "1.3793",
-    "--duration-fast-min": "95ms",
-    "--duration-fast": "125ms",
-    "--duration-fast-max": "165ms",
-    "--duration-medium-min": "225ms",
+    "--duration-fast-min": "90ms",
+    "--duration-fast": "120ms",
+    "--duration-fast-max": "160ms",
+    "--duration-medium-min": "200ms",
     "--duration-medium": "300ms",
     "--duration-medium-max": "400ms",
-    "--duration-slow-min": "525ms",
-    "--duration-slow": "700ms",
-    "--duration-slow-max": "935ms",
-    "--_astryx-pre-tempo-duration-fast-min": "95ms",
-    "--_astryx-pre-tempo-duration-fast": "125ms",
-    "--_astryx-pre-tempo-duration-fast-max": "165ms",
-    "--_astryx-pre-tempo-duration-medium-min": "225ms",
+    "--duration-slow-min": "520ms",
+    "--duration-slow": "600ms",
+    "--duration-slow-max": "800ms",
+    "--_astryx-pre-tempo-duration-fast-min": "90ms",
+    "--_astryx-pre-tempo-duration-fast": "120ms",
+    "--_astryx-pre-tempo-duration-fast-max": "160ms",
+    "--_astryx-pre-tempo-duration-medium-min": "200ms",
     "--_astryx-pre-tempo-duration-medium": "300ms",
     "--_astryx-pre-tempo-duration-medium-max": "400ms",
-    "--_astryx-pre-tempo-duration-slow-min": "525ms",
-    "--_astryx-pre-tempo-duration-slow": "700ms",
-    "--_astryx-pre-tempo-duration-slow-max": "935ms",
+    "--_astryx-pre-tempo-duration-slow-min": "520ms",
+    "--_astryx-pre-tempo-duration-slow": "600ms",
+    "--_astryx-pre-tempo-duration-slow-max": "800ms",
     "--_astryx-motion-tempo": "1",
     "--font-family-body": "\"Inter Variable\", -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif",
     "--font-family-heading": "\"Inter Variable\", -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif",
@@ -220,13 +220,23 @@ export const conteudoMartechTheme = {
     "--focus-outline-color": "light-dark(#0B6FA8, #56C2FF)",
     "--size-element-sm": "32px",
     "--size-element-md": "36px",
-    "--size-element-lg": "44px"
+    "--size-element-lg": "44px",
+    "--ease-entrance": "cubic-bezier(0.2, 0.8, 0.2, 1)",
+    "--ease-move": "cubic-bezier(0.2, 0.8, 0.2, 1)",
+    "--ease-exit": "cubic-bezier(0.2, 0.8, 0.2, 1)",
+    "--ease-standard": "cubic-bezier(0.4, 0, 0.2, 1)"
   },
   localTokens: {
-    "--astryx-theme-neutral-color-status-fill-accent": "light-dark(#0074e2, #6d9cfe)"
+    "--astryx-theme-neutral-color-status-fill-accent": "light-dark(#0074e2, #6d9cfe)",
+    "--ease-spring": "cubic-bezier(0.34, 1.56, 0.64, 1)",
+    "--duration-pulse": "1600ms",
+    "--duration-toast": "280ms"
   },
   __localTokenOwners: {
-    "--astryx-theme-neutral-color-status-fill-accent": "neutral"
+    "--astryx-theme-neutral-color-status-fill-accent": "neutral",
+    "--ease-spring": "conteudo-martech",
+    "--duration-pulse": "conteudo-martech",
+    "--duration-toast": "conteudo-martech"
   },
   __localTokenLineage: ["neutral","conteudo-martech"],
   components: {
@@ -649,9 +659,9 @@ export const conteudoMartechTheme = {
       }
     },
     "motion": {
-      "fast": 125,
+      "fast": 120,
       "medium": 300,
-      "slow": 700,
+      "slow": 600,
       "ratio": 0.75
     }
   },

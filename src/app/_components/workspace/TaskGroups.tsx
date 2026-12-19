@@ -5,6 +5,7 @@ import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { Collapsible } from "@astryxdesign/core/Collapsible";
+import type { AnimatedLayout } from "@astryxdesign/core/hooks";
 import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { List } from "@astryxdesign/core/List";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
@@ -25,6 +26,12 @@ import { useChildEditors, type ChildEditorTask, type ChildEditors } from "./Chil
 import { STATUS_DOT_VARIANT, STATUS_GROUP_ORDER, STATUS_LABELS } from "./labels";
 import { TaskItem } from "./TaskItem";
 import type { DraftOrigin } from "./taskEditorState";
+import {
+  pinLingering,
+  useAgentEntryIds,
+  useCompletionLinger,
+  type LingeringCompletion,
+} from "./useTaskMotion";
 
 interface ExtraGroupPage {
   items: WorkspaceTask[];
@@ -50,6 +57,11 @@ export const TaskGroupRow = memo(function TaskGroupRow({
   activityTypes,
   workstreams,
   clients,
+  rowIndex,
+  isCompleting,
+  isEnteringAgent,
+  onCompleting,
+  onCompletionCancelled,
 }: {
   task: WorkspaceTask;
   clientChannel: ClientChannel | null;
@@ -64,6 +76,11 @@ export const TaskGroupRow = memo(function TaskGroupRow({
   activityTypes: ActivityType[];
   workstreams: Workstream[];
   clients: ClientSummary[];
+  rowIndex: number;
+  isCompleting: boolean;
+  isEnteringAgent: boolean;
+  onCompleting?: (task: WorkspaceTask, index: number) => void;
+  onCompletionCancelled?: (taskId: string) => void;
 }) {
   const rowEditors = useMemo<ChildEditors>(
     () => ({
@@ -81,6 +98,10 @@ export const TaskGroupRow = memo(function TaskGroupRow({
     (expanded: boolean) => onToggleChildrenExpanded(task.id, expanded),
     [onToggleChildrenExpanded, task.id],
   );
+  const handleCompleting = useCallback(
+    (doneTask: WorkspaceTask) => onCompleting?.(doneTask, rowIndex),
+    [onCompleting, rowIndex],
+  );
 
   return (
     <TaskItem
@@ -97,6 +118,10 @@ export const TaskGroupRow = memo(function TaskGroupRow({
       rowChildren={rowEditors}
       editorChildren={editorChildren}
       depth={0}
+      isCompleting={isCompleting}
+      isEnteringAgent={isEnteringAgent}
+      onCompleting={handleCompleting}
+      onCompletionCancelled={onCompletionCancelled}
     />
   );
 });
@@ -111,6 +136,7 @@ export function TaskGroups({
   statusCounts,
   filter,
   selectedClientId,
+  animatedLayout,
 }: {
   tasks: WorkspaceTask[];
   clients: ClientSummary[];
@@ -120,6 +146,7 @@ export function TaskGroups({
   statusCounts?: Partial<Record<TaskStatus, number>>;
   filter?: WorkspaceFilter;
   selectedClientId?: string | null;
+  animatedLayout?: AnimatedLayout;
 }) {
   const [expandedTaskId, setExpandedTaskId] = useState<string | null>(null);
   // A deletion can finish after the user has switched editors.
@@ -140,6 +167,26 @@ export function TaskGroups({
     workstreamId: filter?.workstreamId ?? null,
     search: filter?.search ?? "",
   });
+
+  const { lingering, hold, cancel } = useCompletionLinger();
+  const enteringAgent = useAgentEntryIds(tasks, filterKey);
+  const lingeringByStatus = useMemo(() => {
+    const byStatus = new Map<TaskStatus, LingeringCompletion[]>();
+    for (const entry of lingering.values()) {
+      const status = entry.group as TaskStatus;
+      const entries = byStatus.get(status);
+      if (entries) entries.push(entry);
+      else byStatus.set(status, [entry]);
+    }
+    return byStatus;
+  }, [lingering]);
+  const lingeringIds = useMemo(() => new Set(lingering.keys()), [lingering]);
+  const handleCompleting = useCallback(
+    (doneTask: WorkspaceTask, index: number) => {
+      hold(doneTask.derivedStatus ?? doneTask.status, doneTask, index);
+    },
+    [hold],
+  );
 
   const [syncedFilterKey, setSyncedFilterKey] = useState(filterKey);
   const [openOverrides, setOpenOverrides] = useState<Partial<Record<TaskStatus, boolean>>>({});
@@ -328,13 +375,20 @@ export function TaskGroups({
   return (
     <VStack gap={5}>
       {STATUS_GROUP_ORDER.map((status) => {
-        const baseGroup = tasks.filter((task) => (task.derivedStatus ?? task.status) === status);
+        const baseGroup = tasks.filter(
+          (task) => (task.derivedStatus ?? task.status) === status && !lingeringIds.has(task.id),
+        );
         const extra = extraPages[status];
         const baseIds = new Set(baseGroup.map((task) => task.id));
-        const extraItems = extra ? extra.items.filter((task) => !baseIds.has(task.id)) : [];
+        const extraItems = extra
+          ? extra.items.filter((task) => !baseIds.has(task.id) && !lingeringIds.has(task.id))
+          : [];
         const total = statusCounts ? (statusCounts[status] ?? 0) : baseGroup.length + extraItems.length;
-        const visible = statusCounts && total === 0 ? [] : [...baseGroup, ...extraItems];
+        const pinned = lingeringByStatus.get(status);
+        const pinnedCount = pinned?.length ?? 0;
+        const visible = total === 0 && pinnedCount === 0 ? [] : pinLingering([...baseGroup, ...extraItems], pinned);
         if (total === 0 && visible.length === 0) return null;
+        const badgeTotal = Math.max(total, pinnedCount);
 
         const isOpen = openOverrides[status] ?? (status !== "done" || filter?.status === "done");
         const isLoading = Boolean(loadingByStatus[status]);
@@ -344,6 +398,7 @@ export function TaskGroups({
 
         return (
           <Collapsible
+            animatedLayout={animatedLayout}
             key={status}
             isOpen={isOpen}
             onOpenChange={(next) => {
@@ -356,7 +411,7 @@ export function TaskGroups({
               <HStack gap={2} vAlign="center">
                 <StatusDot variant={STATUS_DOT_VARIANT[status]} label={STATUS_LABELS[status]} />
                 <Text weight="semibold">{STATUS_LABELS[status]}</Text>
-                <Badge label={String(total)} />
+                <Badge label={String(badgeTotal)} />
               </HStack>
             }
           >
@@ -364,8 +419,8 @@ export function TaskGroups({
               <VStack gap={2}>
                 {visible.length > 0 ? (
                   <Card padding={0}>
-                    <List hasDividers edge="bleed" density="balanced">
-                      {visible.map((task) => {
+                    <List hasDividers edge="bleed" density="balanced" animatedLayout={animatedLayout}>
+                      {visible.map((task, index) => {
                         const rowExpanded = expandedTaskId === task.id;
                         return (
                           <TaskGroupRow
@@ -383,6 +438,11 @@ export function TaskGroups({
                             activityTypes={activityTypes}
                             workstreams={workstreams}
                             clients={clients}
+                            rowIndex={index}
+                            isCompleting={lingering.has(task.id)}
+                            isEnteringAgent={enteringAgent.has(task.id)}
+                            onCompleting={handleCompleting}
+                            onCompletionCancelled={cancel}
                           />
                         );
                       })}

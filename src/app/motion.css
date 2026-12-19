@@ -1,0 +1,188 @@
+/*
+ * Prototype motion (docs/prototipo/Movimento.dc.html, Etapa 10).
+ *
+ * Unlayered on purpose: it wins over the Astryx layers without touching the
+ * components' internals. Every duration and curve comes from the theme motion
+ * tokens, so retuning motion in the theme retunes these animations too.
+ * With prefers-reduced-motion: reduce nothing animates and everything shows
+ * its final state.
+ */
+
+/* Concluir tarefa: o círculo enche com mola, o traço desenha, o título risca. */
+.inout-task-toggle .astryx-checkbox-indicator {
+  border-radius: var(--radius-full);
+}
+
+.inout-task-toggle .astryx-checkbox-indicator[data-checked="checked"] {
+  background-color: var(--color-success);
+  border-color: var(--color-success);
+  color: var(--color-on-success);
+}
+
+.inout-task-toggle .astryx-checkbox-indicator[data-checked="checked"] svg {
+  color: var(--color-on-success);
+}
+
+.inout-task-title-done {
+  color: var(--color-text-secondary);
+}
+
+.inout-task-completing .astryx-checkbox-indicator {
+  animation:
+    inout-check-fill var(--duration-medium-min) var(--ease-standard) both,
+    inout-check-pop var(--duration-medium) var(--ease-spring) both;
+}
+
+.inout-task-completing .astryx-checkbox-indicator svg path {
+  stroke-dasharray: 12;
+  stroke-dashoffset: 0;
+  animation: inout-check-stroke var(--duration-medium-min) var(--ease-standard) both;
+}
+
+.inout-task-completing .inout-task-title {
+  animation: inout-task-title var(--duration-medium) var(--ease-standard) both;
+}
+
+@keyframes inout-check-fill {
+  0% {
+    background-color: transparent;
+    border-color: var(--color-border-control);
+  }
+  100% {
+    background-color: var(--color-success);
+    border-color: var(--color-success);
+  }
+}
+
+@keyframes inout-check-pop {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.28);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes inout-check-stroke {
+  0%,
+  20% {
+    stroke-dashoffset: 12;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes inout-task-title {
+  0%,
+  25% {
+    color: var(--color-text-primary);
+    text-decoration-color: transparent;
+  }
+  100% {
+    color: var(--color-text-secondary);
+    text-decoration-color: var(--color-text-secondary);
+  }
+}
+
+/* Item novo na lista: entra de cima com um clarão azul (a cor do agente) que some. */
+.inout-agent-enter {
+  animation: inout-agent-enter var(--duration-slow) var(--ease-entrance);
+}
+
+@keyframes inout-agent-enter {
+  from {
+    opacity: 0;
+    translate: 0 calc(-1 * var(--spacing-2));
+    background-color: color-mix(in srgb, var(--color-accent) 30%, transparent);
+  }
+  to {
+    opacity: 1;
+    translate: none;
+    background-color: transparent;
+  }
+}
+
+/* Painel de detalhe: desliza 16 px vindo da direita enquanto aparece. */
+.inout-panel-enter {
+  animation: inout-panel-enter var(--duration-medium) var(--ease-entrance);
+}
+
+@keyframes inout-panel-enter {
+  from {
+    opacity: 0;
+    translate: var(--spacing-4) 0;
+  }
+  to {
+    opacity: 1;
+    translate: none;
+  }
+}
+
+.astryx-drawer {
+  transition-timing-function: var(--ease-entrance);
+}
+
+/* Aviso com desfazer: entra em 280 ms pela saída rápida; a barra drena linear. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-toast-id],
+  [data-toast-id] .astryx-toast {
+    transition-duration: var(--duration-toast);
+    transition-timing-function: var(--ease-entrance);
+  }
+}
+
+/* Fala do agente: pulso de 1,6 s enquanto trabalha e cursor azul ao fim do texto. */
+.astryx-status-dot {
+  animation-duration: var(--duration-pulse);
+  animation-timing-function: ease-out;
+}
+
+.inout-caret {
+  display: inline-block;
+  width: 0.375rem;
+  height: 0.8125rem;
+  margin-inline-start: 0.1875rem;
+  vertical-align: 0.0625rem;
+  background-color: var(--color-accent);
+  animation: inout-caret-blink 1s steps(1) infinite;
+}
+
+@keyframes inout-caret-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+/* Barra de ritmo: cresce até o gasto em 600 ms, passando da marca do esperado. */
+.inout-pace-bar .astryx-progress-bar-fill {
+  animation: inout-pace-fill var(--duration-slow) var(--ease-entrance);
+}
+
+@keyframes inout-pace-fill {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(calc(var(--_progress-bar-fill, 0%) - 100%));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inout-task-completing .astryx-checkbox-indicator,
+  .inout-task-completing .astryx-checkbox-indicator svg path,
+  .inout-task-completing .inout-task-title,
+  .inout-agent-enter,
+  .inout-panel-enter,
+  .inout-caret,
+  .inout-pace-bar .astryx-progress-bar-fill {
+    animation: none;
+  }
+
+  .inout-task-completing .astryx-checkbox-indicator svg path {
+    stroke-dashoffset: 0;
+  }
+}

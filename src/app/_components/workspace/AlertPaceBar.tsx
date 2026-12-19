@@ -16,6 +16,7 @@ export function AlertPaceBar({ alert }: { alert: Pick<AgentAlertListItem, "metri
   return (
     <VStack gap={1} width="100%">
       <ProgressBar
+        className="inout-pace-bar"
         label={pace.label}
         value={pace.spentCents}
         max={pace.budgetCents}

@@ -57,6 +57,22 @@ describe("Conteúdo Martech Astryx theme", () => {
     expect(css).toContain('"Inter Variable"');
   });
 
+  it("maps the Movimento prototype durations and curves into motion tokens", async () => {
+    const css = await readFile("src/themes/conteudo-martech/conteudo-martech.css", "utf8");
+    expect(css).toContain("--duration-fast: 120ms");
+    expect(css).toContain("--duration-medium-min: 200ms");
+    expect(css).toContain("--duration-medium: 300ms");
+    expect(css).toContain("--duration-slow-min: 520ms");
+    expect(css).toContain("--duration-slow: 600ms");
+    expect(css).toContain("--ease-standard: cubic-bezier(0.4, 0, 0.2, 1)");
+    expect(css).toContain("--ease-entrance: cubic-bezier(0.2, 0.8, 0.2, 1)");
+    expect(css).toContain("--ease-move: cubic-bezier(0.2, 0.8, 0.2, 1)");
+    expect(css).toContain("--ease-exit: cubic-bezier(0.2, 0.8, 0.2, 1)");
+    expect(css).toContain("--ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1)");
+    expect(css).toContain("--duration-pulse: 1600ms");
+    expect(css).toContain("--duration-toast: 280ms");
+  });
+
   it("uses an ink primary button and a soft gray secondary button", async () => {
     const css = await readFile("src/themes/conteudo-martech/conteudo-martech.css", "utf8");
     expect(css).toContain("background-color: light-dark(#07080A, #E6E6E6);");

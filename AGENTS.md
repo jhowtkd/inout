@@ -191,6 +191,21 @@ A visão "Resumo Diretoria" mostra as contas ativas de Meta Ads dos clientes ati
 - **Situação** (`directorTable.ts`): alerta aberto da conta com pior severidade vence, com texto curto por tipo (`R$ … acima`, `R$ … abaixo`, `Sem gasto há N dias`, `Saldo pode não cobrir o mês`, `Sem fonte na Nekt`, `Falha na coleta`, `Dados atrasados`, etc.); sem alerta, a conta repete a regra do agente (estouro da verba é erro; diferença além da tolerância percentual e do mínimo absoluto é atenção/abaixo; senão "No plano"). O total soma só valores observados e mostra "X% da verba, Y% do mês".
 - Testes: regra pura em `test/director-table.test.ts`, dados com banco em `test/director-summary.test.ts`, tabela/telefone em `test/responsive-tables.test.ts` e `test/agent-ui.test.ts`.
 
+## Movimento
+
+As durações e curvas do protótipo (`docs/prototipo/Movimento.dc.html`) são tokens do tema `conteudo-martech` (`src/themes/conteudo-martech/conteudoMartechTheme.ts`): escala `fast` 120 ms, `medium` 300 ms e `slow` 600 ms (`--duration-fast`, `--duration-medium`, `--duration-slow`), `--duration-medium-min: 200 ms` e `--duration-slow-min: 520 ms`, curvas padrão `--ease-standard` (`cubic-bezier(.4,0,.2,1)`), saída rápida `--ease-entrance`/`--ease-move`/`--ease-exit` (`cubic-bezier(.2,.8,.2,1)`) e, nos tokens locais, a mola `--ease-spring` (`cubic-bezier(.34,1.56,.64,1)`), `--duration-pulse: 1600 ms` e `--duration-toast: 280 ms`. Mudar o jeito do movimento é mudar o tema; `src/app/motion.css` (global, sem `@layer`, para vencer as camadas do Astryx) só usa tokens e rem, sem hex nem px.
+
+As seis animações:
+
+- **Concluir tarefa**: só ao avançar para `done`; o círculo do checkbox enche em 200 ms (padrão) com mola de 300 ms, o traço desenha e o título risca em 300 ms. A linha é segurada na posição original por 320 ms (`COMPLETION_HOLD_MS` em `useTaskMotion.ts`) e depois sai, com o `List`/`Collapsible` recolhendo via `animatedLayout`; falha cancela e limpa.
+- **Item novo do agente**: tarefa com `source = 'agent'` que entra depois do primeiro desenho ganha clarão azul de 600 ms (`AGENT_ENTRY_MS`); carga inicial e troca de filtro não disparam.
+- **Painel de detalhe**: no computador o conteúdo do `Drawer` desliza 16 px com fade em 300 ms (`inout-panel-enter`) e o `Drawer` usa a curva de saída rápida; no telefone a `BottomSheet` segue nativa.
+- **Aviso com desfazer**: `Toast` nativo do Astryx com transição de 280 ms pela saída rápida.
+- **Fala do agente**: o `StatusDot` pulsa em 1,6 s `ease-out`; o cursor azul (`inout-caret`) pisca ao fim da revelação palavra a palavra (marcador `\u258D` no `RevealingMarkdown`), com a região `aria-live` intacta.
+- **Barra de ritmo**: a `ProgressBar` (alertas e resumo da diretoria, classe `inout-pace-bar`) cresce em 600 ms pela saída rápida.
+
+`animatedLayout` vem de `useAnimatedLayout({ containerRef })` (`@astryxdesign/core/hooks`) em `Workspace` e desce para `TaskGroups`/`TaskDueGroups` → `Collapsible`/`List` (cada `ListItem` com `itemKey`). Com `prefers-reduced-motion: reduce` nada anima: `motion.css` desliga as animações e deixa o estado final, o JS pula a conclusão animada e o clarão do agente, e a revelação D6 mostra o texto inteiro. Nenhuma animação bloqueia clique ou foco. Testes em `test/motion.test.ts` e `test/theme.test.ts`.
+
 ## Agente de Meta Ads
 
 O agente roda no worker em dias úteis às 8h30 (São Paulo), confere as contas de anúncio contra a verba planejada e abre avisos no painel do agente (Companion e "Alertas do Agente"). **Toda leitura passa pela Nekt**, a plataforma de dados da agência, que sincroniza as contas do Meta todo dia de madrugada num lakehouse. Não existe chamada direta ao Meta: não há token do Meta em lugar nenhum.

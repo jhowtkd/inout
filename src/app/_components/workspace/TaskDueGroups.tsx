@@ -5,6 +5,7 @@ import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { Collapsible } from "@astryxdesign/core/Collapsible";
+import type { AnimatedLayout } from "@astryxdesign/core/hooks";
 import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { List } from "@astryxdesign/core/List";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
@@ -26,6 +27,12 @@ import { dueGroupForTask } from "./dates";
 import { DUE_GROUP_DOT_VARIANT, DUE_GROUP_LABELS, DUE_GROUP_ORDER } from "./labels";
 import { TaskGroupRow } from "./TaskGroups";
 import type { DraftOrigin } from "./taskEditorState";
+import {
+  pinLingering,
+  useAgentEntryIds,
+  useCompletionLinger,
+  type LingeringCompletion,
+} from "./useTaskMotion";
 
 interface ExtraGroupPage {
   items: WorkspaceTask[];
@@ -50,6 +57,7 @@ export function TaskDueGroups({
   dueCounts,
   filter,
   selectedClientId,
+  animatedLayout,
 }: {
   tasks: WorkspaceTask[];
   clients: ClientSummary[];
@@ -59,6 +67,7 @@ export function TaskDueGroups({
   dueCounts?: Partial<Record<TaskDueGroup, number>>;
   filter?: WorkspaceFilter;
   selectedClientId?: string | null;
+  animatedLayout?: AnimatedLayout;
 }) {
   const [expandedTaskId, setExpandedTaskId] = useState<string | null>(null);
   // A deletion can finish after the user has switched editors.
@@ -79,6 +88,26 @@ export function TaskDueGroups({
     workstreamId: filter?.workstreamId ?? null,
     search: filter?.search ?? "",
   });
+
+  const { lingering, hold, cancel } = useCompletionLinger();
+  const enteringAgent = useAgentEntryIds(tasks, filterKey);
+  const lingeringByGroup = useMemo(() => {
+    const byGroup = new Map<TaskDueGroup, LingeringCompletion[]>();
+    for (const entry of lingering.values()) {
+      const group = entry.group as TaskDueGroup;
+      const entries = byGroup.get(group);
+      if (entries) entries.push(entry);
+      else byGroup.set(group, [entry]);
+    }
+    return byGroup;
+  }, [lingering]);
+  const lingeringIds = useMemo(() => new Set(lingering.keys()), [lingering]);
+  const handleCompleting = useCallback(
+    (doneTask: WorkspaceTask, index: number) => {
+      hold(dueGroupForTask(doneTask, today), doneTask, index);
+    },
+    [hold, today],
+  );
 
   const [syncedFilterKey, setSyncedFilterKey] = useState(filterKey);
   const [openOverrides, setOpenOverrides] = useState<Partial<Record<TaskDueGroup, boolean>>>({});
@@ -268,13 +297,20 @@ export function TaskDueGroups({
   return (
     <VStack gap={5}>
       {DUE_GROUP_ORDER.map((group) => {
-        const baseGroup = tasks.filter((task) => dueGroupForTask(task, today) === group);
+        const baseGroup = tasks.filter(
+          (task) => dueGroupForTask(task, today) === group && !lingeringIds.has(task.id),
+        );
         const extra = extraPages[group];
         const baseIds = new Set(baseGroup.map((task) => task.id));
-        const extraItems = extra ? extra.items.filter((task) => !baseIds.has(task.id)) : [];
+        const extraItems = extra
+          ? extra.items.filter((task) => !baseIds.has(task.id) && !lingeringIds.has(task.id))
+          : [];
         const total = dueCounts ? (dueCounts[group] ?? 0) : baseGroup.length + extraItems.length;
-        const visible = dueCounts && total === 0 ? [] : [...baseGroup, ...extraItems];
+        const pinned = lingeringByGroup.get(group);
+        const pinnedCount = pinned?.length ?? 0;
+        const visible = total === 0 && pinnedCount === 0 ? [] : pinLingering([...baseGroup, ...extraItems], pinned);
         if (total === 0 && visible.length === 0) return null;
+        const badgeTotal = Math.max(total, pinnedCount);
 
         const isOpen = openOverrides[group] ?? (group !== "done" || filter?.status === "done");
         const isLoading = Boolean(loadingByGroup[group]);
@@ -284,6 +320,7 @@ export function TaskDueGroups({
 
         return (
           <Collapsible
+            animatedLayout={animatedLayout}
             key={group}
             isOpen={isOpen}
             onOpenChange={(next) => {
@@ -296,7 +333,7 @@ export function TaskDueGroups({
               <HStack gap={2} vAlign="center">
                 <StatusDot variant={DUE_GROUP_DOT_VARIANT[group]} label={DUE_GROUP_LABELS[group]} />
                 <Text weight="semibold">{DUE_GROUP_LABELS[group]}</Text>
-                <Badge label={String(total)} />
+                <Badge label={String(badgeTotal)} />
               </HStack>
             }
           >
@@ -304,8 +341,8 @@ export function TaskDueGroups({
               <VStack gap={2}>
                 {visible.length > 0 ? (
                   <Card padding={0}>
-                    <List hasDividers edge="bleed" density="balanced">
-                      {visible.map((task) => {
+                    <List hasDividers edge="bleed" density="balanced" animatedLayout={animatedLayout}>
+                      {visible.map((task, index) => {
                         const rowExpanded = expandedTaskId === task.id;
                         return (
                           <TaskGroupRow
@@ -323,6 +360,11 @@ export function TaskDueGroups({
                             activityTypes={activityTypes}
                             workstreams={workstreams}
                             clients={clients}
+                            rowIndex={index}
+                            isCompleting={lingering.has(task.id)}
+                            isEnteringAgent={enteringAgent.has(task.id)}
+                            onCompleting={handleCompleting}
+                            onCompletionCancelled={cancel}
                           />
                         );
                       })}

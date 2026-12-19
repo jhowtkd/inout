@@ -66,6 +66,7 @@ function PaceBar({
       : undefined;
   return (
     <ProgressBar
+      className="inout-pace-bar"
       label={label}
       value={spendCents}
       max={budgetCents}

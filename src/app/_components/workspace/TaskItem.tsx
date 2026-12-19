@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useOptimistic, useState, useTransition } from "react";
+import { useEffect, useOptimistic, useRef, useState, useTransition } from "react";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
 import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
@@ -36,6 +36,7 @@ import { TaskEditor } from "./TaskEditor";
 import { clearEditorDraft, type DraftOrigin } from "./taskEditorState";
 import { useActionFeedback } from "./useActionFeedback";
 import { useUndoAdvance } from "./useUndoAdvance";
+import { COMPLETION_HOLD_MS, prefersReducedMotion } from "./useTaskMotion";
 import { useIsPhone } from "./useViewport";
 
 /**
@@ -58,6 +59,7 @@ export function TaskRowToggle({
 }) {
   return (
     <CheckboxInput
+      className="inout-task-toggle"
       label={title}
       isLabelHidden
       value={isDone}
@@ -242,6 +244,10 @@ export function TaskItem({
   rowChildren,
   editorChildren,
   depth,
+  isCompleting: isCompletingProp = false,
+  isEnteringAgent = false,
+  onCompleting,
+  onCompletionCancelled,
 }: {
   task: WorkspaceTask;
   clientChannel: ClientChannel | null;
@@ -256,6 +262,12 @@ export function TaskItem({
   rowChildren?: ChildEditors;
   editorChildren?: ChildEditors;
   depth: number;
+  /** Parent holds this row in place while the completion animation runs. */
+  isCompleting?: boolean;
+  /** Fresh task created by the agent: shows the blue source flash once. */
+  isEnteringAgent?: boolean;
+  onCompleting?: (task: WorkspaceTask) => void;
+  onCompletionCancelled?: (taskId: string) => void;
 }) {
   const runAction = useActionFeedback();
   const showUndo = useUndoAdvance();
@@ -269,8 +281,16 @@ export function TaskItem({
   const [localChildrenExpanded, setLocalChildrenExpanded] = useState(false);
   const childrenExpanded = isChildrenExpanded ?? localChildrenExpanded;
   const setChildrenExpanded = onChildrenExpandedChange ?? setLocalChildrenExpanded;
+  const [isCompletingLocally, setIsCompletingLocally] = useState(false);
+  const completionTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    return () => {
+      if (completionTimerRef.current !== null) window.clearTimeout(completionTimerRef.current);
+    };
+  }, []);
   const shown = task.derivedStatus ?? status;
   const isDone = !isOpenStatus(shown);
+  const isCompleting = isCompletingLocally || isCompletingProp;
   const isUmbrella = task.activityType?.isUmbrella ?? false;
   const { done: doneChildren, total: totalChildren } = childCounts(task);
 
@@ -284,18 +304,44 @@ export function TaskItem({
   const canAdvance =
     nextStatus !== null &&
     statusOptionsFor(shown, skips, task.activityTypeId !== null).some((option) => option.value === nextStatus);
+  const stopCompleting = () => {
+    if (completionTimerRef.current !== null) {
+      window.clearTimeout(completionTimerRef.current);
+      completionTimerRef.current = null;
+    }
+    setIsCompletingLocally(false);
+  };
   const advance = () => {
     if (isUmbrella || isDone || !canAdvance || !nextStatus) return;
     const next = nextStatus;
     const previous = shown;
+    // The completion moment only plays when the task reaches done; with reduced motion the row
+    // changes in place and leaves with the server update, with no animation.
+    const completes = next === "done" && !prefersReducedMotion();
+    if (completes) {
+      setIsCompletingLocally(true);
+      onCompleting?.(task);
+      if (completionTimerRef.current !== null) window.clearTimeout(completionTimerRef.current);
+      completionTimerRef.current = window.setTimeout(() => {
+        completionTimerRef.current = null;
+        setIsCompletingLocally(false);
+      }, COMPLETION_HOLD_MS);
+    }
     startTransition(async () => {
       setFailedVersion(null);
       setOptimisticStatus(next);
       const result = await runAction(setTaskStatusAction(task.id, next), {
         errorToastId: `task:advance:${task.id}`,
       });
-      if (!result.ok) setFailedVersion(taskVersion);
-      else showUndo({ id: task.id, code: task.code }, previous, next);
+      if (!result.ok) {
+        setFailedVersion(taskVersion);
+        if (completes) {
+          stopCompleting();
+          onCompletionCancelled?.(task.id);
+        }
+      } else {
+        showUndo({ id: task.id, code: task.code }, previous, next);
+      }
     });
   };
 
@@ -307,9 +353,17 @@ export function TaskItem({
 
   const isOverdue = !isDone && dueState(task.dueAt, today) === "overdue";
   const dueText = dueLabel(task.dueAt, today, { isDone });
+  const rowClassName = [
+    isCompleting ? "inout-task-completing" : "",
+    isEnteringAgent ? "inout-agent-enter" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   return (
     <ListItem
+      itemKey={task.id}
+      className={rowClassName || undefined}
       align="start"
       isSelected={isExpanded}
       startContent={
@@ -326,7 +380,11 @@ export function TaskItem({
           <Text type="code" color="secondary">
             {task.code}
           </Text>
-          <Text weight="semibold" hasStrikethrough={isDone}>
+          <Text
+            weight="semibold"
+            hasStrikethrough={isDone}
+            className={isDone ? "inout-task-title inout-task-title-done" : "inout-task-title"}
+          >
             {task.title}
           </Text>
           {task.source === "agent" ? <Badge variant="purple" label="do agente" /> : null}

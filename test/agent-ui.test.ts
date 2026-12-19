@@ -279,6 +279,8 @@ describe("DirectorSummary", () => {
     }
     expect(html).toContain('aria-valuenow="1475600"');
     expect(html).toContain('aria-valuemax="2100000"');
+    // Pace bars carry the growth animation hook from the motion stage.
+    expect(html).toContain("inout-pace-bar");
   });
 
   it("does not turn missing spend or budget into zero in rows or totals", () => {

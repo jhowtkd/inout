@@ -258,7 +258,13 @@ export function TaskPanel({
   // instead would pop its tooltip, and the first Escape would dismiss the tooltip rather than the panel.
   const content = (
     <LayoutContent isScrollable>
-      <VStack gap={4} data-autofocus="" tabIndex={-1} style={{ outline: "none" }}>
+      <VStack
+        gap={4}
+        data-autofocus=""
+        tabIndex={-1}
+        className={isPhone ? undefined : "inout-panel-enter"}
+        style={{ outline: "none" }}
+      >
         {body}
       </VStack>
     </LayoutContent>

@@ -19,6 +19,16 @@ export const conteudoMartechTheme = defineTheme({
     },
   },
 
+  // Prototype motion scale: 120 ms for hover/touch, 200 ms for state in place,
+  // 300 ms for panels and screen changes, 520–600 ms for meaningful moments.
+  // The min variants are overridden below to the exact prototype durations.
+  motion: {
+    fast: 120,
+    medium: 300,
+    slow: 600,
+    ratio: 0.75,
+  },
+
   tokens: {
     // Graphite palette: gray for everything, color only for state (light / dark).
     // The accent stays blue because accent-variant status dots rely on it.
@@ -97,6 +107,26 @@ export const conteudoMartechTheme = defineTheme({
     "--size-element-sm": "32px",
     "--size-element-md": "36px",
     "--size-element-lg": "44px",
+
+    // Motion (Movimento.dc.html): durations and the three approved curves.
+    // 120 ms (hover/touch), 200 ms (state in place), 300 ms (panels/search),
+    // 520 ms (complete task), 600 ms (new agent item, pace bar).
+    "--duration-medium-min": "200ms",
+    "--duration-slow-min": "520ms",
+    // Quick exit: panels, new item, toast, pace bar and motion on screen.
+    "--ease-entrance": "cubic-bezier(0.2, 0.8, 0.2, 1)",
+    "--ease-move": "cubic-bezier(0.2, 0.8, 0.2, 1)",
+    "--ease-exit": "cubic-bezier(0.2, 0.8, 0.2, 1)",
+    // Standard: state changes and the tasks completion.
+    "--ease-standard": "cubic-bezier(0.4, 0, 0.2, 1)",
+  },
+
+  localTokens: {
+    // Spring curve for the completion circle: cubic-bezier(.34,1.56,.64,1).
+    "--ease-spring": "cubic-bezier(0.34, 1.56, 0.64, 1)",
+    // Looping agent pulse and the undo toast entrance, from the same prototype.
+    "--duration-pulse": "1600ms",
+    "--duration-toast": "280ms",
   },
 
   components: {

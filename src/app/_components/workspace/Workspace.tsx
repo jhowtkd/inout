@@ -9,6 +9,7 @@ import { BottomSheet } from "@astryxdesign/core/BottomSheet";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { Heading } from "@astryxdesign/core/Heading";
+import { useAnimatedLayout, type AnimatedLayout } from "@astryxdesign/core/hooks";
 import { Icon } from "@astryxdesign/core/Icon";
 import { HStack, Layout, LayoutContent, LayoutHeader, LayoutPanel, VStack } from "@astryxdesign/core/Layout";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
@@ -108,6 +109,7 @@ export function WorkspaceTaskArea({
   onOpenPriorityTask,
   onOpenAlerts,
   newTaskSignal = 0,
+  animatedLayout,
 }: {
   clients: ClientSummary[];
   selectedClient: ClientSummary | null;
@@ -116,6 +118,8 @@ export function WorkspaceTaskArea({
   tasks: WorkspaceTask[];
   statusCounts?: Partial<Record<TaskStatus, number>>;
   dueCounts?: Partial<Record<TaskDueGroup, number>>;
+  /** Shared layout handle so task lists and collapsibles animate their size changes. */
+  animatedLayout?: AnimatedLayout;
   filter: WorkspaceFilter;
   activityTypes: ActivityType[];
   today: string;
@@ -183,6 +187,7 @@ export function WorkspaceTaskArea({
                   dueCounts={dueCounts}
                   filter={filter}
                   selectedClientId={selectedClient?.id ?? null}
+                  animatedLayout={animatedLayout}
                 />
               ) : (
                 <TaskGroups
@@ -194,6 +199,7 @@ export function WorkspaceTaskArea({
                   statusCounts={statusCounts}
                   filter={filter}
                   selectedClientId={selectedClient?.id ?? null}
+                  animatedLayout={animatedLayout}
                 />
               )}
             </VStack>
@@ -288,6 +294,7 @@ export function Workspace({
   const companionCollapseRef = useRef<HTMLButtonElement | null>(null);
   const companionTriggerRef = useRef<HTMLButtonElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
+  const animatedLayout = useAnimatedLayout({ containerRef: contentRef });
 
   // Ad accounts load only when the client's dialog opens; the home page no longer ships every account.
   const accountsRequest = useRef(0);
@@ -629,6 +636,7 @@ export function Workspace({
       onOpenPriorityTask={openPriorityTask}
       onOpenAlerts={openAlertsView}
       newTaskSignal={newTaskSignal}
+      animatedLayout={animatedLayout}
     />
   );
 

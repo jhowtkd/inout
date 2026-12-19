@@ -15,8 +15,28 @@ const replyComponents: MarkdownProps["components"] = {
   image: ({ alt }) => <>{alt}</>,
 };
 
-export function SafeMarkdown({ text }: { text: string }) {
-  return <Markdown density="compact" headingLevelStart={4} components={replyComponents}>{text}</Markdown>;
+// Marker appended to the visual layer while revealing: the Markdown parser turns it into the blue caret.
+const CARET_MARKER = "▍";
+const caretPlugins: NonNullable<MarkdownProps["inlinePlugins"]> = [
+  {
+    pattern: /▍/g,
+    render: (_match, key) => (
+      <VStack key={key} as="span" gap={0} className="inout-caret" aria-hidden="true" />
+    ),
+  },
+];
+
+function SafeMarkdown({ text, hasCaret = false }: { text: string; hasCaret?: boolean }) {
+  return (
+    <Markdown
+      density="compact"
+      headingLevelStart={4}
+      components={replyComponents}
+      inlinePlugins={hasCaret ? caretPlugins : undefined}
+    >
+      {text}
+    </Markdown>
+  );
 }
 
 function prefersReducedMotion(): boolean {
@@ -61,7 +81,11 @@ export function RevealingMarkdown({ text, reveal = false }: { text: string; reve
   return (
     <VStack gap={0} {...liveProps}>
       <VStack gap={0} aria-hidden="true">
-        {partial ? <SafeMarkdown text={partial} /> : null}
+        {partial ? (
+          <SafeMarkdown text={`${partial}${CARET_MARKER}`} hasCaret />
+        ) : (
+          <VStack as="span" gap={0} className="inout-caret" aria-hidden="true" />
+        )}
       </VStack>
       <VisuallyHidden as="div">
         <SafeMarkdown text={text} />

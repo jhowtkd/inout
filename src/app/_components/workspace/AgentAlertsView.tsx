@@ -14,8 +14,9 @@ import { Table, proportional, useTableStickyColumns, type TableColumn } from "@a
 import { Text } from "@astryxdesign/core/Text";
 import { formatSyncStamp } from "@/agent/format";
 import { listAgentAlertsAction } from "@/app/actions";
-import type { AgentAlertListItem, AgentAlertState, AgentRun } from "@/data/types";
+import type { AgentAlertListItem, AgentAlertState, AgentRun, AgentRunRequestWithRun } from "@/data/types";
 import { AlertActions } from "./AlertActions";
+import { AgentRunRequestButton } from "./AgentRunRequestButton";
 import { presentAlert } from "./alertCopy";
 import { AlertTechnicalDetails } from "./AlertDetails";
 import { AlertPaceBar } from "./AlertPaceBar";
@@ -96,14 +97,21 @@ function agentRunSummary(lastRun: AgentRun | null, now: Date): AgentRunSummary {
 export function AgentAlertsView({
   alerts,
   lastRun,
+  runRequest = null,
+  isAdmin = false,
   syncedAt = null,
   focusAlert = null,
   onBack,
   onOpenClient,
   onOpenTask,
+  onRunFinished,
 }: {
   alerts: AgentAlertListItem[];
   lastRun: AgentRun | null;
+  /** Latest "Rodar agora" request, shown with the button for admins. */
+  runRequest?: AgentRunRequestWithRun | null;
+  /** Only administrators see and use "Rodar agora" (D4). */
+  isAdmin?: boolean;
   /** Newest sync instant recorded by the agent, shown in the always-visible source line. */
   syncedAt?: Date | null;
   /** Alert led back from a task badge: switches the filter to its state and highlights it. */
@@ -112,6 +120,8 @@ export function AgentAlertsView({
   onOpenClient: (slug: string) => void;
   /** Opens the corrective task already linked to an alert in the detail panel. */
   onOpenTask?: (taskCode: string) => void;
+  /** Called when the requested round finishes, so the page reloads alerts and the latest run. */
+  onRunFinished?: () => void;
 }) {
   const isPhone = useIsPhone();
   const stickyColumns = useTableStickyColumns<AlertRow>({ endKeys: ALERT_STICKY_END });
@@ -245,6 +255,11 @@ export function AgentAlertsView({
     loadPage(current, 0, false);
   }, [loadPage]);
 
+  const handleRunFinished = useCallback((): void => {
+    onRunFinished?.();
+    reloadAfterAction();
+  }, [onRunFinished, reloadAfterAction]);
+
   const visible = showingOpen ? alerts : fetched;
   // Long histories page 50 at a time: if the focused alert fell outside the first page of its
   // state, it is still shown at the top so the way back from the task never lands on nothing.
@@ -342,14 +357,17 @@ export function AgentAlertsView({
 
   return (
     <VStack gap={5} paddingBlockEnd={6}>
-      <HStack gap={2} vAlign="center" wrap="wrap">
-        <StatusDot variant={run.dot} label={run.dotLabel} isPulsing={run.pulsing} />
-        <Text type="supporting" weight="medium">
-          {run.text}
-        </Text>
-        <Text type="supporting" color="secondary">
-          {sourceLine}
-        </Text>
+      <HStack hAlign="between" vAlign="center" wrap="wrap" gap={2}>
+        <HStack gap={2} vAlign="center" wrap="wrap">
+          <StatusDot variant={run.dot} label={run.dotLabel} isPulsing={run.pulsing} />
+          <Text type="supporting" weight="medium">
+            {run.text}
+          </Text>
+          <Text type="supporting" color="secondary">
+            {sourceLine}
+          </Text>
+        </HStack>
+        {isAdmin ? <AgentRunRequestButton initialRequest={runRequest} onRunFinished={handleRunFinished} /> : null}
       </HStack>
 
       {lastRun?.status === "failed" && !isEmptyOpen ? (

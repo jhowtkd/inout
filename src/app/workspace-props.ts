@@ -4,6 +4,7 @@ import {
   getDirectorSummary,
   getLastAgentRun,
   getLastAgentSync,
+  getLatestAgentRunRequest,
   getTaskByCode,
   isDataError,
   listActivityTypes,
@@ -19,6 +20,7 @@ import type {
   AgentAlertListItem,
   AgentAlertSeverity,
   AgentRun,
+  AgentRunRequestWithRun,
   ClientSummary,
   CompanionSummary,
   DirectorSummaryData,
@@ -49,6 +51,8 @@ export interface WorkspaceProps {
   director: DirectorSummaryData;
   /** Latest Meta Ads round, or null when the agent never ran. */
   agentRun: AgentRun | null;
+  /** Latest "Rodar agora" request with the round that answered it, or null when nobody ever asked. */
+  agentRunRequest: AgentRunRequestWithRun | null;
   /** Newest sync instant the agent recorded in its alerts, for the source line; null when none did. */
   agentSyncedAt: Date | null;
   /** Worst open alert severity per client, for the side navigation dots. */
@@ -132,6 +136,7 @@ export async function getWorkspaceProps(
     alerts,
     director,
     agentRun,
+    agentRunRequest,
     agentSyncedAt,
     priorities,
     taskPanel,
@@ -145,6 +150,7 @@ export async function getWorkspaceProps(
       listAgentAlerts({ state: "open" }),
       getDirectorSummary(),
       getLastAgentRun("meta_ads"),
+      getLatestAgentRunRequest("meta_ads"),
       getLastAgentSync("meta_ads"),
       wantsPriorities ? listPriorityQueue(viewer, selectedClient ? { clientId: selectedClient.id } : {}) : [],
       taskPanelPromise,
@@ -164,6 +170,7 @@ export async function getWorkspaceProps(
     alerts,
     director,
     agentRun,
+    agentRunRequest,
     agentSyncedAt,
     clientAlertSeverity,
     priorities,

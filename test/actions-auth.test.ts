@@ -100,6 +100,8 @@ describe("server actions without a session", () => {
       "reorderActivityTypesAction",
       "createWorkstreamAction",
       "updateWorkstreamAction",
+      "requestAgentRunAction",
+      "getAgentRunRequestAction",
       "logoutAction",
     ]) {
       expect(names).toContain(expected);

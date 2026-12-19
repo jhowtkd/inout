@@ -85,6 +85,13 @@
       "when": 1797616214938,
       "tag": "0011_desfazer_avanco",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797710538678,
+      "tag": "0012_pedidos_rodada_agente",
+      "breakpoints": true
     }
   ]
 }

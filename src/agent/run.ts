@@ -57,6 +57,12 @@ export interface RoundOptions {
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   /** Aborted on worker shutdown to cut the 5-minute source wait short. */
   signal?: AbortSignal;
+  /**
+   * Called once the run row exists (and is committed), so a caller such as the worker's request
+   * queue can link its request to the round while it is still running. Bookkeeping failures are
+   * logged and never fail the round.
+   */
+  onRunStarted?: (run: AgentRun) => void | Promise<void>;
 }
 
 /**
@@ -153,7 +159,7 @@ export async function runMetaAdsRound(
     if (options.skipUnlessDue && !(await scheduledRoundDue(now))) return { status: "skipped" };
     return {
       status: "ran",
-      run: await collectAndEvaluate(client, now, trigger, options.sleep ?? defaultSleep, options.signal),
+      run: await collectAndEvaluate(client, now, trigger, options.sleep ?? defaultSleep, options.signal, options.onRunStarted),
     };
   });
 }
@@ -204,6 +210,13 @@ export async function recordMisconfiguredRun(now: Date = new Date(), options: Ro
         .returning();
       return finished;
     });
+    if (options.onRunStarted) {
+      try {
+        await options.onRunStarted(failed);
+      } catch (error) {
+        console.error("agent run started hook failed:", error instanceof Error ? error.message : error);
+      }
+    }
     return { status: "ran", run: failed };
   });
 }
@@ -214,12 +227,21 @@ async function collectAndEvaluate(
   trigger: AgentRunTrigger,
   sleep: (ms: number, signal?: AbortSignal) => Promise<void>,
   signal?: AbortSignal,
+  onRunStarted?: (run: AgentRun) => void | Promise<void>,
 ): Promise<AgentRun> {
   const { db } = getDb();
   const [run] = await db
     .insert(agentRuns)
     .values({ agent: "meta_ads", status: "running", startedAt: now, trigger })
     .returning();
+
+  if (onRunStarted) {
+    try {
+      await onRunStarted(run);
+    } catch (error) {
+      console.error("agent run started hook failed:", error instanceof Error ? error.message : error);
+    }
+  }
 
   const todayKey = toAgentDayKey(now);
   const dataAsOf = previousDayKey(todayKey);

@@ -3,6 +3,7 @@
 export * from "./activity-types";
 export * from "./adAccounts";
 export * from "./agentAlerts";
+export * from "./agentRunRequests";
 export * from "./clients";
 export * from "./director";
 export * from "./errors";

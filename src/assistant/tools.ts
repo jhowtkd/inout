@@ -87,6 +87,14 @@ function present(row: Row) {
   };
 }
 
+// Past-only lists read from the latest miss backwards; everything else from the earliest deadline on.
+export function byDue<T extends { due: string | null }>(items: T[], newestFirst = false) {
+  return [...items].sort((a, b) => {
+    if (!a.due || !b.due) return Number(!a.due) - Number(!b.due);
+    return newestFirst ? b.due.localeCompare(a.due) : a.due.localeCompare(b.due);
+  });
+}
+
 export function page<T>(items: T[], max = 50) {
   return { total: items.length, items: items.slice(0, max) };
 }
@@ -129,7 +137,9 @@ async function findTasks(a: z.infer<typeof search>, { userId, today }: Context) 
     if (a.to && (!t.due || t.due > a.to)) return false;
     return true;
   });
-  return { total: matches.length, items: matches.slice(0, 50).map(present) };
+  const pastOnly = !!a.overdue || (!!a.to && a.to < today);
+  const { total, items } = page(byDue(matches, pastOnly));
+  return { total, order: pastOnly ? "due_desc" : "due_asc", items: items.map(present) };
 }
 
 const eventDateFormat = new Intl.DateTimeFormat("en-CA", {
@@ -176,8 +186,8 @@ async function summary(a: { client: string }, { today }: Context) {
   return {
     client: c.name,
     counts: Object.fromEntries(TASK_STATUSES.map(s => [s, rows.filter(t => t.status === s).length])),
-    overdue: page(due.filter(t => t.due! < today).map(present), 10),
-    nextSevenDays: page(due.filter(t => t.due! >= today && t.due! <= end).map(present), 10),
+    overdue: page(byDue(due.filter(t => t.due! < today), true).map(present), 10),
+    nextSevenDays: page(byDue(due.filter(t => t.due! >= today && t.due! <= end)).map(present), 10),
     fronts: page((await listWorkstreams(c.id)).map(f => f.name)),
     alerts: await alerts(c.id),
     accounts: page((await listAdAccounts(c.id)).map(({ name, id, platform, active }) => ({ name, id, platform, active }))),
@@ -244,7 +254,7 @@ function tool<T extends z.ZodObject>(name: string, description: string, schema: 
 }
 
 const registry = [
-  tool("search_tasks", "Tarefas e filhas. Vencimentos inclusivos. Todas por padrão; overdue só abertas. title aceita código IN-.", search, findTasks),
+  tool("search_tasks", "Tarefas e filhas. Vencimentos inclusivos. Todas por padrão; overdue só abertas. title aceita código IN-. total conta todas; até 50 itens ordenados por prazo, conforme order (due_desc quando só há prazos passados; due_asc nos demais, sem prazo no fim).", search, findTasks),
   tool("task_detail", "Descrição, filhas e eventos recentes pelo UUID.", z.strictObject({ id: z.uuid() }), detail),
   tool("client_summary", "Status, prazos, frentes, alertas e contas.", z.strictObject({ client }), summary),
   tool("open_alerts", "Alertas abertos.", z.strictObject({ client: client.optional() }), async a => {

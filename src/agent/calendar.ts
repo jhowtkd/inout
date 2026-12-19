@@ -19,6 +19,13 @@ export function toAgentDayKey(date: Date): string {
   return `${value("year").padStart(4, "0")}-${value("month")}-${value("day")}`;
 }
 
+/** A day as people read it: "DD/MM" in the year of `today`, "DD/MM/AA" in any other year, so order stays unambiguous. */
+export function formatDayKeyCompact(dayKey: string, today: string): string {
+  const { year } = parseDayKey(dayKey);
+  const short = `${dayKey.slice(8, 10)}/${dayKey.slice(5, 7)}`;
+  return year === parseDayKey(today).year ? short : `${short}/${dayKey.slice(2, 4)}`;
+}
+
 /** "YYYY-MM-DD" -> { year, month, day }; throws on anything else. */
 export function parseDayKey(dayKey: string): { year: number; month: number; day: number } {
   const match = DAY_KEY_PATTERN.exec(dayKey);

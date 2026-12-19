@@ -286,7 +286,7 @@ describe("F-13 and F-14 UI rendering", () => {
         onOpenClient: () => {},
       }),
     );
-    expect(companionDiffHtml).toContain("261 tarefas principais em aberto (703 com filhas)");
+    expect(companionDiffHtml).toContain("261 tarefas principais em aberto (703 contando subtarefas)");
 
     const companionSameHtml = renderToStaticMarkup(
       createElement(CompanionPanel, {
@@ -298,7 +298,7 @@ describe("F-13 and F-14 UI rendering", () => {
       }),
     );
     expect(companionSameHtml).toContain("261 tarefas em aberto");
-    expect(companionSameHtml).not.toContain("com filhas");
+    expect(companionSameHtml).not.toContain("contando subtarefas");
 
     const directorHtml = renderToStaticMarkup(
       createElement(DirectorSummary, {

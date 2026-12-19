@@ -736,3 +736,27 @@ it.each([false, true])("não confirma atualização manual com reserva vencida (
   expect(await saved(owner)).toMatchObject([{ answer: original.overview.answer }]);
   expect(send).toHaveBeenCalledTimes(2);
 });
+
+it("lista as atrasadas da mais recente para a mais antiga, contando o ano, antes de cortar", async () => {
+  const { db } = getDb();
+  const admin = await login("admin");
+  const [client] = await db.insert(clients).values({ name: "Ordem", slug: "ordem-" + randomUUID().slice(0, 8) }).returning();
+  const due = (day: string) => ({ clientId: client.id, title: day, dueAt: new Date(day + "T12:00:00Z") });
+  await db.insert(tasks).values([
+    due("2025-11-21"),
+    ...Array.from({ length: 10 }, (_, i) => due("2026-05-" + String(i + 10))),
+    due("2026-06-07"),
+  ]);
+  try {
+    const result = await db.transaction(tx => collectOverview(tx, admin, true, "2026-06-08", [
+      { id: client.id, name: client.name },
+    ]));
+    const listed = result.overdue.items.filter(t => t.client === "Ordem").map(t => t.due);
+    expect(listed[0]).toBe("2026-06-07");
+    expect(listed).toEqual([...listed].sort().reverse());
+    expect(listed).not.toContain("2025-11-21");
+  } finally {
+    await db.delete(tasks).where(eq(tasks.clientId, client.id));
+    await db.delete(clients).where(eq(clients.id, client.id));
+  }
+});

@@ -234,7 +234,7 @@ describe("Paginated agent notices and clarified assistant trigger (F-10, F-12)",
       );
     });
 
-    expect(container!.textContent).toContain("2 alertas de mídia · 344 prazos apertados");
+    expect(container!.textContent).toContain("2 alertas de mídia + 344 tarefas atrasadas ou urgentes de hoje");
     expect(container!.textContent).toContain("Ver mais (341 tarefas restantes)");
 
     hoisted.listDeadlineWarningsAction.mockResolvedValueOnce({

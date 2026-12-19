@@ -1,7 +1,7 @@
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
 import { getCurrentSession } from "@/auth/session";
-import { currentChat } from "@/assistant/history";
+import { assistantQuota, currentChat } from "@/assistant/history";
 import { assistantEnabled } from "@/assistant/openai";
 import { Workspace } from "./_components/workspace/Workspace";
 import { getWorkspaceProps } from "./workspace-props";
@@ -21,9 +21,11 @@ export default async function Home({
   if (!session) redirect("/login");
 
   const params = await searchParams;
-  const [props, chat] = await Promise.all([
+  const assistant = assistantEnabled();
+  const [props, chat, quota] = await Promise.all([
     getWorkspaceProps(params, { userId: session.user.id, isAdmin: session.user.role === "admin" }),
-    assistantEnabled() ? currentChat(session.user.id) : null,
+    assistant ? currentChat(session.user.id) : null,
+    assistant ? assistantQuota(session.user.id) : null,
   ]);
-  return <Workspace key={session.user.id} initialChat={chat} user={session.user} {...props} />;
+  return <Workspace key={session.user.id} initialChat={chat} initialQuota={quota} user={session.user} {...props} />;
 }

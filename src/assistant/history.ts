@@ -13,6 +13,8 @@ export interface ChatTurn {
   answer: string | null;
   error: string | null;
   createdAt?: Date | string;
+  /** UI-only: a turn that arrived in this tab is revealed word by word after the reply lands. */
+  reveal?: boolean;
 }
 
 export interface Chat {
@@ -35,6 +37,47 @@ export async function startChat(userId: string) {
   return row.id;
 }
 
+export const ASSISTANT_HOURLY_LIMIT = 30;
+
+export interface AssistantQuota {
+  limit: number;
+  remaining: number;
+  /** ISO instant when the next question is released; null while there is still room. */
+  resetAt: string | null;
+}
+
+/**
+ * Questions left in the rolling hour for the person, and when the next slot frees up once the
+ * hour is full. Counts the same reservations as the quota guard (questions plus manual summary
+ * refreshes); the next slot opens one hour after the oldest reservation still in the window.
+ */
+export async function assistantQuota(userId: string): Promise<AssistantQuota> {
+  const { db } = getDb();
+  const [usage] = await db.select({
+    n: count(),
+    oldest: sql<Date | string | null>`min(${messages.createdAt})`,
+  }).from(messages)
+    .innerJoin(conversations, eq(messages.conversationId, conversations.id))
+    .where(and(eq(conversations.userId, userId), sql`${messages.createdAt} > now() - interval '1 hour'`));
+  const [updates] = await db.select({
+    n: count(),
+    oldest: sql<Date | string | null>`min(${refreshes.createdAt})`,
+  }).from(refreshes)
+    .where(and(eq(refreshes.userId, userId), sql`${refreshes.createdAt} > now() - interval '1 hour'`));
+  const remaining = Math.max(0, ASSISTANT_HOURLY_LIMIT - usage.n - updates.n);
+  if (remaining > 0) return { limit: ASSISTANT_HOURLY_LIMIT, remaining, resetAt: null };
+  const oldest = [usage.oldest, updates.oldest]
+    .filter((value): value is Date | string => value !== null && value !== undefined)
+    .map((value) => new Date(value).getTime())
+    .filter((time) => !Number.isNaN(time))
+    .sort((a, b) => a - b)[0];
+  return {
+    limit: ASSISTANT_HOURLY_LIMIT,
+    remaining,
+    resetAt: oldest === undefined ? null : new Date(oldest + 60 * 60 * 1000).toISOString(),
+  };
+}
+
 async function quotaError(userId: string, tx: DbTransaction) {
   // Serialize the check and reservation across tabs and web replicas, not HTTP.
   await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("update");
@@ -43,7 +86,7 @@ async function quotaError(userId: string, tx: DbTransaction) {
     .where(and(eq(conversations.userId, userId), sql`${messages.createdAt} > now() - interval '1 hour'`));
   const [updates] = await tx.select({ n: count() }).from(refreshes)
     .where(and(eq(refreshes.userId, userId), sql`${refreshes.createdAt} > now() - interval '1 hour'`));
-  return usage.n + updates.n >= 30 ? "Limite de 30 perguntas por hora. Tente mais tarde." : null;
+  return usage.n + updates.n >= ASSISTANT_HOURLY_LIMIT ? "Limite de 30 perguntas por hora. Tente mais tarde." : null;
 }
 
 export function reserveRefresh(userId: string) {

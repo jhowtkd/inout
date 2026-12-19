@@ -4,6 +4,7 @@ export * from "./activity-types";
 export * from "./adAccounts";
 export * from "./agentAlerts";
 export * from "./clients";
+export * from "./director";
 export * from "./errors";
 export * from "./priorities";
 export * from "./task-events";

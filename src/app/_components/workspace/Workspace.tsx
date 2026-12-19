@@ -30,6 +30,7 @@ import type {
   Client,
   ClientSummary,
   CompanionSummary,
+  DirectorSummaryData,
   PriorityItem,
   PriorityTaskItem,
   TaskDueGroup,
@@ -62,7 +63,7 @@ import { initialSearchSync, markSearchSubmitted, resolveSearchSync } from "./sea
 import { TaskDueGroups } from "./TaskDueGroups";
 import { TaskGroups } from "./TaskGroups";
 import { TaskPanel, type TaskPanelData, type TaskPanelView } from "./TaskPanel";
-import type { Chat } from "@/assistant/history";
+import type { AssistantQuota, Chat } from "@/assistant/history";
 import { useAssistant } from "./useAssistant";
 import { DESKTOP_COMPANION_WIDTH, useDesktopCompanionOpen } from "./useDesktopCompanion";
 import { useOverview } from "./useOverview";
@@ -215,6 +216,7 @@ export function WorkspaceTaskArea({
 export function Workspace({
   user,
   initialChat = null,
+  initialQuota = null,
   clients,
   tasks,
   statusCounts,
@@ -223,6 +225,7 @@ export function Workspace({
   activityTypes,
   workstreams,
   alerts = [],
+  director,
   agentRun = null,
   agentSyncedAt = null,
   clientAlertSeverity = {},
@@ -234,6 +237,8 @@ export function Workspace({
 }: {
   user: AuthUser;
   initialChat?: Chat | null;
+  /** Questions left in the rolling hour when the assistant is configured; null when it is off. */
+  initialQuota?: AssistantQuota | null;
   clients: ClientSummary[];
   tasks: WorkspaceTask[];
   statusCounts?: Partial<Record<TaskStatus, number>>;
@@ -244,6 +249,8 @@ export function Workspace({
   workstreams: Workstream[];
   /** Every agent alert; defaulted so tests focused elsewhere omit the agent. */
   alerts?: AgentAlertListItem[];
+  /** Director summary snapshot (accounts, spend through yesterday, budgets); defaulted for tests. */
+  director?: DirectorSummaryData;
   /** Latest Meta Ads round; defaulted so tests focused elsewhere omit the agent. */
   agentRun?: AgentRun | null;
   /** Newest sync instant recorded in the agent alerts; defaulted so tests focused elsewhere omit the agent. */
@@ -275,6 +282,7 @@ export function Workspace({
   const [accountsError, setAccountsError] = useState(false);
   const [isCompanionSheetOpen, setIsCompanionSheetOpen] = useState(false);
   const [isDesktopCompanionOpen, setDesktopCompanionOpen] = useDesktopCompanionOpen();
+  const [quota, setQuota] = useState<AssistantQuota | null>(initialQuota);
   // Alert the task panel badge leads back to; the alerts view switches to its state and highlights it.
   const [focusedAlert, setFocusedAlert] = useState<AgentAlertListItem | null>(null);
   const companionCollapseRef = useRef<HTMLButtonElement | null>(null);
@@ -548,11 +556,17 @@ export function Workspace({
   });
 
   const front = activeWorkstreams.find(f => f.id === filter.workstreamId);
-  const assistant = useAssistant(initialChat, navView === "tasks" ? {
-    client: selectedClient?.slug ?? clients.find(c => c.id === front?.clientId)?.slug ?? null,
-    front: front?.id ?? null,
-  } : { client: null, front: null });
-  const overview = useOverview(today, isCompact, isCompanionSheetOpen, isCompact || isDesktopCompanionOpen);
+  const assistant = useAssistant(
+    initialChat,
+    navView === "tasks"
+      ? {
+          client: selectedClient?.slug ?? clients.find(c => c.id === front?.clientId)?.slug ?? null,
+          front: front?.id ?? null,
+        }
+      : { client: null, front: null },
+    { quota, onQuota: setQuota },
+  );
+  const overview = useOverview(today, isCompact, isCompanionSheetOpen, isCompact || isDesktopCompanionOpen, setQuota);
   // Focus in the same event: a focus left for the next frame steals it back from whoever already pressed Tab.
   const openDesktopCompanion = () => {
     flushSync(() => setDesktopCompanionOpen(true));
@@ -749,6 +763,8 @@ export function Workspace({
             {navView === "director" ? (
               <DirectorSummary
                 clients={clients}
+                director={director}
+                alerts={openAlerts}
                 onBack={() => setNavView("tasks")}
                 onManageAccounts={openAccounts}
               />

@@ -66,6 +66,7 @@ it("envia filtros e resultado ao modelo falso, guarda só auditoria e isola as c
   const result = await askAction(input);
   if (!result.id) throw new Error("sem resposta");
   expect(result.answer).toBe("Não encontrei alertas abertos.");
+  expect(result.quota).toEqual({ limit: 30, remaining: 29, resetAt: null });
   expect(send).toHaveBeenCalledTimes(2);
   const [url, options] = send.mock.calls[1];
   expect(url).toBe("https://api.openai.com/v1/responses");
@@ -134,7 +135,10 @@ it("reserva só 30 na janela móvel, mesmo em paralelo e trocando de conversa", 
   const send = vi.fn<typeof fetch>().mockResolvedValueOnce(reply(message("OK")));
   vi.stubGlobal("fetch", send);
   const ask = () => askAction({ ...input, id: next.id });
-  expect((await ask()).error).toMatch(/30 perguntas por hora/);
+  expect(await ask()).toMatchObject({
+    error: expect.stringMatching(/30 perguntas por hora/),
+    quota: { limit: 30, remaining: 0, resetAt: expect.any(String) },
+  });
 
   const id = attempts.find(t => t.messageId)?.messageId;
   if (!id) throw new Error("sem reserva");
@@ -144,8 +148,15 @@ it("reserva só 30 na janela móvel, mesmo em paralelo e trocando de conversa", 
   await ageReservation(59);
   expect((await ask()).error).toMatch(/30 perguntas por hora/);
   await ageReservation(61);
-  expect(await ask()).toMatchObject({ answer: "OK", error: null });
-  expect((await ask()).error).toMatch(/30 perguntas por hora/);
+  expect(await ask()).toMatchObject({
+    answer: "OK",
+    error: null,
+    quota: { limit: 30, remaining: 0, resetAt: expect.any(String) },
+  });
+  expect(await ask()).toMatchObject({
+    error: expect.stringMatching(/30 perguntas por hora/),
+    quota: { limit: 30, remaining: 0, resetAt: expect.any(String) },
+  });
   expect(send).toHaveBeenCalledTimes(1);
 });
 

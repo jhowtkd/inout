@@ -1,3 +1,4 @@
+import { assistantQuota } from "@/assistant/history";
 import { dailyOverview } from "@/assistant/overview";
 import { getAuthConfig } from "@/auth/config";
 import { requireAuth, UnauthenticatedError } from "@/auth/session";
@@ -15,7 +16,11 @@ export async function POST(request: Request) {
     }
     const refresh = new URL(request.url).searchParams.get("refresh") === "1";
     const result = await dailyOverview(user.id, refresh, request.signal);
-    return "error" in result ? json({ error: result.error }, result.status) : json(result);
+    // Only a manual refresh spends the hourly quota, so only it reports the new balance; the
+    // automatic load keeps its exact response shape.
+    const quota = refresh ? await assistantQuota(user.id) : null;
+    if ("error" in result) return json(quota ? { error: result.error, quota } : { error: result.error }, result.status);
+    return json(quota ? { ...result, quota } : result);
   } catch (error) {
     if (error instanceof UnauthenticatedError) return json({ error: error.message }, 401);
     console.error("assistant: overview failed");

@@ -204,6 +204,7 @@ describe("Navigation scroll reset and heading/title hierarchy (F-07, F-22)", () 
       busy: false,
       error: null,
       refresh: vi.fn(async () => {}),
+      retry: vi.fn(async () => {}),
     };
 
     await act(async () => {

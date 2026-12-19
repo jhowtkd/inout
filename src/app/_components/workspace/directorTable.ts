@@ -1,0 +1,159 @@
+import { formatCentsBRL } from "@/agent/format";
+import type { AgentAlertListItem, DirectorAccountRow, DirectorSummaryData } from "@/data/types";
+import { plural } from "./labels";
+
+export type DirectorSituationVariant = "error" | "warning" | "accent" | "success" | "neutral";
+
+export interface DirectorSituation {
+  label: string;
+  variant: DirectorSituationVariant;
+}
+
+const SEVERITY_RANK = { critical: 0, warning: 1, info: 2 } as const;
+
+function severityVariant(severity: AgentAlertListItem["severity"]): DirectorSituationVariant {
+  return severity === "critical" ? "error" : severity === "warning" ? "warning" : "accent";
+}
+
+/** Open alert of the account with the worst severity (the list already comes critical first). */
+export function worstAccountAlert(accountId: string, alerts: readonly AgentAlertListItem[]): AgentAlertListItem | null {
+  let worst: AgentAlertListItem | null = null;
+  for (const alert of alerts) {
+    if (alert.state !== "open" || alert.adAccountId !== accountId) continue;
+    if (!worst || SEVERITY_RANK[alert.severity] < SEVERITY_RANK[worst.severity]) worst = alert;
+  }
+  return worst;
+}
+
+function numberOrNull(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function alertSituation(alert: AgentAlertListItem, row: DirectorAccountRow): DirectorSituation {
+  const metrics = alert.metrics ?? {};
+  switch (alert.kind) {
+    case "overspend_month": {
+      const over =
+        numberOrNull(metrics.overCents) ??
+        (numberOrNull(metrics.monthTotalCents) !== null && numberOrNull(metrics.monthlyBudgetCents) !== null
+          ? numberOrNull(metrics.monthTotalCents)! - numberOrNull(metrics.monthlyBudgetCents)!
+          : row.spendCents !== null && row.budgetCents !== null
+            ? row.spendCents - row.budgetCents
+            : null);
+      return {
+        label: over !== null ? `${formatCentsBRL(Math.max(0, over))} acima` : "Acima da verba",
+        variant: "error",
+      };
+    }
+    case "pace_above": {
+      const diff =
+        numberOrNull(metrics.diffCents) ??
+        (row.spendCents !== null && row.expectedCents !== null ? row.spendCents - row.expectedCents : null);
+      return {
+        label: diff !== null ? `${formatCentsBRL(Math.abs(diff))} acima` : "Ritmo acima",
+        variant: "warning",
+      };
+    }
+    case "pace_below": {
+      const diff =
+        numberOrNull(metrics.diffCents) ??
+        (row.spendCents !== null && row.expectedCents !== null ? row.spendCents - row.expectedCents : null);
+      return {
+        label: diff !== null ? `${formatCentsBRL(Math.abs(diff))} abaixo` : "Ritmo abaixo",
+        variant: "accent",
+      };
+    }
+    case "no_spend_active": {
+      const days = numberOrNull(metrics.daysWithoutSpend);
+      return {
+        label: days !== null ? `Sem gasto há ${plural(days, "dia", "dias")}` : "Sem gasto recente",
+        variant: "warning",
+      };
+    }
+    case "low_balance":
+      return { label: "Saldo pode não cobrir o mês", variant: "warning" };
+    case "balance_unknown":
+      return { label: "Saldo não conferido", variant: "warning" };
+    case "collection_failed":
+      return alert.dedupeKey.endsWith(":source_missing") || alert.title.includes("sem fonte")
+        ? { label: "Sem fonte na Nekt", variant: "warning" }
+        : { label: "Falha na coleta", variant: "error" };
+    case "source_stale":
+      return { label: "Dados atrasados", variant: "warning" };
+    case "source_failed":
+      return { label: "Falha na atualização", variant: "warning" };
+    case "unsupported_currency":
+      return { label: "Moeda não suportada", variant: "warning" };
+    case "run_missed":
+      return { label: "Rodada atrasada", variant: "warning" };
+    default:
+      return { label: alert.title, variant: severityVariant(alert.severity) };
+  }
+}
+
+/**
+ * Situation of one account row: an open alert of the account wins over the plain pace reading;
+ * without one, the row mirrors the agent's budget rules (overspend first, then pace past both the
+ * tolerance and the absolute floor). A row without stored spend is "Sem dados", never zero.
+ */
+export function directorAccountSituation(
+  row: DirectorAccountRow,
+  alerts: readonly AgentAlertListItem[],
+  timing: Pick<DirectorSummaryData, "elapsedDays" | "monthDays">,
+): DirectorSituation {
+  const open = worstAccountAlert(row.accountId, alerts);
+  if (open) return alertSituation(open, row);
+  if (row.spendCents === null) return { label: "Sem dados", variant: "neutral" };
+  if (row.budgetCents === null) return { label: "Sem verba", variant: "neutral" };
+  if (row.expectedCents === null || timing.elapsedDays < 1 || timing.monthDays < 1) {
+    return { label: "Sem dados", variant: "neutral" };
+  }
+  const spend = row.spendCents;
+  const budget = row.budgetCents;
+  if (spend > budget) return { label: `${formatCentsBRL(spend - budget)} acima`, variant: "error" };
+  const expectedExact = (budget * timing.elapsedDays) / timing.monthDays;
+  const diffExact = spend - expectedExact;
+  const toleranceExact = (expectedExact * row.paceTolerancePct) / 100;
+  const diff = Math.round(diffExact);
+  if (Math.abs(diffExact) > toleranceExact && Math.abs(diffExact) > row.paceMinDiffCents && diff !== 0) {
+    return diffExact > 0
+      ? { label: `${formatCentsBRL(diff)} acima`, variant: "warning" }
+      : { label: `${formatCentsBRL(Math.abs(diff))} abaixo`, variant: "accent" };
+  }
+  return { label: "No plano", variant: "success" };
+}
+
+export interface DirectorTotals {
+  spendCents: number | null;
+  budgetCents: number | null;
+  expectedCents: number | null;
+  spendSharePct: number | null;
+  monthSharePct: number;
+  label: string;
+}
+
+/** Total row of the table: sums only observed values; missing spend or budget never become zero. */
+export function directorTotals(
+  data: Pick<DirectorSummaryData, "accounts" | "elapsedDays" | "monthDays">,
+): DirectorTotals {
+  let spendCents: number | null = null;
+  let budgetCents: number | null = null;
+  let expectedCents: number | null = null;
+  for (const account of data.accounts) {
+    if (account.spendCents !== null) spendCents = (spendCents ?? 0) + account.spendCents;
+    if (account.budgetCents !== null) budgetCents = (budgetCents ?? 0) + account.budgetCents;
+    if (account.expectedCents !== null) expectedCents = (expectedCents ?? 0) + account.expectedCents;
+  }
+  const monthSharePct = data.monthDays > 0 ? Math.round((data.elapsedDays / data.monthDays) * 100) : 0;
+  const spendSharePct =
+    spendCents !== null && budgetCents !== null && budgetCents > 0 ? Math.round((spendCents / budgetCents) * 100) : null;
+  const label =
+    spendCents === null
+      ? "Sem dados"
+      : budgetCents === null
+        ? "Sem verba"
+        : spendSharePct !== null
+          ? `${spendSharePct}% da verba, ${monthSharePct}% do mês`
+          : "Sem verba";
+  return { spendCents, budgetCents, expectedCents, spendSharePct, monthSharePct, label };
+}

@@ -111,16 +111,33 @@ it("reserva só atualizações manuais na mesma janela das perguntas, sem inseri
   const chat = await startChat(owner);
   for (let n = 0; n < 29; n++) expect((await reserve(owner, chat, "Teste", "fake")).error).toBeUndefined();
   send.mockResolvedValueOnce(reply("# Atualizado"));
-  expect(await overview(true)).toMatchObject({ overview: { answer: "# Atualizado" } });
+  expect(await overview(true)).toMatchObject({
+    overview: { answer: "# Atualizado" },
+    quota: { limit: 30, remaining: 0, resetAt: expect.any(String) },
+  });
   const error = "Limite de 30 perguntas por hora. Tente mais tarde.";
   const denied = await post(true, TEST_AUTH_ENV.APP_URL);
   expect(denied.status).toBe(429);
-  expect(await denied.json()).toEqual({ error });
+  expect(await denied.json()).toEqual({
+    error,
+    quota: { limit: 30, remaining: 0, resetAt: expect.any(String) },
+  });
   expect(await reserve(owner, chat, "Teste", "fake")).toEqual({ error });
   expect(await overview()).toMatchObject({ overview: { answer: "# Atualizado" } });
   expect((await currentChat(owner)).turns).toHaveLength(29);
   expect(await saved(owner)).toHaveLength(1);
   expect(send).toHaveBeenCalledTimes(2);
+});
+
+it("informa a cota restante só na atualização manual, com o formato exato do sucesso e da recusa", async () => {
+  await login();
+  expect(await overview(true)).toEqual({
+    overview: { answer: "# Resumo", generatedAt: new Date().toISOString() },
+    quota: { limit: 30, remaining: 29, resetAt: null },
+  });
+  expect(await overview()).toEqual({
+    overview: { answer: "# Resumo", generatedAt: new Date().toISOString() },
+  });
 });
 
 it("off impede a geração automática, não a manual; sem chave usa dados locais", async () => {
@@ -699,7 +716,10 @@ it.each([false, true])("não confirma atualização manual com reserva vencida (
   }
   const response = await pending;
   expect(response.status).toBe(409);
-  expect(await response.json()).toEqual({ error: "Não foi possível confirmar a atualização. Tente de novo." });
+  expect(await response.json()).toEqual({
+    error: "Não foi possível confirmar a atualização. Tente de novo.",
+    quota: { limit: 30, remaining: 29, resetAt: null },
+  });
   expect(await saved(owner)).toMatchObject([{ answer: original.overview.answer }]);
   expect(send).toHaveBeenCalledTimes(2);
 });

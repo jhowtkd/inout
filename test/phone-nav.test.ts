@@ -280,6 +280,23 @@ describe("Phone layout (etapa 11)", () => {
     expect(tab("Agente", nav)!.getAttribute("aria-current")).toBe("true");
   });
 
+  it("leaves the overdue list from the Tarefas tab", async () => {
+    await act(async () => {
+      root!.render(
+        createElement(Workspace, {
+          ...workspaceElement().props,
+          filter: { ...EMPTY, overdue: "todas" },
+          overdueList: [],
+        }),
+      );
+    });
+    expect(host!.querySelector("h1")?.textContent).toBe("Atrasadas");
+    await act(async () => {
+      tab("Tarefas", host!.querySelector('[aria-label="Seções"]')!)!.click();
+    });
+    expect(hoisted.replaced.at(-1)).toBe("/");
+  });
+
   it("goes to the Hoje view from the bottom bar and back, writing the address", async () => {
     await act(async () => {
       root!.render(workspaceElement());

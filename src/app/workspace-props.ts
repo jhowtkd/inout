@@ -165,7 +165,10 @@ export async function getWorkspaceProps(
       wantsPriorities ? listPriorityQueue(viewer, selectedClient ? { clientId: selectedClient.id } : {}) : [],
       taskPanelPromise,
       viewer ? getTodayOverview(viewer) : null,
-      viewer && filter.overdue
+      // A client in the address that is gone (archived, unknown) must not widen the list to every client.
+      viewer && filter.overdue && filter.clientSlug && !selectedClient
+        ? []
+        : viewer && filter.overdue
         ? listOverdueTasks(viewer, {
             slice: filter.overdue,
             ...(selectedClient ? { clientId: selectedClient.id } : {}),

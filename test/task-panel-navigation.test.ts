@@ -437,6 +437,43 @@ describe("Workspace task panel navigation", () => {
     expect(lastUrl()).toBe("/?visao=hoje");
   });
 
+  it("leaves the overdue list by the tasks of another view and forgets the client of the number on the way back", async () => {
+    const overdue = { ...EMPTY, overdue: "todas" as const, clientSlug: loja.slug };
+    const click = async (label: string) => {
+      const found = Array.from(host.querySelectorAll("button")).find((b) => (b.textContent ?? "").includes(label));
+      expect(found, label).toBeDefined();
+      await act(async () => {
+        found!.click();
+      });
+    };
+    await act(async () => {
+      root.render(createElement(Workspace, { ...base, filter: overdue, overdueList: [] }));
+    });
+    await click("Voltar para Hoje");
+    expect(lastUrl()).toBe("/?visao=hoje");
+  });
+
+  it("does not show the plain task list while the overdue one is on its way", async () => {
+    const todayOverview = {
+      today: "2026-12-18",
+      isAgencyWide: true,
+      totals: { upToWeek: 1, upToMonth: 0, older: 0, overdue: 1, dueByWeekEnd: 0, alerts: 0, criticalAlerts: 0 },
+      clients: [],
+      others: null,
+      withoutClient: null,
+      recent: [],
+    };
+    await act(async () => {
+      root.render(createElement(Workspace, { ...base, initialView: "today", filter: { ...EMPTY }, todayOverview }));
+    });
+    const found = Array.from(host.querySelectorAll("button")).find((b) => (b.textContent ?? "").includes("Ver 1"));
+    await act(async () => {
+      found!.click();
+    });
+    expect(host.querySelector("h1")?.textContent).toBe("Atrasadas");
+    expect(host.querySelector('input[placeholder="Buscar tarefa..."]')).toBeNull();
+  });
+
   it("opens a late task from the Hoje view keeping the view behind it", async () => {
     await act(async () => {
       root.render(

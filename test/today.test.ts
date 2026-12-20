@@ -308,6 +308,13 @@ describe("the list behind the Hoje numbers", () => {
     );
   });
 
+  it("answers an empty list, never everyone's, when the client in the address is gone", async () => {
+    const user = await viewer(true);
+    await seed(user.userId);
+    expect((await open({ overdue: "todas" }, user)).overdueList!.length).toBeGreaterThan(0);
+    expect((await open({ overdue: "todas", clientSlug: fx.slug() }, user)).overdueList).toEqual([]);
+  });
+
   it("rejects an unknown slice and ignores it in the address", async () => {
     const me = await viewer(true);
     await expect(listOverdueTasks(me, { slice: "ontem" as OverdueSlice })).rejects.toThrow("Recorte inválido.");

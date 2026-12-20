@@ -852,11 +852,13 @@ Quem ainda usa o endereço antigo (cache de DNS) recebe um 502, e não consegue 
 
 O dump é o banco em claro: leve-o com modo `600` e apague a cópia do notebook. Troque a primeira linha pelo nome que o
 passo 1 imprimiu. O bloco consulta por SSH a pasta montada em `/backups` no serviço `backup` de cada servidor.
+Se o checkout do antigo não está em `~/hub` (seção 3.1), ajuste só a `CONSULTA_ANTIGO`, como mostra o comentário da linha.
 
 ```bash
 ARQUIVO=hub-AAAAMMDD-HHMMSS.dump        # o nome da linha ARQUIVO= do passo 1
 CONSULTA='cd ~/hub && docker inspect -f "{{range .Mounts}}{{if eq .Destination \"/backups\"}}{{.Source}}{{end}}{{end}}" "$(docker compose ps -q backup)"'
-BACKUP_DIR_ANTIGO=$(ssh deploy@servidor-antigo "$CONSULTA") &&
+CONSULTA_ANTIGO=$CONSULTA               # antigo em ~/hub-prod e novo em ~/hub: CONSULTA_ANTIGO=${CONSULTA/hub/hub-prod}
+BACKUP_DIR_ANTIGO=$(ssh deploy@servidor-antigo "$CONSULTA_ANTIGO") &&
 BACKUP_DIR_NOVO=$(ssh deploy@servidor-novo "$CONSULTA") &&
 : "${BACKUP_DIR_NOVO:?}" &&
 scp "deploy@servidor-antigo:${BACKUP_DIR_ANTIGO:?}/${ARQUIVO:?}" . &&

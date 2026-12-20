@@ -36,6 +36,7 @@ export function QuickCreateBar({
   pageClientSlug,
   workstreams,
   focusSignal = 0,
+  onFocusHandled,
 }: {
   clients: ClientSummary[];
   selectedClient: ClientSummary | null;
@@ -44,13 +45,16 @@ export function QuickCreateBar({
   workstreams: Workstream[];
   /** Increments when the command palette "Nova tarefa" action asks for the title field. */
   focusSignal?: number;
+  /** Called once the field took the request, so a later mount of the bar does not take it again. */
+  onFocusHandled?: () => void;
 }) {
   const runAction = useActionFeedback();
   const isPhone = useIsPhone();
   const titleRef = useRef<HTMLInputElement | null>(null);
   const [isExpanded, setIsExpanded] = useState(false);
   // A new command-palette request expands the phone bar while rendering, so the focus effect below finds the field
-  const [seenFocusSignal, setSeenFocusSignal] = useState(focusSignal);
+  // Starts at zero so a bar that mounts with a pending request (coming from "Hoje") expands too.
+  const [seenFocusSignal, setSeenFocusSignal] = useState(0);
   if (focusSignal !== seenFocusSignal) {
     setSeenFocusSignal(focusSignal);
     if (isPhone && focusSignal > 0 && !isExpanded) setIsExpanded(true);
@@ -61,7 +65,8 @@ export function QuickCreateBar({
     if (isPhone && !isExpanded) return;
     focusedSignalRef.current = focusSignal;
     titleRef.current?.focus();
-  }, [focusSignal, isPhone, isExpanded]);
+    onFocusHandled?.();
+  }, [focusSignal, isPhone, isExpanded, onFocusHandled]);
   const [title, setTitle] = useState("");
   const [destination, setDestination] = useState(() =>
     createQuickCreateState({

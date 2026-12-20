@@ -20,6 +20,8 @@ export function sameWorkspaceFilter(a: WorkspaceFilter, b: WorkspaceFilter): boo
     a.workstreamId === b.workstreamId &&
     a.search === b.search &&
     a.taskCode === b.taskCode &&
+    a.overdue === b.overdue &&
+    Boolean(a.otherClients) === Boolean(b.otherClients) &&
     (a.groupBy ?? "status") === (b.groupBy ?? "status")
   );
 }

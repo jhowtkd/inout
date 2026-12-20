@@ -4,7 +4,6 @@ import { useEffect, useRef, useState, useTransition, type ComponentProps } from 
 import { flushSync } from "react-dom";
 import { useRouter } from "next/navigation";
 import { AppShell } from "@astryxdesign/core/AppShell";
-import { Badge } from "@astryxdesign/core/Badge";
 import { BottomSheet } from "@astryxdesign/core/BottomSheet";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
@@ -33,10 +32,12 @@ import type {
   ClientSummary,
   CompanionSummary,
   DirectorSummaryData,
+  OverdueTask,
   PriorityItem,
   PriorityTaskItem,
   TaskDueGroup,
   TaskStatus,
+  TodayOverview,
   WorkspaceTask,
   Workstream,
 } from "@/data/types";
@@ -49,9 +50,11 @@ import { CommandPalette } from "./CommandPalette";
 import { CompanionPanel } from "./CompanionPanel";
 import { DirectorSummary } from "./DirectorSummary";
 import { NoClientsState, NoResultsState, NoTasksState } from "./EmptyStates";
-import { PhoneAgentStrip, PhoneTabBar, type PhoneTab } from "./PhoneNav";
+import { OverdueList, overdueSubtitle } from "./OverdueList";
+import { PhoneTabBar, type PhoneTab } from "./PhoneNav";
 import { PriorityBlock } from "./PriorityBlock";
-import { STATUS_OPTIONS, formatCount, isTaskStatus, plural } from "./labels";
+import { formatTodayTitle } from "./dates";
+import { STATUS_OPTIONS, isTaskStatus } from "./labels";
 import { formatWorkspaceSubtitle } from "./workspaceSubtitle";
 import {
   filterClickRequest,
@@ -66,10 +69,10 @@ import { initialSearchSync, markSearchSubmitted, resolveSearchSync } from "./sea
 import { TaskDueGroups } from "./TaskDueGroups";
 import { TaskGroups } from "./TaskGroups";
 import { TaskPanel, type TaskPanelData, type TaskPanelView } from "./TaskPanel";
+import { TodayView, type OverdueTarget } from "./TodayView";
 import type { AssistantQuota, Chat } from "@/assistant/history";
 import { useAssistant } from "./useAssistant";
 import { DESKTOP_COMPANION_WIDTH, useDesktopCompanionOpen } from "./useDesktopCompanion";
-import { useOverview } from "./useOverview";
 import { useToday } from "./useToday";
 import { useIsCompact, useIsPhone } from "./useViewport";
 
@@ -80,8 +83,16 @@ const SEARCH_DEBOUNCE_MS = 300;
 function panelAddress(next: WorkspaceFilter, view: NavView): string {
   const query = workspaceFilterQuery(next);
   if (view === "tasks") return `/${query}`;
-  const viewQuery = `${VIEW_PARAM}=${view === "alerts" ? "alertas" : "diretoria"}`;
+  const viewQuery = `${VIEW_PARAM}=${view === "today" ? "hoje" : view === "alerts" ? "alertas" : "diretoria"}`;
   return `/${query ? `${query}&${viewQuery}` : `?${viewQuery}`}`;
+}
+
+/** The same filter without the overdue slice "Hoje" opened. */
+function withoutOverdue(filter: WorkspaceFilter): WorkspaceFilter {
+  const next = { ...filter };
+  delete next.overdue;
+  delete next.otherClients;
+  return next;
 }
 
 type ClientDialog = { mode: "create" } | { mode: "edit"; client: Client } | null;
@@ -111,9 +122,8 @@ export function WorkspaceTaskArea({
   onOpenPriorityTask,
   onOpenAlerts,
   newTaskSignal = 0,
+  onNewTaskHandled,
   animatedLayout,
-  lastOverviewAt = null,
-  onOpenAgent,
 }: {
   clients: ClientSummary[];
   selectedClient: ClientSummary | null;
@@ -139,21 +149,18 @@ export function WorkspaceTaskArea({
   onOpenAlerts?: () => void;
   /** Increments when the command palette asks to focus the quick create title. */
   newTaskSignal?: number;
-  /** When today's summary was generated, for the phone agent strip. */
-  lastOverviewAt?: Date | null;
-  /** Opens the agent sheet from the phone strip. */
-  onOpenAgent?: (opener: HTMLButtonElement | null) => void;
+  onNewTaskHandled?: () => void;
 }) {
   const isPhone = useIsPhone();
   return (
     <VStack gap={isPhone ? 4 : 5} paddingBlockEnd={6}>
-      {isPhone && onOpenAgent ? <PhoneAgentStrip generatedAt={lastOverviewAt} onOpen={onOpenAgent} /> : null}
       <QuickCreateBar
         clients={clients}
         selectedClient={selectedClient}
         pageClientSlug={pageClientSlug}
         workstreams={workstreams}
         focusSignal={newTaskSignal}
+        onFocusHandled={onNewTaskHandled}
       />
       {clients.length > 0 && !hasNarrowingFilter && onOpenPriorityTask && onOpenAlerts ? (
         <PriorityBlock items={priorities} onOpenTask={onOpenPriorityTask} onOpenAlerts={onOpenAlerts} />
@@ -252,7 +259,8 @@ export function Workspace({
   pageClientSlug,
   initialView = "tasks",
   taskPanel = null,
-  lastOverviewAt = null,
+  todayOverview = null,
+  overdueList = null,
 }: {
   user: AuthUser;
   initialChat?: Chat | null;
@@ -285,12 +293,14 @@ export function Workspace({
   filter: WorkspaceFilter;
   /** The client slug from the address, even when that client is no longer listed. */
   pageClientSlug: string | null;
-  /** Initial view requested in the URL (?visao=alertas|diretoria). */
+  /** Initial view requested in the URL (?visao=hoje|alertas|diretoria). */
   initialView?: NavView;
   /** Task requested by the direct link (?tarefa=IN-123); defaulted so tests focused elsewhere omit it. */
   taskPanel?: TaskPanelData | null;
-  /** When today's saved overview was generated, so the phone agent strip shows its time before opening. */
-  lastOverviewAt?: Date | null;
+  /** Numbers of the "Hoje" view; defaulted so tests focused elsewhere omit it. */
+  todayOverview?: TodayOverview | null;
+  /** The overdue list asked for in the address; defaulted so tests focused elsewhere omit it. */
+  overdueList?: OverdueTask[] | null;
 }) {
   const router = useRouter();
   const showToast = useToast();
@@ -300,6 +310,7 @@ export function Workspace({
   const today = useToday();
   const [navView, setNavView] = useState<NavView>(initialView);
   const [newTaskSignal, setNewTaskSignal] = useState(0);
+  const [handledTaskSignal, setHandledTaskSignal] = useState(0);
   const [clientDialog, setClientDialog] = useState<ClientDialog>(null);
   const [accountsClient, setAccountsClient] = useState<ClientSummary | null>(null);
   const [accounts, setAccounts] = useState<AdAccountWithBudgets[]>([]);
@@ -431,25 +442,14 @@ export function Workspace({
       setSyncState((state) => markSearchSubmitted(state, search));
       const next = { ...navigationBase(filterSync, filter), search };
       setFilterSync((state) => markFilterRequested(state, next));
-      startNavigation(() => router.replace(`/${workspaceFilterQuery(next)}`, { scroll: false }));
+      startNavigation(() => router.replace(panelAddress(next, navView), { scroll: false }));
     }, SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [searchText, filter, filterSync, router]);
+  }, [searchText, filter, filterSync, router, navView]);
 
   const selectedClient = clients.find((client) => client.slug === filter.clientSlug) ?? null;
   const openTaskCount = summary.openRootTaskCount ?? summary.openTaskCount;
   const openAlerts = alerts.filter((alert) => alert.state === "open");
-  const noticeCount = openAlerts.length + summary.warningCount;
-  const noticeBreakdown = [
-    openAlerts.length > 0 ? plural(openAlerts.length, "alerta de mídia", "alertas de mídia") : null,
-    summary.warningCount > 0 ? plural(summary.warningCount, "prazo apertado", "prazos apertados") : null,
-  ]
-    .filter(Boolean)
-    .join(" e ");
-  const assistantTriggerLabel =
-    noticeCount > 0
-      ? `Abrir assistente (${plural(noticeCount, "aviso", "avisos")}: ${noticeBreakdown})`
-      : "Abrir assistente";
   const hasNarrowingFilter = Boolean(filter.status || filter.workstreamId || filter.search);
   const activeWorkstreams = workstreams.filter((front) => !front.archivedAt);
   const hasAnyTasks = statusCounts
@@ -477,7 +477,7 @@ export function Workspace({
   const openClient = (slug: string) => {
     setFocusedAlert(null);
     setNavView("tasks");
-    navigateFilter({ clientSlug: slug, workstreamId: null });
+    navigateFilter({ clientSlug: slug, workstreamId: null, overdue: undefined, otherClients: undefined });
   };
 
   const openTaskPanel = (code: string) => {
@@ -490,20 +490,17 @@ export function Workspace({
     navigatePanel({ ...navigationBase(filterSync, filter), taskCode: code });
   };
 
-  // Takes no event: a button passing its click here would become the view argument.
-  const closeTaskPanelTo = (view: NavView) => {
+  const closeTaskPanel = () => {
     if (panelCode === null) return;
     setPanelOverride({ closed: true });
-    navigatePanel({ ...navigationBase(filterSync, filter), taskCode: null }, view);
+    navigatePanel({ ...navigationBase(filterSync, filter), taskCode: null });
   };
-  const closeTaskPanel = () => closeTaskPanelTo(navView);
 
   // The badge of a task created by an agent alert leads back to the alert: closes the panel, goes to
   // the alerts view and focuses that alert in its state.
   const openAlertFromTask = (alert: AgentAlertListItem) => {
+    showView("alerts");
     setFocusedAlert(alert);
-    if (panelCode) closeTaskPanelTo("alerts");
-    setNavView("alerts");
   };
 
   // A task of the priority block (or the Companion "Comece por") opens in the detail panel, including a child
@@ -512,29 +509,74 @@ export function Workspace({
     openTaskPanel(task.code);
   };
 
-  const openAlertsView = () => {
+  // The view lives in the address, so every switch writes it: a reload opens what was on screen. Leaving the
+  // overdue list, which is only reached through a number of "Hoje", drops its slice.
+  const showView = (view: NavView) => {
     setFocusedAlert(null);
-    if (panelCode) closeTaskPanelTo("alerts");
-    setNavView("alerts");
+    const base = navigationBase(filterSync, filter);
+    if (panelCode) setPanelOverride({ closed: true });
+    if (base.overdue) {
+      // Its client was picked by the number clicked, so it does not survive the way back to "Hoje"; a client
+      // that is gone does not survive the way out at all.
+      const keepsClient = view !== "today" && clients.some((client) => client.slug === base.clientSlug);
+      const next = { ...withoutOverdue(base), ...(keepsClient ? {} : { clientSlug: null }), taskCode: null };
+      if (view === "tasks") navigate(next);
+      else navigatePanel(next, view);
+    } else if (view !== navView || panelCode) {
+      navigatePanel({ ...base, taskCode: null }, view);
+    }
+    setNavView(view);
   };
+
+  const openAlertsView = () => showView("alerts");
 
   // Command palette "Nova tarefa": go to the task list and focus the quick create title.
   const focusNewTask = () => {
-    setFocusedAlert(null);
-    if (panelCode) closeTaskPanelTo("tasks");
-    setNavView("tasks");
+    showView("tasks");
     setNewTaskSignal((signal) => signal + 1);
   };
 
   const goToView = (view: NavView) => {
-    setFocusedAlert(null);
     if (view === "tasks") {
+      setFocusedAlert(null);
       showAllTasks();
       return;
     }
-    if (panelCode) closeTaskPanelTo(view);
-    setNavView(view);
+    showView(view);
   };
+
+  // A number of the "Hoje" view: the list behind it, with no other filter.
+  const openOverdue = ({ slice, clientSlug, otherClients }: OverdueTarget) => {
+    setFocusedAlert(null);
+    // A task still loading would otherwise keep the panel waiting for an answer that never comes.
+    if (panelCode) setPanelOverride({ closed: true });
+    setNavView("tasks");
+    setSearchText("");
+    navigate({
+      clientSlug: clientSlug ?? null,
+      status: null,
+      workstreamId: null,
+      search: "",
+      taskCode: null,
+      overdue: slice,
+      ...(otherClients ? { otherClients: true } : {}),
+    });
+  };
+  const isOverdueList = navView === "tasks" && Boolean(filter.overdue) && overdueList !== null;
+  const isOpeningOverdue =
+    navView === "tasks" && !filter.overdue && Boolean(navigationBase(filterSync, filter).overdue);
+  const overdueScope = selectedClient?.name ?? (filter.otherClients ? "outros clientes" : null);
+
+  // "Hoje" and the list behind it are counted on the server: once the day turns (or the tab comes back on
+  // another day) they are yesterday's.
+  const dataDay = todayOverview?.today;
+  const showsDayCounts = navView === "today" || (navView === "tasks" && Boolean(filter.overdue));
+  const refreshedDay = useRef<string | null>(null);
+  useEffect(() => {
+    if (!showsDayCounts || !dataDay || dataDay === today || refreshedDay.current === today) return;
+    refreshedDay.current = today;
+    router.refresh();
+  }, [showsDayCounts, dataDay, today, router]);
 
   // The front filter lists the selected client's fronts, or every client's grouped, when none is selected
   const frontOptions: ComponentProps<typeof Selector>["options"] = selectedClient
@@ -549,11 +591,17 @@ export function Workspace({
       });
 
   const headerTitle =
-    navView === "director"
+    navView === "today"
+      ? formatTodayTitle(todayOverview?.today ?? today)
+      : navView === "director"
       ? "Resumo Executivo · Diretoria"
       : navView === "alerts"
         ? "Alertas Preventivos do Agente"
-        : (selectedClient?.name ?? "Minhas Tarefas");
+        : isOverdueList
+          ? `Atrasadas${overdueScope ? ` · ${overdueScope}` : ""}`
+          : isOpeningOverdue
+            ? "Atrasadas"
+            : (selectedClient?.name ?? "Minhas Tarefas");
 
   useEffect(() => {
     document.title = `${headerTitle} · Inout`;
@@ -570,9 +618,10 @@ export function Workspace({
     resetElement(container);
     // AppShell also mounts an outer LayoutContent[role="main"]; reset it too if a viewport lets main scroll.
     resetElement(container.parentElement?.closest('[role="main"]'));
-  }, [navView, filter.clientSlug]);
+  }, [navView, filter.clientSlug, filter.overdue]);
 
-  const headerSubtitle = formatWorkspaceSubtitle({
+  const isAgencyWide = todayOverview?.isAgencyWide ?? user.role === "admin";
+  const listSubtitle = formatWorkspaceSubtitle({
     navView,
     selectedClient,
     filter,
@@ -580,7 +629,17 @@ export function Workspace({
     tasks,
     summary,
     openAlertCount: openAlerts.length,
+    isAgencyWide,
   });
+  // The address may name a client that is gone: the empty list is not "nothing late anywhere".
+  const isMissingClient = isOverdueList && pageClientSlug !== null && !selectedClient;
+  const headerSubtitle = isOpeningOverdue
+    ? "Carregando tarefas…"
+    : isMissingClient
+      ? "Cliente não encontrado ou arquivado"
+    : isOverdueList && filter.overdue
+      ? overdueSubtitle(overdueList!.length, filter.overdue, isAgencyWide, overdueScope !== null)
+      : listSubtitle;
 
   const front = activeWorkstreams.find(f => f.id === filter.workstreamId);
   const assistant = useAssistant(
@@ -593,7 +652,6 @@ export function Workspace({
       : { client: null, front: null },
     { quota, onQuota: setQuota },
   );
-  const overview = useOverview(today, isCompact, isCompanionSheetOpen, isCompact || isDesktopCompanionOpen, setQuota);
   // Focus in the same event: a focus left for the next frame steals it back from whoever already pressed Tab.
   const openDesktopCompanion = () => {
     flushSync(() => setDesktopCompanionOpen(true));
@@ -603,38 +661,17 @@ export function Workspace({
     flushSync(() => setDesktopCompanionOpen(false));
     companionTriggerRef.current?.focus();
   };
-  // The sheet returns focus to whichever button opened it (header trigger, Agent tab or the day strip).
+  // The sheet returns focus to whichever button opened it (header trigger or Agent tab).
   const openCompanionSheet = (opener?: HTMLButtonElement | null) => {
     companionSheetReturnRef.current = opener ?? companionTriggerRef.current;
     setIsCompanionSheetOpen(true);
   };
   const companion = (
     <CompanionPanel
-      overview={overview}
       assistant={assistant}
-      summary={summary}
-      alerts={openAlerts}
       lastRun={agentRun}
       lastRunReadAt={agentRunReadAt}
       today={today}
-      priorities={priorities}
-      showFocus={isCompact || navView !== "tasks"}
-      onOpenClient={(slug) => {
-        if (isCompact) setIsCompanionSheetOpen(false);
-        openClient(slug);
-      }}
-      onOpenTask={(code) => {
-        if (isCompact) setIsCompanionSheetOpen(false);
-        openTaskPanel(code);
-      }}
-      onOpenPriorityTask={(task) => {
-        if (isCompact) setIsCompanionSheetOpen(false);
-        openPriorityTask(task);
-      }}
-      onOpenAlerts={() => {
-        if (isCompact) setIsCompanionSheetOpen(false);
-        openAlertsView();
-      }}
       onClose={isCompact ? () => setIsCompanionSheetOpen(false) : collapseDesktopCompanion}
       closeButtonRef={companionCollapseRef}
       closeLabel={isCompact ? "Fechar agente" : "Recolher painel do agente"}
@@ -651,20 +688,13 @@ export function Workspace({
     pendingFilter !== null &&
     pendingFilter.search !== filter.search &&
     pendingFilter.search !== "";
-  const agentSummaryAt = overview.snapshot?.generatedAt ?? lastOverviewAt;
   const selectPhoneTab = (tab: PhoneTab) => {
     if (tab === "agent") {
       openCompanionSheet(companionTriggerRef.current);
       return;
     }
     setIsCompanionSheetOpen(false);
-    if (tab === "alerts") {
-      openAlertsView();
-      return;
-    }
-    setFocusedAlert(null);
-    if (panelCode) closeTaskPanelTo("tasks");
-    setNavView("tasks");
+    showView(tab);
   };
 
   const taskArea = (
@@ -688,10 +718,9 @@ export function Workspace({
       onClearFilters={showAllTasks}
       onOpenPriorityTask={openPriorityTask}
       onOpenAlerts={openAlertsView}
-      newTaskSignal={newTaskSignal}
+      newTaskSignal={newTaskSignal > handledTaskSignal ? newTaskSignal : 0}
+      onNewTaskHandled={() => setHandledTaskSignal(newTaskSignal)}
       animatedLayout={animatedLayout}
-      lastOverviewAt={agentSummaryAt}
-      onOpenAgent={openCompanionSheet}
     />
   );
 
@@ -741,7 +770,7 @@ export function Workspace({
                     onManageAccounts={() => openAccounts(selectedClient)}
                   />
                 ) : null}
-                {navView === "tasks" ? (
+                {navView === "tasks" && !isOverdueList && !isOpeningOverdue ? (
                   <>
                     <Selector
                       label="Filtrar por status"
@@ -795,6 +824,7 @@ export function Workspace({
                   clients={clients}
                   onOpenTask={openTaskPanel}
                   onOpenClient={openClient}
+                  onOpenToday={() => goToView("today")}
                   onOpenAlerts={() => goToView("alerts")}
                   onOpenDirector={() => goToView("director")}
                   onNewTask={focusNewTask}
@@ -806,13 +836,8 @@ export function Workspace({
                     variant={isCompact ? "primary" : "secondary"}
                     icon={isCompact ? undefined : <Icon icon="chevronsLeft" color="inherit" />}
                     label="Assistente"
-                    endContent={
-                      noticeCount > 0 ? (
-                        <Badge variant={openAlerts.length > 0 ? "error" : "neutral"} label={formatCount(noticeCount)} />
-                      ) : undefined
-                    }
-                    tooltip={assistantTriggerLabel}
-                    aria-label={assistantTriggerLabel}
+                    tooltip="Abrir assistente"
+                    aria-label="Abrir assistente"
                     aria-expanded={isCompact ? isCompanionSheetOpen : false}
                     onClick={(event) => (isCompact ? openCompanionSheet(event.currentTarget) : openDesktopCompanion())}
                   />
@@ -823,12 +848,22 @@ export function Workspace({
         }
         content={
           <LayoutContent ref={contentRef} padding={6} isScrollable>
-            {navView === "director" ? (
+            {navView === "today" ? (
+              todayOverview ? (
+                <TodayView
+                  overview={todayOverview}
+                  lastRun={agentRun}
+                  lastRunReadAt={agentRunReadAt}
+                  onOpenOverdue={openOverdue}
+                  onOpenTask={openTaskPanel}
+                />
+              ) : null
+            ) : navView === "director" ? (
               <DirectorSummary
                 clients={clients}
                 director={director}
                 alerts={openAlerts}
-                onBack={() => setNavView("tasks")}
+                onBack={() => showView("tasks")}
                 onManageAccounts={openAccounts}
               />
             ) : navView === "alerts" ? (
@@ -839,14 +874,15 @@ export function Workspace({
                 isAdmin={user.role === "admin"}
                 syncedAt={agentSyncedAt}
                 focusAlert={focusedAlert}
-                onBack={() => {
-                  setFocusedAlert(null);
-                  setNavView("tasks");
-                }}
+                onBack={() => showView("tasks")}
                 onOpenClient={openClient}
                 onOpenTask={openTaskPanel}
                 onRunFinished={() => router.refresh()}
               />
+            ) : isOverdueList ? (
+              <OverdueList tasks={overdueList!} today={today} onOpenTask={openTaskPanel} onBack={() => showView("today")} />
+            ) : isOpeningOverdue ? (
+              <Spinner size="sm" aria-label="Carregando atrasadas" />
             ) : (
               taskArea
             )}
@@ -879,7 +915,7 @@ export function Workspace({
           isOpen={isCompanionSheetOpen}
           onOpenChange={setIsCompanionSheetOpen}
           finalFocusRef={companionSheetReturnRef}
-          label="Seu Agente Pessoal"
+          label="Seu agente"
           height="tall"
           padding={0}
         >

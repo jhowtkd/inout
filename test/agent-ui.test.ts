@@ -54,7 +54,7 @@ vi.mock("@/app/assistant-actions", () => ({ askAction: vi.fn(), newChatAction: v
 import { CompanionPanel } from "@/app/_components/workspace/CompanionPanel";
 import { lastSlotBefore } from "@/agent/schedule";
 import type { AuthUser } from "@/auth/users";
-import type { AdAccountWithBudgets, AgentAlertListItem, AgentRun, ClientSummary, CompanionSummary, DirectorAccountRow, DirectorSummaryData } from "@/data/types";
+import type { AdAccountWithBudgets, AgentAlertListItem, AgentRun, ClientSummary, DirectorAccountRow, DirectorSummaryData } from "@/data/types";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 if (!window.matchMedia) {
@@ -69,8 +69,6 @@ if (!window.matchMedia) {
     dispatchEvent: () => false,
   })) as typeof window.matchMedia;
 }
-
-const SUMMARY: CompanionSummary = { openTaskCount: 2, warnings: [], warningCount: 0 };
 
 function alert(overrides: Partial<AgentAlertListItem> = {}): AgentAlertListItem {
   return {
@@ -379,43 +377,7 @@ describe("CompanionPanel", () => {
     expect(post).toHaveBeenCalledTimes(3);
   });
 
-  it("só carrega na abertura móvel e protege o Markdown acima do chat, inclusive ao atualizar", async () => {
-    function Panel({ open }: { open: boolean }) {
-      const overview = useOverview("2026-12-14", true, open);
-      const assistant = useAssistant({ id: "chat", turns: [
-        { question: "Minha pergunta", answer: "Resposta", error: null },
-      ] }, { client: null, front: null });
-      return createElement(CompanionPanel, {
-        overview, assistant, summary: SUMMARY, alerts: [], lastRun: null, today: "2026-12-14", onOpenClient: vi.fn(),
-      });
-    }
-    const waiting = Promise.withResolvers<Response>();
-    const post = vi.fn<typeof fetch>().mockReturnValueOnce(waiting.promise)
-      .mockResolvedValueOnce(Response.json({ error: "Limite de 30 perguntas por hora. Tente mais tarde." }, { status: 429 }));
-    vi.stubGlobal("fetch", post);
-    const mount = async (open: boolean) => {
-      await act(async () => root!.render(createElement(Panel, { open })));
-      await act(async () => { await new Promise(resolve => setTimeout(resolve, 5)); });
-    };
-    await mount(false);
-    expect(post).not.toHaveBeenCalled();
-    await mount(true);
-    expect(post).toHaveBeenCalledWith("/api/assistant/overview", expect.objectContaining({ method: "POST" }));
-    expect(host!.textContent).toContain("Gerando…");
-    await act(async () => waiting.resolve(Response.json({ overview: {
-      generatedAt: new Date("2026-12-14T13:02:00Z"),
-      answer: "# Prazos\n[Equipe](https://example.test) ![Foto](https://example.test/photo) <iframe></iframe>",
-    } })));
-    expect(host!.textContent).toMatch(/14\/12\/2026[\s\S]*10:02[\s\S]*Prazos[\s\S]*Equipe[\s\S]*Foto[\s\S]*Minha pergunta/);
-    expect(host!.querySelector("a, img, iframe")).toBeNull();
-    expect([...host!.querySelectorAll("h4")].some(h => h.textContent === "Prazos")).toBe(true);
-    await act(async () => click("Atualizar"));
-    expect(post).toHaveBeenLastCalledWith("/api/assistant/overview?refresh=1", expect.objectContaining({ method: "POST" }));
-    expect(host!.textContent).toContain("Limite de 30 perguntas por hora. Tente mais tarde.");
-    expect(host!.textContent).toContain("Prazos");
-  });
-
-  it("formats assistant history, keeps questions literal and separates alerts from the chat", async () => {
+  it("formats assistant history and keeps questions literal", async () => {
     function Panel() {
       const assistant = useAssistant({ id: "chat", turns: [{
         question: "**minha pergunta**",
@@ -423,7 +385,7 @@ describe("CompanionPanel", () => {
         error: null,
       }] }, { client: null, front: null });
       return createElement(CompanionPanel, {
-        assistant, summary: SUMMARY, alerts: [alert()], lastRun: run(), today: "2026-12-14", onOpenClient: () => undefined,
+        assistant, lastRun: run(), today: "2026-12-14",
       });
     }
     await act(async () => root!.render(createElement(Panel)));
@@ -432,11 +394,6 @@ describe("CompanionPanel", () => {
     expect(host!.querySelector("strong")?.textContent).toContain("Hoje, 14/12");
     expect(host!.querySelectorAll("li")).toHaveLength(2);
     expect(host!.querySelector("img")).toBeNull();
-    expect(host!.textContent).not.toContain("Gasto de dezembro acima da verba");
-    await act(async () => click("Avisos (1)"));
-    expect(host!.textContent).toContain("Gasto de dezembro acima da verba");
-    await act(async () => click("Voltar ao chat"));
-    expect(host!.textContent).toContain("IN-5337");
   });
 
   it("can ask before the first run, shows progress and starts over", async () => {
@@ -444,7 +401,7 @@ describe("CompanionPanel", () => {
     function Panel() {
       const assistant = useAssistant({ id: null, turns: [] }, screen);
       return createElement(CompanionPanel, {
-        assistant, summary: SUMMARY, alerts: [], lastRun: null, today: "2026-06-08", onOpenClient: () => undefined,
+        assistant, lastRun: null, today: "2026-06-08",
       });
     }
     const waiting = Promise.withResolvers<Awaited<ReturnType<typeof askAction>>>();
@@ -467,92 +424,29 @@ describe("CompanionPanel", () => {
     expect(host!.textContent).toContain("O que vence esta semana?");
   });
 
-  it("shows open alerts with one row of actions each, and when the last round ran", async () => {
+  it("reflects a collection failure and a missing round in the status, without notices in the panel", async () => {
     await act(async () => {
-      root!.render(
-        createElement(CompanionPanel, {
-          summary: SUMMARY,
-          alerts: [alert(), alert({ id: "alerta-2", severity: "info", kind: "no_spend_active", title: "Conta ativa sem gasto recente" })],
-          lastRun: run(),
-          today: "2026-12-10",
-          onOpenClient: () => undefined,
-        }),
-      );
+      root!.render(createElement(CompanionPanel, { lastRun: run({ status: "failed" }), today: "2026-12-10" }));
     });
-    const text = host!.textContent ?? "";
-    expect(text).toContain("Gasto de dezembro acima da verba");
-    expect(text).toContain("Conta ativa sem gasto recente");
-    expect(text).toContain("Fonte: Meta Ads, dados até 9 de dez.");
-    expect(text).toMatch(/Última rodada: [a-zá]{3} \d{2}\/\d{2}(\/\d{2})?, \d{2}:\d{2}/);
-    expect(text).toContain("Assistente não configurado");
-    expect(text).not.toContain("Desconectado");
-    expect(text).not.toContain("Conecte Meta Ads no próximo passo");
-    expect(host!.querySelectorAll("button").length).toBeGreaterThan(0);
-  });
-
-  it("marks an alert as seen through its banner action", async () => {
-    await act(async () => {
-      root!.render(
-        createElement(CompanionPanel, { summary: SUMMARY, alerts: [alert()], lastRun: run(), today: "2026-12-10", onOpenClient: () => undefined }),
-      );
-    });
-    await act(async () => {
-      click("Marcar como visto");
-    });
-    expect(hoisted.acknowledgeAlertAction).toHaveBeenCalledWith("alerta-1");
-  });
-
-  it("files the corrective task through its banner action", async () => {
-    await act(async () => {
-      root!.render(
-        createElement(CompanionPanel, { summary: SUMMARY, alerts: [alert()], lastRun: run(), today: "2026-12-10", onOpenClient: () => undefined }),
-      );
-    });
-    await act(async () => {
-      click("Criar tarefa corretiva");
-    });
-    expect(hoisted.createCorrectiveTaskAction).toHaveBeenCalledWith("alerta-1");
-  });
-
-  it("reflects a collection failure and a missing round in the status", async () => {
-    await act(async () => {
-      root!.render(
-        createElement(CompanionPanel, {
-          summary: SUMMARY,
-          alerts: [alert({ kind: "collection_failed", severity: "warning", title: "Falha na coleta — Aurora" })],
-          lastRun: run({ status: "failed", error: "Chave da Nekt não configurada." }),
-          today: "2026-12-10",
-          onOpenClient: () => undefined,
-        }),
-      );
-    });
-    expect(host!.textContent).toContain("Falha na coleta");
+    expect(host!.textContent).toContain("Última rodada falhou");
 
     await act(async () => {
-      root!.render(
-        createElement(CompanionPanel, { summary: SUMMARY, alerts: [], lastRun: null, today: "2026-12-10", onOpenClient: () => undefined }),
-      );
+      root!.render(createElement(CompanionPanel, { lastRun: null, today: "2026-12-10" }));
     });
     expect(host!.textContent).toContain("Nunca rodou");
-    expect(host!.textContent).toContain("O agente ainda não rodou");
-    expect(host!.textContent).toContain("Quando ela terminar, os avisos preventivos aparecem aqui.");
+    expect(host!.textContent).toContain("Os números do dia estão na tela Hoje.");
+    expect(host!.textContent).not.toContain("Avisos");
+    expect(host!.textContent).not.toContain("O agente ainda não rodou");
   });
 
-  it("renders a close button in the header when onClose is provided and keeps badge and status readable", async () => {
+  it("renders a close button in the header when onClose is provided and keeps the status readable", async () => {
     const onClose = vi.fn();
     await act(async () => {
       root!.render(
-        createElement(CompanionPanel, {
-          summary: SUMMARY,
-          alerts: [],
-          lastRun: run(),
-          today: "2026-12-10",
-          onOpenClient: () => undefined,
-          onClose,
-        }),
+        createElement(CompanionPanel, { lastRun: run(), today: "2026-12-10", onClose }),
       );
     });
-    expect(host!.textContent).toContain("Agente IA");
+    expect(host!.querySelector("h2")?.textContent).toBe("Seu agente");
     expect(host!.textContent).toMatch(/Última rodada: [a-zá]{3} \d{2}\/\d{2}(\/\d{2})?, \d{2}:\d{2}/);
 
     const closeButton = host!.querySelector<HTMLButtonElement>('button[aria-label="Fechar agente"]');
@@ -566,13 +460,7 @@ describe("CompanionPanel", () => {
   it("omits the header close button when onClose is not provided", async () => {
     await act(async () => {
       root!.render(
-        createElement(CompanionPanel, {
-          summary: SUMMARY,
-          alerts: [],
-          lastRun: run(),
-          today: "2026-12-10",
-          onOpenClient: () => undefined,
-        }),
+        createElement(CompanionPanel, { lastRun: run(), today: "2026-12-10" }),
       );
     });
     expect(host!.querySelector('button[aria-label="Fechar agente"]')).toBeNull();
@@ -635,25 +523,6 @@ describe("AgentAlertsView", () => {
     // The severity labels of the two kinds: attention for late data, critical for a failed source.
     const dots = [...host!.querySelectorAll("[aria-label]")].map((element) => element.getAttribute("aria-label"));
     expect(dots).toEqual(expect.arrayContaining(["Crítico", "Atenção"]));
-  });
-
-  it("shows the Nekt alerts in the Companion panel with the sync hour inside the text", async () => {
-    const stale = alert({
-      id: "alerta-atrasado",
-      kind: "source_stale",
-      severity: "warning",
-      title: "Dados atrasados — Aurora · Meta Principal",
-      detail: "Os dados da conta Aurora na Nekt estão atrasados: a última sincronização foi em 10/12 às 06:04, antes de hoje.",
-      dataAsOf: null,
-    });
-    await act(async () => {
-      root!.render(
-        createElement(CompanionPanel, { summary: SUMMARY, alerts: [stale], lastRun: run(), today: "2026-12-11", onOpenClient: () => undefined }),
-      );
-    });
-    const text = host!.textContent ?? "";
-    expect(text).toContain("Dados atrasados — Aurora · Meta Principal");
-    expect(text).toContain("a última sincronização foi em 10/12 às 06:04");
   });
 
   it("loads other states on demand instead of carrying the whole history", async () => {
@@ -1228,15 +1097,6 @@ describe("AdAccountsDialog signup", () => {
 });
 
 describe("quiet states", () => {
-  async function companionText(lastRun: AgentRun | null): Promise<string> {
-    await act(async () => {
-      root!.render(
-        createElement(CompanionPanel, { summary: SUMMARY, alerts: [], lastRun, today: "2026-12-10", onOpenClient: () => undefined }),
-      );
-    });
-    return host!.textContent ?? "";
-  }
-
   async function emptyViewText(lastRun: AgentRun | null): Promise<string> {
     await act(async () => {
       root!.render(
@@ -1247,7 +1107,6 @@ describe("quiet states", () => {
   }
 
   it("celebrates only a fresh successful round", async () => {
-    expect(await companionText(freshRun())).toContain("Tudo dentro do planejado");
     const empty = await emptyViewText(freshRun());
     expect(empty).toContain("Nada em aberto por aqui");
     expect(empty).toContain("Você concluiu tudo desta lista. O agente segue conferindo as contas.");
@@ -1255,14 +1114,10 @@ describe("quiet states", () => {
 
   it("explains a running round instead of celebrating", async () => {
     const running = freshRun({ status: "running", finishedAt: null });
-    expect(await companionText(running)).toContain("Rodada em andamento");
-    expect(await companionText(running)).toContain("desatualizados");
     expect(await emptyViewText(running)).toContain("Rodada em andamento");
   });
 
   it("explains a stale round instead of celebrating", async () => {
-    expect(await companionText(staleRun())).toContain("Rodada atrasada");
-    expect(await companionText(staleRun())).toContain("desatualizados");
     expect(await emptyViewText(staleRun())).toContain("Rodada atrasada");
   });
 
@@ -1270,11 +1125,8 @@ describe("quiet states", () => {
     const failed = freshRun({ status: "failed", error: "O gasto de nenhuma conta pôde ser lido." });
     const failureCopy =
       "A última rodada falhou e os dados podem estar desatualizados. Confira se o worker está no ar e avise o responsável.";
-    expect(await companionText(failed)).toContain("Falha na coleta");
-    expect(await companionText(failed)).toContain(failureCopy);
     expect(await emptyViewText(failed)).toContain("Falha na coleta");
     expect(await emptyViewText(failed)).toContain(failureCopy);
-    expect(await companionText(null)).toContain("O agente ainda não rodou");
     expect(await emptyViewText(null)).toContain("O agente ainda não rodou");
     expect(await emptyViewText(null)).toContain("A primeira rodada acontece em dia útil às 8h30.");
   });

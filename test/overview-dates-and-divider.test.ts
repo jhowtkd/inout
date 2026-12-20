@@ -19,20 +19,12 @@ import { toAgentDayKey } from "@/agent/calendar";
 import { formatDayKeyBR, formatDayKeyShort } from "@/app/_components/workspace/dates";
 import { CompanionPanel } from "@/app/_components/workspace/CompanionPanel";
 import { useAssistant } from "@/app/_components/workspace/useAssistant";
-import type { useOverview } from "@/app/_components/workspace/useOverview";
 import { instructions, summaryInstructions } from "@/assistant/loop";
 import { simpleOverview, type OverviewPacket } from "@/assistant/overview-packet";
-import type { CompanionSummary } from "@/data/types";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const summary: CompanionSummary = { openTaskCount: 0, warnings: [], warningCount: 0 };
-
-function overviewState(snapshot: { answer: string; generatedAt: Date } | null): ReturnType<typeof useOverview> {
-  return { snapshot, busy: false, error: null, refresh: vi.fn(async () => {}), retry: vi.fn(async () => {}) };
-}
-
-describe("Daily summary date anchoring and chat divider", () => {
+describe("Daily summary date anchoring and chat date dividers", () => {
   let container: HTMLElement | null = null;
   let root: Root | null = null;
 
@@ -131,63 +123,6 @@ describe("Daily summary date anchoring and chat divider", () => {
     expect(instructions).toContain("contagem total");
   });
 
-  it("renders Conversa divider between overview and chat, and hides it when notices open or chat is off", async () => {
-    function Harness({ withAssistant }: { withAssistant: boolean }) {
-      const assistant = useAssistant(withAssistant ? { id: "chat-1", turns: [] } : null, { client: null, front: null });
-      return createElement(CompanionPanel, {
-        overview: overviewState({ answer: "# Atrasadas (0)", generatedAt: new Date("2026-12-17T13:18:00Z") }),
-        assistant: withAssistant ? assistant : undefined,
-        summary,
-        alerts: [],
-        lastRun: null,
-        today: "2026-12-17",
-        onOpenClient: vi.fn(),
-      });
-    }
-
-    await act(async () => {
-      root!.render(createElement(Harness, { withAssistant: true }));
-    });
-    expect(container!.textContent).toContain("Conversa");
-
-    const noticesButton = [...container!.querySelectorAll("button")].find(
-      (button) => (button.textContent ?? "").trim() === "Avisos (0)",
-    );
-    expect(noticesButton).toBeDefined();
-    await act(async () => {
-      noticesButton!.click();
-    });
-    expect(container!.textContent).not.toContain("Conversa");
-
-    await act(async () => {
-      root!.render(createElement(Harness, { withAssistant: false }));
-    });
-    expect(container!.textContent).not.toContain("Conversa");
-  });
-
-  it("labels overview timestamp as Hoje when matching today and Resumo de DD/MM when from an earlier day", async () => {
-    function Harness({ generatedAt }: { generatedAt: Date }) {
-      return createElement(CompanionPanel, {
-        overview: overviewState({ answer: "# Atrasadas (0)", generatedAt }),
-        summary,
-        alerts: [],
-        lastRun: null,
-        today: "2026-12-17",
-        onOpenClient: vi.fn(),
-      });
-    }
-
-    await act(async () => {
-      root!.render(createElement(Harness, { generatedAt: new Date("2026-12-17T13:18:00Z") }));
-    });
-    expect(container!.textContent).toContain("Hoje (17/12)");
-
-    await act(async () => {
-      root!.render(createElement(Harness, { generatedAt: new Date("2026-12-16T22:00:00Z") }));
-    });
-    expect(container!.textContent).toContain("Resumo de 16/12");
-  });
-
   it("groups consecutive chat turns under date dividers and omits dividers when createdAt is absent", async () => {
     function Harness({
       turns,
@@ -196,13 +131,9 @@ describe("Daily summary date anchoring and chat divider", () => {
     }) {
       const assistant = useAssistant({ id: "chat-1", turns }, { client: null, front: null });
       return createElement(CompanionPanel, {
-        overview: overviewState(null),
         assistant,
-        summary,
-        alerts: [],
         lastRun: null,
         today: "2026-12-17",
-        onOpenClient: vi.fn(),
       });
     }
 

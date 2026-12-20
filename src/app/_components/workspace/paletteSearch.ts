@@ -8,6 +8,7 @@ export const PALETTE_SEARCH_DELAY_MS = 200;
 export const PALETTE_GROUPS = { tasks: "Tarefas", clients: "Clientes", actions: "Ações" } as const;
 
 export const PALETTE_ACTION_IDS = {
+  today: "action:today",
   alerts: "action:alerts",
   director: "action:director",
   theme: "action:theme",
@@ -31,6 +32,7 @@ export interface PaletteLocalContext {
 
 export function paletteActions(mode: ColorMode): { id: string; label: string }[] {
   return [
+    { id: PALETTE_ACTION_IDS.today, label: "Ir para Hoje" },
     { id: PALETTE_ACTION_IDS.alerts, label: "Ir para Alertas do agente" },
     { id: PALETTE_ACTION_IDS.director, label: "Ir para Resumo da diretoria" },
     { id: PALETTE_ACTION_IDS.theme, label: mode === "light" ? "Usar tema escuro" : "Usar tema claro" },
@@ -74,7 +76,7 @@ function actionItem(action: { id: string; label: string }): PaletteItem {
 
 /**
  * Search source of the command palette. Bootstrap (opening with no query) answers locally and instantly:
- * clients and the four actions, never a server call. Typing filters clients and actions by accent-insensitive
+ * clients and the five actions, never a server call. Typing filters clients and actions by accent-insensitive
  * text and waits 200 ms after the last keystroke before asking for tasks; a new search cancels the waiting
  * one. Results arrive grouped in the order Tarefas, Clientes, Ações.
  */

@@ -30,14 +30,12 @@ vi.mock("@/app/actions", () => ({
 import { CompanionPanel } from "@/app/_components/workspace/CompanionPanel";
 import { WORD_REVEAL_MS } from "@/app/_components/workspace/RevealingMarkdown";
 import { useAssistant } from "@/app/_components/workspace/useAssistant";
-import { useOverview } from "@/app/_components/workspace/useOverview";
 import type { askAction } from "@/app/assistant-actions";
 import type { AssistantQuota, ChatTurn } from "@/assistant/history";
-import type { AgentRun, CompanionSummary } from "@/data/types";
+import type { AgentRun } from "@/data/types";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const SUMMARY: CompanionSummary = { openTaskCount: 0, warnings: [], warningCount: 0 };
 const TODAY = "2026-12-17";
 const originalMatchMedia = window.matchMedia;
 let reducedMotion = false;
@@ -58,17 +56,6 @@ function installMatchMedia() {
   })) as typeof window.matchMedia;
 }
 
-function overviewState(partial: Partial<ReturnType<typeof useOverview>> = {}): ReturnType<typeof useOverview> {
-  return {
-    snapshot: null,
-    busy: false,
-    error: null,
-    refresh: vi.fn(async () => {}),
-    retry: vi.fn(async () => {}),
-    ...partial,
-  };
-}
-
 function run(overrides: Partial<AgentRun> = {}): AgentRun {
   const startedAt = new Date(Date.now() - 10 * 60 * 1000);
   return {
@@ -83,17 +70,6 @@ function run(overrides: Partial<AgentRun> = {}): AgentRun {
     error: null,
     ...overrides,
   };
-}
-
-function SummaryPanel({ overview }: { overview: ReturnType<typeof useOverview> }) {
-  return createElement(CompanionPanel, {
-    overview,
-    summary: SUMMARY,
-    alerts: [],
-    lastRun: null,
-    today: TODAY,
-    onOpenClient: () => undefined,
-  });
 }
 
 function ChatPanel({
@@ -115,31 +91,9 @@ function ChatPanel({
   );
   return createElement(CompanionPanel, {
     assistant,
-    summary: SUMMARY,
-    alerts: [],
     lastRun,
     lastRunReadAt,
     today: TODAY,
-    onOpenClient: () => undefined,
-  });
-}
-
-function LivePanel() {
-  const [quota, setQuota] = useState<AssistantQuota | null>(null);
-  const assistant = useAssistant(
-    { id: "chat-1", turns: [] },
-    { client: null, front: null },
-    { quota, onQuota: setQuota },
-  );
-  const overview = useOverview(TODAY, true, true, true, setQuota);
-  return createElement(CompanionPanel, {
-    overview,
-    assistant,
-    summary: SUMMARY,
-    alerts: [],
-    lastRun: null,
-    today: TODAY,
-    onOpenClient: () => undefined,
   });
 }
 
@@ -164,12 +118,6 @@ function button(scope: ParentNode, label: string): HTMLButtonElement {
 async function click(scope: ParentNode, label: string) {
   await act(async () => {
     button(scope, label).dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
-  });
-}
-
-async function settle(ms = 20) {
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, ms));
   });
 }
 
@@ -214,11 +162,6 @@ describe("CompanionPanel assistant states (Etapa 9)", () => {
     expect(hasText("Resta 1 de 30 perguntas nesta hora. Cada uma volta 1 h depois de usada.")).toBe(true);
   });
 
-  it("says that refreshing the summary spends a question", async () => {
-    await render(createElement(SummaryPanel, { overview: overviewState() }));
-    expect(hasText("Atualizar usa 1 das 30 perguntas por hora.")).toBe(true);
-  });
-
   it.each([
     // Saturday: Friday's round is the latest one there should be.
     ["2026-12-19T15:00:00Z", "2026-12-18T11:31:00Z", "Última rodada: sex 18/12, 08:31", true, false],
@@ -250,66 +193,9 @@ describe("CompanionPanel assistant states (Etapa 9)", () => {
     expect(hasText("· atrasada")).toBe(false);
   });
 
-  it("keeps counting the age of the last round on the quiet card, without calling it late", async () => {
-    vi.useFakeTimers();
-    // Thursday 08:45 in São Paulo, 14 minutes after the round.
-    vi.setSystemTime(new Date("2026-12-17T11:45:00Z"));
-    const ran = new Date("2026-12-17T11:31:00Z");
-    await render(createElement(CompanionPanel, {
-      summary: SUMMARY,
-      alerts: [],
-      lastRun: run({ startedAt: ran, finishedAt: ran }),
-      lastRunReadAt: new Date(),
-      today: TODAY,
-      onOpenClient: () => undefined,
-    }));
-    expect(hasText("Última rodada há 14 min, sem avisos novos.")).toBe(true);
-    await tick(5 * 60 * 60 * 1000);
-    expect(hasText("Última rodada há 5 h, sem avisos novos.")).toBe(true);
-    expect(hasText("Rodada atrasada")).toBe(false);
-  });
-
   it("says that the last round failed", async () => {
     await render(createElement(ChatPanel, { lastRun: run({ status: "failed" }) }));
     expect(hasText("Última rodada falhou")).toBe(true);
-  });
-
-  it("reveals the summary word by word after it arrives and keeps the full text in the live region", async () => {
-    vi.useFakeTimers();
-    const overview = overviewState({
-      snapshot: { answer: "Alpha beta gamma delta", generatedAt: new Date("2026-12-17T12:00:00Z") },
-    });
-    await render(createElement(SummaryPanel, { overview }));
-
-    let live = liveRegion();
-    expect(live).not.toBeNull();
-    expect(live!.getAttribute("aria-live")).toBe("polite");
-    expect(live!.getAttribute("aria-atomic")).toBe("true");
-    expect(live!.textContent).toContain("Alpha beta gamma delta");
-    let visual = live!.querySelector('[aria-hidden="true"]');
-    expect(visual).not.toBeNull();
-    expect((visual!.textContent ?? "").trim()).toBe("");
-    expect(hoisted.askAction).not.toHaveBeenCalled();
-    expect(fetchMock).not.toHaveBeenCalled();
-
-    await tick(WORD_REVEAL_MS);
-    live = liveRegion();
-    visual = live!.querySelector('[aria-hidden="true"]');
-    expect((visual!.textContent ?? "").trim()).toBe("Alpha");
-    expect(live!.textContent).toContain("Alpha beta gamma delta");
-
-    await tick(WORD_REVEAL_MS);
-    visual = liveRegion()!.querySelector('[aria-hidden="true"]');
-    expect((visual!.textContent ?? "").trim()).toBe("Alpha beta");
-
-    await tick(WORD_REVEAL_MS);
-    await tick(WORD_REVEAL_MS);
-    live = liveRegion();
-    expect(live!.querySelector('[aria-hidden="true"]')).toBeNull();
-    expect(live!.textContent).toContain("Alpha beta gamma delta");
-    expect((live!.textContent ?? "").match(/Alpha/g)).toHaveLength(1);
-    expect(hoisted.askAction).not.toHaveBeenCalled();
-    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("reveals a new reply after it arrives, updates the quota and never calls the model again", async () => {
@@ -371,24 +257,9 @@ describe("CompanionPanel assistant states (Etapa 9)", () => {
     expect(hoisted.askAction).not.toHaveBeenCalled();
   });
 
-  it("shows summary and reply in full immediately with prefers-reduced-motion", async () => {
+  it("shows the reply in full immediately with prefers-reduced-motion", async () => {
     reducedMotion = true;
     vi.useFakeTimers();
-    await render(
-      createElement(SummaryPanel, {
-        overview: overviewState({
-          snapshot: { answer: "Alpha beta gamma", generatedAt: new Date("2026-12-17T12:00:00Z") },
-        }),
-      }),
-    );
-    let live = liveRegion();
-    expect(live).not.toBeNull();
-    expect(live!.textContent).toContain("Alpha beta gamma");
-    expect(live!.querySelector('[aria-hidden="true"]')).toBeNull();
-    const summaryHtml = live!.innerHTML;
-    await tick(WORD_REVEAL_MS * 4);
-    expect(liveRegion()!.innerHTML).toBe(summaryHtml);
-
     const waiting = Promise.withResolvers<Awaited<ReturnType<typeof askAction>>>();
     hoisted.askAction.mockReturnValueOnce(waiting.promise);
     await render(createElement(ChatPanel, {}));
@@ -401,7 +272,7 @@ describe("CompanionPanel assistant states (Etapa 9)", () => {
         quota: { limit: 30, remaining: 25, resetAt: null },
       });
     });
-    live = liveRegion();
+    const live = liveRegion();
     expect(live).not.toBeNull();
     expect(live!.textContent).toContain("Resposta inteira já");
     expect(live!.querySelector('[aria-hidden="true"]')).toBeNull();
@@ -421,7 +292,7 @@ describe("CompanionPanel assistant states (Etapa 9)", () => {
       }),
     );
     expect(hasText("Cota da hora esgotada")).toBe(true);
-    expect(hasText("Restam 0 de 30 perguntas nesta hora. Cada uma volta 1 h depois de usada. O resumo salvo e os avisos seguem funcionando.")).toBe(true);
+    expect(hasText("Restam 0 de 30 perguntas nesta hora. Cada uma volta 1 h depois de usada. A tela Hoje e os alertas seguem funcionando.")).toBe(true);
     expect(hasText("Próxima pergunta liberada em 12 min")).toBe(true);
     expect(container!.querySelector("textarea, input, [contenteditable='true']")).toBeNull();
     expect(hasText("O que vence esta semana?")).toBe(false);
@@ -439,25 +310,27 @@ describe("CompanionPanel assistant states (Etapa 9)", () => {
     expect(hasText("Próxima pergunta liberada em até 1 hora")).toBe(true);
   });
 
-  it("explains that the fixed summary remains when the assistant is not configured", async () => {
-    reducedMotion = true;
-    await render(
-      createElement(SummaryPanel, {
-        overview: overviewState({
-          snapshot: { answer: "Resumo fixo", generatedAt: new Date("2026-12-17T12:00:00Z") },
-        }),
-      }),
-    );
+  it("explains where the numbers are when the assistant is not configured", async () => {
+    await render(createElement(CompanionPanel, { lastRun: null, today: TODAY }));
     expect(hasText("Assistente não configurado")).toBe(true);
-    expect(
-      hasText("O resumo do dia continua disponível, em texto fixo e sem IA. A conversa fica desligada."),
-    ).toBe(true);
-    expect(hasText("Resumo fixo")).toBe(true);
+    expect(hasText("A conversa fica desligada. Os números do dia estão na tela Hoje.")).toBe(true);
     expect(container!.querySelector("textarea, input, [contenteditable='true']")).toBeNull();
     expect(hasText("O que vence esta semana?")).toBe(false);
   });
 
-  it("pulses the online dot while a question is pending or the summary is refreshing", async () => {
+  it("opens the first conversation with a short note that the agent only reads, and the suggestions", async () => {
+    await render(createElement(ChatPanel, {}));
+    expect(hasText("Pergunte sobre tarefas, clientes, alertas e verbas. O agente só lê: não altera nada.")).toBe(true);
+    expect(hasText("O que vence esta semana?")).toBe(true);
+    expect(hasText("Nova conversa")).toBe(false);
+    expect(hasText("Resumo do dia")).toBe(false);
+
+    await render(createElement(ChatPanel, { key: "talking", turns: [{ question: "Oi", answer: "Olá", error: null }] }));
+    expect(hasText("O agente só lê")).toBe(false);
+    expect(hasText("Nova conversa")).toBe(true);
+  });
+
+  it("pulses the status dot while a question is pending", async () => {
     reducedMotion = true;
     // Away from the 08:30 slot, where a round from ten minutes ago would count as late.
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -484,91 +357,6 @@ describe("CompanionPanel assistant states (Etapa 9)", () => {
       });
     });
     expect([...dot()!.classList].sort()).toEqual(idleClasses);
-
-    await render(
-      createElement(CompanionPanel, {
-        overview: overviewState({ busy: true }),
-        summary: SUMMARY,
-        alerts: [],
-        lastRun: run(),
-        today: TODAY,
-        onOpenClient: () => undefined,
-      }),
-    );
-    const busyDot = dot()!;
-    expect(busyDot.classList.length).toBeGreaterThan(idleClasses.length);
-    expect(idleClasses.every((name) => busyDot.classList.contains(name))).toBe(true);
   });
 
-  it("retries the failed load without refresh, retries a failed refresh with refresh and applies the 429 quota", async () => {
-    const resetAt = new Date(Date.now() + 10 * 60_000).toISOString();
-    let calls = 0;
-    fetchMock.mockImplementation(async () => {
-      calls += 1;
-      if (calls === 1) throw new TypeError("offline");
-      if (calls === 2) return Response.json({ overview: null });
-      if (calls === 3) {
-        return Response.json(
-          {
-            error: "Limite de 30 perguntas por hora. Tente mais tarde.",
-            quota: { limit: 30, remaining: 0, resetAt },
-          },
-          { status: 429 },
-        );
-      }
-      return Response.json({ overview: null });
-    });
-
-    await render(createElement(LivePanel, {}));
-    await settle();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(String(fetchMock.mock.calls[0][0])).toBe("/api/assistant/overview");
-    expect(hasText("Não consegui carregar o resumo. Tente de novo.")).toBe(true);
-
-    await click(container!, "Tentar de novo");
-    await settle();
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(String(fetchMock.mock.calls[1][0])).toBe("/api/assistant/overview");
-    expect(hasText("Não consegui carregar o resumo. Tente de novo.")).toBe(false);
-
-    await click(container!, "Atualizar");
-    await settle();
-    expect(fetchMock).toHaveBeenCalledTimes(3);
-    expect(String(fetchMock.mock.calls[2][0])).toBe("/api/assistant/overview?refresh=1");
-    expect(hasText("Limite de 30 perguntas por hora. Tente mais tarde.")).toBe(true);
-    expect(hasText("Cota da hora esgotada")).toBe(true);
-    expect(hasText("Restam 0 de 30 perguntas nesta hora. Cada uma volta 1 h depois de usada. O resumo salvo e os avisos seguem funcionando.")).toBe(true);
-    expect(hasText("Próxima pergunta liberada em 10 min")).toBe(true);
-    expect(container!.querySelector("textarea, input, [contenteditable='true']")).toBeNull();
-
-    await click(container!, "Tentar de novo");
-    await settle();
-    expect(fetchMock).toHaveBeenCalledTimes(4);
-    expect(String(fetchMock.mock.calls[3][0])).toBe("/api/assistant/overview?refresh=1");
-    expect(hasText("Limite de 30 perguntas por hora. Tente mais tarde.")).toBe(false);
-    expect(hasText("Cota da hora esgotada")).toBe(true);
-  });
-
-  it("keeps the saved summary readable when Atualizar finds the quota spent elsewhere", async () => {
-    reducedMotion = true;
-    fetchMock.mockImplementation(async (url: string) =>
-      url.endsWith("?refresh=1")
-        ? Response.json(
-            { error: "Limite de 30 perguntas por hora. Tente mais tarde.", quota: { limit: 30, remaining: 0, resetAt: null } },
-            { status: 429 },
-          )
-        : Response.json({ overview: { answer: "Resumo salvo", generatedAt: "2026-12-17T12:00:00.000Z" } }),
-    );
-    await render(createElement(LivePanel, {}));
-    await settle();
-    await click(container!, "Atualizar");
-    await settle();
-    expect(hasText("Cota da hora esgotada")).toBe(true);
-    expect(hasText("Resumo salvo")).toBe(true);
-    // happy-dom measures nothing: what keeps the text in view is the error sharing its scrolling box,
-    // which starts below the header with "Atualizar".
-    let shared = button(container!, "Tentar de novo").parentElement!;
-    while (!shared.textContent!.includes("Resumo salvo")) shared = shared.parentElement!;
-    expect(shared.textContent).not.toContain("Atualizar");
-  });
 });

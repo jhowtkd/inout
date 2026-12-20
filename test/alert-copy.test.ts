@@ -17,9 +17,8 @@ vi.mock("@/app/actions", () => ({
 }));
 
 import { AgentAlertsView } from "@/app/_components/workspace/AgentAlertsView";
-import { CompanionPanel } from "@/app/_components/workspace/CompanionPanel";
 import { presentAlert } from "@/app/_components/workspace/alertCopy";
-import type { AgentAlertKind, AgentAlertListItem, CompanionSummary } from "@/data/types";
+import type { AgentAlertKind, AgentAlertListItem } from "@/data/types";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -206,9 +205,8 @@ describe("Plain-language alerts and collapsible technical details (F-11)", () =>
     expect(presented.technical.join("\n")).toContain("Moeda presumida: BRL");
   });
 
-  it("renders collapsed technical details after guidance on desktop and after action buttons on phone and CompanionPanel", async () => {
+  it("renders collapsed technical details after guidance on desktop and after action buttons on phone", async () => {
     const sampleAlert = makeAlert();
-    const summary: CompanionSummary = { openTaskCount: 0, warnings: [], warningCount: 0 };
 
     await act(async () => {
       root!.render(
@@ -268,34 +266,5 @@ describe("Plain-language alerts and collapsible technical details (F-11)", () =>
       phoneTrigger!.click();
     });
     expect(phoneTrigger!.getAttribute("aria-expanded")).toBe("true");
-
-    await mountFresh(false);
-    await act(async () => {
-      root!.render(
-        createElement(CompanionPanel, {
-          summary,
-          alerts: [sampleAlert],
-          lastRun: null,
-          today: "2026-12-17",
-          onOpenClient: vi.fn(),
-        }),
-      );
-    });
-
-    const bannerTrigger = [...container!.querySelectorAll("button")].find((btn) =>
-      (btn.textContent ?? "").includes("Ver detalhes técnicos"),
-    );
-    const bannerAction = [...container!.querySelectorAll("button")].find((btn) =>
-      (btn.textContent ?? "").includes("Criar tarefa corretiva"),
-    );
-    expect(bannerTrigger).toBeDefined();
-    expect(bannerTrigger!.getAttribute("aria-expanded")).toBe("false");
-    expect(bannerAction).toBeDefined();
-    expect(Boolean(bannerAction!.compareDocumentPosition(bannerTrigger!) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
-
-    await act(async () => {
-      bannerTrigger!.click();
-    });
-    expect(bannerTrigger!.getAttribute("aria-expanded")).toBe("true");
   });
 });

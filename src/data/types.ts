@@ -466,3 +466,65 @@ export interface UpdateWorkstreamInput {
 export interface ListWorkstreamsOptions {
   includeArchived?: boolean;
 }
+
+/** Age slices of the overdue tasks, as they travel in the address (?atraso=). */
+export const OVERDUE_SLICES = ["todas", "ate7", "8a30", "mais30"] as const;
+export type OverdueSlice = (typeof OVERDUE_SLICES)[number];
+
+/** One line of the overdue list opened from "Hoje": a task or subtask, with the task it sits under. */
+export interface OverdueTask {
+  id: string;
+  code: string;
+  title: string;
+  status: TaskStatus;
+  clientName: string;
+  dueAt: Date;
+  parentTitle: string | null;
+}
+
+/** Counts of the "Hoje" view. Overdue tasks split by how many calendar days (São Paulo) they are late. */
+export interface TodayCounts {
+  /** Late by 1 to 7 days. */
+  upToWeek: number;
+  /** Late by 8 to 30 days. */
+  upToMonth: number;
+  /** Late by more than 30 days. */
+  older: number;
+  /** Every overdue task: the sum of the three ages. */
+  overdue: number;
+  /** Open tasks due from today through the coming Sunday. */
+  dueByWeekEnd: number;
+  /** Open agent alerts, and how many of them are critical. */
+  alerts: number;
+  criticalAlerts: number;
+}
+
+export interface TodayClientRow extends TodayCounts {
+  clientId: string;
+  clientName: string;
+  clientSlug: string;
+}
+
+export interface TodayRecentTask {
+  id: string;
+  code: string;
+  title: string;
+  clientName: string;
+  dueAt: Date;
+}
+
+export interface TodayOverview {
+  /** The day the numbers refer to, in São Paulo (YYYY-MM-DD). */
+  today: string;
+  /** True for an admin (every active client); false when the numbers are the viewer's own. */
+  isAgencyWide: boolean;
+  totals: TodayCounts;
+  /** The clients with most overdue tasks, at most TODAY_TOP_CLIENTS. */
+  clients: TodayClientRow[];
+  /** Everything from the remaining clients added up; null when the list above holds them all. */
+  others: (TodayCounts & { clientCount: number }) | null;
+  /** Open alerts that belong to no client (admin only); they are part of the totals. */
+  withoutClient: TodayCounts | null;
+  /** The latest misses (late by up to 7 days), newest first. */
+  recent: TodayRecentTask[];
+}

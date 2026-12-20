@@ -142,7 +142,7 @@ describe("Phone layout (etapa 11)", () => {
   let host: HTMLElement | null = null;
   let root: Root | null = null;
 
-  function workspaceElement(lastOverviewAt: Date | null = new Date("2026-12-18T11:31:00Z")) {
+  function workspaceElement() {
     return createElement(Workspace, {
       user,
       clients: [loja],
@@ -154,7 +154,6 @@ describe("Phone layout (etapa 11)", () => {
       priorities: [priority],
       filter: { ...EMPTY },
       pageClientSlug: null,
-      lastOverviewAt,
     });
   }
 
@@ -201,28 +200,24 @@ describe("Phone layout (etapa 11)", () => {
     vi.clearAllMocks();
   });
 
-  it("shows the bottom tab bar, the agent day strip and the priority cards on the first screen", async () => {
+  it("shows the bottom tab bar and the priority cards on the first screen", async () => {
     await act(async () => {
       root!.render(workspaceElement());
     });
 
     expect(host!.querySelector("h1")?.textContent).toBe("Minhas Tarefas");
 
-    // Day strip from the last saved summary (11:31Z is 08:31 in São Paulo)
-    const strip = buttonWithText(/Seu agente ordenou o dia/);
-    expect(strip).toBeDefined();
-    expect(strip!.textContent).toContain("Seu agente ordenou o dia às 08:31");
-
-    // Bottom bar: Tarefas, Alertas and Agente, with the open alert badge on Alertas
+    // Bottom bar: Hoje, Tarefas, Alertas and Agente, with the open alert badge on Alertas
     const nav = host!.querySelector('[aria-label="Seções"]');
     expect(nav).not.toBeNull();
     const tabs = buttons(nav!);
-    expect(tabs).toHaveLength(3);
-    expect(tabs[0].textContent).toContain("Tarefas");
-    expect(tabs[1].textContent).toContain("Alertas");
-    expect(tabs[1].textContent).toContain("2");
-    expect(tabs[2].textContent).toContain("Agente");
-    expect(tabs[0].getAttribute("aria-current")).toBe("true");
+    expect(tabs).toHaveLength(4);
+    expect(tabs[0].textContent).toContain("Hoje");
+    expect(tabs[1].textContent).toContain("Tarefas");
+    expect(tabs[2].textContent).toContain("Alertas");
+    expect(tabs[2].textContent).toContain("2");
+    expect(tabs[3].textContent).toContain("Agente");
+    expect(tabs[1].getAttribute("aria-current")).toBe("true");
 
     // On the phone the header agent button is replaced by the Agente tab
     expect(
@@ -247,15 +242,6 @@ describe("Phone layout (etapa 11)", () => {
     expect(host!.querySelector<HTMLInputElement>('input[placeholder="Nova tarefa"]')).not.toBeNull();
   });
 
-  it("invites the tap before the first summary of the day", async () => {
-    await act(async () => {
-      root!.render(workspaceElement(null));
-    });
-    const strip = buttonWithText(/Seu agente/);
-    expect(strip).toBeDefined();
-    expect(strip!.textContent).toContain("Seu agente prepara o resumo do dia");
-  });
-
   it("switches between tasks and alerts from the bottom bar", async () => {
     await act(async () => {
       root!.render(workspaceElement());
@@ -275,7 +261,7 @@ describe("Phone layout (etapa 11)", () => {
     expect(tab("Tarefas", nav)!.getAttribute("aria-current")).toBe("true");
   });
 
-  it("opens the agent sheet from the Agente tab and the day strip, keeping the priority shortcuts", async () => {
+  it("opens the agent sheet from the Agente tab with only the conversation", async () => {
     await act(async () => {
       root!.render(workspaceElement());
     });
@@ -286,27 +272,49 @@ describe("Phone layout (etapa 11)", () => {
     });
     const sheet = document.querySelector<HTMLDialogElement>("dialog");
     expect(sheet).not.toBeNull();
-    expect(sheet!.textContent).toContain("Seu Agente Pessoal");
-    expect(sheet!.textContent).toContain("Comece por");
+    expect(sheet!.querySelector("h2")?.textContent).toBe("Seu agente");
+    expect(sheet!.textContent).not.toContain("Comece por");
+    expect(sheet!.textContent).not.toContain("Gasto acima da verba");
 
     // The Agente tab stays selected while the sheet is open
     expect(tab("Agente", nav)!.getAttribute("aria-current")).toBe("true");
+  });
 
-    // Opening a priority task from the sheet closes it and opens the task panel address
-    const shortcut = buttons(sheet!).find((button) => (button.textContent ?? "").includes("IN-310"));
-    expect(shortcut).toBeDefined();
+  it("leaves the overdue list from the Tarefas tab", async () => {
     await act(async () => {
-      shortcut!.click();
+      root!.render(
+        createElement(Workspace, {
+          ...workspaceElement().props,
+          filter: { ...EMPTY, overdue: "todas" },
+          overdueList: [],
+        }),
+      );
     });
-    expect(hoisted.replaced[hoisted.replaced.length - 1]).toContain("tarefa=IN-310");
-    expect(tab("Agente", nav)!.getAttribute("aria-current")).toBeNull();
-    expect(tab("Tarefas", nav)!.getAttribute("aria-current")).toBe("true");
+    expect(host!.querySelector("h1")?.textContent).toBe("Atrasadas");
+    await act(async () => {
+      tab("Tarefas", host!.querySelector('[aria-label="Seções"]')!)!.click();
+    });
+    expect(hoisted.replaced.at(-1)).toBe("/");
+  });
 
-    // The day strip opens the same sheet
+  it("goes to the Hoje view from the bottom bar and back, writing the address", async () => {
     await act(async () => {
-      buttonWithText(/Seu agente ordenou o dia/)!.click();
+      root!.render(workspaceElement());
     });
-    expect(document.querySelector("dialog")?.textContent).toContain("Seu Agente Pessoal");
+
+    const nav = host!.querySelector('[aria-label="Seções"]')!;
+    await act(async () => {
+      tab("Hoje", nav)!.click();
+    });
+    expect(host!.querySelector("h1")?.textContent).toMatch(/^Hoje, [a-zá]+ \d{2}\/\d{2}$/);
+    expect(tab("Hoje", nav)!.getAttribute("aria-current")).toBe("true");
+    expect(hoisted.replaced.at(-1)).toBe("/?visao=hoje");
+
+    await act(async () => {
+      tab("Tarefas", nav)!.click();
+    });
+    expect(host!.querySelector("h1")?.textContent).toBe("Minhas Tarefas");
+    expect(hoisted.replaced.at(-1)).toBe("/");
   });
 
   it("keeps the desktop layout untouched: inline quick create, header button and no bottom bar", async () => {

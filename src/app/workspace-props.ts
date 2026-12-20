@@ -6,10 +6,12 @@ import {
   getLastAgentSync,
   getLatestAgentRunRequest,
   getTaskByCode,
+  getTodayOverview,
   isDataError,
   listActivityTypes,
   listAgentAlerts,
   listClients,
+  listOverdueTasks,
   listPriorityQueue,
   listWorkspaceTaskGroups,
   listWorkspaceTaskGroupsByDue,
@@ -24,15 +26,17 @@ import type {
   ClientSummary,
   CompanionSummary,
   DirectorSummaryData,
+  OverdueTask,
   PriorityItem,
   PriorityViewer,
   TaskDueCounts,
   TaskStatusCounts,
+  TodayOverview,
   WorkspaceTask,
   Workstream,
 } from "@/data/types";
 import type { TaskPanelData } from "./_components/workspace/TaskPanel";
-import { parseWorkspaceFilter, parseWorkspaceView, type WorkspaceFilter, type WorkspaceView } from "./workspace-filter";
+import { FILTER_PARAMS, parseWorkspaceFilter, parseWorkspaceView, type WorkspaceFilter, type WorkspaceView } from "./workspace-filter";
 
 /** The props the home page hands to the workspace, built from the address and the database. */
 export interface WorkspaceProps {
@@ -49,6 +53,10 @@ export interface WorkspaceProps {
   alerts: AgentAlertListItem[];
   /** Accounts of the director summary: month spend through yesterday, budget and pace. */
   director: DirectorSummaryData;
+  /** Numbers of the "Hoje" view, scoped to the viewer; null without one. */
+  todayOverview: TodayOverview | null;
+  /** The overdue list asked for in the address (?atraso=); null on any other list. */
+  overdueList: OverdueTask[] | null;
   /** Latest Meta Ads round, or null when the agent never ran. */
   agentRun: AgentRun | null;
   /** When `agentRun` was read, so the screen judges lateness against it and not the browser clock. */
@@ -65,7 +73,7 @@ export interface WorkspaceProps {
   filter: WorkspaceFilter;
   /** The client slug from the address, before the lookup erases it when the client left the list. */
   pageClientSlug: string | null;
-  /** Active view requested in the address (?visao=alertas|diretoria). */
+  /** Active view requested in the address (?visao=hoje|alertas|diretoria). */
   initialView: WorkspaceView;
   /** Task requested by the direct link (?tarefa=IN-123); null task means the code does not exist. */
   taskPanel: TaskPanelData | null;
@@ -129,6 +137,11 @@ export async function getWorkspaceProps(
     ...(filter.workstreamId ? { workstreamId: filter.workstreamId } : {}),
     ...(filter.search ? { search: filter.search } : {}),
   };
+  const todayPromise = viewer ? getTodayOverview(viewer) : Promise.resolve(null);
+  // A client the address asked for in a shape no slug has is a missing one too, not "every client".
+  const askedClient = searchParams[FILTER_PARAMS.client];
+  const rejectedClient =
+    filter.overdue && !filter.clientSlug ? (Array.isArray(askedClient) ? askedClient[0] : askedClient)?.trim() : undefined;
   const [
     taskGroups,
     dueGroups,
@@ -142,6 +155,8 @@ export async function getWorkspaceProps(
     agentSyncedAt,
     priorities,
     taskPanel,
+    todayOverview,
+    overdueList,
   ] = await Promise.all([
       filter.groupBy === "due" ? Promise.resolve(null) : listWorkspaceTaskGroups(taskFilter),
       filter.groupBy === "due" ? listWorkspaceTaskGroupsByDue(taskFilter) : Promise.resolve(null),
@@ -156,6 +171,21 @@ export async function getWorkspaceProps(
       getLastAgentSync("meta_ads"),
       wantsPriorities ? listPriorityQueue(viewer, selectedClient ? { clientId: selectedClient.id } : {}) : [],
       taskPanelPromise,
+      todayPromise,
+      // A client in the address that is gone (archived, unknown) must not widen the list to every client.
+      viewer && filter.overdue && ((filter.clientSlug && !selectedClient) || rejectedClient)
+        ? []
+        : viewer && filter.overdue
+        ? todayPromise.then((overview) =>
+            listOverdueTasks(viewer, {
+              slice: filter.overdue!,
+              ...(selectedClient ? { clientId: selectedClient.id } : {}),
+              ...(filter.otherClients
+                ? { otherClients: true, namedClientIds: overview!.clients.map((row) => row.clientId) }
+                : {}),
+            }),
+          )
+        : null,
     ]);
 
   const clientAlertSeverity = buildClientAlertSeverity(alerts);
@@ -171,14 +201,17 @@ export async function getWorkspaceProps(
     workstreams,
     alerts,
     director,
+    todayOverview,
+    overdueList,
     agentRun,
     agentRunReadAt: new Date(),
     agentRunRequest,
     agentSyncedAt,
     clientAlertSeverity,
     priorities,
-    filter: { ...filter, clientSlug: selectedClient?.slug ?? null },
-    pageClientSlug: filter.clientSlug,
+    // The overdue list keeps a client that is gone, so closing a task in it does not widen it to every client.
+    filter: { ...filter, clientSlug: selectedClient?.slug ?? (filter.overdue ? filter.clientSlug : null) },
+    pageClientSlug: filter.clientSlug ?? (rejectedClient || null),
     initialView: parseWorkspaceView(searchParams),
     taskPanel,
   };

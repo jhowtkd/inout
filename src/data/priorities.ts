@@ -45,6 +45,20 @@ export interface PriorityQueueOptions {
 }
 
 /**
+ * Which alerts a person sees (needs the query to left-join `clients`): an admin, those of the active clients
+ * and those without a client; anyone else, those of the active clients where they hold a task.
+ */
+export function alertScopeFor({ userId, isAdmin }: PriorityViewer): SQL | undefined {
+  return isAdmin
+    ? // Alerts without a client (a missed round, a missing key) are the admin's to handle.
+      or(isNull(agentAlerts.clientId), isNull(clients.archivedAt))
+    : and(
+        isNull(clients.archivedAt),
+        sql`exists(select 1 from ${tasks} as held where held.client_id = ${agentAlerts.clientId} and held.assignee_id = ${userId})`,
+      );
+}
+
+/**
  * The first things to act on, best first: open tasks scored by deadline, priority, the alerts of their client
  * and who waits for whom, mixed with open agent alerts that nobody turned into a task yet. Each item carries
  * the reasons that applied, so the interface can say why it is there.
@@ -122,13 +136,7 @@ export async function listPriorityQueue(
     .limit(limit);
 
   const alertScore = sql<number>`(case ${agentAlerts.severity} when 'critical' then ${weight(W.alertCritical)} when 'warning' then ${weight(W.alertWarning)} else ${weight(W.alertInfo)} end)`;
-  const alertScope = viewer.isAdmin
-    ? // Alerts without a client (a missed round, a missing key) are the admin's to handle.
-      or(isNull(agentAlerts.clientId), isNull(clients.archivedAt))
-    : and(
-        isNull(clients.archivedAt),
-        sql`exists(select 1 from ${tasks} as held where held.client_id = ${agentAlerts.clientId} and held.assignee_id = ${userId})`,
-      );
+  const alertScope = alertScopeFor({ userId, isAdmin: viewer.isAdmin });
   const alertRows = await db
     .select({
       id: agentAlerts.id,

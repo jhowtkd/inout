@@ -92,6 +92,7 @@ export function AppSideNav({
         }
       >
         <SideNavSection title="Operação">
+          <SideNavItem label="Hoje" icon="clock" isSelected={navView === "today"} onClick={() => onNavigate("today")} />
           <SideNavItem
             label="Minhas Tarefas"
             icon="check"

@@ -146,6 +146,41 @@ describe("Workspace filter click (real path)", () => {
     vi.useRealTimers();
   });
 
+  it("keeps Hoje in the address when the pending search is sent after the view changed", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => {
+        root.render(
+          createElement(Workspace, {
+            user,
+            clients: [LOJA],
+            tasks: [],
+            summary,
+            activityTypes: [],
+            workstreams: [],
+            filter: { clientSlug: null, status: null, workstreamId: null, search: "", taskCode: null },
+            pageClientSlug: null,
+          }),
+        );
+      });
+      await typeSearch(container, "Enviar");
+      const hoje = [...container.querySelectorAll("button")].find((button) => button.textContent === "Hoje");
+      if (!hoje) throw new Error("Hoje side nav item not found");
+      await act(async () => {
+        hoje.click();
+      });
+      await act(async () => {
+        vi.advanceTimersByTime(310);
+      });
+      expect(lastLandedFilter().url).toBe("/?busca=Enviar&visao=hoje");
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
   it("records the clicked search, so its late landing keeps the text typed after the click", async () => {
     const container = document.createElement("div");
     document.body.appendChild(container);
@@ -276,14 +311,14 @@ describe("Workspace filter click (real path)", () => {
     }
   });
 
-  it("drops the previous client's front when opening a client from the Companion alert", async () => {
+  it("drops the previous client's front when opening a client from an alert", async () => {
     const container = document.createElement("div");
     document.body.appendChild(container);
     let root: Root | undefined;
     try {
       root = createRoot(container);
       const workspaceRoot = root;
-      // The analyst filters the shop by its own front, then follows the clinic alert in the Companion.
+      // The analyst filters the shop by its own front, then follows the clinic alert.
       await act(async () => {
         workspaceRoot.render(
           createElement(Workspace, {
@@ -296,14 +331,12 @@ describe("Workspace filter click (real path)", () => {
             alerts: [clinicAlert()],
             filter: { clientSlug: LOJA.slug, status: null, workstreamId: FRONT_LOJA_ID, search: "", taskCode: null },
             pageClientSlug: LOJA.slug,
+            initialView: "alerts",
           }),
         );
       });
 
-      await act(async () => {
-        buttonByLabel(container, "Avisos (1)").dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
-      });
-      await act(async () => {
+await act(async () => {
         buttonByLabel(container, "Abrir conta").dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
       });
       await act(async () => {});

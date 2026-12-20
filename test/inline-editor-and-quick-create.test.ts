@@ -290,6 +290,27 @@ describe("Inline TaskEditor footer and QuickCreateBar improvements (F-15, F-20)"
     expect(host!.querySelector("input")?.value).toBe("Tarefa guardada");
   });
 
+  it("honours a focus request made before the phone quick create was on screen", async () => {
+    stubMatchMedia(true);
+    const onFocusHandled = vi.fn();
+    await act(async () => {
+      root!.render(
+        createElement(QuickCreateBar, {
+          clients: [sampleClient],
+          selectedClient: sampleClient,
+          pageClientSlug: sampleClient.slug,
+          workstreams: [],
+          focusSignal: 1,
+          onFocusHandled,
+        }),
+      );
+    });
+    const input = host!.querySelector<HTMLInputElement>('input[placeholder="Nova tarefa"]');
+    expect(input).not.toBeNull();
+    expect(document.activeElement).toBe(input);
+    expect(onFocusHandled).toHaveBeenCalledTimes(1);
+  });
+
   it("expands the phone quick create before focusing the title when the palette asks", async () => {
     stubMatchMedia(true);
     const props = {

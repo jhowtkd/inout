@@ -37,7 +37,6 @@ vi.mock("@/app/actions", () => ({
 
 import { CompanionPanel } from "@/app/_components/workspace/CompanionPanel";
 import { Workspace } from "@/app/_components/workspace/Workspace";
-import type { useOverview } from "@/app/_components/workspace/useOverview";
 import { ActivityTypesManager } from "@/app/configuracoes/tipos-de-atividade/ActivityTypesManager";
 import type { AuthUser } from "@/auth/users";
 import type { ClientSummary, CompanionSummary } from "@/data/types";
@@ -195,35 +194,13 @@ describe("Navigation scroll reset and heading/title hierarchy (F-07, F-22)", () 
     expect(document.title).toBe("Minhas Tarefas · Inout");
   });
 
-  it("keeps sequential H2 -> H3 -> H4 levels inside CompanionPanel without skipping levels", async () => {
-    const overview: ReturnType<typeof useOverview> = {
-      snapshot: {
-        generatedAt: new Date("2027-01-10T12:00:00.000Z"),
-        answer: "# Prazos\nNenhum atraso.",
-      },
-      busy: false,
-      error: null,
-      refresh: vi.fn(async () => {}),
-      retry: vi.fn(async () => {}),
-    };
-
+  it("starts CompanionPanel at H2, below the page title", async () => {
     await act(async () => {
-      root!.render(
-        createElement(CompanionPanel, {
-          overview,
-          summary,
-          alerts: [],
-          lastRun: null,
-          today: "2027-01-10",
-          onOpenClient: () => undefined,
-        }),
-      );
+      root!.render(createElement(CompanionPanel, { lastRun: null, today: "2027-01-10" }));
     });
 
     expect(host!.querySelector("h1")).toBeNull();
-    expect(host!.querySelector("h2")?.textContent?.trim()).toBe("Seu Agente Pessoal");
-    expect(host!.querySelector("h3")?.textContent?.trim()).toBe("Resumo do dia");
-    expect([...host!.querySelectorAll("h4")].some((h) => h.textContent?.trim() === "Prazos")).toBe(true);
+    expect(host!.querySelector("h2")?.textContent?.trim()).toBe("Seu agente");
   });
 
   it("uses a single H1 in ActivityTypesManager", async () => {

@@ -31,16 +31,12 @@ vi.mock("@/app/actions", () => ({
 }));
 
 import { AlertActions } from "@/app/_components/workspace/AlertActions";
-import { CompanionPanel } from "@/app/_components/workspace/CompanionPanel";
 import { TaskPanel, type TaskPanelView } from "@/app/_components/workspace/TaskPanel";
 import { clearAllEditorDrafts, loadEditorDraft } from "@/app/_components/workspace/taskEditorState";
 import type {
   ActivityType,
   AgentAlertListItem,
   ClientSummary,
-  CompanionSummary,
-  PriorityItem,
-  PriorityTaskItem,
   TaskWithDetails,
 } from "@/data/types";
 
@@ -150,29 +146,6 @@ function alertFixture(overrides: Partial<AgentAlertListItem> = {}): AgentAlertLi
     ...overrides,
   };
 }
-
-function priorityTask(overrides: Partial<PriorityTaskItem["task"]> = {}): PriorityTaskItem {
-  return {
-    kind: "task",
-    score: 7,
-    reasons: ["overdue", "urgent"],
-    task: {
-      id: "task-1",
-      code: "IN-310",
-      title: "Revisar criativos",
-      status: "in_progress",
-      priority: "urgent",
-      dueAt: new Date("2026-12-17T15:00:00Z"),
-      clientName: "Loja Aurora",
-      clientSlug: "loja-aurora",
-      rootCode: null,
-      rootTitle: null,
-      ...overrides,
-    },
-  };
-}
-
-const summary: CompanionSummary = { openTaskCount: 0, warnings: [], warningCount: 0 };
 
 describe("TaskPanel", () => {
   let host: HTMLElement;
@@ -475,94 +448,5 @@ describe("AlertActions open task", () => {
     await renderAlert(alertFixture(), vi.fn());
     expect(button("Abrir tarefa")).toBeNull();
     expect(button("Criar tarefa corretiva")).not.toBeNull();
-  });
-});
-
-describe("CompanionPanel Comece por", () => {
-  let host: HTMLElement;
-  let root: Root;
-
-  beforeEach(() => {
-    stubMatchMedia(false);
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
-  });
-
-  afterEach(async () => {
-    await act(async () => root.unmount());
-    host.remove();
-  });
-
-  const priorityAlert: PriorityItem = {
-    kind: "alert",
-    score: 6,
-    reasons: ["alert_without_task"],
-    alert: {
-      id: "alert-1",
-      title: "Gasto acima da verba",
-      severity: "critical",
-      clientId: client.id,
-      clientName: client.name,
-      clientSlug: client.slug,
-    },
-  };
-
-  async function renderCompanion(priorities: PriorityItem[], showFocus: boolean) {
-    const onOpenPriorityTask = vi.fn();
-    const onOpenAlerts = vi.fn();
-    await act(async () => {
-      root.render(
-        createElement(CompanionPanel, {
-          summary,
-          alerts: [],
-          lastRun: null,
-          today: "2026-12-18",
-          priorities,
-          showFocus,
-          onOpenClient: vi.fn(),
-          onOpenPriorityTask,
-          onOpenAlerts,
-        }),
-      );
-    });
-    return { onOpenPriorityTask, onOpenAlerts };
-  }
-
-  it("lists the queue while away from the task view and opens a task in the panel", async () => {
-    const first = priorityTask();
-    const { onOpenPriorityTask, onOpenAlerts } = await renderCompanion([first, priorityAlert], true);
-
-    expect(host.textContent).toContain("Comece por");
-    expect(host.textContent).toContain("IN-310");
-    expect(host.textContent).toContain("Revisar criativos");
-    expect(host.textContent).toContain("Loja Aurora · Atrasada desde 17 de dez. · Urgente");
-    expect(host.textContent).toContain("AVISO");
-    expect(host.textContent).toContain("Gasto acima da verba");
-
-    const taskItem = Array.from(host.querySelectorAll("button")).find((element) =>
-      (element.textContent ?? "").includes("IN-310"),
-    );
-    expect(taskItem).toBeDefined();
-    await act(async () => {
-      taskItem!.click();
-    });
-    expect(onOpenPriorityTask).toHaveBeenCalledTimes(1);
-    expect(onOpenPriorityTask).toHaveBeenCalledWith(first.task);
-    expect(onOpenAlerts).not.toHaveBeenCalled();
-
-    const alertItem = Array.from(host.querySelectorAll("button")).find((element) =>
-      (element.textContent ?? "").includes("Gasto acima da verba"),
-    );
-    expect(alertItem).toBeDefined();
-    await act(async () => {
-      alertItem!.click();
-    });
-    expect(onOpenAlerts).toHaveBeenCalledTimes(1);
-  });
-
-  it("stays out of the right panel while the task view is on screen", async () => {
-    await renderCompanion([priorityTask()], false);
-    expect(host.textContent).not.toContain("Comece por");
   });
 });

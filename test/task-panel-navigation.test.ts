@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 
 const hoisted = vi.hoisted(() => ({
   replaced: [] as string[],
+  refresh: vi.fn(),
   setTaskStatusAction: vi.fn(async () => ({ ok: true as const, data: null })),
 }));
 
@@ -14,7 +15,7 @@ vi.mock("next/navigation", () => ({
     replace: (url: string) => {
       hoisted.replaced.push(url);
     },
-    refresh: vi.fn(),
+    refresh: hoisted.refresh,
   }),
 }));
 vi.mock("@/app/assistant-actions", () => ({ askAction: vi.fn(), newChatAction: vi.fn() }));
@@ -56,7 +57,6 @@ vi.mock("@/app/actions", () => ({
 import { listAgentAlertsAction } from "@/app/actions";
 import { Workspace } from "@/app/_components/workspace/Workspace";
 import type { TaskPanelData } from "@/app/_components/workspace/TaskPanel";
-import { setDesktopCompanionOpen } from "@/app/_components/workspace/useDesktopCompanion";
 import type { AuthUser } from "@/auth/users";
 import type { AgentAlertListItem, ClientSummary, CompanionSummary, PriorityTaskItem, TaskWithDetails } from "@/data/types";
 
@@ -382,43 +382,204 @@ describe("Workspace task panel navigation", () => {
     expect(closedUrl).not.toContain("tarefa=");
   });
 
-  it("opens a task from the Companion Comece por keeping the view behind it", async () => {
-    setDesktopCompanionOpen(true);
-    window.localStorage.clear();
+  it("opens the list behind a Hoje number, keeps it behind the task panel and goes back", async () => {
+    const todayOverview = {
+      today: "2026-12-18",
+      isAgencyWide: false,
+      totals: { upToWeek: 1, upToMonth: 0, older: 0, overdue: 1, dueByWeekEnd: 0, alerts: 0, criticalAlerts: 0 },
+      clients: [],
+      others: null,
+      withoutClient: null,
+      recent: [],
+    };
+    await act(async () => {
+      root.render(createElement(Workspace, { ...base, initialView: "today", filter: { ...EMPTY }, todayOverview }));
+    });
+    const click = async (label: string) => {
+      const found = Array.from(host.querySelectorAll("button")).find((b) => (b.textContent ?? "").includes(label));
+      expect(found, label).toBeDefined();
+      await act(async () => {
+        found!.click();
+      });
+    };
+    await click("Ver 1");
+    expect(lastUrl()).toBe("/?atraso=ate7");
+
     await act(async () => {
       root.render(
         createElement(Workspace, {
           ...base,
-          initialView: "alerts",
-          filter: { ...EMPTY },
-          priorities: [priority],
+          filter: { ...EMPTY, overdue: "ate7" },
+          todayOverview,
+          overdueList: [
+            {
+              id: "t",
+              code: "IN-310",
+              title: "Revisar criativos",
+              status: "todo",
+              clientName: "Loja",
+              dueAt: new Date("2026-12-17T15:00:00Z"),
+              parentTitle: "Campanha",
+            },
+          ],
         }),
       );
     });
-    const companion = host.querySelector('[aria-label="Agente Pessoal"]');
-    expect(companion).not.toBeNull();
-    expect(companion!.textContent).toContain("Comece por");
-    const item = Array.from(companion!.querySelectorAll("button")).find((b) => (b.textContent ?? "").includes("IN-310"));
+    expect(host.querySelector("h1")?.textContent).toBe("Atrasadas");
+    expect(host.textContent).toContain("1 tarefa atrasada · há até 7 dias · atribuídas a você, contando subtarefas");
+    expect(host.textContent).toContain("subtarefa de Campanha");
+    expect(host.querySelector('input[placeholder="Buscar tarefa..."]')).toBeNull();
+
+    await click("Revisar criativos");
+    expect(lastUrl()).toBe("/?atraso=ate7&tarefa=IN-310");
+
+    await click("Voltar para Hoje");
+    expect(lastUrl()).toBe("/?visao=hoje");
+  });
+
+  it("leaves the overdue list by the tasks of another view and forgets the client of the number on the way back", async () => {
+    const overdue = { ...EMPTY, overdue: "todas" as const, clientSlug: loja.slug };
+    const click = async (label: string) => {
+      const found = Array.from(host.querySelectorAll("button")).find((b) => (b.textContent ?? "").includes(label));
+      expect(found, label).toBeDefined();
+      await act(async () => {
+        found!.click();
+      });
+    };
+    await act(async () => {
+      root.render(createElement(Workspace, { ...base, filter: overdue, overdueList: [] }));
+    });
+    await click("Voltar para Hoje");
+    expect(lastUrl()).toBe("/?visao=hoje");
+  });
+
+  const hojeCounts = { upToWeek: 1, upToMonth: 0, older: 0, overdue: 1, dueByWeekEnd: 0, alerts: 0, criticalAlerts: 0 };
+  const hoje = {
+    today: "2026-12-18",
+    isAgencyWide: false,
+    totals: hojeCounts,
+    clients: [],
+    others: null,
+    withoutClient: null,
+    recent: [{ id: "t", code: "IN-310", title: "Revisar criativos", clientName: "Loja", dueAt: new Date("2026-12-17T15:00:00Z") }],
+  };
+  const clickText = async (label: string) => {
+    const found = Array.from(host.querySelectorAll("button")).find((b) => (b.textContent ?? "").includes(label));
+    expect(found, label).toBeDefined();
+    await act(async () => {
+      found!.click();
+    });
+  };
+
+  it("writes every view in the address, so a reload opens what was on screen", async () => {
+    await act(async () => {
+      root.render(createElement(Workspace, { ...base, initialView: "today", filter: { ...EMPTY }, todayOverview: hoje }));
+    });
+    await clickText("Alertas do Agente");
+    expect(lastUrl()).toBe("/?visao=alertas");
+    await clickText("Voltar às tarefas");
+    expect(lastUrl()).toBe("/");
+  });
+
+  it("drops the overdue slice on the way to the alerts", async () => {
+    await act(async () => {
+      root.render(
+        createElement(Workspace, { ...base, filter: { ...EMPTY, overdue: "todas", clientSlug: loja.slug }, overdueList: [] }),
+      );
+    });
+    await clickText("Alertas do Agente");
+    expect(lastUrl()).toBe(`/?cliente=${loja.slug}&visao=alertas`);
+  });
+
+  it("does not stay loading a task when the overdue list is opened before it arrives", async () => {
+    await act(async () => {
+      root.render(createElement(Workspace, { ...base, initialView: "today", filter: { ...EMPTY }, todayOverview: hoje }));
+    });
+    await clickText("Revisar criativos");
+    expect(panelDialog()?.hasAttribute("open")).toBe(true);
+    await clickText("Ver todas");
+    expect(lastUrl()).toBe("/?atraso=todas");
+    // The drawer leaves after its exit transition, which only a fallback timer ends here.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 1000)));
+    expect(panelDialog()?.hasAttribute("open") ?? false).toBe(false);
+  });
+
+  it("asks for the data again when Hoje is on screen on another day", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-19T12:00:00Z"));
+    try {
+      await act(async () => {
+        root.render(createElement(Workspace, { ...base, initialView: "today", filter: { ...EMPTY }, todayOverview: hoje }));
+      });
+      expect(hoisted.refresh).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says the client is gone instead of counting zero late tasks", async () => {
+    await act(async () => {
+      root.render(
+        createElement(Workspace, {
+          ...base,
+          filter: { ...EMPTY, overdue: "todas" },
+          pageClientSlug: "cliente-que-sumiu",
+          overdueList: [],
+        }),
+      );
+    });
+    expect(host.textContent).toContain("Cliente não encontrado ou arquivado");
+    expect(host.textContent).not.toContain("0 tarefas atrasadas");
+  });
+
+  it("does not show the plain task list while the overdue one is on its way", async () => {
+    const todayOverview = {
+      today: "2026-12-18",
+      isAgencyWide: true,
+      totals: { upToWeek: 1, upToMonth: 0, older: 0, overdue: 1, dueByWeekEnd: 0, alerts: 0, criticalAlerts: 0 },
+      clients: [],
+      others: null,
+      withoutClient: null,
+      recent: [],
+    };
+    await act(async () => {
+      root.render(createElement(Workspace, { ...base, initialView: "today", filter: { ...EMPTY }, todayOverview }));
+    });
+    const found = Array.from(host.querySelectorAll("button")).find((b) => (b.textContent ?? "").includes("Ver 1"));
+    await act(async () => {
+      found!.click();
+    });
+    expect(host.querySelector("h1")?.textContent).toBe("Atrasadas");
+    expect(host.querySelector('input[placeholder="Buscar tarefa..."]')).toBeNull();
+  });
+
+  it("opens a late task from the Hoje view keeping the view behind it", async () => {
+    await act(async () => {
+      root.render(
+        createElement(Workspace, {
+          ...base,
+          initialView: "today",
+          filter: { ...EMPTY },
+          todayOverview: {
+            today: "2026-12-18",
+            isAgencyWide: true,
+            totals: { upToWeek: 1, upToMonth: 0, older: 0, overdue: 1, dueByWeekEnd: 0, alerts: 0, criticalAlerts: 0 },
+            clients: [],
+            others: null,
+            withoutClient: null,
+            recent: [{ id: "t", code: "IN-310", title: "Revisar criativos", clientName: "Loja", dueAt: new Date("2026-12-17T15:00:00Z") }],
+          },
+        }),
+      );
+    });
+    const item = Array.from(host.querySelectorAll("button")).find((b) => (b.textContent ?? "").includes("IN-310"));
     expect(item).toBeDefined();
     await act(async () => {
       item!.click();
     });
-    expect(lastUrl()).toContain("visao=alertas");
+    expect(lastUrl()).toContain("visao=hoje");
     expect(lastUrl()).toContain("tarefa=IN-310");
-    expect(host.querySelector("h1")?.textContent).toBe("Alertas Preventivos do Agente");
-    await act(async () => {
-      root.render(
-        createElement(Workspace, {
-          ...base,
-          initialView: "alerts",
-          filter: { ...EMPTY, taskCode: "IN-310" },
-          priorities: [priority],
-          taskPanel: { code: "IN-310", task: linkedTask() },
-        }),
-      );
-    });
-    expect(host.querySelector("h1")?.textContent).toBe("Alertas Preventivos do Agente");
-    expect(host.textContent).toContain("Revisar criativos");
+    expect(host.querySelector("h1")?.textContent).toBe("Hoje, sexta 18/12");
   });
 
   it("closes the panel when the address drops the task (browser back)", async () => {

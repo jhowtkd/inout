@@ -189,7 +189,7 @@ describe("Desktop collapsible Companion panel", () => {
       root!.render(buildWorkspaceElement());
     });
 
-    expect(container!.textContent).toContain("Seu Agente Pessoal");
+    expect(container!.textContent).toContain("Seu agente");
     expect(container!.querySelector(collapseSelector)).not.toBeNull();
     expect(findHeaderAgentButton(container!)).toBeUndefined();
   });
@@ -209,12 +209,12 @@ describe("Desktop collapsible Companion panel", () => {
       focused = document.activeElement;
     });
 
-    expect(container!.textContent).not.toContain("Seu Agente Pessoal");
+    expect(container!.textContent).not.toContain("Seu agente");
     expect(window.localStorage.getItem(DESKTOP_COMPANION_STORAGE_KEY)).toBe("0");
     const triggerButton = findHeaderAgentButton(container!);
     expect(triggerButton).toBeDefined();
-    expect(triggerButton!.getAttribute("aria-label")).toBe("Abrir assistente (1 aviso: 1 alerta de mídia)");
-    expect(triggerButton!.textContent).toContain("1");
+    expect(triggerButton!.getAttribute("aria-label")).toBe("Abrir assistente");
+    expect(triggerButton!.textContent).toBe("Assistente");
     expect(triggerButton!.getAttribute("aria-expanded")).toBe("false");
     expect(focused).toBe(triggerButton);
   });
@@ -231,7 +231,7 @@ describe("Desktop collapsible Companion panel", () => {
     });
 
     expect(focused).toBe(container!.querySelector(collapseSelector));
-    expect(container!.textContent).toContain("Seu Agente Pessoal");
+    expect(container!.textContent).toContain("Seu agente");
     expect(window.localStorage.getItem(DESKTOP_COMPANION_STORAGE_KEY)).toBe("1");
     expect(findHeaderAgentButton(container!)).toBeUndefined();
   });
@@ -248,7 +248,7 @@ describe("Desktop collapsible Companion panel", () => {
     }
   });
 
-  it("mounts collapsed when 0 is stored and defers overview fetch until reopened", async () => {
+  it("mounts collapsed when 0 is stored, reopens and never asks for a summary", async () => {
     setDesktopCompanionOpen(false);
     expect(window.localStorage.getItem(DESKTOP_COMPANION_STORAGE_KEY)).toBe("0");
 
@@ -259,7 +259,7 @@ describe("Desktop collapsible Companion panel", () => {
       await new Promise((resolve) => setTimeout(resolve, 25));
     });
 
-    expect(container!.textContent).not.toContain("Seu Agente Pessoal");
+    expect(container!.textContent).not.toContain("Seu agente");
     expect(fetchMock).not.toHaveBeenCalledWith(
       expect.stringContaining("/api/assistant/overview"),
       expect.anything(),
@@ -274,8 +274,8 @@ describe("Desktop collapsible Companion panel", () => {
       await new Promise((resolve) => setTimeout(resolve, 25));
     });
 
-    expect(container!.textContent).toContain("Seu Agente Pessoal");
-    expect(fetchMock).toHaveBeenCalledWith(
+    expect(container!.textContent).toContain("Seu agente");
+    expect(fetchMock).not.toHaveBeenCalledWith(
       expect.stringContaining("/api/assistant/overview"),
       expect.anything(),
     );
@@ -284,6 +284,6 @@ describe("Desktop collapsible Companion panel", () => {
   it("renders open on SSR even when localStorage has 0", () => {
     setDesktopCompanionOpen(false);
     const html = renderToStaticMarkup(buildWorkspaceElement());
-    expect(html).toContain("Seu Agente Pessoal");
+    expect(html).toContain("Seu agente");
   });
 });

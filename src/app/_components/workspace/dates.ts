@@ -110,6 +110,14 @@ export function formatTime(date: Date): string {
 
 const weekdayFormat = new Intl.DateTimeFormat("pt-BR", { timeZone: APP_TIME_ZONE, weekday: "short" });
 
+const longWeekdayFormat = new Intl.DateTimeFormat("pt-BR", { timeZone: "UTC", weekday: "long" });
+
+/** "Hoje, sexta 14/03": the title of the day view, from a day key. */
+export function formatTodayTitle(dayKey: string): string {
+  const weekday = longWeekdayFormat.format(new Date(`${dayKey}T12:00:00Z`)).replace("-feira", "");
+  return `Hoje, ${weekday} ${formatDayKeyShort(dayKey)}`;
+}
+
 /** "sex": the short weekday, without the trailing dot. */
 export function formatWeekday(date: Date): string {
   return weekdayFormat.format(date).replace(".", "");

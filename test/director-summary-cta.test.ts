@@ -148,3 +148,50 @@ describe("DirectorSummary ad-account CTA (F-16)", () => {
     expect(host!.textContent).not.toContain("Conectar Meta Ads");
   });
 });
+
+describe("DirectorSummary indicators (#123)", () => {
+  let host: HTMLElement;
+  let root: Root;
+
+  beforeEach(() => {
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+  });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    host.remove();
+  });
+
+  async function indicators(clients: ClientSummary[], isPhone: boolean) {
+    stubMatchMedia(isPhone);
+    await act(async () => root.render(createElement(DirectorSummary, { clients, onBack: vi.fn() })));
+    return [...host.querySelectorAll("dl")].map((list) => [
+      list.querySelector("dt")?.textContent,
+      list.querySelector("dd")?.textContent,
+    ]);
+  }
+
+  it.each([false, true])("pairs each value with its metric and keeps numbers out of the headings (phone: %s)", async (isPhone) => {
+    expect(
+      await indicators(
+        [
+          makeClient({ id: "c1", healthStatus: "critical", openTaskCount: 1250, totalTaskCount: 3730 }),
+          makeClient({ id: "c2", healthStatus: "warning", openTaskCount: 0, totalTaskCount: 10 }),
+        ],
+        isPhone,
+      ),
+    ).toEqual([
+      ["Clientes em estado crítico", "1"],
+      ["Clientes em atenção", "1"],
+      ["Tarefas em aberto (com filhas)", "1.250"],
+      ["Concluídas (com filhas)", "2.490/3.740"],
+    ]);
+    const headings = [...host.querySelectorAll("h1, h2, h3")].map((heading) => heading.textContent);
+    expect(headings).toHaveLength(1);
+    expect(headings[0]).toMatch(/^Contas de anúncio em /);
+
+    expect((await indicators([], isPhone)).map(([, value]) => value)).toEqual(["0", "0", "0", "0/0"]);
+  });
+});

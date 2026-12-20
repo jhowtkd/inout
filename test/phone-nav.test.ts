@@ -317,6 +317,21 @@ describe("Phone layout (etapa 11)", () => {
     expect(hoisted.replaced.at(-1)).toBe("/");
   });
 
+  it.each([true, false])("explains the director summary once, with the way back first (#123, phone: %s)", async (phone) => {
+    stubViewport(phone);
+    await act(async () => {
+      root!.render(createElement(Workspace, { ...workspaceElement().props, initialView: "director" }));
+    });
+    expect(host!.querySelector("h1")?.textContent).toBe("Resumo Executivo · Diretoria");
+    expect((host!.textContent ?? "").split("Consolidado por cliente")).toHaveLength(2);
+
+    // "Voltar às tarefas" comes right after the header, before the indicators.
+    const back = buttonWithText("Voltar às tarefas", host!)!;
+    expect(back.compareDocumentPosition(host!.querySelector("dl")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await act(async () => back.click());
+    expect(host!.querySelector("h1")?.textContent).toBe("Minhas Tarefas");
+  });
+
   it("keeps the desktop layout untouched: inline quick create, header button and no bottom bar", async () => {
     stubViewport(false);
     setDesktopCompanionOpen(false);

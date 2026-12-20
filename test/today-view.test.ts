@@ -99,7 +99,7 @@ describe("TodayView", () => {
     await click("Ver todas");
     await click("Ver as 9");
     for (const age of ["há até 7 dias", "de 8 a 30 dias", "há mais de 30 dias"]) {
-      const card = host.querySelector<HTMLElement>(`[aria-label$="${age}: abrir a lista"]`);
+      const card = host.querySelector<HTMLElement>(`[aria-label$="${age}: abrir a lista de atrasadas"]`);
       expect(card, age).not.toBeNull();
       await act(async () => card!.click());
     }
@@ -127,6 +127,25 @@ describe("TodayView", () => {
     expect(text).toContain("Nunca rodou");
     await click("Cliente A");
     expect(handlers.onOpenOverdue).toHaveBeenCalledWith({ slice: "todas", clientSlug: "cliente-a" });
+  });
+
+  it.each([false, true])("says every number together with its metric (#123, phone: %s)", async (phone) => {
+    await render(OVERVIEW, phone);
+    const headings = () => [...host.querySelectorAll("h2")].map((heading) => heading.textContent);
+    expect(headings()[0]).toBe("128 tarefas atrasadas");
+    for (const heading of headings()) expect(heading).toMatch(/\p{L}/u);
+
+    // The card button says the number and the metric; the visible copy must not be read again on its own.
+    const card = host.querySelector('[aria-label="9 há até 7 dias: abrir a lista de atrasadas"]');
+    expect(card?.parentElement?.querySelector('[aria-hidden="true"]')?.textContent).toBe("9há até 7 dias");
+
+    if (phone) expect([...host.querySelectorAll("li")][0]?.textContent).toContain("41 atrasadas");
+
+    await render({ ...OVERVIEW, totals: counts({ upToWeek: 1, overdue: 1 }) }, phone);
+    expect(headings()[0]).toBe("1 tarefa atrasada");
+    await render({ ...OVERVIEW, totals: counts() }, phone);
+    expect(headings()[0]).toBe("0 tarefas atrasadas");
+    expect(host.querySelector('[aria-label="0 há até 7 dias: abrir a lista de atrasadas"]')).not.toBeNull();
   });
 
   it("says so when there is nothing late", async () => {

@@ -1,33 +1,41 @@
-// Destination of the quick create bar as an explicit state machine.
+// Quick create bar: one draft per client, as an explicit state machine.
 //
-// A task may only be created for a client that is in the active list at send time and that the person saw
-// and accepted for this draft: an explicit pick in the selector, or the automatic destination (the page
-// client, when on a listed client page) that was already in effect before typing started and never left
-// the list. On the home view (no page client), there is no automatic destination — the user must pick a
-// client explicitly. While a draft exists (non-empty title), the destination is pinned: list updates,
-// filter clears, page navigations and reorderings never retarget it. If the pinned destination leaves the
-// list, the draft becomes "lost" (no destination) and only an explicit pick gives it one back, however
-// many times that happens. Ending the draft (successful send or clearing the title) returns the bar to the
-// automatic behaviour (page client, or empty selector on home).
+// The draft on screen is the one stored under the destination client, and the send takes both from the same
+// place, so the bar never shows one client and sends to another. The destination is the page client on a
+// listed client page; elsewhere it is only what the person picked in the selector (never an automatic one).
+// Switching client, by navigation or by the selector, swaps drafts: nothing is carried over, and coming
+// back brings the earlier draft back.
 //
-// The reducer is the only place that decides the destination. Every render syncs the latest list and page
-// client in one atomic event, so the order in which address and list arrive cannot resurrect a lost draft:
-// the loss is checked against the previous destination before any new page client is adopted, and a lost
-// draft never adopts one.
+// Text moves between keys in two cases only, both leaving no client on screen or starting from none:
+// - typed with no client, it follows the person's pick, unless that client already has a text of its own;
+// - when the destination leaves the client list, it stays on screen with no destination until a new pick.
+//
+// The home pick is remembered across pages while that client's draft has a title or a due date.
 
-export type QuickCreateDestinationKind = "auto" | "chosen" | "lost";
+import type { ComponentProps } from "react";
+import type { DateInput } from "@astryxdesign/core/DateInput";
+import type { TaskPriority } from "@/data/types";
+
+// The day format DateInput works with (YYYY-MM-DD), as in TaskEditor.
+export type IsoDay = NonNullable<ComponentProps<typeof DateInput>["value"]>;
+
+export interface QuickCreateDraft {
+  title: string;
+  priority: TaskPriority;
+  workstreamId: string | null;
+  dueDay: IsoDay | undefined;
+}
+
+/** Draft key while there is no destination. */
+export const NO_CLIENT_KEY = "";
+
+const EMPTY_DRAFT: QuickCreateDraft = { title: "", priority: "normal", workstreamId: null, dueDay: undefined };
 
 export interface QuickCreateState {
-  kind: QuickCreateDestinationKind;
-  /**
-   * Effective destination; null when there is none (lost draft, or no automatic client available).
-   * While a draft exists this also holds the previous page client: the destination it provided stays
-   * pinned here, so checking it against the new list covers the case where the address already arrives
-   * without a client in the same sync as the list update.
-   */
-  clientId: string | null;
-  /** Whether a draft exists (non-empty title). */
-  hasDraft: boolean;
+  /** Explicit pick in the selector, used where there is no page client; always a listed client. */
+  pickedClientId: string | null;
+  /** Drafts by client id, plus NO_CLIENT_KEY. */
+  drafts: Readonly<Record<string, QuickCreateDraft>>;
   /** Page client from the latest sync; null when the address names no listed client. */
   pageClientId: string | null;
   /** Slug from the address from the latest sync, kept even when that client left the list. */
@@ -43,20 +51,23 @@ export type QuickCreateEvent =
       pageClientId: string | null;
       pageClientSlug: string | null;
     }
-  | { type: "titleChanged"; title: string }
+  | { type: "draftChanged"; patch: Partial<QuickCreateDraft> }
   | { type: "clientChosen"; clientId: string | null }
-  | { type: "submitSucceeded" };
+  /** Carries what was sent: the person may have switched client, or typed, while it was on the way. */
+  | { type: "submitSucceeded"; clientId: string; title: string; dueDay: IsoDay | undefined };
 
 function sameIds(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((id, index) => id === b[index]);
 }
 
-function automaticClientId(
-  pageClientId: string | null,
-  availableClientIds: readonly string[],
-): string | null {
-  if (pageClientId !== null) return availableClientIds.includes(pageClientId) ? pageClientId : null;
-  return null;
+/** Whether the draft holds something written for one task; priority and front stick between tasks. */
+function hasText(draft: QuickCreateDraft | undefined): boolean {
+  return draft !== undefined && (draft.title !== "" || draft.dueDay !== undefined);
+}
+
+/** Whether there is anything to carry along; an emptied field is nothing. */
+function isPristine(draft: QuickCreateDraft): boolean {
+  return !hasText(draft) && draft.priority === "normal" && draft.workstreamId === null;
 }
 
 /** Initial state for the props the bar is first rendered with; no draft exists yet. */
@@ -65,124 +76,103 @@ export function createQuickCreateState(args: {
   pageClientId: string | null;
   pageClientSlug: string | null;
 }): QuickCreateState {
-  const availableClientIds = [...args.availableClientIds];
   return {
-    kind: "auto",
-    clientId: automaticClientId(args.pageClientId, availableClientIds),
-    hasDraft: false,
+    pickedClientId: null,
+    drafts: {},
     pageClientId: args.pageClientId,
     pageClientSlug: args.pageClientSlug,
-    availableClientIds,
+    availableClientIds: [...args.availableClientIds],
   };
 }
 
 /** The client a send would target right now; null blocks the send. */
 export function quickCreateDestinationId(state: QuickCreateState): string | null {
-  return state.kind === "lost" ? null : state.clientId;
+  if (state.pageClientId === null) return state.pickedClientId;
+  return state.availableClientIds.includes(state.pageClientId) ? state.pageClientId : null;
+}
+
+/** The draft of the current destination: what the bar shows and what a send takes. */
+export function quickCreateDraft(state: QuickCreateState): QuickCreateDraft {
+  return state.drafts[quickCreateDestinationId(state) ?? NO_CLIENT_KEY] ?? EMPTY_DRAFT;
+}
+
+/** Moves a draft to another key. Its front stays behind, since a front belongs to one client. */
+function moveDraft(
+  drafts: QuickCreateState["drafts"],
+  from: string,
+  to: string,
+): QuickCreateState["drafts"] {
+  const next = { ...drafts, [to]: { ...drafts[from], workstreamId: drafts[to]?.workstreamId ?? null } };
+  delete next[from];
+  return next;
 }
 
 export function quickCreateReducer(state: QuickCreateState, event: QuickCreateEvent): QuickCreateState {
   switch (event.type) {
     case "sync": {
-      if (
-        state.pageClientId === event.pageClientId &&
-        state.pageClientSlug === event.pageClientSlug &&
-        sameIds(state.availableClientIds, event.availableClientIds)
-      ) {
-        return state;
-      }
+      const pageChanged =
+        state.pageClientId !== event.pageClientId || state.pageClientSlug !== event.pageClientSlug;
+      if (!pageChanged && sameIds(state.availableClientIds, event.availableClientIds)) return state;
+
       const availableClientIds = [...event.availableClientIds];
-      const base: QuickCreateState = {
-        ...state,
+      const listed = (clientId: string | null) => clientId !== null && availableClientIds.includes(clientId);
+      const previous = quickCreateDestinationId(state);
+      let { drafts } = state;
+      let pickedClientId = listed(state.pickedClientId) ? state.pickedClientId : null;
+
+      if (pageChanged && event.pageClientId === null) {
+        // Back home the pick returns with its draft; an address naming an unlisted client starts blank.
+        const keeps = event.pageClientSlug === null && pickedClientId !== null && hasText(drafts[pickedClientId]);
+        if (!keeps) pickedClientId = null;
+      }
+      if (previous !== null && !listed(previous)) {
+        pickedClientId = null;
+        if (hasText(drafts[previous]) && !hasText(drafts[NO_CLIENT_KEY])) {
+          drafts = moveDraft(drafts, previous, NO_CLIENT_KEY);
+        }
+      }
+      return {
+        pickedClientId,
+        drafts,
         pageClientId: event.pageClientId,
         pageClientSlug: event.pageClientSlug,
         availableClientIds,
       };
-
-      if (!state.hasDraft) {
-        const pageChanged =
-          event.pageClientId !== state.pageClientId || event.pageClientSlug !== state.pageClientSlug;
-        if (event.pageClientId !== null) {
-          return {
-            ...base,
-            kind: "auto",
-            clientId: availableClientIds.includes(event.pageClientId) ? event.pageClientId : null,
-          };
-        }
-        if (event.pageClientSlug !== null) {
-          // Address names a client outside the list. A pick made on this same address stays when it is
-          // still listed: only a fresh arrival at this address clears the selector.
-          if (
-            !pageChanged &&
-            state.kind === "chosen" &&
-            state.clientId !== null &&
-            availableClientIds.includes(state.clientId)
-          ) {
-            return { ...base, kind: "chosen", clientId: state.clientId };
-          }
-          return { ...base, kind: "auto", clientId: null };
-        }
-        // Address names no client (home view).
-        if (!pageChanged && state.kind === "chosen") {
-          if (state.clientId !== null && availableClientIds.includes(state.clientId)) {
-            return { ...base, kind: "chosen", clientId: state.clientId };
-          }
-          return { ...base, kind: "lost", clientId: null };
-        }
-        if (!pageChanged && state.kind === "lost") {
-          return { ...base, kind: "lost", clientId: null };
-        }
-        return {
-          ...base,
-          kind: "auto",
-          clientId: automaticClientId(null, availableClientIds),
-        };
-      }
-
-      // A draft exists: the destination is pinned and only its loss changes it.
-      if (state.kind === "lost") {
-        return { ...base, kind: "lost", clientId: null };
-      }
-      if (state.clientId === null || !availableClientIds.includes(state.clientId)) {
-        return { ...base, kind: "lost", clientId: null };
-      }
-      // The previous page client stays in clientId while it is the draft destination (see the state
-      // field), so the check above already covers the address arriving without a client in the same
-      // sync as the list update: no second copy of that client is kept.
-      return { ...base, kind: state.kind, clientId: state.clientId };
     }
-    case "titleChanged": {
-      const hasDraft = event.title.length > 0;
-      if (hasDraft === state.hasDraft) return state;
-      if (hasDraft) {
-        if (state.kind === "lost" || state.clientId === null || !state.availableClientIds.includes(state.clientId)) {
-          return { ...state, hasDraft: true, kind: "lost", clientId: null };
-        }
-        return { ...state, hasDraft: true };
-      }
-      return {
-        ...state,
-        hasDraft: false,
-        kind: "auto",
-        clientId: automaticClientId(state.pageClientId, state.availableClientIds),
-      };
+    case "draftChanged": {
+      const key = quickCreateDestinationId(state) ?? NO_CLIENT_KEY;
+      return { ...state, drafts: { ...state.drafts, [key]: { ...quickCreateDraft(state), ...event.patch } } };
     }
     case "clientChosen": {
-      if (event.clientId === null) {
-        if (state.kind === "lost" && state.clientId === null) return state;
-        return { ...state, kind: "lost", clientId: null };
-      }
-      if (!state.availableClientIds.includes(event.clientId)) {
-        if (state.kind === "lost" && state.clientId === null) return state;
-        return { ...state, kind: "lost", clientId: null };
-      }
-      if (state.kind === "chosen" && state.clientId === event.clientId) return state;
-      return { ...state, kind: "chosen", clientId: event.clientId };
+      const { clientId } = event;
+      const pickedClientId =
+        clientId !== null && state.availableClientIds.includes(clientId) ? clientId : null;
+      if (pickedClientId === state.pickedClientId) return state;
+      const adopts =
+        quickCreateDestinationId(state) === null &&
+        pickedClientId !== null &&
+        !isPristine(state.drafts[NO_CLIENT_KEY] ?? EMPTY_DRAFT) &&
+        !hasText(state.drafts[pickedClientId]);
+      return {
+        ...state,
+        pickedClientId,
+        drafts: adopts ? moveDraft(state.drafts, NO_CLIENT_KEY, pickedClientId) : state.drafts,
+      };
     }
     case "submitSucceeded": {
-      const clientId = automaticClientId(state.pageClientId, state.availableClientIds);
-      if (!state.hasDraft && state.kind === "auto" && state.clientId === clientId) return state;
-      return { ...state, hasDraft: false, kind: "auto", clientId };
+      const draft = state.drafts[event.clientId] ?? EMPTY_DRAFT;
+      const rest: QuickCreateDraft = {
+        ...draft,
+        title: draft.title === event.title ? "" : draft.title,
+        dueDay: draft.dueDay === event.dueDay ? undefined : draft.dueDay,
+      };
+      return {
+        ...state,
+        drafts: { ...state.drafts, [event.clientId]: rest },
+        // A sent pick is over: home goes back to asking for the destination.
+        pickedClientId:
+          state.pickedClientId === event.clientId && !hasText(rest) ? null : state.pickedClientId,
+      };
     }
   }
 }

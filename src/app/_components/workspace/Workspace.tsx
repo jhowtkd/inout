@@ -65,6 +65,7 @@ import {
   sameWorkspaceFilter,
 } from "./filterSync";
 import { QuickCreateBar } from "./QuickCreateBar";
+import { useQuickCreate, type QuickCreate } from "./useQuickCreate";
 import { initialSearchSync, markSearchSubmitted, resolveSearchSync } from "./searchSync";
 import { TaskDueGroups } from "./TaskDueGroups";
 import { TaskGroups } from "./TaskGroups";
@@ -124,6 +125,7 @@ export function WorkspaceTaskArea({
   newTaskSignal = 0,
   onNewTaskHandled,
   animatedLayout,
+  quickCreate,
 }: {
   clients: ClientSummary[];
   selectedClient: ClientSummary | null;
@@ -150,6 +152,8 @@ export function WorkspaceTaskArea({
   /** Increments when the command palette asks to focus the quick create title. */
   newTaskSignal?: number;
   onNewTaskHandled?: () => void;
+  /** Quick create state held by the workspace; defaulted so tests focused on the list omit it. */
+  quickCreate?: QuickCreate;
 }) {
   const isPhone = useIsPhone();
   return (
@@ -161,6 +165,7 @@ export function WorkspaceTaskArea({
         workstreams={workstreams}
         focusSignal={newTaskSignal}
         onFocusHandled={onNewTaskHandled}
+        quickCreate={quickCreate}
       />
       {clients.length > 0 && !hasNarrowingFilter && onOpenPriorityTask && onOpenAlerts ? (
         <PriorityBlock items={priorities} onOpenTask={onOpenPriorityTask} onOpenAlerts={onOpenAlerts} />
@@ -448,6 +453,7 @@ export function Workspace({
   }, [searchText, filter, filterSync, router, navView]);
 
   const selectedClient = clients.find((client) => client.slug === filter.clientSlug) ?? null;
+  const quickCreate = useQuickCreate({ clients, selectedClient, pageClientSlug });
   const openTaskCount = summary.openRootTaskCount ?? summary.openTaskCount;
   const openAlerts = alerts.filter((alert) => alert.state === "open");
   const hasNarrowingFilter = Boolean(filter.status || filter.workstreamId || filter.search);
@@ -721,6 +727,7 @@ export function Workspace({
       newTaskSignal={newTaskSignal > handledTaskSignal ? newTaskSignal : 0}
       onNewTaskHandled={() => setHandledTaskSignal(newTaskSignal)}
       animatedLayout={animatedLayout}
+      quickCreate={quickCreate}
     />
   );
 

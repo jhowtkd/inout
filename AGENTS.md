@@ -189,6 +189,15 @@ No cabeçalho da lista ("Minhas Tarefas" e tela do cliente), o `SegmentedControl
 - **Dados**: `listWorkspaceTaskGroupsByDue(filter, { limit }, now)` (`src/data/tasks.ts`), irmã de `listWorkspaceTaskGroups`, devolve `{ tasks, dueCounts, statusCounts }`. As duas contagens saem da mesma consulta por status exibido e faixa, então `dueCounts` bate com `statusCounts` e o subtítulo e `hasAnyTasks` não mudam ao alternar o agrupamento. Paginação igual à de etapa: 50 raízes por grupo (`TASK_GROUP_PAGE_SIZE`) e "Carregar mais" por `listTaskDueGroupPage` / `listTaskDueGroupAction` (somente leitura, sessão no corpo). Dentro do grupo a ordem é a mesma da lista (`position`, criação, id). `getWorkspaceProps` só inclui `dueCounts` quando `grupo=prazo`.
 - **Tela**: `TaskDueGroups.tsx` é componente irmão de `TaskGroups.tsx` (reusa `TaskGroupRow`), cada grupo recolhe com `StatusDot` e contagem em `Badge`; os filtros de status, frente, cliente e busca valem nos dois agrupamentos. `dueGroupForTask` (`dates.ts`) repete a regra do SQL para reposicionar a tarefa depois de editar/avançar. A virada de meia-noite em São Paulo move a tarefa de faixa (coberto em `test/workspace-task-due-groups.test.ts` com `now` fixo; regra pura em `test/due-groups.test.ts`; tela em `test/task-due-groups.test.ts`).
 
+## Criação rápida: um rascunho por cliente
+
+Cada cliente guarda o próprio rascunho da barra "Nova tarefa" (título, frente, prioridade e prazo); trocar de cliente, pela página ou pelo seletor, mostra o rascunho daquele cliente, e voltar traz o anterior. O que está na tela é o que é enviado: destino e rascunho saem só do reducer (`quickCreateClient.ts`). O estado é memória do `Workspace` (`useQuickCreate.ts`): sobrevive à troca de tela e some ao recarregar a página.
+
+- Fora da página de um cliente não há destino automático. A escolha do seletor volta junto com o rascunho enquanto ele tem título ou prazo; um envio bem-sucedido a esquece.
+- Texto digitado sem cliente acompanha a primeira escolha, a menos que o cliente escolhido já tenha um rascunho com texto.
+- Se o cliente em tela é arquivado, o texto fica sem destino até uma nova escolha.
+- Testes: `test/quick-create-client.test.ts` (regras) e `test/quick-create-drafts.test.ts` (ID recebido pela action).
+
 ## Alertas do Agente
 
 A visão "Alertas do Agente" recebe os avisos abertos junto com a página (críticos primeiro) e carrega os outros estados (vistos, resolvidos e todos) sob demanda por `listAgentAlertsAction`, em páginas de 50 (`ALERTS_PAGE_LIMIT`). O filtro começa em "Aberto" e passa ao estado do aviso focado quando a pessoa volta de uma tarefa.

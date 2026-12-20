@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ComponentProps } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { DateInput } from "@astryxdesign/core/DateInput";
@@ -9,26 +9,24 @@ import { Selector } from "@astryxdesign/core/Selector";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { createTaskAction } from "@/app/actions";
-import type { ClientSummary, TaskPriority, Workstream } from "@/data/types";
+import type { ClientSummary, Workstream } from "@/data/types";
 import { PRIORITY_OPTIONS, isTaskPriority } from "./labels";
 import { dayKeyToDueAt, formatDay } from "./dates";
 import { errorStatus, withoutError } from "./fieldErrors";
 import {
-  createQuickCreateState,
+  NO_CLIENT_KEY,
   hiddenClientErrorNotice,
   quickCreateDestinationId,
-  quickCreateReducer,
+  quickCreateDraft,
 } from "./quickCreateClient";
 import { useActionFeedback } from "./useActionFeedback";
+import { useQuickCreate, type QuickCreate } from "./useQuickCreate";
 import { useIsPhone } from "./useViewport";
-
-// The day format DateInput works with (YYYY-MM-DD), as in TaskEditor.
-type IsoDay = NonNullable<ComponentProps<typeof DateInput>["value"]>;
 
 /**
  * One-line task creation (prototype): title, client (only when no client is selected), front (optional, of
  * the destination client), priority, optional due date (D9), "Adicionar". Enter in the title also creates.
- * The destination is decided only by the reducer in quickCreateClient.ts.
+ * Each client keeps its own draft; destination and draft come only from the reducer in quickCreateClient.ts.
  */
 export function QuickCreateBar({
   clients,
@@ -37,6 +35,7 @@ export function QuickCreateBar({
   workstreams,
   focusSignal = 0,
   onFocusHandled,
+  quickCreate,
 }: {
   clients: ClientSummary[];
   selectedClient: ClientSummary | null;
@@ -47,6 +46,8 @@ export function QuickCreateBar({
   focusSignal?: number;
   /** Called once the field took the request, so a later mount of the bar does not take it again. */
   onFocusHandled?: () => void;
+  /** State held above the bar so it survives view switches; the bar keeps its own when omitted. */
+  quickCreate?: QuickCreate;
 }) {
   const runAction = useActionFeedback();
   const isPhone = useIsPhone();
@@ -67,60 +68,41 @@ export function QuickCreateBar({
     titleRef.current?.focus();
     onFocusHandled?.();
   }, [focusSignal, isPhone, isExpanded, onFocusHandled]);
-  const [title, setTitle] = useState("");
-  const [destination, setDestination] = useState(() =>
-    createQuickCreateState({
-      availableClientIds: clients.map((client) => client.id),
-      pageClientId: selectedClient?.id ?? null,
-      pageClientSlug,
-    }),
-  );
-  const [priority, setPriority] = useState<TaskPriority>("normal");
-  const [workstreamId, setWorkstreamId] = useState<string | null>(null);
-  const [dueDay, setDueDay] = useState<IsoDay | undefined>(undefined);
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [isSaving, setIsSaving] = useState(false);
+  const ownQuickCreate = useQuickCreate({ clients, selectedClient, pageClientSlug });
+  const { state, dispatch, isSaving, setIsSaving, errors, setErrors } = quickCreate ?? ownQuickCreate;
 
-  // Latest list and page client arrive as one sync, so the reducer checks the loss against the previous
-  // destination before adopting anything new; adjusting state during render keeps the committed bar on
-  // the synced destination.
-  const syncedDestination = quickCreateReducer(destination, {
-    type: "sync",
-    availableClientIds: clients.map((client) => client.id),
-    pageClientId: selectedClient?.id ?? null,
-    pageClientSlug,
-  });
-  if (syncedDestination !== destination) {
-    setDestination(syncedDestination);
-  }
+  const clientId = quickCreateDestinationId(state);
+  const draftKey = clientId ?? NO_CLIENT_KEY;
+  const { title, priority, workstreamId, dueDay } = quickCreateDraft(state);
+  const fieldErrors = errors.key === draftKey ? errors.fields : {};
+  const clearError = (field: string) =>
+    setErrors((current) =>
+      current.key === draftKey ? { key: draftKey, fields: withoutError(current.fields, field) } : current,
+    );
+  const showClientSelector = clientId === null || state.pageClientId === null;
 
-  const clientId = quickCreateDestinationId(syncedDestination);
-  const showClientSelector =
-    clientId === null || syncedDestination.pageClientId === null || clientId !== syncedDestination.pageClientId;
-
-  // The front belongs to the destination client: a destination change that strands it clears it
-  const front = workstreamId ? (workstreams.find((candidate) => candidate.id === workstreamId) ?? null) : null;
-  if (front && front.clientId !== clientId) {
-    setWorkstreamId(null);
-  }
+  const front = workstreamId
+    ? (workstreams.find((candidate) => candidate.id === workstreamId && candidate.clientId === clientId) ?? null)
+    : null;
   const destinationFronts = clientId ? workstreams.filter((candidate) => candidate.clientId === clientId) : [];
 
   const create = async () => {
     if (isSaving) return;
     if (!clientId) {
-      setFieldErrors({ clientId: clients.length === 0 ? "Cadastre um cliente primeiro." : "Escolha um cliente." });
+      setErrors({
+        key: NO_CLIENT_KEY,
+        fields: { clientId: clients.length === 0 ? "Cadastre um cliente primeiro." : "Escolha um cliente." },
+      });
       return;
     }
     setIsSaving(true);
-    // Resolved here (not from the render above): the destination may have moved since that render
-    const current = workstreamId ? (workstreams.find((candidate) => candidate.id === workstreamId) ?? null) : null;
-    const errorToastId = `task:create:${clientId}:${current?.id ?? ""}`;
+    const errorToastId = `task:create:${clientId}:${front?.id ?? ""}`;
     const result = await runAction(
       createTaskAction({
         clientId,
         title,
         priority,
-        ...(current && current.clientId === clientId ? { workstreamId: current.id } : {}),
+        ...(front ? { workstreamId: front.id } : {}),
         ...(dueDay ? { dueAt: dayKeyToDueAt(dueDay) } : {}),
       }),
       {
@@ -131,13 +113,11 @@ export function QuickCreateBar({
     );
     setIsSaving(false);
     if (result.ok) {
-      setDestination((state) => quickCreateReducer(state, { type: "submitSucceeded" }));
-      setTitle("");
-      setDueDay(undefined);
-      setFieldErrors({});
+      dispatch({ type: "submitSucceeded", clientId, title, dueDay });
+      setErrors((current) => (current.key === clientId ? { key: clientId, fields: {} } : current));
       return;
     }
-    setFieldErrors(result.fieldErrors);
+    setErrors({ key: clientId, fields: result.fieldErrors });
   };
 
   const trigger = isPhone ? (
@@ -164,9 +144,8 @@ export function QuickCreateBar({
               placeholder="Nova tarefa"
               value={title}
               onChange={(value) => {
-                setTitle(value);
-                setDestination((state) => quickCreateReducer(state, { type: "titleChanged", title: value }));
-                setFieldErrors((errors) => withoutError(errors, "title"));
+                dispatch({ type: "draftChanged", patch: { title: value } });
+                clearError("title");
               }}
               onEnter={create}
               enterKeyHint="done"
@@ -183,8 +162,8 @@ export function QuickCreateBar({
               options={clients.map((client) => ({ value: client.id, label: client.name }))}
               value={clientId ?? undefined}
               onChange={(value) => {
-                setDestination((state) => quickCreateReducer(state, { type: "clientChosen", clientId: value }));
-                setFieldErrors((errors) => withoutError(errors, "clientId"));
+                dispatch({ type: "clientChosen", clientId: value });
+                clearError("clientId");
               }}
               width={170}
               status={errorStatus(fieldErrors.clientId)}
@@ -200,8 +179,8 @@ export function QuickCreateBar({
               options={destinationFronts.map((candidate) => ({ value: candidate.id, label: candidate.name }))}
               value={front?.id ?? null}
               onChange={(value) => {
-                setWorkstreamId(value);
-                setFieldErrors((errors) => withoutError(errors, "workstreamId"));
+                dispatch({ type: "draftChanged", patch: { workstreamId: value } });
+                clearError("workstreamId");
               }}
               width={170}
               status={errorStatus(fieldErrors.workstreamId)}
@@ -214,7 +193,7 @@ export function QuickCreateBar({
             options={PRIORITY_OPTIONS}
             value={priority}
             onChange={(value) => {
-              if (isTaskPriority(value)) setPriority(value);
+              if (isTaskPriority(value)) dispatch({ type: "draftChanged", patch: { priority: value } });
             }}
             width={130}
           />
@@ -224,8 +203,8 @@ export function QuickCreateBar({
             size={isPhone ? "lg" : "md"}
             value={dueDay}
             onChange={(value) => {
-              setDueDay(value);
-              setFieldErrors((errors) => withoutError(errors, "dueAt"));
+              dispatch({ type: "draftChanged", patch: { dueDay: value } });
+              clearError("dueAt");
             }}
             hasClear
             format={(value) => formatDay(new Date(dayKeyToDueAt(value)))}

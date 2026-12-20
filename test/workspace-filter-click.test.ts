@@ -146,6 +146,41 @@ describe("Workspace filter click (real path)", () => {
     vi.useRealTimers();
   });
 
+  it("keeps Hoje in the address when the pending search is sent after the view changed", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => {
+        root.render(
+          createElement(Workspace, {
+            user,
+            clients: [LOJA],
+            tasks: [],
+            summary,
+            activityTypes: [],
+            workstreams: [],
+            filter: { clientSlug: null, status: null, workstreamId: null, search: "", taskCode: null },
+            pageClientSlug: null,
+          }),
+        );
+      });
+      await typeSearch(container, "Enviar");
+      const hoje = [...container.querySelectorAll("button")].find((button) => button.textContent === "Hoje");
+      if (!hoje) throw new Error("Hoje side nav item not found");
+      await act(async () => {
+        hoje.click();
+      });
+      await act(async () => {
+        vi.advanceTimersByTime(310);
+      });
+      expect(lastLandedFilter().url).toBe("/?busca=Enviar&visao=hoje");
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
   it("records the clicked search, so its late landing keeps the text typed after the click", async () => {
     const container = document.createElement("div");
     document.body.appendChild(container);

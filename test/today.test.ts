@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { addDaysKey, toAgentDayKey } from "@/agent/calendar";
 import { parseWorkspaceFilter, workspaceFilterQuery, type WorkspaceFilter } from "@/app/workspace-filter";
+import { overdueSubtitle } from "@/app/_components/workspace/OverdueList";
 import { getWorkspaceProps } from "@/app/workspace-props";
 import { getDb } from "@/db/client";
 import { agentAlerts, clients, tasks, users } from "@/db/schema";
@@ -126,6 +127,23 @@ describe("getTodayOverview", () => {
     expect(overview.totals).toEqual(counts({ upToWeek: 1, upToMonth: 1, overdue: 2 }));
     expect(overview.clients.map((row) => row.clientName)).toEqual(["Cliente Ativo"]);
     expect(overview.recent.map((row) => row.title)).toEqual(["Filha"]);
+  });
+
+  it("counts a late umbrella task only while it has no children", async () => {
+    const client = await newClient("Cliente Guarda-chuva");
+    const umbrella = await createActivityType({ name: fx.name("Campanha"), area: "management", isUmbrella: true });
+    // Stored as done: a childless umbrella is open whatever is stored.
+    await task(client.id, "Sem filhas", LATE_1, { activityTypeId: umbrella.id, status: "done" });
+    await task(client.id, "Sem filhas no domingo", SUNDAY, { activityTypeId: umbrella.id });
+    const mother = await task(client.id, "Com filha", LATE_1, { activityTypeId: umbrella.id });
+    await task(client.id, "Filha feita", LATE_1, { parentId: mother.id, status: "done" });
+
+    const me = await viewer(true);
+    const overview = await getTodayOverview(me, NOW);
+    expect(overview.totals).toEqual(counts({ upToWeek: 1, overdue: 1 }));
+    expect(overview.recent.map((row) => row.title)).toEqual(["Sem filhas"]);
+    const listed = await listOverdueTasks(me, { slice: "todas" }, NOW);
+    expect(listed.map((row) => [row.title, row.status])).toEqual([["Sem filhas", "not_started"]]);
   });
 
   it("names the four clients with most overdue tasks and adds the rest up", async () => {
@@ -306,6 +324,47 @@ describe("the list behind the Hoje numbers", () => {
     expect((await open({ overdue: "ate7" }, me)).overdueList!.slice(0, 3).map((item) => item.id)).toEqual(
       overview.recent.map((item) => item.id),
     );
+  });
+
+  it("adds up as \"Outros\" the clients outside the four of whoever is looking", async () => {
+    const me = await viewer(false);
+    const admin = await viewer(true);
+    const someoneElse = await fx.createUser();
+    const today = toAgentDayKey(new Date());
+    const late = noon(addDaysKey(today, -3));
+    let smallest = "";
+    for (const [name, size] of Object.entries({ Seis: 6, Cinco: 5, Quatro: 4, Três: 3, Dois: 2, Um: 1 })) {
+      const client = await newClient(name);
+      for (let index = 0; index < size; index += 1) await task(client.id, `${name} ${index}`, late, { assigneeId: me.userId });
+      smallest = client.id;
+    }
+    // Other people's work makes the smallest client the biggest one, for the admin only.
+    for (let index = 0; index < 20; index += 1) await task(smallest, "Alheia", late, { assigneeId: someoneElse.id });
+
+    const namesIn = async (who: typeof me) =>
+      [...new Set((await open({ overdue: "todas", otherClients: true }, who)).overdueList!.map((row) => row.clientName))].sort();
+    expect(await namesIn(me)).toEqual(["Dois", "Um"]);
+    expect(await namesIn(admin)).toEqual(["Dois", "Três"]);
+  });
+
+  it("treats a client written in a shape no slug has as a missing one", async () => {
+    const me = await viewer(true);
+    await seed(me.userId);
+    const props = await getWorkspaceProps({ atraso: "todas", cliente: "Cliente-1" }, me);
+    expect(props.overdueList).toEqual([]);
+    expect(props.pageClientSlug).toBe("Cliente-1");
+  });
+
+  it("keeps a client that is gone in the filter of its overdue list", async () => {
+    const me = await viewer(true);
+    const props = await open({ overdue: "todas", clientSlug: "cliente-que-sumiu" }, me);
+    expect(props.filter.clientSlug).toBe("cliente-que-sumiu");
+  });
+
+  it("calls the agency's list by that name only when no client cuts it", () => {
+    expect(overdueSubtitle(6, "todas", true)).toBe("6 tarefas atrasadas · na agência toda, contando subtarefas");
+    expect(overdueSubtitle(6, "todas", true, true)).toBe("6 tarefas atrasadas · de toda a equipe, contando subtarefas");
+    expect(overdueSubtitle(6, "todas", false, true)).toBe("6 tarefas atrasadas · atribuídas a você, contando subtarefas");
   });
 
   it("answers an empty list, never everyone's, when the client in the address is gone", async () => {

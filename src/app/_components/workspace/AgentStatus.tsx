@@ -10,7 +10,13 @@ import { quietState } from "./quietState";
  * Where the agent stands, from the latest recorded round: when it ran, a failure, or never ran. It says
  * nothing about the worker being up. Returns a fragment: the caller lays the dot and the words out.
  */
-export function AgentStatus({ lastRun, now, isActive = false }: { lastRun: AgentRun | null; now: Date; isActive?: boolean }) {
+export function AgentStatus({ lastRun, now, readAt = now, isActive = false }: {
+  lastRun: AgentRun | null;
+  now: Date;
+  /** When `lastRun` was read from the database; lateness is judged against it, not the browser clock. */
+  readAt?: Date;
+  isActive?: boolean;
+}) {
   if (!lastRun) {
     return (
       <>
@@ -43,9 +49,11 @@ export function AgentStatus({ lastRun, now, isActive = false }: { lastRun: Agent
   }
   const when = lastRun.finishedAt ?? lastRun.startedAt;
   const today = toAgentDayKey(now);
-  const late = quietState(lastRun, now) === "stale";
+  // A tab left open past the next slot must not call late a round it simply has not read yet.
+  const late = quietState(lastRun, readAt) === "stale";
+  const readDay = toAgentDayKey(readAt);
   // On a weekend, or on Monday before the slot, the gap is the schedule and not a problem.
-  const offDays = !isBusinessDay(today) || toAgentDayKey(lastSlotBefore(now)) < previousDayKey(today);
+  const offDays = !isBusinessDay(readDay) || toAgentDayKey(lastSlotBefore(readAt)) < previousDayKey(readDay);
   return (
     <>
       <StatusDot
@@ -58,7 +66,7 @@ export function AgentStatus({ lastRun, now, isActive = false }: { lastRun: Agent
       </Text>
       {offDays ? (
         <Text type="supporting" color="secondary">
-          Roda só em dia útil
+          Agendada para dias úteis às 8h30
         </Text>
       ) : null}
     </>

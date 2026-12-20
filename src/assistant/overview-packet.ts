@@ -47,7 +47,7 @@ export async function collectOverview(
     if (!owner) return [];
     if (due < today) owner.overdue++;
     return [{ client: owner.client, code: short(t.code, 32), title: short(t.title, 120), due }];
-  }).sort((a, b) => a.due.localeCompare(b.due) || a.code.localeCompare(b.code));
+  });
   // The latest misses come first, so the cut keeps the ones that can still be caught up.
   const late = deadlines.filter(t => t.due < today)
     .sort((a, b) => b.due.localeCompare(a.due) || a.code.localeCompare(b.code));
@@ -106,7 +106,9 @@ export function simpleOverview(p: OverviewPacket) {
   const severity = { critical: "Crítico", warning: "Atenção", info: "Informação" };
   return [
     `Referente a ${p.today.slice(8, 10)}/${p.today.slice(5, 7)}/${p.today.slice(0, 4)} (fuso America/Sao_Paulo).`,
-    section("Atrasadas", p.overdue, task, "mais recentes"),
+    // A packet saved before the latest misses came first holds the oldest ones: claim nothing about those.
+    section("Atrasadas", p.overdue, task,
+      p.overdue.items.every((t, i, all) => i === 0 || all[i - 1].due >= t.due) ? "mais recentes" : undefined),
     section("Até domingo", p.thisWeek, task, "de prazo mais próximo"),
     section("Alertas abertos", p.alerts, a =>
       [severity[a.severity], a.client, a.account, a.title].filter(Boolean).join(" · ")),

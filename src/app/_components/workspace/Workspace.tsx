@@ -122,6 +122,7 @@ export function WorkspaceTaskArea({
   onOpenPriorityTask,
   onOpenAlerts,
   newTaskSignal = 0,
+  onNewTaskHandled,
   animatedLayout,
 }: {
   clients: ClientSummary[];
@@ -148,6 +149,7 @@ export function WorkspaceTaskArea({
   onOpenAlerts?: () => void;
   /** Increments when the command palette asks to focus the quick create title. */
   newTaskSignal?: number;
+  onNewTaskHandled?: () => void;
 }) {
   const isPhone = useIsPhone();
   return (
@@ -158,6 +160,7 @@ export function WorkspaceTaskArea({
         pageClientSlug={pageClientSlug}
         workstreams={workstreams}
         focusSignal={newTaskSignal}
+        onFocusHandled={onNewTaskHandled}
       />
       {clients.length > 0 && !hasNarrowingFilter && onOpenPriorityTask && onOpenAlerts ? (
         <PriorityBlock items={priorities} onOpenTask={onOpenPriorityTask} onOpenAlerts={onOpenAlerts} />
@@ -247,6 +250,7 @@ export function Workspace({
   alerts = [],
   director,
   agentRun = null,
+  agentRunReadAt,
   agentRunRequest = null,
   agentSyncedAt = null,
   clientAlertSeverity = {},
@@ -276,6 +280,8 @@ export function Workspace({
   director?: DirectorSummaryData;
   /** Latest Meta Ads round; defaulted so tests focused elsewhere omit the agent. */
   agentRun?: AgentRun | null;
+  /** When `agentRun` was read; defaulted for tests. */
+  agentRunReadAt?: Date;
   /** Latest "Rodar agora" request with its answering run; defaulted for tests. */
   agentRunRequest?: AgentRunRequestWithRun | null;
   /** Newest sync instant recorded in the agent alerts; defaulted so tests focused elsewhere omit the agent. */
@@ -304,6 +310,7 @@ export function Workspace({
   const today = useToday();
   const [navView, setNavView] = useState<NavView>(initialView);
   const [newTaskSignal, setNewTaskSignal] = useState(0);
+  const [handledTaskSignal, setHandledTaskSignal] = useState(0);
   const [clientDialog, setClientDialog] = useState<ClientDialog>(null);
   const [accountsClient, setAccountsClient] = useState<ClientSummary | null>(null);
   const [accounts, setAccounts] = useState<AdAccountWithBudgets[]>([]);
@@ -483,20 +490,17 @@ export function Workspace({
     navigatePanel({ ...navigationBase(filterSync, filter), taskCode: code });
   };
 
-  // Takes no event: a button passing its click here would become the view argument.
-  const closeTaskPanelTo = (view: NavView) => {
+  const closeTaskPanel = () => {
     if (panelCode === null) return;
     setPanelOverride({ closed: true });
-    navigatePanel({ ...navigationBase(filterSync, filter), taskCode: null }, view);
+    navigatePanel({ ...navigationBase(filterSync, filter), taskCode: null });
   };
-  const closeTaskPanel = () => closeTaskPanelTo(navView);
 
   // The badge of a task created by an agent alert leads back to the alert: closes the panel, goes to
   // the alerts view and focuses that alert in its state.
   const openAlertFromTask = (alert: AgentAlertListItem) => {
+    showView("alerts");
     setFocusedAlert(alert);
-    if (panelCode) closeTaskPanelTo("alerts");
-    setNavView("alerts");
   };
 
   // A task of the priority block (or the Companion "Comece por") opens in the detail panel, including a child
@@ -505,22 +509,21 @@ export function Workspace({
     openTaskPanel(task.code);
   };
 
-  // "Hoje" lives in the address, so entering or leaving it writes the new one; the other views only change the
-  // screen, as before, unless a task panel has to close. Asking for the tasks or for "Hoje" also leaves the
-  // overdue list, which is only reached through a number of "Hoje".
+  // The view lives in the address, so every switch writes it: a reload opens what was on screen. Leaving the
+  // overdue list, which is only reached through a number of "Hoje", drops its slice.
   const showView = (view: NavView) => {
     setFocusedAlert(null);
     const base = navigationBase(filterSync, filter);
-    if (view === "today" || navView === "today") {
-      if (panelCode) setPanelOverride({ closed: true });
-      // The client of an overdue list was picked by the number clicked, so it does not survive the way back.
-      const next = { ...withoutOverdue(base), ...(view === "today" && base.overdue ? { clientSlug: null } : {}) };
-      navigatePanel({ ...next, taskCode: null }, view);
-    } else if (view === "tasks" && base.overdue) {
-      if (panelCode) setPanelOverride({ closed: true });
-      navigate({ ...withoutOverdue(base), taskCode: null });
-    } else if (panelCode) {
-      closeTaskPanelTo(view);
+    if (panelCode) setPanelOverride({ closed: true });
+    if (base.overdue) {
+      // Its client was picked by the number clicked, so it does not survive the way back to "Hoje"; a client
+      // that is gone does not survive the way out at all.
+      const keepsClient = view !== "today" && clients.some((client) => client.slug === base.clientSlug);
+      const next = { ...withoutOverdue(base), ...(keepsClient ? {} : { clientSlug: null }), taskCode: null };
+      if (view === "tasks") navigate(next);
+      else navigatePanel(next, view);
+    } else if (view !== navView || panelCode) {
+      navigatePanel({ ...base, taskCode: null }, view);
     }
     setNavView(view);
   };
@@ -545,6 +548,8 @@ export function Workspace({
   // A number of the "Hoje" view: the list behind it, with no other filter.
   const openOverdue = ({ slice, clientSlug, otherClients }: OverdueTarget) => {
     setFocusedAlert(null);
+    // A task still loading would otherwise keep the panel waiting for an answer that never comes.
+    if (panelCode) setPanelOverride({ closed: true });
     setNavView("tasks");
     setSearchText("");
     navigate({
@@ -561,6 +566,17 @@ export function Workspace({
   const isOpeningOverdue =
     navView === "tasks" && !filter.overdue && Boolean(navigationBase(filterSync, filter).overdue);
   const overdueScope = selectedClient?.name ?? (filter.otherClients ? "outros clientes" : null);
+
+  // "Hoje" and the list behind it are counted on the server: once the day turns (or the tab comes back on
+  // another day) they are yesterday's.
+  const dataDay = todayOverview?.today;
+  const showsDayCounts = navView === "today" || (navView === "tasks" && Boolean(filter.overdue));
+  const refreshedDay = useRef<string | null>(null);
+  useEffect(() => {
+    if (!showsDayCounts || !dataDay || dataDay === today || refreshedDay.current === today) return;
+    refreshedDay.current = today;
+    router.refresh();
+  }, [showsDayCounts, dataDay, today, router]);
 
   // The front filter lists the selected client's fronts, or every client's grouped, when none is selected
   const frontOptions: ComponentProps<typeof Selector>["options"] = selectedClient
@@ -622,7 +638,7 @@ export function Workspace({
     : isMissingClient
       ? "Cliente não encontrado ou arquivado"
     : isOverdueList && filter.overdue
-      ? overdueSubtitle(overdueList!.length, filter.overdue, isAgencyWide)
+      ? overdueSubtitle(overdueList!.length, filter.overdue, isAgencyWide, overdueScope !== null)
       : listSubtitle;
 
   const front = activeWorkstreams.find(f => f.id === filter.workstreamId);
@@ -654,6 +670,7 @@ export function Workspace({
     <CompanionPanel
       assistant={assistant}
       lastRun={agentRun}
+      lastRunReadAt={agentRunReadAt}
       today={today}
       onClose={isCompact ? () => setIsCompanionSheetOpen(false) : collapseDesktopCompanion}
       closeButtonRef={companionCollapseRef}
@@ -701,7 +718,8 @@ export function Workspace({
       onClearFilters={showAllTasks}
       onOpenPriorityTask={openPriorityTask}
       onOpenAlerts={openAlertsView}
-      newTaskSignal={newTaskSignal}
+      newTaskSignal={newTaskSignal > handledTaskSignal ? newTaskSignal : 0}
+      onNewTaskHandled={() => setHandledTaskSignal(newTaskSignal)}
       animatedLayout={animatedLayout}
     />
   );
@@ -835,6 +853,7 @@ export function Workspace({
                 <TodayView
                   overview={todayOverview}
                   lastRun={agentRun}
+                  lastRunReadAt={agentRunReadAt}
                   onOpenOverdue={openOverdue}
                   onOpenTask={openTaskPanel}
                 />

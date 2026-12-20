@@ -55,6 +55,7 @@ function dayKeyOf(value?: Date | string): string | null {
 export function CompanionPanel({
   assistant,
   lastRun,
+  lastRunReadAt,
   today,
   onClose,
   closeButtonRef,
@@ -63,6 +64,8 @@ export function CompanionPanel({
 }: {
   assistant?: ReturnType<typeof useAssistant>;
   lastRun: AgentRun | null;
+  /** When `lastRun` was read from the database; lateness is judged against it, not the browser clock. */
+  lastRunReadAt?: Date;
   today: string;
   onClose?: () => void;
   closeButtonRef?: Ref<HTMLButtonElement>;
@@ -101,7 +104,7 @@ export function CompanionPanel({
             </HStack>
           </HStack>
           <HStack gap={1.5} vAlign="center" wrap="wrap">
-            <AgentStatus lastRun={lastRun} now={now} isActive={Boolean(assistant?.pending)} />
+            <AgentStatus lastRun={lastRun} now={now} readAt={lastRunReadAt ?? now} isActive={Boolean(assistant?.pending)} />
           </HStack>
         </VStack>
       </Section>
@@ -144,7 +147,12 @@ export function CompanionPanel({
                     </Text>
                     <HStack gap={1} wrap="wrap">
                       {STARTER_QUESTIONS.map(q => (
-                        <Token key={q} color="purple" size={isPhone ? "lg" : "sm"} label={q} isDisabled={assistant.busy} onClick={() => assistant.submit(q)} />
+                        // The large Token is 36 px with a 20 px button inside: on the phone the target is a Button.
+                        isPhone ? (
+                          <Button key={q} size="lg" variant="secondary" label={q} isDisabled={assistant.busy} onClick={() => assistant.submit(q)} />
+                        ) : (
+                          <Token key={q} color="purple" size="sm" label={q} isDisabled={assistant.busy} onClick={() => assistant.submit(q)} />
+                        )
                       ))}
                     </HStack>
                   </VStack>

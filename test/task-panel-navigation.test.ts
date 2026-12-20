@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 
 const hoisted = vi.hoisted(() => ({
   replaced: [] as string[],
+  refresh: vi.fn(),
   setTaskStatusAction: vi.fn(async () => ({ ok: true as const, data: null })),
 }));
 
@@ -14,7 +15,7 @@ vi.mock("next/navigation", () => ({
     replace: (url: string) => {
       hoisted.replaced.push(url);
     },
-    refresh: vi.fn(),
+    refresh: hoisted.refresh,
   }),
 }));
 vi.mock("@/app/assistant-actions", () => ({ askAction: vi.fn(), newChatAction: vi.fn() }));
@@ -418,7 +419,6 @@ describe("Workspace task panel navigation", () => {
               status: "todo",
               clientName: "Loja",
               dueAt: new Date("2026-12-17T15:00:00Z"),
-              parentCode: "IN-300",
               parentTitle: "Campanha",
             },
           ],
@@ -451,6 +451,70 @@ describe("Workspace task panel navigation", () => {
     });
     await click("Voltar para Hoje");
     expect(lastUrl()).toBe("/?visao=hoje");
+  });
+
+  const hojeCounts = { upToWeek: 1, upToMonth: 0, older: 0, overdue: 1, dueByWeekEnd: 0, alerts: 0, criticalAlerts: 0 };
+  const hoje = {
+    today: "2026-12-18",
+    isAgencyWide: false,
+    totals: hojeCounts,
+    clients: [],
+    others: null,
+    withoutClient: null,
+    recent: [{ id: "t", code: "IN-310", title: "Revisar criativos", clientName: "Loja", dueAt: new Date("2026-12-17T15:00:00Z") }],
+  };
+  const clickText = async (label: string) => {
+    const found = Array.from(host.querySelectorAll("button")).find((b) => (b.textContent ?? "").includes(label));
+    expect(found, label).toBeDefined();
+    await act(async () => {
+      found!.click();
+    });
+  };
+
+  it("writes every view in the address, so a reload opens what was on screen", async () => {
+    await act(async () => {
+      root.render(createElement(Workspace, { ...base, initialView: "today", filter: { ...EMPTY }, todayOverview: hoje }));
+    });
+    await clickText("Alertas do Agente");
+    expect(lastUrl()).toBe("/?visao=alertas");
+    await clickText("Minhas Tarefas");
+    expect(lastUrl()).toBe("/");
+  });
+
+  it("drops the overdue slice on the way to the alerts", async () => {
+    await act(async () => {
+      root.render(
+        createElement(Workspace, { ...base, filter: { ...EMPTY, overdue: "todas", clientSlug: loja.slug }, overdueList: [] }),
+      );
+    });
+    await clickText("Alertas do Agente");
+    expect(lastUrl()).toBe(`/?cliente=${loja.slug}&visao=alertas`);
+  });
+
+  it("does not stay loading a task when the overdue list is opened before it arrives", async () => {
+    await act(async () => {
+      root.render(createElement(Workspace, { ...base, initialView: "today", filter: { ...EMPTY }, todayOverview: hoje }));
+    });
+    await clickText("Revisar criativos");
+    expect(panelDialog()?.hasAttribute("open")).toBe(true);
+    await clickText("Ver todas");
+    expect(lastUrl()).toBe("/?atraso=todas");
+    // The drawer leaves after its exit transition, which only a fallback timer ends here.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 1000)));
+    expect(panelDialog()?.hasAttribute("open") ?? false).toBe(false);
+  });
+
+  it("asks for the data again when Hoje is on screen on another day", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-19T12:00:00Z"));
+    try {
+      await act(async () => {
+        root.render(createElement(Workspace, { ...base, initialView: "today", filter: { ...EMPTY }, todayOverview: hoje }));
+      });
+      expect(hoisted.refresh).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("says the client is gone instead of counting zero late tasks", async () => {

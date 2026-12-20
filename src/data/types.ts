@@ -479,7 +479,6 @@ export interface OverdueTask {
   status: TaskStatus;
   clientName: string;
   dueAt: Date;
-  parentCode: string | null;
   parentTitle: string | null;
 }
 

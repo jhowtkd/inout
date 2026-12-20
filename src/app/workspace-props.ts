@@ -36,7 +36,7 @@ import type {
   Workstream,
 } from "@/data/types";
 import type { TaskPanelData } from "./_components/workspace/TaskPanel";
-import { parseWorkspaceFilter, parseWorkspaceView, type WorkspaceFilter, type WorkspaceView } from "./workspace-filter";
+import { FILTER_PARAMS, parseWorkspaceFilter, parseWorkspaceView, type WorkspaceFilter, type WorkspaceView } from "./workspace-filter";
 
 /** The props the home page hands to the workspace, built from the address and the database. */
 export interface WorkspaceProps {
@@ -59,6 +59,8 @@ export interface WorkspaceProps {
   overdueList: OverdueTask[] | null;
   /** Latest Meta Ads round, or null when the agent never ran. */
   agentRun: AgentRun | null;
+  /** When `agentRun` was read, so the screen judges lateness against it and not the browser clock. */
+  agentRunReadAt: Date;
   /** Latest "Rodar agora" request with the round that answered it, or null when nobody ever asked. */
   agentRunRequest: AgentRunRequestWithRun | null;
   /** Newest sync instant the agent recorded in its alerts, for the source line; null when none did. */
@@ -135,6 +137,11 @@ export async function getWorkspaceProps(
     ...(filter.workstreamId ? { workstreamId: filter.workstreamId } : {}),
     ...(filter.search ? { search: filter.search } : {}),
   };
+  const todayPromise = viewer ? getTodayOverview(viewer) : Promise.resolve(null);
+  // A client the address asked for in a shape no slug has is a missing one too, not "every client".
+  const askedClient = searchParams[FILTER_PARAMS.client];
+  const rejectedClient =
+    filter.overdue && !filter.clientSlug ? (Array.isArray(askedClient) ? askedClient[0] : askedClient)?.trim() : undefined;
   const [
     taskGroups,
     dueGroups,
@@ -164,16 +171,20 @@ export async function getWorkspaceProps(
       getLastAgentSync("meta_ads"),
       wantsPriorities ? listPriorityQueue(viewer, selectedClient ? { clientId: selectedClient.id } : {}) : [],
       taskPanelPromise,
-      viewer ? getTodayOverview(viewer) : null,
+      todayPromise,
       // A client in the address that is gone (archived, unknown) must not widen the list to every client.
-      viewer && filter.overdue && filter.clientSlug && !selectedClient
+      viewer && filter.overdue && ((filter.clientSlug && !selectedClient) || rejectedClient)
         ? []
         : viewer && filter.overdue
-        ? listOverdueTasks(viewer, {
-            slice: filter.overdue,
-            ...(selectedClient ? { clientId: selectedClient.id } : {}),
-            ...(filter.otherClients ? { otherClients: true } : {}),
-          })
+        ? todayPromise.then((overview) =>
+            listOverdueTasks(viewer, {
+              slice: filter.overdue!,
+              ...(selectedClient ? { clientId: selectedClient.id } : {}),
+              ...(filter.otherClients
+                ? { otherClients: true, namedClientIds: overview!.clients.map((row) => row.clientId) }
+                : {}),
+            }),
+          )
         : null,
     ]);
 
@@ -193,12 +204,14 @@ export async function getWorkspaceProps(
     todayOverview,
     overdueList,
     agentRun,
+    agentRunReadAt: new Date(),
     agentRunRequest,
     agentSyncedAt,
     clientAlertSeverity,
     priorities,
-    filter: { ...filter, clientSlug: selectedClient?.slug ?? null },
-    pageClientSlug: filter.clientSlug,
+    // The overdue list keeps a client that is gone, so closing a task in it does not widen it to every client.
+    filter: { ...filter, clientSlug: selectedClient?.slug ?? (filter.overdue ? filter.clientSlug : null) },
+    pageClientSlug: filter.clientSlug ?? (rejectedClient || null),
     initialView: parseWorkspaceView(searchParams),
     taskPanel,
   };

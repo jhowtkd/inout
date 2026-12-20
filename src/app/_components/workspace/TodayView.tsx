@@ -11,10 +11,9 @@ import { List, ListItem } from "@astryxdesign/core/List";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { Table, TableBody, TableCell, TableFooter, TableHeader, TableHeaderCell, TableRow } from "@astryxdesign/core/Table";
 import { Text } from "@astryxdesign/core/Text";
-import { toAgentDayKey } from "@/agent/calendar";
+import { formatDayKeyCompact, toAgentDayKey } from "@/agent/calendar";
 import type { AgentRun, OverdueSlice, TodayCounts, TodayOverview } from "@/data/types";
 import { AgentStatus } from "./AgentStatus";
-import { formatDayKeyShort } from "./dates";
 import { formatCount, plural } from "./labels";
 import { useIsPhone } from "./useViewport";
 
@@ -71,22 +70,20 @@ function phoneDetail(counts: TodayCounts): string {
 export function TodayView({
   overview,
   lastRun = null,
+  lastRunReadAt,
   onOpenOverdue,
   onOpenTask,
 }: {
   overview: TodayOverview;
   lastRun?: AgentRun | null;
+  lastRunReadAt?: Date;
   /** Opens the list behind a number, with the same scope and slice as the number. */
   onOpenOverdue: (target: OverdueTarget) => void;
   onOpenTask: (code: string) => void;
 }) {
   const isPhone = useIsPhone();
   const { totals, others, withoutClient, recent } = overview;
-  const year = overview.today.slice(0, 4);
-  const dueDay = (date: Date) => {
-    const key = toAgentDayKey(new Date(date));
-    return key.startsWith(year) ? formatDayKeyShort(key) : `${formatDayKeyShort(key)}/${key.slice(2, 4)}`;
-  };
+  const dueDay = (date: Date) => formatDayKeyCompact(toAgentDayKey(new Date(date)), overview.today);
 
   const rows: Row[] = [
     ...overview.clients.map((client) => ({
@@ -113,7 +110,7 @@ export function TodayView({
     <VStack gap={isPhone ? 4 : 5} paddingBlockEnd={6}>
       {isPhone ? (
         <HStack gap={1.5} vAlign="center" wrap="wrap">
-          <AgentStatus lastRun={lastRun} now={new Date()} />
+          <AgentStatus lastRun={lastRun} now={new Date()} readAt={lastRunReadAt} />
         </HStack>
       ) : null}
 
@@ -166,7 +163,11 @@ export function TodayView({
                 <ListItem
                   key={row.key}
                   label={row.name}
-                  description={phoneDetail(row.counts)}
+                  description={
+                    <Text type="supporting" color="secondary">
+                      {phoneDetail(row.counts)}
+                    </Text>
+                  }
                   endContent={
                     <HStack gap={2} vAlign="center">
                       <Text weight="semibold" hasTabularNumbers>

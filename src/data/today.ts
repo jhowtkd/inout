@@ -1,9 +1,10 @@
-import { and, asc, desc, eq, isNull, ne, notInArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, ne, notInArray, or, sql } from "drizzle-orm";
 import { addDaysKey, toAgentDayKey } from "@/agent/calendar";
 import { getDb } from "@/db/client";
 import { activityTypes, agentAlerts, clients, tasks } from "@/db/schema";
 import { DataError } from "./errors";
 import { alertScopeFor } from "./priorities";
+import { childlessUmbrellaStatus } from "./tasks";
 import {
   OVERDUE_SLICES,
   type OverdueSlice,
@@ -37,8 +38,9 @@ function sumCounts(rows: readonly TodayCounts[]): TodayCounts {
 
 /**
  * What the "Hoje" view counts and the list it opens shows, in one place so the two cannot drift apart: open
- * work of the active clients at every level, without umbrella tasks, of everyone (admin) or of the viewer.
- * Needs the query to join `clients` and left-join `activityTypes`.
+ * work of the active clients at every level, of everyone (admin) or of the viewer. An umbrella task is left out
+ * because its work is in its children; one that has none yet counts once it is late, so no missed deadline
+ * disappears. Needs the query to join `clients` and left-join `activityTypes`.
  */
 function todayScope(viewer: PriorityViewer, now: Date) {
   const userId = parseId(viewer.userId, "Usuário");
@@ -48,9 +50,16 @@ function todayScope(viewer: PriorityViewer, now: Date) {
   const monthAgo = addDaysKey(today, -30);
   const dueDay = sql`(${tasks.dueAt} at time zone ${TODAY_TIME_ZONE})::date`;
   const openWork = and(
-    ne(tasks.status, "done"),
     isNull(clients.archivedAt),
-    sql`${activityTypes.isUmbrella} is distinct from true`,
+    or(
+      and(ne(tasks.status, "done"), sql`${activityTypes.isUmbrella} is distinct from true`),
+      // A childless umbrella is open whatever is stored (childlessUmbrellaStatus).
+      and(
+        sql`${activityTypes.isUmbrella} is true`,
+        sql`${dueDay} < ${today}::date`,
+        sql`not exists(select 1 from ${tasks} as child where child.parent_id = ${tasks.id})`,
+      ),
+    ),
     viewer.isAdmin ? undefined : eq(tasks.assigneeId, userId),
   );
   const late: Record<OverdueSlice, ReturnType<typeof sql>> = {
@@ -66,86 +75,89 @@ function todayScope(viewer: PriorityViewer, now: Date) {
  * Numbers of the "Hoje" view: how many tasks are overdue and for how long, per client, what is still due by
  * Sunday and the open agent alerts. Plain database counting, no AI and nothing leaves the server.
  *
- * Every level of task counts (a subtask is work like any other); umbrella tasks do not, because their work is
- * in their children. Scope is the one of "Comece por aqui": an admin sees every active client, anyone else
+ * Every level of task counts (a subtask is work like any other); see todayScope for umbrella tasks. Scope is the one of "Comece por aqui": an admin sees every active client, anyone else
  * their own tasks and the alerts of the clients where they hold one. `now` is a parameter so tests can fix it.
  */
 export async function getTodayOverview(viewer: PriorityViewer, now: Date = new Date()): Promise<TodayOverview> {
   const { userId, today, sunday, dueDay, openWork, late } = todayScope(viewer, now);
-  const { db } = getDb();
+  // One snapshot: an edit landing between the queries must not leave a count and its list disagreeing.
+  return getDb().db.transaction(
+    async (tx) => {
+    const count = (condition: ReturnType<typeof sql>) => sql<number>`(count(*) filter (where ${condition}))::int`;
 
-  const count = (condition: ReturnType<typeof sql>) => sql<number>`(count(*) filter (where ${condition}))::int`;
+    const taskRows = await tx
+      .select({
+        clientId: clients.id,
+        clientName: clients.name,
+        clientSlug: clients.slug,
+        upToWeek: count(late.ate7),
+        upToMonth: count(late["8a30"]),
+        older: count(late.mais30),
+        overdue: count(late.todas),
+        dueByWeekEnd: count(sql`${dueDay} >= ${today}::date`),
+      })
+      .from(tasks)
+      .innerJoin(clients, eq(tasks.clientId, clients.id))
+      .leftJoin(activityTypes, eq(tasks.activityTypeId, activityTypes.id))
+      // A task without a deadline has a null day and fails this comparison too.
+      .where(and(openWork, sql`${dueDay} <= ${sunday}::date`))
+      .groupBy(clients.id);
 
-  const taskRows = await db
-    .select({
-      clientId: clients.id,
-      clientName: clients.name,
-      clientSlug: clients.slug,
-      upToWeek: count(late.ate7),
-      upToMonth: count(late["8a30"]),
-      older: count(late.mais30),
-      overdue: count(late.todas),
-      dueByWeekEnd: count(sql`${dueDay} >= ${today}::date`),
-    })
-    .from(tasks)
-    .innerJoin(clients, eq(tasks.clientId, clients.id))
-    .leftJoin(activityTypes, eq(tasks.activityTypeId, activityTypes.id))
-    // A task without a deadline has a null day and fails this comparison too.
-    .where(and(openWork, sql`${dueDay} <= ${sunday}::date`))
-    .groupBy(clients.id);
+    const alertRows = await tx
+      .select({
+        clientId: agentAlerts.clientId,
+        clientName: clients.name,
+        clientSlug: clients.slug,
+        alerts: sql<number>`count(*)::int`,
+        criticalAlerts: count(sql`${agentAlerts.severity} = 'critical'`),
+      })
+      .from(agentAlerts)
+      .leftJoin(clients, eq(agentAlerts.clientId, clients.id))
+      .where(and(eq(agentAlerts.state, "open"), alertScopeFor({ userId, isAdmin: viewer.isAdmin })))
+      .groupBy(agentAlerts.clientId, clients.id);
 
-  const alertRows = await db
-    .select({
-      clientId: agentAlerts.clientId,
-      clientName: clients.name,
-      clientSlug: clients.slug,
-      alerts: sql<number>`count(*)::int`,
-      criticalAlerts: count(sql`${agentAlerts.severity} = 'critical'`),
-    })
-    .from(agentAlerts)
-    .leftJoin(clients, eq(agentAlerts.clientId, clients.id))
-    .where(and(eq(agentAlerts.state, "open"), alertScopeFor({ userId, isAdmin: viewer.isAdmin })))
-    .groupBy(agentAlerts.clientId, clients.id);
-
-  const byClient = new Map<string, TodayClientRow>(taskRows.map((row) => [row.clientId, { ...emptyCounts(), ...row }]));
-  let withoutClient: TodayCounts | null = null;
-  for (const { clientId, clientName, clientSlug, alerts, criticalAlerts } of alertRows) {
-    if (clientId === null) {
-      withoutClient = { ...emptyCounts(), alerts, criticalAlerts };
-      continue;
+    const byClient = new Map<string, TodayClientRow>(taskRows.map((row) => [row.clientId, { ...emptyCounts(), ...row }]));
+    let withoutClient: TodayCounts | null = null;
+    for (const { clientId, clientName, clientSlug, alerts, criticalAlerts } of alertRows) {
+      if (clientId === null) {
+        withoutClient = { ...emptyCounts(), alerts, criticalAlerts };
+        continue;
+      }
+      const row = byClient.get(clientId) ?? { ...emptyCounts(), clientId, clientName: clientName!, clientSlug: clientSlug! };
+      byClient.set(clientId, { ...row, alerts, criticalAlerts });
     }
-    const row = byClient.get(clientId) ?? { ...emptyCounts(), clientId, clientName: clientName!, clientSlug: clientSlug! };
-    byClient.set(clientId, { ...row, alerts, criticalAlerts });
-  }
 
-  const ranked = [...byClient.values()].sort(
-    (a, b) =>
-      b.overdue - a.overdue ||
-      b.dueByWeekEnd - a.dueByWeekEnd ||
-      b.alerts - a.alerts ||
-      a.clientName.localeCompare(b.clientName, "pt-BR") ||
-      a.clientId.localeCompare(b.clientId),
+    const ranked = [...byClient.values()].sort(
+      (a, b) =>
+        b.overdue - a.overdue ||
+        b.dueByWeekEnd - a.dueByWeekEnd ||
+        b.alerts - a.alerts ||
+        a.clientName.localeCompare(b.clientName, "pt-BR") ||
+        a.clientId.localeCompare(b.clientId),
+    );
+    const rest = ranked.slice(TODAY_TOP_CLIENTS);
+
+    const recent = await tx
+      .select({ id: tasks.id, code: tasks.code, title: tasks.title, clientName: clients.name, dueAt: tasks.dueAt })
+      .from(tasks)
+      .innerJoin(clients, eq(tasks.clientId, clients.id))
+      .leftJoin(activityTypes, eq(tasks.activityTypeId, activityTypes.id))
+      .where(and(openWork, late.ate7))
+      .orderBy(desc(tasks.dueAt), asc(tasks.number))
+      .limit(TODAY_RECENT_SIZE);
+
+    return {
+      today,
+      isAgencyWide: viewer.isAdmin,
+      totals: sumCounts(withoutClient ? [...ranked, withoutClient] : ranked),
+      clients: ranked.slice(0, TODAY_TOP_CLIENTS),
+      others: rest.length > 0 ? { ...sumCounts(rest), clientCount: rest.length } : null,
+      withoutClient,
+      recent: recent.map((row) => ({ ...row, dueAt: row.dueAt! })),
+    };
+    },
+    { isolationLevel: "repeatable read", accessMode: "read only" },
   );
-  const rest = ranked.slice(TODAY_TOP_CLIENTS);
-
-  const recent = await db
-    .select({ id: tasks.id, code: tasks.code, title: tasks.title, clientName: clients.name, dueAt: tasks.dueAt })
-    .from(tasks)
-    .innerJoin(clients, eq(tasks.clientId, clients.id))
-    .leftJoin(activityTypes, eq(tasks.activityTypeId, activityTypes.id))
-    .where(and(openWork, late.ate7))
-    .orderBy(desc(tasks.dueAt), asc(tasks.number))
-    .limit(TODAY_RECENT_SIZE);
-
-  return {
-    today,
-    isAgencyWide: viewer.isAdmin,
-    totals: sumCounts(withoutClient ? [...ranked, withoutClient] : ranked),
-    clients: ranked.slice(0, TODAY_TOP_CLIENTS),
-    others: rest.length > 0 ? { ...sumCounts(rest), clientCount: rest.length } : null,
-    withoutClient,
-    recent: recent.map((row) => ({ ...row, dueAt: row.dueAt! })),
-  };
 }
 
 export interface OverdueListFilter {
@@ -153,6 +165,8 @@ export interface OverdueListFilter {
   clientId?: string;
   /** Only the clients the "Hoje" table adds up as "Outros N clientes". */
   otherClients?: boolean;
+  /** With `otherClients`: the clients the table names, when the caller already has them. */
+  namedClientIds?: readonly string[];
 }
 
 /**
@@ -167,12 +181,10 @@ export async function listOverdueTasks(
   if (!OVERDUE_SLICES.includes(filter.slice)) throw new DataError("invalid_input", "Recorte inválido.");
   const clientId = filter.clientId === undefined ? undefined : parseId(filter.clientId, "Cliente");
   const { openWork, late } = todayScope(viewer, now);
-  const top = filter.otherClients ? (await getTodayOverview(viewer, now)).clients.map((row) => row.clientId) : [];
+  const top = !filter.otherClients
+    ? []
+    : [...(filter.namedClientIds ?? (await getTodayOverview(viewer, now)).clients.map((row) => row.clientId))];
   const { db } = getDb();
-  // A subtask says which task it sits under.
-  const parent = (column: "code" | "title") => sql<string | null>`(
-    select parent.${sql.raw(column)} from ${tasks} as parent where parent.id = ${tasks.parentId}
-  )`;
   const rows = await db
     .select({
       id: tasks.id,
@@ -181,8 +193,9 @@ export async function listOverdueTasks(
       status: tasks.status,
       clientName: clients.name,
       dueAt: tasks.dueAt,
-      parentCode: parent("code"),
-      parentTitle: parent("title"),
+      isUmbrella: activityTypes.isUmbrella,
+      // A subtask says which task it sits under.
+      parentTitle: sql<string | null>`(select parent.title from ${tasks} as parent where parent.id = ${tasks.parentId})`,
     })
     .from(tasks)
     .innerJoin(clients, eq(tasks.clientId, clients.id))
@@ -196,5 +209,9 @@ export async function listOverdueTasks(
       ),
     )
     .orderBy(desc(tasks.dueAt), asc(tasks.number));
-  return rows.map((row) => ({ ...row, dueAt: row.dueAt! }));
+  return rows.map(({ isUmbrella, ...row }) => ({
+    ...row,
+    status: isUmbrella ? childlessUmbrellaStatus() : row.status,
+    dueAt: row.dueAt!,
+  }));
 }

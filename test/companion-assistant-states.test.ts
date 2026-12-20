@@ -74,10 +74,12 @@ function run(overrides: Partial<AgentRun> = {}): AgentRun {
 
 function ChatPanel({
   lastRun = null,
+  lastRunReadAt,
   turns = [],
   initialQuota = { limit: 30, remaining: 26, resetAt: null },
 }: {
   lastRun?: AgentRun | null;
+  lastRunReadAt?: Date;
   turns?: ChatTurn[];
   initialQuota?: AssistantQuota | null;
 }) {
@@ -90,6 +92,7 @@ function ChatPanel({
   return createElement(CompanionPanel, {
     assistant,
     lastRun,
+    lastRunReadAt,
     today: TODAY,
   });
 }
@@ -172,9 +175,22 @@ describe("CompanionPanel assistant states (Etapa 9)", () => {
     vi.setSystemTime(new Date(now));
     await render(createElement(ChatPanel, { lastRun: run({ startedAt: new Date(ran), finishedAt: new Date(ran) }) }));
     expect(hasText(label)).toBe(true);
-    expect(hasText("Roda só em dia útil")).toBe(offDays);
+    expect(hasText("Agendada para dias úteis às 8h30")).toBe(offDays);
     expect(hasText("· atrasada")).toBe(late);
     expect(hasText("Online")).toBe(false);
+  });
+
+  it("does not call a round late because the tab stayed open past the next slot", async () => {
+    vi.useFakeTimers();
+    // Monday 08:45 in the browser; the page was read at 08:15, when Friday's round was the latest.
+    vi.setSystemTime(new Date("2026-12-21T11:45:00Z"));
+    const friday = new Date("2026-12-18T11:31:00Z");
+    await render(createElement(ChatPanel, {
+      lastRun: run({ startedAt: friday, finishedAt: friday }),
+      lastRunReadAt: new Date("2026-12-21T11:15:00Z"),
+    }));
+    expect(hasText("Última rodada: sex 18/12, 08:31")).toBe(true);
+    expect(hasText("· atrasada")).toBe(false);
   });
 
   it("says that the last round failed", async () => {
@@ -316,6 +332,9 @@ describe("CompanionPanel assistant states (Etapa 9)", () => {
 
   it("pulses the status dot while a question is pending", async () => {
     reducedMotion = true;
+    // Away from the 08:30 slot, where a round from ten minutes ago would count as late.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-21T15:00:00Z"));
     const waiting = Promise.withResolvers<Awaited<ReturnType<typeof askAction>>>();
     hoisted.askAction.mockReturnValueOnce(waiting.promise);
     await render(createElement(ChatPanel, { lastRun: run(), turns: [] }));

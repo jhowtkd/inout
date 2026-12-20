@@ -4,7 +4,7 @@ import { clip } from "./text";
 import {
   authorsFor, dailyTotals, getClient, getTask, isDataError, isOpenStatus, listActiveClientRefs, listAdAccounts,
   listAgentAlerts, listTaskEvents, listTasksForSearch, listWorkstreams, TASK_PRIORITIES, TASK_STATUSES,
-  type TaskForSearch, type AdAccountWithBudgets,
+  type TaskForSearch, type TaskStatus, type AdAccountWithBudgets,
 } from "@/data";
 
 type Context = { userId: string; today: string };
@@ -88,11 +88,13 @@ function present(row: Row) {
 }
 
 // Past-only lists read from the latest miss backwards; everything else from the earliest deadline on.
+function compareDue(a: { due: string | null }, b: { due: string | null }, newestFirst: boolean) {
+  if (!a.due || !b.due) return Number(!a.due) - Number(!b.due);
+  return newestFirst ? b.due.localeCompare(a.due) : a.due.localeCompare(b.due);
+}
+
 export function byDue<T extends { due: string | null }>(items: T[], newestFirst = false) {
-  return [...items].sort((a, b) => {
-    if (!a.due || !b.due) return Number(!a.due) - Number(!b.due);
-    return newestFirst ? b.due.localeCompare(a.due) : a.due.localeCompare(b.due);
-  });
+  return [...items].sort((a, b) => compareDue(a, b, newestFirst));
 }
 
 export function page<T>(items: T[], max = 50) {
@@ -139,9 +141,9 @@ async function findTasks(a: z.infer<typeof search>, { userId, today }: Context) 
   });
   const pastOnly = !!a.overdue || (!!a.to && a.to < today);
   // A list that looks ahead puts open work first: years of finished tasks must not fill the cap and hide it.
-  const sorted = byDue(matches, pastOnly);
-  if (!pastOnly) sorted.sort((x, y) => Number(!isOpenStatus(x.status)) - Number(!isOpenStatus(y.status)));
-  const { total, items } = page(sorted);
+  const closed = (status: TaskStatus) => Number(!pastOnly && !isOpenStatus(status));
+  matches.sort((x, y) => closed(x.status) - closed(y.status) || compareDue(x, y, pastOnly));
+  const { total, items } = page(matches);
   return { total, order: pastOnly ? "due_desc" : "due_asc", items: items.map(present) };
 }
 

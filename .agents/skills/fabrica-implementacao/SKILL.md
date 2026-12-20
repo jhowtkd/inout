@@ -75,13 +75,13 @@ O revisor é a thread `revisor` do projeto commander no T3, id `mcp:launch:11b55
 
 ## Troca de executor
 
-O modelo de cada rodada está só na tabela "Escada de executor" de `docs/agents/fabrica-t3.md`. A rodada é o número de `REJECT` já recebidos na tentativa atual mais 1.
+O modelo de cada rodada está só na tabela "Escada de executor" de `docs/agents/fabrica-t3.md`. A rodada é o número de `REJECT` já recebidos na tentativa atual mais 1. Execução iniciada antes de 21/12/2026 não entra na escada, nem numa retomada: fica no modelo da regra antiga (Claude Opus 5.5, esforço alto), sem os passos abaixo.
 
-1. **No começo**, chame `t3_thread_configure` sem argumentos: ele devolve o id e o modelo desta thread. Se o modelo não for o da rodada atual (thread aberta à mão, por exemplo), troque pelos passos 3 a 5 antes de mexer no código. Numa retomada, recupere antes as idas e os `REJECT` já feitos, pela seção "Rodadas" do PR, pelo JSON final ou pela thread anterior; se não achar, pare e pergunte ao Jhonatan em vez de supor a rodada 1.
+1. **No começo**, chame `t3_thread_configure` sem argumentos: ele devolve o id e o modelo desta thread. Se o modelo ou o esforço não for o da rodada atual (thread aberta à mão, por exemplo), troque pelos passos 3 a 5 antes de mexer no código. Numa retomada, recupere antes as idas e os `REJECT` já feitos, pela seção "Rodadas" do PR, pelo JSON final ou pela thread anterior; o número de itens em "Rodadas" não prova o total de idas, que fica na linha "Idas ao revisor". Se faltar um dos dois números, pare e pergunte ao Jhonatan em vez de supor. Se as 3 idas já foram usadas e ele não liberou mais, não peça nova revisão sem autorização dele.
 2. **A cada `REJECT`**, anote o modelo e o veredito da rodada que terminou e confira o limite: se as 3 idas ao revisor já foram usadas, inclusive as que se encerraram sem `REJECT`, não troque nem corrija mais nada e siga a regra de quem ficou sem `APPROVE`. Se ainda há ida, veja a linha da próxima rodada antes de verificar os achados; se o `modelSelection` for o mesmo, siga no mesmo turno. A troca em si não conta como ida.
 3. Se for outro, chame `t3_thread_configure` sem `threadId`, com o `modelSelection` da linha. A troca só vale no turno seguinte; não mexa no código neste turno.
-4. Mande uma mensagem para esta mesma thread com `t3_thread_send`, `mode: "queue"`: número da rodada, SHA recusado, registro das rodadas até aqui e o que falta fazer: verificar e corrigir os achados do último veredito, começar a implementação ou, numa retomada, continuar do ponto em que o branch ou o PR parou. Encerre o turno.
-5. Ao acordar, confira com `t3_thread_configure` sem argumentos que o modelo e o esforço são os da linha e, com `t3_thread_read` desta thread, que o `executedModel` do turno atual é o mesmo. Esse campo pode faltar enquanto o turno roda: campo ausente não é divergência. Se o modelo for outro, repita a troca uma vez. Se falhar de novo, ou se o modelo não estiver disponível, pare com `bloqueado` e esse motivo, sem usar outro modelo.
+4. Mande uma mensagem para esta mesma thread com `t3_thread_send`, `mode: "queue"`: número da rodada, SHA recusado (só se houver recusa a tratar), registro das rodadas até aqui e o que falta fazer: verificar e corrigir os achados do último veredito, começar a implementação ou, numa retomada, continuar do ponto em que o branch ou o PR parou. Encerre o turno.
+5. Ao acordar, confira com `t3_thread_configure` sem argumentos que o modelo e o esforço são os da linha e, com `t3_thread_read` desta thread, que o `executedModel` do turno atual é o mesmo. Esse campo pode faltar enquanto o turno roda: campo ausente não é divergência. Se o modelo ou o esforço for outro, repita a troca uma vez. Se falhar de novo, ou se o modelo não estiver disponível, pare com `bloqueado` e esse motivo, sem usar outro modelo.
 
 Depois do `APPROVE`, as correções de comentário e de CI ficam com o executor da rodada aprovada. Só um pedido explícito do Jhonatan muda o modelo de uma execução fora da escada.
 
@@ -98,11 +98,13 @@ Serve para comparar a escada com o Opus puro depois de 2 semanas. O corpo do PR 
 | 2 | <modelo e esforço> | APPROVE | <o que o T3 mostrar, ou "não mostrado"> |
 
 Rodadas até o APPROVE: 2
+Idas ao revisor: 2
 ```
 
 - O mesmo registro vai no campo `rodadas` do JSON final, um item por rodada, na ordem. `modelo` é o `executedModel` do turno (ou o `model`, se ele faltar) com o esforço que o `t3_thread_configure` mostra; `veredito` é `APPROVE`, `REJECT` ou `null`, se a rodada acabou sem veredito válido; `custo` é `null` se o T3 não mostrar. Sem rodada iniciada, a lista é vazia. Sem `APPROVE` não há PR, e o registro fica só no JSON.
+- O total de idas pode ser maior que o de rodadas, porque uma ida que se encerra sem `REJECT` também conta. No JSON, ele vai em `validacao`.
 - Não estime custo. Em 20/12/2026, o `t3_thread_read` mostra o modelo e os horários de cada turno, mas não custo nem tokens.
-- O Kody pode reescrever o corpo do PR. Antes de encerrar, releia o corpo: se a seção ou a marca sumiu, acrescente de novo no fim, e se a seção ficou desatualizada, corrija-a, sem apagar o que ele escreveu.
+- O Kody pode reescrever o corpo do PR. Antes de encerrar, releia o corpo: se algo sumiu, reponha a seção logo antes da marca e a marca no fim do corpo; se a seção ficou desatualizada, corrija-a. Não apague o que ele escreveu.
 
 ## Retomada
 

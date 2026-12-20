@@ -50,7 +50,7 @@ Listagem nas duas rotinas: `gh api --paginate 'repos/jhowtkd/inout/issues?state=
 
 ### Escada de executor
 
-Regra do Jhonatan, de 20/12/2026, no lugar da antiga "Opus alto para executar código": o executor muda a cada `REJECT` da thread `revisor`. Vale para implementações que começam a partir de segunda, 21/12/2026; as iniciadas antes seguem a regra antiga.
+Regra do Jhonatan, de 20/12/2026, no lugar da antiga "Opus alto para executar código": o executor muda a cada `REJECT` da thread `revisor`. Vale para implementações que começam a partir de segunda, 21/12/2026; as iniciadas antes, mesmo se retomadas depois, seguem a regra antiga (Claude Opus 5.5, esforço alto, sem troca).
 
 | Rodada | Quando | Executor | `modelSelection` no T3 |
 | --- | --- | --- | --- |

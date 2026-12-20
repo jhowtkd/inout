@@ -51,7 +51,6 @@ vi.mock("@/app/actions", () => ({
 import { TaskDueGroups } from "@/app/_components/workspace/TaskDueGroups";
 import { Workspace } from "@/app/_components/workspace/Workspace";
 import { clearAllEditorDrafts } from "@/app/_components/workspace/taskEditorState";
-import { todayKey } from "@/app/_components/workspace/dates";
 import type { AuthUser } from "@/auth/users";
 import {
   TASK_DUE_GROUPS,

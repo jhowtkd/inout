@@ -4,7 +4,7 @@ import { getDb, type Database, type DbTransaction } from "@/db/client";
 import { activityTypes, clients, taskEvents, tasks, workstreams } from "@/db/schema";
 import { assertActiveClient } from "./clients";
 import { DataError, pgErrorCode } from "./errors";
-import { foldForSearch } from "./search-text";
+import { foldForSearch } from "@/search-text";
 import { writeTaskEvent } from "./task-events";
 import { STATUS_ORDER, canTransition, transitionErrorMessage } from "./transitions";
 import {

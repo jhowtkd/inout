@@ -414,8 +414,9 @@ export function TaskGroups({
             isOpen={isOpen}
             onOpenChange={(next) => {
               expansion.setGroupOpen(`status:${status}`, next);
-              // The first completed page has its own effect; a click only repeats a failed one.
-              if (next && visible.length === 0 && total > 0 && !isLoading && (status !== "done" || hasError)) {
+              // The first completed page has its own effect; a click only repeats one that brought no row.
+              const cameEmpty = hasError || extra?.items.length === 0;
+              if (next && visible.length === 0 && total > 0 && !isLoading && (status !== "done" || cameEmpty)) {
                 loadGroupPage(status, 0, false);
               }
             }}

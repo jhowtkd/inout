@@ -92,7 +92,7 @@ export function ChildTaskRow<T extends WorkspaceTask>({
               {child.activityType.name}
             </Text>
           ) : null}
-          {matches.has(child.id) ? (
+          {matches.get(child.id) === child.updatedAt.getTime() ? (
             <Text type="supporting" color="accent" weight="semibold">
               Corresponde à busca
             </Text>

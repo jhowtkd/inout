@@ -101,6 +101,7 @@ function detailed(item: TaskListItem): TaskWithDetails {
     title: item.title,
     status: item.status,
     parentId: item.parentId,
+    updatedAt: item.updatedAt,
     children: item.children.map(detailed),
   };
 }
@@ -163,6 +164,19 @@ function click(predicate: (button: HTMLButtonElement) => boolean) {
   if (!button) throw new Error("button not found");
   act(() => button.click());
 }
+
+function type(input: HTMLInputElement, value: string) {
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+/** The text of every row that carries the search mark. */
+const markedRows = () =>
+  [...container.querySelectorAll("*")]
+    .filter((node) => node.childElementCount === 0 && node.textContent === "Corresponde à busca")
+    .map((node) => node.parentElement?.textContent ?? "");
 
 const groupTrigger = (label: string) => (button: HTMLButtonElement) =>
   button.hasAttribute("aria-expanded") && (button.textContent ?? "").includes(label);
@@ -311,6 +325,82 @@ describe.each(["status", "due"] as const)("search results in the list, grouped b
     await settle();
     expect(text()).toContain("Atividade");
     expect(container.querySelector('input[placeholder^="Adicionar"]')).toBeNull();
+  });
+
+  it("tries the completed rows again when the group is reopened after an empty page", async () => {
+    const open = item({ title: "Aberta" });
+    const done = item({ title: "Entregue", status: "done" });
+    const load = grouping === "due" ? actions.listTaskDueGroup : actions.listTaskGroup;
+    load.mockResolvedValueOnce(page([])).mockResolvedValue(page([done]));
+
+    render([open], { ...groupBy }, 1);
+    click(groupTrigger(doneGroup));
+    await settle();
+    expect(load).toHaveBeenCalledTimes(1);
+    click(groupTrigger(doneGroup));
+    click(groupTrigger(doneGroup));
+    await settle();
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(text()).toContain("Entregue");
+  });
+
+  describe.each(["delivery", "root"] as const)("with the %s editor open when a title below it is saved", (opened) => {
+    /** The lean tree before and after the save, and what the editor loads for each. */
+    function renamed() {
+      const before = linked();
+      const target = opened === "delivery" ? before.grandchild : before.child;
+      target.title = "Natal";
+      const after = structuredClone(before);
+      const saved = opened === "delivery" ? after.grandchild : after.child;
+      saved.title = "Páscoa";
+      saved.updatedAt = new Date("2027-02-02T12:00:00.000Z");
+      const edited = (nodes: Tree) => (opened === "delivery" ? nodes.child : nodes.parent);
+      const results = marked(after, opened === "delivery" ? "grandchild" : "child");
+      return { before, after, edited, results };
+    }
+
+    async function openEditor({ before, edited }: ReturnType<typeof renamed>) {
+      actions.getTask.mockResolvedValue({ ok: true as const, data: detailed(edited(before)) });
+      render([before.parent], { ...groupBy });
+      if (opened === "delivery") {
+        click((button) => /^Mostrar filha/.test(button.textContent ?? ""));
+        click(labelled(`Editar subtarefa ${before.child.code}`));
+      } else {
+        click(labelled(`Editar tarefa ${before.parent.code}`));
+      }
+      await settle();
+      expect(text()).toContain("Natal");
+    }
+
+    it("shows the saved title next to the mark and keeps what was being typed", async () => {
+      const scenario = renamed();
+      await openEditor(scenario);
+      const draft = () =>
+        [...container.querySelectorAll("input")].find((input) =>
+          [scenario.edited(scenario.before).title, "Rascunho"].includes(input.value),
+        );
+      type(draft()!, "Rascunho");
+
+      actions.getTask.mockResolvedValue({ ok: true as const, data: detailed(scenario.edited(scenario.after)) });
+      render([scenario.results], { search: "pascoa", ...groupBy });
+      await settle();
+      expect(text()).not.toContain("Natal");
+      // The delivery editor hides its step from the row; the root editor shows the child beside the row list.
+      expect(markedRows()).toHaveLength(opened === "delivery" ? 1 : 2);
+      expect(markedRows().every((row) => row.includes("Páscoa"))).toBe(true);
+      expect(draft()?.value).toBe("Rascunho");
+    });
+
+    it("does not mark the old title when the new details cannot be loaded", async () => {
+      const scenario = renamed();
+      await openEditor(scenario);
+
+      actions.getTask.mockResolvedValue({ ok: false as const, error: "x", fieldErrors: {} });
+      render([scenario.results], { search: "pascoa", ...groupBy });
+      await settle();
+      expect(text()).toContain("Natal");
+      expect(markedRows().filter((row) => row.includes("Natal"))).toEqual([]);
+    });
   });
 
   it.each(["before", "after"])("says which step matched when the delivery is opened %s the search", async (when) => {

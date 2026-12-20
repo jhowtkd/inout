@@ -1,6 +1,6 @@
 import type { SearchSource, SearchableItem } from "@astryxdesign/core/Typeahead";
 import type { ColorMode } from "@/app/theme-mode";
-import { foldForSearch } from "@/data/search-text";
+import { foldForSearch } from "@/search-text";
 import type { TaskSearchHit } from "@/data/types";
 
 /** How long the palette waits after the last keystroke before asking the server for tasks. */

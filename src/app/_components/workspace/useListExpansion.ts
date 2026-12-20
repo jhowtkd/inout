@@ -15,17 +15,17 @@ export function hasSearchMatchBelow(task: WorkspaceTask): boolean {
 }
 
 /**
- * Matched tasks under one list row. The editors load their own copy of the children, without the search mark,
- * so the child rows ask here.
+ * Matched tasks under one list row, with the date of the save that matched. The editors load their own copy of
+ * the children, without the search mark, so the child rows ask here and only mark a copy of that same save.
  */
-export const SearchMatchContext = createContext<ReadonlySet<string>>(new Set());
+export const SearchMatchContext = createContext<ReadonlyMap<string, number>>(new Map());
 
-export function searchMatchesBelow(task: WorkspaceTask, ids = new Set<string>()): ReadonlySet<string> {
+export function searchMatchesBelow(task: WorkspaceTask, matches = new Map<string, number>()) {
   for (const child of task.children) {
-    if (isSearchMatch(child)) ids.add(child.id);
-    searchMatchesBelow(child, ids);
+    if (isSearchMatch(child)) matches.set(child.id, child.updatedAt.getTime());
+    searchMatchesBelow(child, matches);
   }
-  return ids;
+  return matches;
 }
 
 type Choices = Readonly<Record<string, boolean>>;

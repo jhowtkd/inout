@@ -82,6 +82,11 @@ function childCounts(task: WorkspaceTask): { done: number; total: number } {
   return { done, total };
 }
 
+/** Each task below the row with its saved date: a rename further down keeps the same ids. */
+function descendantSaves(task: TaskListItem): string[] {
+  return task.children.flatMap((child) => [`${child.id}@${child.updatedAt.getTime()}`, ...descendantSaves(child)]);
+}
+
 function LeanTaskEditorLoader({
   task,
   draftOrigin,
@@ -110,7 +115,7 @@ function LeanTaskEditorLoader({
     task.updatedAt,
     task.activityType,
     false,
-    task.children.map((child) => child.id),
+    descendantSaves(task),
   );
 
   useEffect(() => {

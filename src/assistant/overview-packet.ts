@@ -82,7 +82,8 @@ export async function collectOverview(
 
   return {
     today, sunday, overdue: page(late, 10),
-    thisWeek: page(deadlines.filter(t => t.due >= today), 10),
+    thisWeek: page(deadlines.filter(t => t.due >= today)
+      .sort((a, b) => a.due.localeCompare(b.due) || a.code.localeCompare(b.code)), 10),
     alerts: page(alerts, 10), month, through, currency: "BRL", spending: page(spending, 20),
     attention: page(attention, 10),
   };

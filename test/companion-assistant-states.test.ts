@@ -250,6 +250,39 @@ describe("CompanionPanel assistant states (Etapa 9)", () => {
     expect(hasText("· atrasada")).toBe(false);
   });
 
+  it("keeps counting the age of the last round on the quiet card, without calling it late", async () => {
+    vi.useFakeTimers();
+    // Thursday 08:45 in São Paulo, 14 minutes after the round.
+    vi.setSystemTime(new Date("2026-12-17T11:45:00Z"));
+    const ran = new Date("2026-12-17T11:31:00Z");
+    await render(createElement(CompanionPanel, {
+      summary: SUMMARY,
+      alerts: [],
+      lastRun: run({ startedAt: ran, finishedAt: ran }),
+      lastRunReadAt: new Date(),
+      today: TODAY,
+      onOpenClient: () => undefined,
+    }));
+    expect(hasText("Última rodada há 14 min, sem avisos novos.")).toBe(true);
+    await tick(5 * 60 * 60 * 1000);
+    expect(hasText("Última rodada há 5 h, sem avisos novos.")).toBe(true);
+    expect(hasText("Rodada atrasada")).toBe(false);
+  });
+
+  it("scrolls a refresh error together with the saved summary, so the error never takes its room", async () => {
+    reducedMotion = true;
+    await render(createElement(SummaryPanel, {
+      overview: overviewState({
+        snapshot: { answer: "Resumo salvo", generatedAt: new Date("2026-12-17T12:00:00Z") },
+        error: "Cota da hora esgotada.",
+      }),
+    }));
+    let shared = button(container!, "Tentar de novo").parentElement!;
+    while (!shared.textContent!.includes("Resumo salvo")) shared = shared.parentElement!;
+    // The nearest box holding both is the scrolling one, below the header with "Atualizar".
+    expect(shared.textContent).not.toContain("Atualizar");
+  });
+
   it("says that the last round failed", async () => {
     await render(createElement(ChatPanel, { lastRun: run({ status: "failed" }) }));
     expect(hasText("Última rodada falhou")).toBe(true);

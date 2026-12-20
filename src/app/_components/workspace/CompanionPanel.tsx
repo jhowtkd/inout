@@ -406,7 +406,7 @@ export function CompanionPanel({
               <Button size={isPhone ? "lg" : "sm"} variant="ghost" label="Mostrar menos" onClick={() => setLoadedWarnings(null)} />
             </HStack>
           ) : null}
-          {alerts.length === 0 && summary.warningCount === 0 ? <QuietBanner lastRun={lastRun} now={lastRunReadAt ?? now} /> : null}
+          {alerts.length === 0 && summary.warningCount === 0 ? <QuietBanner lastRun={lastRun} readAt={lastRunReadAt ?? now} /> : null}
         </VStack>
       )}
       {!assistant ? (
@@ -515,23 +515,26 @@ function DailySummary({ state, hasChat, today }: { state: ReturnType<typeof useO
           onClick={() => { setCollapsed(false); void refresh(); }} />
       </HStack>
       <Text type="supporting" color="secondary">Atualizar usa 1 das 30 perguntas por hora.</Text>
-      {error && (
-        <VStack gap={2} hAlign="start">
-          <Text type="supporting">{error}</Text>
-          <Button
-            size={isPhone ? "lg" : "sm"}
-            variant="secondary"
-            label="Tentar de novo"
-            onClick={() => {
-              setCollapsed(false);
-              void retry();
-            }}
-          />
-        </VStack>
-      )}
-      {snapshot && !collapsed && (
-        <VStack isScrollable style={{ minHeight: 0, minWidth: 0 }}>
-          <RevealingMarkdown key={snapshot.generatedAt.getTime()} text={snapshot.answer} reveal />
+      {/* The error scrolls with the text: outside, it takes the whole height the saved summary reads in. */}
+      {(error || (snapshot && !collapsed)) && (
+        <VStack isScrollable gap={2} style={{ minHeight: 0, minWidth: 0 }}>
+          {error && (
+            <VStack gap={2} hAlign="start">
+              <Text type="supporting">{error}</Text>
+              <Button
+                size={isPhone ? "lg" : "sm"}
+                variant="secondary"
+                label="Tentar de novo"
+                onClick={() => {
+                  setCollapsed(false);
+                  void retry();
+                }}
+              />
+            </VStack>
+          )}
+          {snapshot && !collapsed && (
+            <RevealingMarkdown key={snapshot.generatedAt.getTime()} text={snapshot.answer} reveal />
+          )}
         </VStack>
       )}
     </VStack>
@@ -642,8 +645,14 @@ function AgentStatus({ lastRun, now, readAt, isActive }: { lastRun: AgentRun | n
   );
 }
 
-function QuietBanner({ lastRun, now }: { lastRun: AgentRun | null; now: Date }) {
-  switch (quietState(lastRun, now)) {
+function QuietBanner({ lastRun, readAt }: { lastRun: AgentRun | null; readAt: Date }) {
+  // Lateness is judged when the run was read; the age of the round keeps counting on screen.
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+  switch (quietState(lastRun, readAt)) {
     case "never":
       return (
         <Banner

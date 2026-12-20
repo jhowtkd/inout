@@ -23,7 +23,8 @@ let container: HTMLElement;
 let root: Root;
 
 beforeEach(async () => {
-  vi.clearAllMocks();
+  // Also drops queued answers, so a regression in one test cannot leak into the next
+  actions.createActivityTypeAction.mockReset().mockResolvedValue(failure);
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
   // Same locale as the app (src/app/providers.tsx), so the required marker reads in Portuguese

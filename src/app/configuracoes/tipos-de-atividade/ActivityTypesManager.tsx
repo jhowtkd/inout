@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState, type RefObject } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
@@ -33,6 +33,7 @@ const ACTIVITY_STICKY_START = ["name"];
 const ACTIVITY_STICKY_END = ["actions"];
 
 function TypeFormFields({
+  nameRef,
   name,
   area,
   skipsInternalReview,
@@ -45,6 +46,7 @@ function TypeFormFields({
   onUmbrellaChange,
   onSave,
 }: {
+  nameRef?: RefObject<HTMLInputElement | null>;
   name: string;
   area: ActivityArea;
   skipsInternalReview: boolean;
@@ -61,7 +63,9 @@ function TypeFormFields({
   return (
     <HStack gap={3} wrap="wrap" vAlign="center">
       <TextInput
+        ref={nameRef}
         label="Nome do tipo"
+        isRequired
         size={controlSize}
         placeholder="Ex.: Revisão final"
         value={name}
@@ -115,6 +119,7 @@ export function ActivityTypesManager({
   });
   const tablePlugins = useMemo(() => ({ stickyColumns }), [stickyColumns]);
   const runAction = useActionFeedback();
+  const nameRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState("");
   const [area, setArea] = useState<ActivityArea>("service");
   const [skips, setSkips] = useState(false);
@@ -150,6 +155,11 @@ export function ActivityTypesManager({
 
   const create = async () => {
     if (isSaving) return;
+    if (!name.trim()) {
+      setFieldErrors((errors) => ({ ...errors, name: "Informe o nome do tipo." }));
+      nameRef.current?.focus();
+      return;
+    }
     setIsSaving(true);
     const result = await runAction(
       createActivityTypeAction({ name, area, skipsInternalReview: skips, isUmbrella: umbrella }),
@@ -291,6 +301,7 @@ export function ActivityTypesManager({
         <VStack gap={3}>
           <Text weight="semibold">Novo tipo</Text>
           <TypeFormFields
+            nameRef={nameRef}
             name={name}
             area={area}
             skipsInternalReview={skips}

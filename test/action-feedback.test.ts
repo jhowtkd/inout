@@ -585,6 +585,7 @@ describe("other action feedback", () => {
 
   it("replaces activity type errors by operation", async () => {
     await render(createElement(ActivityTypesManager, { types: [type, { ...type, id: "other" }] }));
+    await changeInput("", "Novo");
     await retry(actions.createActivityTypeAction, "Criar tipo", "name");
     await retry(actions.updateActivityTypeAction, "Arquivar");
     await press("Descer");

@@ -269,20 +269,6 @@ describe("CompanionPanel assistant states (Etapa 9)", () => {
     expect(hasText("Rodada atrasada")).toBe(false);
   });
 
-  it("scrolls a refresh error together with the saved summary, so the error never takes its room", async () => {
-    reducedMotion = true;
-    await render(createElement(SummaryPanel, {
-      overview: overviewState({
-        snapshot: { answer: "Resumo salvo", generatedAt: new Date("2026-12-17T12:00:00Z") },
-        error: "Cota da hora esgotada.",
-      }),
-    }));
-    let shared = button(container!, "Tentar de novo").parentElement!;
-    while (!shared.textContent!.includes("Resumo salvo")) shared = shared.parentElement!;
-    // The nearest box holding both is the scrolling one, below the header with "Atualizar".
-    expect(shared.textContent).not.toContain("Atualizar");
-  });
-
   it("says that the last round failed", async () => {
     await render(createElement(ChatPanel, { lastRun: run({ status: "failed" }) }));
     expect(hasText("Última rodada falhou")).toBe(true);
@@ -561,5 +547,28 @@ describe("CompanionPanel assistant states (Etapa 9)", () => {
     expect(String(fetchMock.mock.calls[3][0])).toBe("/api/assistant/overview?refresh=1");
     expect(hasText("Limite de 30 perguntas por hora. Tente mais tarde.")).toBe(false);
     expect(hasText("Cota da hora esgotada")).toBe(true);
+  });
+
+  it("keeps the saved summary readable when Atualizar finds the quota spent elsewhere", async () => {
+    reducedMotion = true;
+    fetchMock.mockImplementation(async (url: string) =>
+      url.endsWith("?refresh=1")
+        ? Response.json(
+            { error: "Limite de 30 perguntas por hora. Tente mais tarde.", quota: { limit: 30, remaining: 0, resetAt: null } },
+            { status: 429 },
+          )
+        : Response.json({ overview: { answer: "Resumo salvo", generatedAt: "2026-12-17T12:00:00.000Z" } }),
+    );
+    await render(createElement(LivePanel, {}));
+    await settle();
+    await click(container!, "Atualizar");
+    await settle();
+    expect(hasText("Cota da hora esgotada")).toBe(true);
+    expect(hasText("Resumo salvo")).toBe(true);
+    // happy-dom measures nothing: what keeps the text in view is the error sharing its scrolling box,
+    // which starts below the header with "Atualizar".
+    let shared = button(container!, "Tentar de novo").parentElement!;
+    while (!shared.textContent!.includes("Resumo salvo")) shared = shared.parentElement!;
+    expect(shared.textContent).not.toContain("Atualizar");
   });
 });

@@ -472,6 +472,7 @@ describe("AgentAlertsView", () => {
     lastRun: run(),
     onBack: () => undefined,
     onOpenClient: () => undefined,
+    onOpenAccount: () => undefined,
   };
 
   it("lists open alerts with severity, client, source and data date, and the same actions", async () => {
@@ -1100,7 +1101,7 @@ describe("quiet states", () => {
   async function emptyViewText(lastRun: AgentRun | null): Promise<string> {
     await act(async () => {
       root!.render(
-        createElement(AgentAlertsView, { alerts: [], lastRun, onBack: () => undefined, onOpenClient: () => undefined }),
+        createElement(AgentAlertsView, { alerts: [], lastRun, onBack: () => undefined, onOpenClient: () => undefined, onOpenAccount: () => undefined }),
       );
     });
     return host!.textContent ?? "";

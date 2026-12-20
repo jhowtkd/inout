@@ -316,6 +316,9 @@ export function Workspace({
   const [accounts, setAccounts] = useState<AdAccountWithBudgets[]>([]);
   const [accountsLoading, setAccountsLoading] = useState(false);
   const [accountsError, setAccountsError] = useState(false);
+  // The account an alert pointed to, and what had the focus when the dialog opened, to give it back.
+  const [focusedAccountId, setFocusedAccountId] = useState<string | null>(null);
+  const accountsOpenerRef = useRef<HTMLElement | null>(null);
   const [isCompanionSheetOpen, setIsCompanionSheetOpen] = useState(false);
   const [isDesktopCompanionOpen, setDesktopCompanionOpen] = useDesktopCompanionOpen();
   const [quota, setQuota] = useState<AssistantQuota | null>(initialQuota);
@@ -346,7 +349,9 @@ export function Workspace({
     }
   };
 
-  const openAccounts = (client: ClientSummary) => {
+  const openAccounts = (client: ClientSummary, accountId: string | null = null) => {
+    accountsOpenerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setFocusedAccountId(accountId);
     setAccounts([]);
     setAccountsError(false);
     setAccountsClient(client);
@@ -359,10 +364,25 @@ export function Workspace({
 
   const closeAccounts = () => {
     accountsRequest.current += 1;
-    setAccountsClient(null);
-    setAccounts([]);
-    setAccountsError(false);
-    setAccountsLoading(false);
+    // Flushed so the dialog is gone before the focus returns: under a modal the page is inert.
+    flushSync(() => {
+      setAccountsClient(null);
+      setAccounts([]);
+      setAccountsError(false);
+      setAccountsLoading(false);
+    });
+    accountsOpenerRef.current?.focus();
+  };
+
+  // "Abrir conta" of an alert: the accounts of its client, over the alerts view, so the filter stays. The
+  // account is found by id; the name in the alert is only text.
+  const openAlertAccount = (alert: AgentAlertListItem) => {
+    const client = clients.find((candidate) => candidate.id === alert.clientId);
+    if (!client) {
+      showToast({ body: "O cliente deste aviso está arquivado ou não existe mais." });
+      return;
+    }
+    openAccounts(client, alert.adAccountId);
   };
 
   // Search text is typed locally and reaches the URL after a short pause; only a URL change from outside
@@ -876,6 +896,7 @@ export function Workspace({
                 focusAlert={focusedAlert}
                 onBack={() => showView("tasks")}
                 onOpenClient={openClient}
+                onOpenAccount={openAlertAccount}
                 onOpenTask={openTaskPanel}
                 onRunFinished={() => router.refresh()}
               />
@@ -954,6 +975,7 @@ export function Workspace({
         <AdAccountsDialog
           client={accountsClient}
           accounts={accounts}
+          focusAccountId={focusedAccountId}
           isLoading={accountsLoading}
           loadError={accountsError}
           onRetry={reloadAccounts}

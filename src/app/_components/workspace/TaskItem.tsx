@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useOptimistic, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import { Badge } from "@astryxdesign/core/Badge";
+import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
 import { Divider } from "@astryxdesign/core/Divider";
@@ -35,6 +36,7 @@ import {
 import { TaskEditor } from "./TaskEditor";
 import { clearEditorDraft, type DraftOrigin } from "./taskEditorState";
 import { useActionFeedback } from "./useActionFeedback";
+import { SearchMatchContext, searchMatchesBelow } from "./useListExpansion";
 import { useUndoAdvance } from "./useUndoAdvance";
 import { COMPLETION_HOLD_MS, prefersReducedMotion } from "./useTaskMotion";
 import { useIsPhone } from "./useViewport";
@@ -81,6 +83,11 @@ function childCounts(task: WorkspaceTask): { done: number; total: number } {
   return { done, total };
 }
 
+/** Each task below the row with its saved date: a rename further down keeps the same ids. */
+function descendantSaves(task: TaskListItem): string[] {
+  return task.children.flatMap((child) => [`${child.id}@${child.updatedAt.getTime()}`, ...descendantSaves(child)]);
+}
+
 function LeanTaskEditorLoader({
   task,
   draftOrigin,
@@ -100,17 +107,13 @@ function LeanTaskEditorLoader({
   depth: number;
   onClose: () => void;
 }) {
+  const controlSize = useIsPhone() ? "md" : "sm";
   const [loaded, setLoaded] = useState<TaskWithDetails | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
-  const refreshKey = taskEditorVersion(
-    task.updatedAt,
-    task.activityType,
-    false,
-    task.children.map((child) => child.id),
-  );
+  const refreshKey = taskEditorVersion(task.updatedAt, task.activityType, false, descendantSaves(task));
 
   useEffect(() => {
     let cancelled = false;
@@ -136,17 +139,40 @@ function LeanTaskEditorLoader({
   }, [task.id, refreshKey, attempt]);
 
   if (loaded) {
+    // The editor keeps its place whether or not the notice shows, so nothing open or typed in it is lost.
     return (
-      <TaskEditor
-        task={loaded}
-        draftOrigin={draftOrigin}
-        childEditors={childEditors}
-        activityTypes={activityTypes}
-        workstreams={workstreams}
-        clients={clients}
-        depth={depth}
-        onClose={onClose}
-      />
+      <VStack gap={2} paddingBlockStart={error === null ? 0 : 3}>
+        {error === null ? null : (
+          <Banner
+            status="warning"
+            title="Não foi possível atualizar os detalhes"
+            description="O que aparece abaixo pode estar desatualizado."
+            collapsible={false}
+            endContent={
+              <Button
+                size={controlSize}
+                variant="secondary"
+                label="Tentar de novo"
+                isLoading={isLoading}
+                onClick={() => {
+                  setIsLoading(true);
+                  setAttempt((count) => count + 1);
+                }}
+              />
+            }
+          />
+        )}
+        <TaskEditor
+          task={loaded}
+          draftOrigin={draftOrigin}
+          childEditors={childEditors}
+          activityTypes={activityTypes}
+          workstreams={workstreams}
+          clients={clients}
+          depth={depth}
+          onClose={onClose}
+        />
+      </VStack>
     );
   }
   if (isLoading) {
@@ -293,6 +319,7 @@ export function TaskItem({
   const isCompleting = isCompletingLocally || isCompletingProp;
   const isUmbrella = task.activityType?.isUmbrella ?? false;
   const { done: doneChildren, total: totalChildren } = childCounts(task);
+  const searchMatches = useMemo(() => searchMatchesBelow(task), [task]);
 
   // The checkbox advances one pipeline step (skipping the internal review when the type waives it). A
   // finished task stays locked: done has no outgoing transition, so offering an uncheck would only fail.
@@ -361,117 +388,120 @@ export function TaskItem({
     .join(" ");
 
   return (
-    <ListItem
-      itemKey={task.id}
-      className={rowClassName || undefined}
-      align="start"
-      isSelected={isExpanded}
-      startContent={
-        <TaskRowToggle
-          title={task.title}
-          isDone={isDone}
-          isDisabled={isExpanded || isUmbrella || isDone || !canAdvance}
-          isLoading={isPending}
-          onChange={advance}
-        />
-      }
-      label={
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <Text type="code" color="secondary">
-            {task.code}
-          </Text>
-          <Text
-            weight="semibold"
-            hasStrikethrough={isDone}
-            className={isDone ? "inout-task-title inout-task-title-done" : "inout-task-title"}
-          >
-            {task.title}
-          </Text>
-          {task.source === "agent" ? <Badge variant="purple" label="do agente" /> : null}
-        </HStack>
-      }
-      description={
-        <VStack gap={2} paddingBlockStart={1}>
+    <SearchMatchContext value={searchMatches}>
+      <ListItem
+        itemKey={task.id}
+        className={rowClassName || undefined}
+        align="start"
+        isSelected={isExpanded}
+        startContent={
+          <TaskRowToggle
+            title={task.title}
+            isDone={isDone}
+            isDisabled={isExpanded || isUmbrella || isDone || !canAdvance}
+            isLoading={isPending}
+            onChange={advance}
+          />
+        }
+        label={
           <HStack gap={2} vAlign="center" wrap="wrap">
-            <StatusDot variant={HEALTH_DOT_VARIANT[task.client.healthStatus]} label={task.client.name} />
-            <Text type="supporting" color="secondary">
-              {clientChannel ? `${task.client.name} · ${CHANNEL_LABELS[clientChannel]}` : task.client.name}
+            <Text type="code" color="secondary">
+              {task.code}
             </Text>
-            <StatusDot variant={PRIORITY_DOT_VARIANT[task.priority]} label={PRIORITY_LABELS[task.priority]} />
-            <Text type="supporting" color="secondary">
-              {PRIORITY_LABELS[task.priority]}
-              {" · "}
-              <Text
-                type="supporting"
-                color={isOverdue ? "error" : "secondary"}
-                weight={isOverdue ? "semibold" : undefined}
-              >
-                {dueText}
-              </Text>
-              {task.activityType ? ` · ${task.activityType.name}` : null}
+            <Text
+              weight="semibold"
+              hasStrikethrough={isDone}
+              className={isDone ? "inout-task-title inout-task-title-done" : "inout-task-title"}
+            >
+              {task.title}
             </Text>
+            {task.source === "agent" ? <Badge variant="purple" label="do agente" /> : null}
           </HStack>
-          {saveFailed ? (
+        }
+        description={
+          <VStack gap={2} paddingBlockStart={1}>
             <HStack gap={2} vAlign="center" wrap="wrap">
-              <Text type="supporting" color="error" weight="semibold">
-                Não salvou
+              <StatusDot variant={HEALTH_DOT_VARIANT[task.client.healthStatus]} label={task.client.name} />
+              <Text type="supporting" color="secondary">
+                {clientChannel ? `${task.client.name} · ${CHANNEL_LABELS[clientChannel]}` : task.client.name}
               </Text>
-              <Button size={controlSize} variant="ghost" label="Tentar de novo" onClick={advance} />
+              <StatusDot variant={PRIORITY_DOT_VARIANT[task.priority]} label={PRIORITY_LABELS[task.priority]} />
+              <Text type="supporting" color="secondary">
+                {PRIORITY_LABELS[task.priority]}
+                {" · "}
+                <Text
+                  type="supporting"
+                  color={isOverdue ? "error" : "secondary"}
+                  weight={isOverdue ? "semibold" : undefined}
+                >
+                  {dueText}
+                </Text>
+                {task.activityType ? ` · ${task.activityType.name}` : null}
+              </Text>
             </HStack>
-          ) : null}
-          {totalChildren > 0 ? (
-            <HStack hAlign="start">
-              <Button
-                size={controlSize}
-                variant="ghost"
-                label={`${childrenExpanded ? "Ocultar" : "Mostrar"} ${totalChildren === 1 ? "filha" : "filhas"} (${doneChildren}/${totalChildren})`}
-                aria-label={`${childrenExpanded ? "Ocultar" : "Mostrar"} ${totalChildren === 1 ? "filha" : "filhas"} de ${task.code} — ${task.title} (${doneChildren} de ${totalChildren})`}
-                aria-expanded={childrenExpanded}
-                onClick={() => setChildrenExpanded(!childrenExpanded)}
-              />
-            </HStack>
-          ) : null}
-          {totalChildren > 0 && childrenExpanded ? (
-            <ChildTaskList<WorkspaceTask>
-              childTasks={task.children}
-              editors={rowChildren}
-              origin="row"
-              editor={(child, origin, onClose) => (
-                <LazyTaskEditor
-                  task={child}
-                  draftOrigin={origin}
-                  childEditors={rowChildren}
-                  activityTypes={activityTypes}
-                  workstreams={workstreams}
-                  clients={clients}
-                  depth={depth + 1}
-                  onClose={onClose}
+            {saveFailed ? (
+              <HStack gap={2} vAlign="center" wrap="wrap">
+                <Text type="supporting" color="error" weight="semibold">
+                  Não salvou
+                </Text>
+                <Button size={controlSize} variant="ghost" label="Tentar de novo" onClick={advance} />
+              </HStack>
+            ) : null}
+            {totalChildren > 0 ? (
+              <HStack hAlign="start">
+                <Button
+                  size={controlSize}
+                  variant="ghost"
+                  label={`${childrenExpanded ? "Ocultar" : "Mostrar"} ${totalChildren === 1 ? "filha" : "filhas"} (${doneChildren}/${totalChildren})`}
+                  aria-label={`${childrenExpanded ? "Ocultar" : "Mostrar"} ${totalChildren === 1 ? "filha" : "filhas"} de ${task.code} — ${task.title} (${doneChildren} de ${totalChildren})`}
+                  aria-expanded={childrenExpanded}
+                  onClick={() => setChildrenExpanded(!childrenExpanded)}
                 />
-              )}
-            />
-          ) : null}
-          {isExpanded ? (
-            <LazyTaskEditor
-              task={task}
-              childEditors={editorChildren}
-              activityTypes={activityTypes}
-              workstreams={workstreams}
-              clients={clients}
-              depth={depth}
-              onClose={() => onExpandedChange(false)}
-            />
-          ) : null}
-        </VStack>
-      }
-      endContent={
-        <Button
-          size={controlSize}
-          variant="ghost"
-          label={isExpanded ? "Fechar" : "Editar"}
-          aria-label={`${isExpanded ? "Fechar" : "Editar"} tarefa ${task.code} — ${task.title}`}
-          onClick={toggleExpanded}
-        />
-      }
-    />
+              </HStack>
+            ) : null}
+            {totalChildren > 0 && childrenExpanded ? (
+              <ChildTaskList<WorkspaceTask>
+                childTasks={task.children}
+                editors={rowChildren}
+                origin="row"
+                editor={(child, origin, onClose) => (
+                  <LazyTaskEditor
+                    task={child}
+                    draftOrigin={origin}
+                    childEditors={rowChildren}
+                    activityTypes={activityTypes}
+                    workstreams={workstreams}
+                    clients={clients}
+                    // A search also lists matching steps here, and a step takes no children.
+                    depth={task.children.some(({ id }) => id === child.id) ? depth + 1 : depth + 2}
+                    onClose={onClose}
+                  />
+                )}
+              />
+            ) : null}
+            {isExpanded ? (
+              <LazyTaskEditor
+                task={task}
+                childEditors={editorChildren}
+                activityTypes={activityTypes}
+                workstreams={workstreams}
+                clients={clients}
+                depth={depth}
+                onClose={() => onExpandedChange(false)}
+              />
+            ) : null}
+          </VStack>
+        }
+        endContent={
+          <Button
+            size={controlSize}
+            variant="ghost"
+            label={isExpanded ? "Fechar" : "Editar"}
+            aria-label={`${isExpanded ? "Fechar" : "Editar"} tarefa ${task.code} — ${task.title}`}
+            onClick={toggleExpanded}
+          />
+        }
+      />
+    </SearchMatchContext>
   );
 }

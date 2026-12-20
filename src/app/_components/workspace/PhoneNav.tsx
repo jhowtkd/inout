@@ -11,23 +11,6 @@ export type PhoneTab = "today" | "tasks" | "alerts" | "agent";
 
 type GlyphProps = SVGProps<SVGSVGElement>;
 
-function TodayGlyph(props: GlyphProps) {
-  return (
-    <svg
-      viewBox="0 0 20 20"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.6}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      {...props}
-    >
-      <path d="M4 4.8h12V16H4zM4 8.2h12M7 3v3M13 3v3M9 12.2h2" />
-    </svg>
-  );
-}
-
 function TasksGlyph(props: GlyphProps) {
   return (
     <svg
@@ -107,7 +90,7 @@ export function PhoneTabBar({
       size="lg"
       aria-label="Seções"
     >
-      <Tab value="today" label="Hoje" icon={<Icon icon={TodayGlyph} color="inherit" />} />
+      <Tab value="today" label="Hoje" icon={<Icon icon="calendar" color="inherit" />} />
       <Tab value="tasks" label="Tarefas" icon={<Icon icon={TasksGlyph} color="inherit" />} />
       <Tab
         value="alerts"

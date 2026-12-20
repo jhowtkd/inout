@@ -27,7 +27,8 @@ vi.mock("@/app/actions", () => ({
 import { TaskEditor } from "@/app/_components/workspace/TaskEditor";
 import { TaskGroups } from "@/app/_components/workspace/TaskGroups";
 import * as TaskItemModule from "@/app/_components/workspace/TaskItem";
-import { Workspace, WorkspaceTaskArea } from "@/app/_components/workspace/Workspace";
+import { Workspace } from "@/app/_components/workspace/Workspace";
+import { TaskAreaHarness } from "./quick-create-harness";
 import {
   clearAllEditorDrafts,
   editorDraftKey,
@@ -264,7 +265,7 @@ describe("Workspace loading feedback during navigation (F-03)", () => {
   it("shows aria-busy and searching status while keeping QuickCreateBar active", async () => {
     const sample = fullTask({ title: "Campanha em pauta" });
     const { container, cleanup } = await mounted(
-      createElement(WorkspaceTaskArea, {
+      createElement(TaskAreaHarness, {
         clients: [CLIENT],
         selectedClient: CLIENT,
         pageClientSlug: CLIENT.slug,
@@ -298,7 +299,7 @@ describe("Workspace loading feedback during navigation (F-03)", () => {
 
   it("renders skeletons instead of flashing empty states while navigating with no rows yet", async () => {
     const { container, cleanup } = await mounted(
-      createElement(WorkspaceTaskArea, {
+      createElement(TaskAreaHarness, {
         clients: [CLIENT],
         selectedClient: null,
         pageClientSlug: null,

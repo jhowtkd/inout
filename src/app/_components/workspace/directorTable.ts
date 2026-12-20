@@ -160,15 +160,16 @@ export function directorTotals(
   const spendSharePct =
     spendCents !== null && budgetCents !== null && budgetCents > 0 ? Math.round((spendCents / budgetCents) * 100) : null;
   const withoutBudget = data.accounts.filter((account) => account.budgetCents === null).length;
-  let label: string;
-  if (spendCents === null) label = "Sem dados";
-  else if (budgetCents === null) label = BUDGET_NOT_INFORMED;
-  else if (spendSharePct === null) label = "Orçamento zero";
-  else {
-    // The spend of an account without a budget is in the sum, so it cannot say the limit was reached.
-    const reached = withoutBudget === 0 && spendCents >= budgetCents ? " (limite atingido)" : "";
-    const missing = withoutBudget > 0 ? ` · ${plural(withoutBudget, "conta", "contas")} com orçamento não informado` : "";
-    label = `${spendSharePct}% da verba${reached}, ${monthSharePct}% do mês${missing}`;
+  const parts: string[] = [];
+  if (spendCents === null) parts.push("Sem dados");
+  else if (budgetCents !== null && spendSharePct === null) parts.push("Orçamento zero");
+  else if (budgetCents !== null) {
+    // The spend of an account without a budget is in the sum, so it cannot say where the limit stands.
+    const over = withoutBudget === 0 ? spendCents - budgetCents : -1;
+    const limit = over > 0 ? ` (${formatCentsBRL(over)} acima)` : over === 0 ? " (limite atingido)" : "";
+    parts.push(`${spendSharePct}% da verba${limit}, ${monthSharePct}% do mês`);
   }
+  if (withoutBudget > 0) parts.push(`${plural(withoutBudget, "conta", "contas")} com orçamento não informado`);
+  const label = parts.join(" · ");
   return { spendCents, budgetCents, expectedCents, spendSharePct, monthSharePct, label };
 }

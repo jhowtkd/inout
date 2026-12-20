@@ -55,7 +55,10 @@ function pushUnique(list: string[], line: string | null | undefined): void {
   }
 }
 
-/** When the alert was raised and, once resolved, when it was: nothing writes to a resolved alert again. */
+/**
+ * When the alert was raised and, once resolved, when it was.
+ * shortcut: updated_at stands for the resolution time, add a resolved_at column if resolved alerts ever get written to.
+ */
 function alertDates(alert: Pick<AgentAlertListItem, "state" | "createdAt" | "updatedAt">): string {
   const opened = `Aberto em ${formatDayKeyBR(toDayKey(alert.createdAt))}`;
   return alert.state === "resolved" ? `${opened} · Resolvido em ${formatDayKeyBR(toDayKey(alert.updatedAt))}` : opened;
@@ -87,6 +90,13 @@ export function presentAlert(
   // Details already stored may end a date with two periods ("14 de dez..").
   const detail = alert.detail.trim().replace(/(?<!\.)\.\.(?!\.)/g, ".");
 
+  // A later sync may correct what a resolved alert read, so its numbers belong to its time.
+  const spent = isResolved ? "Na época do aviso, o gasto registrado somava" : "Gastou";
+  const storedText = () => {
+    const stored = legacySummaryAndAction(detail);
+    return isResolved ? { ...stored, summary: `Na época do aviso: ${stored.summary}` } : stored;
+  };
+
   let title = alert.title;
   let summary = "";
   let action: string | null = null;
@@ -95,11 +105,12 @@ export function presentAlert(
     case "no_spend_active": {
       if (typeof metrics.daysWithoutSpend === "number") {
         const span = plural(metrics.daysWithoutSpend, "dia", "dias");
-        title = isResolved ? `Conta ficou ${span} sem gasto` : `Conta sem gasto há ${span}`;
-        summary = `${isResolved ? `Ficou ${span} sem gasto registrado` : `Sem gasto registrado nos últimos ${span}`}${day ? ` (até ${day})` : ""}.`;
+        title = isResolved ? `Aviso de ${span} sem registro de gasto` : `Conta sem gasto há ${span}`;
+        summary = `${isResolved ? `Na época do aviso, não havia registro de gasto por ${span}` : `Sem gasto registrado nos últimos ${span}`}${day ? ` (até ${day})` : ""}.`;
         action = "Confira se as campanhas estão ativas e se a conta não está pausada ou sem saldo.";
       } else {
-        ({ summary, action } = legacySummaryAndAction(detail));
+        if (isResolved) title = "Aviso de conta sem registro de gasto recente";
+        ({ summary, action } = storedText());
       }
       break;
     }
@@ -109,10 +120,10 @@ export function presentAlert(
         typeof metrics.monthlyBudgetCents === "number" &&
         typeof metrics.overCents === "number"
       ) {
-        summary = `Gastou ${formatCentsBRL(metrics.monthTotalCents)} de ${formatCentsBRL(metrics.monthlyBudgetCents)} (${formatCentsBRL(metrics.overCents)} acima${day ? `, até ${day}` : ""}).`;
+        summary = `${spent} ${formatCentsBRL(metrics.monthTotalCents)} de ${formatCentsBRL(metrics.monthlyBudgetCents)} (${formatCentsBRL(metrics.overCents)} acima${day ? `, até ${day}` : ""}).`;
         action = "Confira as campanhas com maior gasto antes de alterar a verba.";
       } else {
-        ({ summary, action } = legacySummaryAndAction(detail));
+        ({ summary, action } = storedText());
       }
       break;
     }
@@ -122,10 +133,10 @@ export function presentAlert(
         typeof metrics.expectedCents === "number" &&
         typeof metrics.diffCents === "number"
       ) {
-        summary = `Gastou ${formatCentsBRL(metrics.monthTotalCents)}${day ? ` até ${day}` : ""}, ${formatCentsBRL(Math.abs(metrics.diffCents))} acima do esperado (${formatCentsBRL(metrics.expectedCents)}).`;
+        summary = `${spent} ${formatCentsBRL(metrics.monthTotalCents)}${day ? ` até ${day}` : ""}, ${formatCentsBRL(Math.abs(metrics.diffCents))} acima do esperado (${formatCentsBRL(metrics.expectedCents)}).`;
         action = "Confira o ritmo das campanhas e veja com o responsável se o mês comporta esse gasto.";
       } else {
-        ({ summary, action } = legacySummaryAndAction(detail));
+        ({ summary, action } = storedText());
       }
       break;
     }
@@ -135,24 +146,24 @@ export function presentAlert(
         typeof metrics.expectedCents === "number" &&
         typeof metrics.diffCents === "number"
       ) {
-        summary = `Gastou ${formatCentsBRL(metrics.monthTotalCents)}${day ? ` até ${day}` : ""}, ${formatCentsBRL(Math.abs(metrics.diffCents))} abaixo do esperado (${formatCentsBRL(metrics.expectedCents)}).`;
+        summary = `${spent} ${formatCentsBRL(metrics.monthTotalCents)}${day ? ` até ${day}` : ""}, ${formatCentsBRL(Math.abs(metrics.diffCents))} abaixo do esperado (${formatCentsBRL(metrics.expectedCents)}).`;
         action = "Confira se as campanhas estão entregando e se o orçamento não está limitado.";
       } else {
-        ({ summary, action } = legacySummaryAndAction(detail));
+        ({ summary, action } = storedText());
       }
       break;
     }
     case "low_balance": {
+      if (isResolved) title = "Saldo podia não cobrir o mês";
       if (
         typeof metrics.balanceCents === "number" &&
         typeof metrics.neededCents === "number" &&
         typeof metrics.remainingDays === "number"
       ) {
-        if (isResolved) title = "Saldo podia não cobrir o mês";
         summary = `${isResolved ? "O saldo era" : "Saldo atual"} de ${formatCentsBRL(metrics.balanceCents)}, abaixo dos ${formatCentsBRL(metrics.neededCents)} estimados para os ${plural(metrics.remainingDays, "dia restante", "dias restantes")}${isResolved ? " na época" : ""}.`;
         action = "Confira o saldo no Meta Ads e programe a recarga antes que a entrega pare.";
       } else {
-        ({ summary, action } = legacySummaryAndAction(detail));
+        ({ summary, action } = storedText());
       }
       break;
     }
@@ -177,10 +188,13 @@ export function presentAlert(
           : "Esta conta está ativa, mas ainda não tem origem de dados configurada.";
         action = "Cadastre a origem de dados em Contas de anúncio do cliente ou desative a conta.";
       } else {
+        // Without the Nekt key no account is read, and the alert belongs to none of them.
+        const isGlobal = alert.dedupeKey.startsWith("config:");
+        const failure = `Não foi possível ler os dados ${isGlobal ? "das contas" : "desta conta"}`;
         summary = isResolved
-          ? "Não foi possível ler os dados desta conta; até a resolução, os avisos podiam estar desatualizados."
-          : "Não foi possível ler os dados desta conta na última rodada; os avisos podem estar desatualizados.";
-        action = "Confira se a integração da conta segue ativa e avise o responsável se o erro repetir.";
+          ? `${failure}; até a resolução, os avisos podiam estar desatualizados.`
+          : `${failure} na última rodada; os avisos podem estar desatualizados.`;
+        action = `Confira se a integração ${isGlobal ? "das contas" : "da conta"} segue ativa e avise o responsável se o erro repetir.`;
       }
       break;
     }
@@ -198,14 +212,16 @@ export function presentAlert(
       break;
     }
     case "run_missed": {
+      // A round that started and read no account raises this alert too.
+      if (isResolved) title = "Rodada sem dados novos";
       summary = isResolved
-        ? "A rotina automática do agente não rodou no horário previsto; até a resolução, o painel podia estar desatualizado."
+        ? "A rodada prevista não trouxe dados novos; até a resolução, o painel podia estar desatualizado."
         : "A rotina automática do agente não rodou no último horário previsto; o painel pode estar desatualizado.";
       action = "Confira se a rotina automática está ativa e avise o responsável.";
       break;
     }
     default: {
-      ({ summary, action } = legacySummaryAndAction(detail));
+      ({ summary, action } = storedText());
       break;
     }
   }
@@ -228,8 +244,9 @@ export function presentAlert(
   const combinedPlain = [summary, action].filter(Boolean).join(" ").trim();
   const rawDetail = plain.join(" ");
   if (rawDetail && rawDetail !== combinedPlain) {
-    pushUnique(technical, isResolved ? `Texto original do aviso: ${rawDetail}` : rawDetail);
+    pushUnique(technical, rawDetail);
   }
+  if (isResolved && technical.length > 0) technical.unshift("Registro da época do aviso, sem atualização depois dele:");
 
   return { title, summary, action, dates: alertDates(alert), technical };
 }

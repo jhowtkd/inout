@@ -340,7 +340,7 @@ describe("directorTotals", () => {
       budgetCents: null,
       expectedCents: null,
       spendSharePct: null,
-      label: "Sem dados",
+      label: "Sem dados · 1 conta com orçamento não informado",
     });
 
     const missingBudget = directorTotals({
@@ -352,7 +352,7 @@ describe("directorTotals", () => {
       spendCents: 160_000,
       budgetCents: null,
       spendSharePct: null,
-      label: "Orçamento não informado",
+      label: "1 conta com orçamento não informado",
     });
 
     const zeroBudget = directorTotals({
@@ -363,15 +363,31 @@ describe("directorTotals", () => {
     expect(zeroBudget).toMatchObject({ spendSharePct: null, label: "Orçamento zero" });
   });
 
-  it("says the limit was reached only when every account has a budget (UX-13)", () => {
-    const label = (...accounts: DirectorAccountRow[]) => directorTotals({ accounts, ...TIMING }).label;
+  it("tells the total's limit reached from an excess, only when every account has a budget (UX-13)", () => {
+    const label = (...accounts: DirectorAccountRow[]) => plain(directorTotals({ accounts, ...TIMING }).label);
     expect(label(row({ spendCents: 310_000 }))).toBe("100% da verba (limite atingido), 52% do mês");
-    expect(label(row({ spendCents: 620_000 }))).toBe("200% da verba (limite atingido), 52% do mês");
+    expect(label(row({ spendCents: 620_000 }))).toBe("200% da verba (R$ 3.100,00 acima), 52% do mês");
+    // R$ 15,00 over also rounds to 100%, but it is past the limit, not at it.
+    expect(label(row({ spendCents: 805_124, budgetCents: 803_624 }))).toBe(
+      "100% da verba (R$ 15,00 acima), 52% do mês",
+    );
     // 99.9% rounds to 100%, but the limit was not reached.
     expect(label(row({ spendCents: 309_999 }))).toBe("100% da verba, 52% do mês");
     expect(label(row({ spendCents: 310_000 }), row({ budgetCents: null }), row({ budgetCents: null }))).toBe(
       "203% da verba, 52% do mês · 2 contas com orçamento não informado",
     );
+  });
+
+  it("counts the accounts without a budget even when there is no share to show (UX-13)", () => {
+    const label = (...accounts: DirectorAccountRow[]) => directorTotals({ accounts, ...TIMING }).label;
+    const unread = { spendCents: null, asOf: null };
+    expect(label(row(unread), row({ ...unread, budgetCents: null }))).toBe(
+      "Sem dados · 1 conta com orçamento não informado",
+    );
+    expect(label(row({ budgetCents: null }), row({ ...unread, budgetCents: null }))).toBe(
+      "2 contas com orçamento não informado",
+    );
+    expect(label(row(unread))).toBe("Sem dados");
   });
 
   it("handles an empty list and a zero-day month", () => {

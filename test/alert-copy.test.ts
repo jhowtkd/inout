@@ -247,7 +247,8 @@ describe("Plain-language alerts and collapsible technical details (F-11)", () =>
       action: null,
       dates: "Aberto em 14/12/2026 · Resolvido em 18/12/2026",
     });
-    expect(resolved.technical[1]).toMatch(/^Texto original do aviso: Não foi possível ler a conta Aurora/);
+    expect(resolved.technical[0]).toBe("Registro da época do aviso, sem atualização depois dele:");
+    expect(resolved.technical[2]).toMatch(/^Não foi possível ler a conta Aurora/);
   });
 
   it.each<[AgentAlertKind, Partial<AgentAlertListItem>]>([
@@ -268,6 +269,52 @@ describe("Plain-language alerts and collapsible technical details (F-11)", () =>
     expect(`${resolved.title} ${resolved.summary}`).not.toMatch(
       /última rodada|nesta rodada|último horário|ainda não chegaram|atual |(?<!\S)(?:há|pode|podem|usa|está|seguem|tem)(?!\S)/,
     );
+  });
+
+  it("marks the source lines of a resolved alert as a record of its time (UX-15)", () => {
+    const detail =
+      "A sincronização da fonte da conta Aurora na Nekt ainda não tinha terminado. " +
+      "Fonte: Nekt, sem sincronização de hoje. " +
+      "Observação: a última sincronização da Nekt foi parcial, então os números podem estar incompletos.";
+    const stale = { kind: "source_stale" as const, title: "Dados atrasados — Aurora", detail, metrics: {}, dataAsOf: null };
+    const open = presentAlert(makeAlert(stale)).technical;
+    expect(presentAlert(makeAlert({ ...stale, state: "resolved" })).technical).toEqual([
+      "Registro da época do aviso, sem atualização depois dele:",
+      ...open,
+    ]);
+  });
+
+  it("does not state as fact what a resolved alert only read at its time", () => {
+    const past = (overrides: Partial<AgentAlertListItem>) => presentAlert(makeAlert({ ...overrides, state: "resolved" }));
+    // A later sync may have filled in the spend of those days.
+    expect(past({})).toMatchObject({
+      title: "Aviso de 12 dias sem registro de gasto",
+      summary: "Na época do aviso, não havia registro de gasto por 12 dias (até 16 de dez.).",
+    });
+    // A round that started and read nothing raises the same alert as one that never started.
+    expect(past({ kind: "run_missed", title: "A rotina do agente não rodou" })).toMatchObject({
+      title: "Rodada sem dados novos",
+      summary: "A rodada prevista não trouxe dados novos; até a resolução, o painel podia estar desatualizado.",
+    });
+    expect(
+      past({ kind: "pace_above", metrics: { monthTotalCents: 80000, expectedCents: 50000, diffCents: 30000 } }).summary,
+    ).toMatch(/^Na época do aviso, o gasto registrado somava R\$/);
+    // Without metrics the stored text is quoted, not rewritten.
+    expect(
+      past({ kind: "low_balance", title: "Saldo pode não cobrir o mês", metrics: {}, detail: "O saldo da conta é baixo. Confira o saldo." }),
+    ).toMatchObject({
+      title: "Saldo podia não cobrir o mês",
+      summary: "Na época do aviso: O saldo da conta é baixo.",
+      action: null,
+    });
+  });
+
+  it.each(["open", "resolved"] as const)("does not blame one account for a missing Nekt key (%s)", (state) => {
+    const { summary, action } = presentAlert(
+      makeAlert({ ...failedCollection, state, clientId: null, adAccountId: null, dedupeKey: "config:collection_failed" }),
+    );
+    expect(summary).toContain("Não foi possível ler os dados das contas");
+    expect(`${summary} ${action ?? ""}`).not.toMatch(/d(?:a|esta) conta/);
   });
 
   it.each([false, true])("keeps an old failure in the past under \"Mostrar todos\" after a newer sync (phone: %s)", async (isPhone) => {

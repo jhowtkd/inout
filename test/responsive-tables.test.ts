@@ -349,6 +349,7 @@ describe("Responsive tables on desktop and phone", () => {
       expect(text).toMatch(/Sem gasto há 17 dias.*Aviso aberto em 18\/12 · dados até 17\/12/);
       expect(text).toMatch(/R\$ 0,00.*Último registro: 12\/12/);
       expect(text.match(/Aviso aberto em/g)).toHaveLength(1);
+      expect(text).toContain("2 contas com orçamento não informado");
     });
   });
 

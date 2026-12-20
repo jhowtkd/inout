@@ -58,7 +58,11 @@ export function DueDateInput({
         isTyped.current = true;
       }}
       onChange={(day) => {
-        const text = inputRef.current?.value ?? "";
+        const input = inputRef.current;
+        const text = input?.value ?? "";
+        // The clear button keeps the focus, and the browser's own field, never rewritten while focused, would
+        // give the cleared date back on blur.
+        if (!day && input?.type === "date") input.value = "";
         // DateInput guesses when the text is not a date as written here: 05/13 turns into 13 May.
         if (day && isTyped.current && !textNamesDay(text, day)) onChange(undefined, text);
         else onChange(day);

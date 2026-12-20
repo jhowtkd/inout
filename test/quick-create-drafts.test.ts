@@ -443,7 +443,7 @@ describe("quick create draft per client", { timeout: 20_000 }, () => {
     ]);
   });
 
-  it("the browser's own date field, on touch, holds the send while its date is wrong or unfinished", async () => {
+  const openOnTouch = async () => {
     const isCoarse = (query: string) => query.includes("coarse");
     window.matchMedia = ((query: string) => ({
       matches: isCoarse(query),
@@ -457,16 +457,20 @@ describe("quick create draft per client", { timeout: 20_000 }, () => {
     })) as typeof window.matchMedia;
     await open(A);
     await type("Nova tarefa", "Tarefa do A");
-    const field = () => bar().querySelector<HTMLInputElement>('input[type="date"]')!;
-    const typeNative = async (value: string, badInput: boolean) => {
-      await act(async () => field().focus());
-      Object.defineProperty(field(), "validity", { configurable: true, value: { badInput } });
-      await act(async () => {
-        Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(field(), value);
-        field().dispatchEvent(new Event("input", { bubbles: true }));
-      });
-      await act(async () => field().blur());
-    };
+  };
+  const nativeField = () => bar().querySelector<HTMLInputElement>('input[type="date"]')!;
+  const typeNative = async (value: string, badInput: boolean) => {
+    await act(async () => nativeField().focus());
+    Object.defineProperty(nativeField(), "validity", { configurable: true, value: { badInput } });
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(nativeField(), value);
+      nativeField().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => nativeField().blur());
+  };
+
+  it("the browser's own date field, on touch, holds the send while its date is wrong or unfinished", async () => {
+    await openOnTouch();
     await typeNative("2027-01-31", false);
     expect(bar().textContent).not.toContain(NOT_A_DATE);
     // The month changed to 02: the browser answers with an empty value and badInput.
@@ -474,7 +478,7 @@ describe("quick create draft per client", { timeout: 20_000 }, () => {
     expect(bar().textContent).toContain(NOT_A_DATE);
     await clickAdd();
     expect(createMock).not.toHaveBeenCalled();
-    expect(document.activeElement).toBe(field());
+    expect(document.activeElement).toBe(nativeField());
 
     await typeNative("2027-02-28", false);
     expect(bar().textContent).not.toContain(NOT_A_DATE);
@@ -486,6 +490,18 @@ describe("quick create draft per client", { timeout: 20_000 }, () => {
     expect(createMock.mock.calls).toEqual([
       [{ clientId: A.id, title: "Tarefa do A", priority: "normal", dueAt: "2027-02-27T12:00:00.000Z" }],
     ]);
+  });
+
+  it("a date cleared in the browser's own field does not come back when the field is left", async () => {
+    await openOnTouch();
+    await typeNative("2027-02-28", false);
+    // The button keeps the focus in the field, where the browser still holds the date.
+    await act(async () => nativeField().focus());
+    await clearDue();
+    await act(async () => nativeField().blur());
+    expect(nativeField().value).toBe("");
+    await clickAdd();
+    expect(createMock.mock.calls).toEqual([[{ clientId: A.id, title: "Tarefa do A", priority: "normal" }]]);
   });
 
   it("erasing the text that is not a date leaves the task with no due date", async () => {

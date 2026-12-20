@@ -1,16 +1,24 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 import { Button } from "@astryxdesign/core/Button";
 import {
   CommandPalette as AstryxCommandPalette,
   CommandPaletteFooter,
   CommandPaletteInput,
+  useCommandPaletteContext,
 } from "@astryxdesign/core/CommandPalette";
 import { Icon } from "@astryxdesign/core/Icon";
 import { Kbd } from "@astryxdesign/core/Kbd";
 import { HStack, StackItem } from "@astryxdesign/core/Layout";
 import { Text } from "@astryxdesign/core/Text";
+import { isImeKeyEvent } from "@astryxdesign/core/utils";
 import { searchTasksAction } from "@/app/actions";
 import { useThemeMode } from "@/app/providers";
 import type { ClientSummary } from "@/data/types";
@@ -49,6 +57,45 @@ function renderPaletteItem(item: PaletteItem) {
         {data?.kind}
       </Text>
     </HStack>
+  );
+}
+
+/**
+ * Astryx leaves every search result unselected. When the settled results are a
+ * single task, make it active so Enter opens it; anything else waits for an
+ * explicit choice, so Enter never runs an action or overrides what the arrows
+ * picked. Enter stays inert while a newer query is still loading so a stale
+ * option cannot run.
+ */
+function PaletteInput() {
+  const ctx = useCommandPaletteContext();
+  const settledResultsRef = useRef<readonly unknown[] | null>(null);
+  const isLoadingRef = useRef(false);
+
+  useEffect(() => {
+    if (!ctx || ctx.isBusy) return;
+    if (settledResultsRef.current === ctx.searchResults) return;
+    settledResultsRef.current = ctx.searchResults;
+    isLoadingRef.current = false;
+    const [only, ...others] = ctx.selectableItems;
+    if (others.length === 0 && only?.value.startsWith("task:")) ctx.setHighlightedIndex(0);
+  }, [ctx]);
+
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== "Enter" || isImeKeyEvent(event.nativeEvent)) return;
+    if (ctx?.isBusy || isLoadingRef.current) event.preventDefault();
+  };
+
+  return (
+    <CommandPaletteInput
+      label="Buscar tarefa, cliente ou comando"
+      placeholder="Buscar tarefa, cliente ou comando"
+      onKeyDown={handleKeyDown}
+      onValueChange={(value) => {
+        isLoadingRef.current = true;
+        ctx?.setSearch(value);
+      }}
+    />
   );
 }
 
@@ -176,12 +223,7 @@ export function CommandPalette({
           onOpenChange={handleOpenChange}
           searchSource={searchSource}
           label="Buscar ou executar"
-          input={
-            <CommandPaletteInput
-              label="Buscar tarefa, cliente ou comando"
-              placeholder="Buscar tarefa, cliente ou comando"
-            />
-          }
+          input={<PaletteInput />}
           footer={
             <CommandPaletteFooter>
               <HStack gap={4} vAlign="center" wrap="wrap">

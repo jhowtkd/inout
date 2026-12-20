@@ -291,11 +291,14 @@ describe("Plain-language alerts and collapsible technical details (F-11)", () =>
       title: "Aviso de 12 dias sem registro de gasto",
       summary: "Na época do aviso, não havia registro de gasto por 12 dias (até 16 de dez.).",
     });
-    // A round that started and read nothing raises the same alert as one that never started.
-    expect(past({ kind: "run_missed", title: "A rotina do agente não rodou" })).toMatchObject({
-      title: "Rodada sem dados novos",
-      summary: "A rodada prevista não trouxe dados novos; até a resolução, o painel podia estar desatualizado.",
+    // The same alert covers a round that never started, one that read nothing and one that only ran late.
+    const missed = past({ kind: "run_missed", title: "A rotina do agente não rodou" });
+    expect(missed).toMatchObject({
+      title: "Atraso ou falha na rodada",
+      summary:
+        "Na época do aviso, não havia confirmação de uma rodada válida no horário previsto; o painel podia estar desatualizado.",
     });
+    expect(`${missed.title} ${missed.summary}`).not.toMatch(/não rodou|dados novos/);
     expect(
       past({ kind: "pace_above", metrics: { monthTotalCents: 80000, expectedCents: 50000, diffCents: 30000 } }).summary,
     ).toMatch(/^Na época do aviso, o gasto registrado somava R\$/);

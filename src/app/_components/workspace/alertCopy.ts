@@ -212,10 +212,10 @@ export function presentAlert(
       break;
     }
     case "run_missed": {
-      // A round that started and read no account raises this alert too.
-      if (isResolved) title = "Rodada sem dados novos";
+      // The round may have started and failed, or only run late and read every account after the alert.
+      if (isResolved) title = "Atraso ou falha na rodada";
       summary = isResolved
-        ? "A rodada prevista não trouxe dados novos; até a resolução, o painel podia estar desatualizado."
+        ? "Na época do aviso, não havia confirmação de uma rodada válida no horário previsto; o painel podia estar desatualizado."
         : "A rotina automática do agente não rodou no último horário previsto; o painel pode estar desatualizado.";
       action = "Confira se a rotina automática está ativa e avise o responsável.";
       break;

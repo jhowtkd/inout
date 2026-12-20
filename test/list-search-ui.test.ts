@@ -24,7 +24,7 @@ vi.mock("@/app/actions", () => ({
   listTaskDueGroupAction: actions.listTaskDueGroup,
 }));
 
-import { WorkspaceTaskArea } from "@/app/_components/workspace/Workspace";
+import { TaskAreaHarness } from "./quick-create-harness";
 import type { WorkspaceFilter } from "@/app/workspace-filter";
 import {
   TASK_DUE_GROUPS,
@@ -136,7 +136,7 @@ function render(tasks: TaskListItem[], filter: Partial<WorkspaceFilter> = {}, un
   dueCounts.done += unloadedDone;
   act(() => {
     root.render(
-      createElement(WorkspaceTaskArea, {
+      createElement(TaskAreaHarness, {
         clients: [client],
         selectedClient: null,
         pageClientSlug: null,

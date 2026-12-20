@@ -33,7 +33,7 @@ describe("TodayView", () => {
   const originalMatchMedia = window.matchMedia;
   let host: HTMLElement;
   let root: Root;
-  const handlers = { onOpenClient: vi.fn(), onOpenAllTasks: vi.fn(), onOpenTask: vi.fn() };
+  const handlers = { onOpenOverdue: vi.fn(), onOpenTask: vi.fn() };
 
   function viewport(phone: boolean) {
     window.matchMedia = ((query: string) => ({
@@ -95,10 +95,23 @@ describe("TodayView", () => {
     expect(host.querySelector("tfoot")?.textContent).toBe("Total9239612862");
 
     await click("Cliente A");
-    expect(handlers.onOpenClient).toHaveBeenCalledWith("cliente-a");
     await click("Outros 9 clientes");
     await click("Ver todas");
-    expect(handlers.onOpenAllTasks).toHaveBeenCalledTimes(2);
+    await click("Ver as 9");
+    for (const age of ["há até 7 dias", "de 8 a 30 dias", "há mais de 30 dias"]) {
+      const card = host.querySelector<HTMLElement>(`[aria-label$="${age}: abrir a lista"]`);
+      expect(card, age).not.toBeNull();
+      await act(async () => card!.click());
+    }
+    expect(handlers.onOpenOverdue.mock.calls.map(([target]) => target)).toEqual([
+      { slice: "todas", clientSlug: "cliente-a" },
+      { slice: "todas", otherClients: true },
+      { slice: "todas" },
+      { slice: "ate7" },
+      { slice: "ate7" },
+      { slice: "8a30" },
+      { slice: "mais30" },
+    ]);
     expect(text).toContain("Cliente A · venceu 17/12 · IN-2041");
     await click("IN-2041");
     expect(handlers.onOpenTask).toHaveBeenCalledWith("IN-2041");
@@ -113,7 +126,7 @@ describe("TodayView", () => {
     expect(text).toContain("4 nos últimos 7 dias · 2 até domingo");
     expect(text).toContain("Nunca rodou");
     await click("Cliente A");
-    expect(handlers.onOpenClient).toHaveBeenCalledWith("cliente-a");
+    expect(handlers.onOpenOverdue).toHaveBeenCalledWith({ slice: "todas", clientSlug: "cliente-a" });
   });
 
   it("says so when there is nothing late", async () => {

@@ -2,6 +2,7 @@
 
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
+import { ClickableCard } from "@astryxdesign/core/ClickableCard";
 import { Grid } from "@astryxdesign/core/Grid";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Icon } from "@astryxdesign/core/Icon";
@@ -11,24 +12,31 @@ import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { Table, TableBody, TableCell, TableFooter, TableHeader, TableHeaderCell, TableRow } from "@astryxdesign/core/Table";
 import { Text } from "@astryxdesign/core/Text";
 import { toAgentDayKey } from "@/agent/calendar";
-import type { AgentRun, TodayCounts, TodayOverview } from "@/data/types";
+import type { AgentRun, OverdueSlice, TodayCounts, TodayOverview } from "@/data/types";
 import { AgentStatus } from "./AgentStatus";
 import { formatDayKeyShort } from "./dates";
 import { formatCount, plural } from "./labels";
 import { useIsPhone } from "./useViewport";
 
 const AGES = [
-  { key: "upToWeek", label: "há até 7 dias", column: "até 7 d" },
-  { key: "upToMonth", label: "de 8 a 30 dias", column: "8–30 d" },
-  { key: "older", label: "há mais de 30 dias", column: "+30 d" },
+  { key: "upToWeek", slice: "ate7", label: "há até 7 dias", column: "até 7 d" },
+  { key: "upToMonth", slice: "8a30", label: "de 8 a 30 dias", column: "8–30 d" },
+  { key: "older", slice: "mais30", label: "há mais de 30 dias", column: "+30 d" },
 ] as const;
+
+/** What a click on the view asks to see: an age slice, of one client, of the "Outros" line or of everyone. */
+export interface OverdueTarget {
+  slice: OverdueSlice;
+  clientSlug?: string;
+  otherClients?: boolean;
+}
 
 /** A table line or a phone list item: a client, the rest of them added up, or the alerts without a client. */
 interface Row {
   key: string;
   name: string;
   counts: TodayCounts;
-  /** Opens the tasks behind the line grouped by deadline; absent when there is no task list to open. */
+  /** Opens the overdue tasks behind the line; absent when there is no task list to open. */
   open?: () => void;
 }
 
@@ -63,16 +71,13 @@ function phoneDetail(counts: TodayCounts): string {
 export function TodayView({
   overview,
   lastRun = null,
-  onOpenClient,
-  onOpenAllTasks,
+  onOpenOverdue,
   onOpenTask,
 }: {
   overview: TodayOverview;
   lastRun?: AgentRun | null;
-  /** Opens one client's tasks grouped by deadline. */
-  onOpenClient: (slug: string) => void;
-  /** Opens every task grouped by deadline. */
-  onOpenAllTasks: () => void;
+  /** Opens the list behind a number, with the same scope and slice as the number. */
+  onOpenOverdue: (target: OverdueTarget) => void;
   onOpenTask: (code: string) => void;
 }) {
   const isPhone = useIsPhone();
@@ -88,7 +93,7 @@ export function TodayView({
       key: client.clientId,
       name: client.clientName,
       counts: client,
-      open: () => onOpenClient(client.clientSlug),
+      open: () => onOpenOverdue({ slice: "todas", clientSlug: client.clientSlug }),
     })),
     ...(others
       ? [
@@ -97,7 +102,7 @@ export function TodayView({
             name:
               others.clientCount === 1 ? "1 outro cliente" : `Outros ${formatCount(others.clientCount)} clientes`,
             counts: others,
-            open: onOpenAllTasks,
+            open: () => onOpenOverdue({ slice: "todas", otherClients: true }),
           },
         ]
       : []),
@@ -112,7 +117,7 @@ export function TodayView({
         </HStack>
       ) : null}
 
-      <HStack gap={3} vAlign="center">
+      <HStack gap={3} vAlign="center" wrap="wrap">
         <Text type="display-1" hasTabularNumbers>
           {formatCount(totals.overdue)}
         </Text>
@@ -122,11 +127,20 @@ export function TodayView({
             {`${overview.isAgencyWide ? "na agência toda" : "atribuídas a você"}, contando subtarefas`}
           </Text>
         </VStack>
+        {totals.overdue > 0 ? (
+          <Button size={isPhone ? "lg" : "sm"} variant="secondary" label="Ver todas" onClick={() => onOpenOverdue({ slice: "todas" })} />
+        ) : null}
       </HStack>
 
       <Grid columns={3} gap={2}>
         {AGES.map((age) => (
-          <Card key={age.key} padding={3}>
+          <ClickableCard
+            key={age.key}
+            padding={3}
+            label={`${formatCount(totals[age.key])} ${age.label}: abrir a lista`}
+            isDisabled={totals[age.key] === 0}
+            onClick={() => onOpenOverdue({ slice: age.slice })}
+          >
             <VStack gap={0.5}>
               <Text type="large" weight="semibold" hasTabularNumbers>
                 {formatCount(totals[age.key])}
@@ -135,7 +149,7 @@ export function TodayView({
                 {age.label}
               </Text>
             </VStack>
-          </Card>
+          </ClickableCard>
         ))}
       </Grid>
 
@@ -239,8 +253,13 @@ export function TodayView({
         <VStack gap={2}>
           <HStack hAlign="between" vAlign="center" gap={2} wrap="wrap">
             <Heading level={2}>Atrasaram há pouco</Heading>
-            {totals.overdue > 0 ? (
-              <Button size={isPhone ? "lg" : "sm"} variant="ghost" label="Ver todas" onClick={onOpenAllTasks} />
+            {totals.upToWeek > 0 ? (
+              <Button
+                size={isPhone ? "lg" : "sm"}
+                variant="ghost"
+                label={totals.upToWeek === 1 ? "Ver 1" : `Ver as ${formatCount(totals.upToWeek)}`}
+                onClick={() => onOpenOverdue({ slice: "ate7" })}
+              />
             ) : null}
           </HStack>
           {recent.length === 0 ? (

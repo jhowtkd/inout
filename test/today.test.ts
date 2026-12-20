@@ -1,10 +1,19 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
+import { addDaysKey, toAgentDayKey } from "@/agent/calendar";
+import { parseWorkspaceFilter, workspaceFilterQuery, type WorkspaceFilter } from "@/app/workspace-filter";
 import { getWorkspaceProps } from "@/app/workspace-props";
 import { getDb } from "@/db/client";
 import { agentAlerts, clients, tasks, users } from "@/db/schema";
-import { createActivityType, createClient, getTodayOverview, TODAY_TOP_CLIENTS, updateClient } from "@/data";
-import type { AgentAlertSeverity, AgentAlertState, TodayCounts } from "@/data";
+import {
+  createActivityType,
+  createClient,
+  getTodayOverview,
+  listOverdueTasks,
+  TODAY_TOP_CLIENTS,
+  updateClient,
+} from "@/data";
+import type { AgentAlertSeverity, AgentAlertState, OverdueSlice, TodayCounts } from "@/data";
 import { setupAgentTestDb, teardownAgentTestDb } from "./agent-test-db";
 import { createFixtures, insertTaskRow } from "./fixtures";
 
@@ -209,5 +218,100 @@ describe("getTodayOverview", () => {
     expect(props.initialView).toBe("today");
     expect(props.todayOverview).toMatchObject({ isAgencyWide: false, totals: counts() });
     expect((await getWorkspaceProps({})).todayOverview).toBeNull();
+  });
+});
+
+describe("the list behind the Hoje numbers", () => {
+  /** The props of the address a click produces, built the same way the screen builds it. */
+  async function open(filter: Partial<WorkspaceFilter>, viewerOf: Awaited<ReturnType<typeof viewer>>) {
+    const query = workspaceFilterQuery({
+      clientSlug: null,
+      status: null,
+      workstreamId: null,
+      search: "",
+      taskCode: null,
+      ...filter,
+    });
+    const params = Object.fromEntries(new URLSearchParams(query));
+    expect(parseWorkspaceFilter(params)).toMatchObject(filter);
+    return getWorkspaceProps(params, viewerOf);
+  }
+
+  /** Six clients with tasks of every age, subtasks, an umbrella and work of other people. */
+  async function seed(userId: string) {
+    const someoneElse = await fx.createUser();
+    const umbrella = await createActivityType({ name: fx.name("Campanha"), area: "management", isUmbrella: true });
+    const today = toAgentDayKey(new Date());
+    const ago = (days: number) => noon(addDaysKey(today, -days));
+    for (let index = 0; index < 6; index += 1) {
+      const client = await newClient(`Cliente ${index}`);
+      const mother = await task(client.id, "Guarda-chuva", ago(1), { activityTypeId: umbrella.id, assigneeId: userId });
+      await task(client.id, "Filha minha", ago(3), { parentId: mother.id, assigneeId: userId });
+      for (let extra = 0; extra <= index; extra += 1) {
+        await task(client.id, "Minha recente", ago(7), { assigneeId: userId });
+        await task(client.id, "Minha do mês", ago(8 + extra), { assigneeId: userId });
+      }
+      await task(client.id, "Minha antiga", ago(45), { assigneeId: userId });
+      await task(client.id, "De outra pessoa", ago(2), { assigneeId: someoneElse.id });
+      await task(client.id, "Sem responsável", ago(40));
+      await task(client.id, "Feita", ago(2), { status: "done", assigneeId: userId });
+      await task(client.id, "Ainda vence", ago(-1), { assigneeId: userId });
+    }
+    const archived = await newClient("Arquivado");
+    await task(archived.id, "Fora", ago(2), { assigneeId: userId });
+    await updateClient(archived.id, { archived: true });
+  }
+
+  it.each([
+    ["admin", true],
+    ["non-admin", false],
+  ])("lists exactly as many tasks as the screen counts (%s)", async (_, isAdmin) => {
+    const me = await viewer(isAdmin);
+    await seed(me.userId);
+    const overview = (await open({}, me)).todayOverview!;
+    expect(overview.totals.overdue).toBeGreaterThan(0);
+    expect(overview.others).not.toBeNull();
+
+    const slices: [OverdueSlice, number][] = [
+      ["todas", overview.totals.overdue],
+      ["ate7", overview.totals.upToWeek],
+      ["8a30", overview.totals.upToMonth],
+      ["mais30", overview.totals.older],
+    ];
+    for (const [overdue, count] of slices) {
+      const props = await open({ overdue }, me);
+      expect(props.overdueList, overdue).toHaveLength(count);
+    }
+
+    let listed = 0;
+    for (const row of overview.clients) {
+      const { overdueList } = await open({ overdue: "todas", clientSlug: row.clientSlug }, me);
+      expect(overdueList, row.clientName).toHaveLength(row.overdue);
+      expect(new Set(overdueList!.map((item) => item.clientName))).toEqual(new Set([row.clientName]));
+      listed += overdueList!.length;
+    }
+    const rest = (await open({ overdue: "todas", otherClients: true }, me)).overdueList!;
+    expect(rest).toHaveLength(overview.others!.overdue);
+    expect(listed + rest.length).toBe(overview.totals.overdue);
+
+    const all = (await open({ overdue: "todas" }, me)).overdueList!;
+    const titles = new Set(all.map((item) => item.title));
+    expect(titles.has("Filha minha")).toBe(true);
+    for (const absent of ["Guarda-chuva", "Feita", "Ainda vence", "Fora"]) expect(titles.has(absent)).toBe(false);
+    expect(titles.has("De outra pessoa")).toBe(isAdmin);
+    expect(titles.has("Sem responsável")).toBe(isAdmin);
+    expect(all.find((item) => item.title === "Filha minha")).toMatchObject({ parentTitle: "Guarda-chuva" });
+    // The card of the latest misses is the top of the same list.
+    expect(overview.recent).toHaveLength(3);
+    expect((await open({ overdue: "ate7" }, me)).overdueList!.slice(0, 3).map((item) => item.id)).toEqual(
+      overview.recent.map((item) => item.id),
+    );
+  });
+
+  it("rejects an unknown slice and ignores it in the address", async () => {
+    const me = await viewer(true);
+    await expect(listOverdueTasks(me, { slice: "ontem" as OverdueSlice })).rejects.toThrow("Recorte inválido.");
+    expect(parseWorkspaceFilter({ atraso: "ontem", clientes: "outros" })).not.toHaveProperty("overdue");
+    expect((await getWorkspaceProps({ atraso: "ontem" }, me)).overdueList).toBeNull();
   });
 });

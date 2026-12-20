@@ -32,6 +32,7 @@ import type {
   ClientSummary,
   CompanionSummary,
   DirectorSummaryData,
+  OverdueTask,
   PriorityItem,
   PriorityTaskItem,
   TaskDueGroup,
@@ -49,6 +50,7 @@ import { CommandPalette } from "./CommandPalette";
 import { CompanionPanel } from "./CompanionPanel";
 import { DirectorSummary } from "./DirectorSummary";
 import { NoClientsState, NoResultsState, NoTasksState } from "./EmptyStates";
+import { OverdueList, overdueSubtitle } from "./OverdueList";
 import { PhoneTabBar, type PhoneTab } from "./PhoneNav";
 import { PriorityBlock } from "./PriorityBlock";
 import { formatTodayTitle } from "./dates";
@@ -67,7 +69,7 @@ import { initialSearchSync, markSearchSubmitted, resolveSearchSync } from "./sea
 import { TaskDueGroups } from "./TaskDueGroups";
 import { TaskGroups } from "./TaskGroups";
 import { TaskPanel, type TaskPanelData, type TaskPanelView } from "./TaskPanel";
-import { TodayView } from "./TodayView";
+import { TodayView, type OverdueTarget } from "./TodayView";
 import type { AssistantQuota, Chat } from "@/assistant/history";
 import { useAssistant } from "./useAssistant";
 import { DESKTOP_COMPANION_WIDTH, useDesktopCompanionOpen } from "./useDesktopCompanion";
@@ -83,6 +85,14 @@ function panelAddress(next: WorkspaceFilter, view: NavView): string {
   if (view === "tasks") return `/${query}`;
   const viewQuery = `${VIEW_PARAM}=${view === "today" ? "hoje" : view === "alerts" ? "alertas" : "diretoria"}`;
   return `/${query ? `${query}&${viewQuery}` : `?${viewQuery}`}`;
+}
+
+/** The same filter without the overdue slice "Hoje" opened. */
+function withoutOverdue(filter: WorkspaceFilter): WorkspaceFilter {
+  const next = { ...filter };
+  delete next.overdue;
+  delete next.otherClients;
+  return next;
 }
 
 type ClientDialog = { mode: "create" } | { mode: "edit"; client: Client } | null;
@@ -246,6 +256,7 @@ export function Workspace({
   initialView = "tasks",
   taskPanel = null,
   todayOverview = null,
+  overdueList = null,
 }: {
   user: AuthUser;
   initialChat?: Chat | null;
@@ -282,6 +293,8 @@ export function Workspace({
   taskPanel?: TaskPanelData | null;
   /** Numbers of the "Hoje" view; defaulted so tests focused elsewhere omit it. */
   todayOverview?: TodayOverview | null;
+  /** The overdue list asked for in the address; defaulted so tests focused elsewhere omit it. */
+  overdueList?: OverdueTask[] | null;
 }) {
   const router = useRouter();
   const showToast = useToast();
@@ -457,7 +470,7 @@ export function Workspace({
   const openClient = (slug: string) => {
     setFocusedAlert(null);
     setNavView("tasks");
-    navigateFilter({ clientSlug: slug, workstreamId: null });
+    navigateFilter({ clientSlug: slug, workstreamId: null, overdue: undefined, otherClients: undefined });
   };
 
   const openTaskPanel = (code: string) => {
@@ -498,7 +511,8 @@ export function Workspace({
     setFocusedAlert(null);
     if (view === "today" || navView === "today") {
       if (panelCode) setPanelOverride({ closed: true });
-      navigatePanel({ ...navigationBase(filterSync, filter), taskCode: null }, view);
+      const base = navigationBase(filterSync, filter);
+      navigatePanel({ ...(view === "today" ? withoutOverdue(base) : base), taskCode: null }, view);
     } else if (panelCode) {
       closeTaskPanelTo(view);
     }
@@ -509,7 +523,16 @@ export function Workspace({
 
   // Command palette "Nova tarefa": go to the task list and focus the quick create title.
   const focusNewTask = () => {
-    showView("tasks");
+    const base = navigationBase(filterSync, filter);
+    if (base.overdue) {
+      // The overdue list has no quick create: go back to the plain task list.
+      setFocusedAlert(null);
+      setNavView("tasks");
+      if (panelCode) setPanelOverride({ closed: true });
+      navigate({ ...withoutOverdue(base), taskCode: null });
+    } else {
+      showView("tasks");
+    }
     setNewTaskSignal((signal) => signal + 1);
   };
 
@@ -522,13 +545,23 @@ export function Workspace({
     showView(view);
   };
 
-  // A line of the "Hoje" view: the task list grouped by deadline, of one client or of all, with no other filter.
-  const openTasksByDue = (clientSlug: string | null) => {
+  // A number of the "Hoje" view: the list behind it, with no other filter.
+  const openOverdue = ({ slice, clientSlug, otherClients }: OverdueTarget) => {
     setFocusedAlert(null);
     setNavView("tasks");
     setSearchText("");
-    navigate({ clientSlug, status: null, workstreamId: null, search: "", taskCode: null, groupBy: "due" });
+    navigate({
+      clientSlug: clientSlug ?? null,
+      status: null,
+      workstreamId: null,
+      search: "",
+      taskCode: null,
+      overdue: slice,
+      ...(otherClients ? { otherClients: true } : {}),
+    });
   };
+  const isOverdueList = navView === "tasks" && Boolean(filter.overdue) && overdueList !== null;
+  const overdueScope = selectedClient?.name ?? (filter.otherClients ? "outros clientes" : null);
 
   // The front filter lists the selected client's fronts, or every client's grouped, when none is selected
   const frontOptions: ComponentProps<typeof Selector>["options"] = selectedClient
@@ -549,7 +582,9 @@ export function Workspace({
       ? "Resumo Executivo · Diretoria"
       : navView === "alerts"
         ? "Alertas Preventivos do Agente"
-        : (selectedClient?.name ?? "Minhas Tarefas");
+        : isOverdueList
+          ? `Atrasadas${overdueScope ? ` · ${overdueScope}` : ""}`
+          : (selectedClient?.name ?? "Minhas Tarefas");
 
   useEffect(() => {
     document.title = `${headerTitle} · Inout`;
@@ -566,9 +601,10 @@ export function Workspace({
     resetElement(container);
     // AppShell also mounts an outer LayoutContent[role="main"]; reset it too if a viewport lets main scroll.
     resetElement(container.parentElement?.closest('[role="main"]'));
-  }, [navView, filter.clientSlug]);
+  }, [navView, filter.clientSlug, filter.overdue]);
 
-  const headerSubtitle = formatWorkspaceSubtitle({
+  const isAgencyWide = todayOverview?.isAgencyWide ?? user.role === "admin";
+  const listSubtitle = formatWorkspaceSubtitle({
     navView,
     selectedClient,
     filter,
@@ -576,8 +612,10 @@ export function Workspace({
     tasks,
     summary,
     openAlertCount: openAlerts.length,
-    isAgencyWide: todayOverview?.isAgencyWide ?? user.role === "admin",
+    isAgencyWide,
   });
+  const headerSubtitle =
+    isOverdueList && filter.overdue ? overdueSubtitle(overdueList!.length, filter.overdue, isAgencyWide) : listSubtitle;
 
   const front = activeWorkstreams.find(f => f.id === filter.workstreamId);
   const assistant = useAssistant(
@@ -706,7 +744,7 @@ export function Workspace({
                     onManageAccounts={() => openAccounts(selectedClient)}
                   />
                 ) : null}
-                {navView === "tasks" ? (
+                {navView === "tasks" && !isOverdueList ? (
                   <>
                     <Selector
                       label="Filtrar por status"
@@ -789,8 +827,7 @@ export function Workspace({
                 <TodayView
                   overview={todayOverview}
                   lastRun={agentRun}
-                  onOpenClient={openTasksByDue}
-                  onOpenAllTasks={() => openTasksByDue(null)}
+                  onOpenOverdue={openOverdue}
                   onOpenTask={openTaskPanel}
                 />
               ) : null
@@ -818,6 +855,8 @@ export function Workspace({
                 onOpenTask={openTaskPanel}
                 onRunFinished={() => router.refresh()}
               />
+            ) : isOverdueList ? (
+              <OverdueList tasks={overdueList!} today={today} onOpenTask={openTaskPanel} onBack={() => showView("today")} />
             ) : (
               taskArea
             )}

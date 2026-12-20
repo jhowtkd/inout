@@ -11,6 +11,7 @@ import {
   listActivityTypes,
   listAgentAlerts,
   listClients,
+  listOverdueTasks,
   listPriorityQueue,
   listWorkspaceTaskGroups,
   listWorkspaceTaskGroupsByDue,
@@ -25,6 +26,7 @@ import type {
   ClientSummary,
   CompanionSummary,
   DirectorSummaryData,
+  OverdueTask,
   PriorityItem,
   PriorityViewer,
   TaskDueCounts,
@@ -53,6 +55,8 @@ export interface WorkspaceProps {
   director: DirectorSummaryData;
   /** Numbers of the "Hoje" view, scoped to the viewer; null without one. */
   todayOverview: TodayOverview | null;
+  /** The overdue list asked for in the address (?atraso=); null on any other list. */
+  overdueList: OverdueTask[] | null;
   /** Latest Meta Ads round, or null when the agent never ran. */
   agentRun: AgentRun | null;
   /** Latest "Rodar agora" request with the round that answered it, or null when nobody ever asked. */
@@ -145,6 +149,7 @@ export async function getWorkspaceProps(
     priorities,
     taskPanel,
     todayOverview,
+    overdueList,
   ] = await Promise.all([
       filter.groupBy === "due" ? Promise.resolve(null) : listWorkspaceTaskGroups(taskFilter),
       filter.groupBy === "due" ? listWorkspaceTaskGroupsByDue(taskFilter) : Promise.resolve(null),
@@ -160,6 +165,13 @@ export async function getWorkspaceProps(
       wantsPriorities ? listPriorityQueue(viewer, selectedClient ? { clientId: selectedClient.id } : {}) : [],
       taskPanelPromise,
       viewer ? getTodayOverview(viewer) : null,
+      viewer && filter.overdue
+        ? listOverdueTasks(viewer, {
+            slice: filter.overdue,
+            ...(selectedClient ? { clientId: selectedClient.id } : {}),
+            ...(filter.otherClients ? { otherClients: true } : {}),
+          })
+        : null,
     ]);
 
   const clientAlertSeverity = buildClientAlertSeverity(alerts);
@@ -176,6 +188,7 @@ export async function getWorkspaceProps(
     alerts,
     director,
     todayOverview,
+    overdueList,
     agentRun,
     agentRunRequest,
     agentSyncedAt,

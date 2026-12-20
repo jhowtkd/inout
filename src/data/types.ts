@@ -467,6 +467,22 @@ export interface ListWorkstreamsOptions {
   includeArchived?: boolean;
 }
 
+/** Age slices of the overdue tasks, as they travel in the address (?atraso=). */
+export const OVERDUE_SLICES = ["todas", "ate7", "8a30", "mais30"] as const;
+export type OverdueSlice = (typeof OVERDUE_SLICES)[number];
+
+/** One line of the overdue list opened from "Hoje": a task or subtask, with the task it sits under. */
+export interface OverdueTask {
+  id: string;
+  code: string;
+  title: string;
+  status: TaskStatus;
+  clientName: string;
+  dueAt: Date;
+  parentCode: string | null;
+  parentTitle: string | null;
+}
+
 /** Counts of the "Hoje" view. Overdue tasks split by how many calendar days (São Paulo) they are late. */
 export interface TodayCounts {
   /** Late by 1 to 7 days. */

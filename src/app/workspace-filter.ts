@@ -1,4 +1,4 @@
-import { TASK_STATUSES, type TaskStatus } from "@/data/types";
+import { OVERDUE_SLICES, TASK_STATUSES, type OverdueSlice, type TaskStatus } from "@/data/types";
 
 /**
  * Filters of the work area live in the URL (?cliente=<slug>&status=<status>&frente=<id>&busca=<texto>), so a
@@ -17,12 +17,18 @@ export interface WorkspaceFilter {
   taskCode: string | null;
   /** Due grouping requested in the address (?grupo=prazo); omitted means the default status grouping. */
   groupBy?: WorkspaceGroup;
+  /** The overdue list opened from "Hoje" (?atraso=todas|ate7|8a30|mais30); it replaces the task list. */
+  overdue?: OverdueSlice;
+  /** With `overdue`: only the clients "Hoje" adds up as "Outros N clientes" (?clientes=outros). */
+  otherClients?: boolean;
 }
 
 export const FILTER_PARAMS = { client: "cliente", status: "status", workstream: "frente", search: "busca" } as const;
 export const VIEW_PARAM = "visao";
 export const TASK_PARAM = "tarefa";
 export const GROUP_PARAM = "grupo";
+export const OVERDUE_PARAM = "atraso";
+export const OTHER_CLIENTS_PARAM = "clientes";
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -65,6 +71,8 @@ export function parseWorkspaceFilter(params: SearchParams): WorkspaceFilter {
   const search = normalizeSearch(first(params[FILTER_PARAMS.search]) ?? "");
   const taskCode = first(params[TASK_PARAM])?.trim();
   const group = first(params[GROUP_PARAM])?.trim();
+  const overdue = OVERDUE_SLICES.find((slice) => slice === first(params[OVERDUE_PARAM])?.trim());
+  const otherClients = !clientSlug && first(params[OTHER_CLIENTS_PARAM])?.trim() === "outros";
   return {
     clientSlug: clientSlug && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(clientSlug) ? clientSlug : null,
     status: (TASK_STATUSES as readonly string[]).includes(status ?? "") ? (status as TaskStatus) : null,
@@ -72,6 +80,7 @@ export function parseWorkspaceFilter(params: SearchParams): WorkspaceFilter {
     search,
     taskCode: taskCode && TASK_CODE.test(taskCode) ? taskCode.toUpperCase() : null,
     ...(group === "prazo" ? { groupBy: "due" as const } : {}),
+    ...(overdue ? { overdue, ...(otherClients ? { otherClients: true } : {}) } : {}),
   };
 }
 
@@ -83,6 +92,10 @@ export function workspaceFilterQuery(filter: WorkspaceFilter): string {
   if (filter.workstreamId) query.set(FILTER_PARAMS.workstream, filter.workstreamId);
   if (filter.search) query.set(FILTER_PARAMS.search, filter.search);
   if (filter.groupBy === "due") query.set(GROUP_PARAM, "prazo");
+  if (filter.overdue) {
+    query.set(OVERDUE_PARAM, filter.overdue);
+    if (filter.otherClients) query.set(OTHER_CLIENTS_PARAM, "outros");
+  }
   if (filter.taskCode) query.set(TASK_PARAM, filter.taskCode);
   const text = query.toString();
   return text ? `?${text}` : "";

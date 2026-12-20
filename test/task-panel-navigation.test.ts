@@ -381,6 +381,62 @@ describe("Workspace task panel navigation", () => {
     expect(closedUrl).not.toContain("tarefa=");
   });
 
+  it("opens the list behind a Hoje number, keeps it behind the task panel and goes back", async () => {
+    const todayOverview = {
+      today: "2026-12-18",
+      isAgencyWide: false,
+      totals: { upToWeek: 1, upToMonth: 0, older: 0, overdue: 1, dueByWeekEnd: 0, alerts: 0, criticalAlerts: 0 },
+      clients: [],
+      others: null,
+      withoutClient: null,
+      recent: [],
+    };
+    await act(async () => {
+      root.render(createElement(Workspace, { ...base, initialView: "today", filter: { ...EMPTY }, todayOverview }));
+    });
+    const click = async (label: string) => {
+      const found = Array.from(host.querySelectorAll("button")).find((b) => (b.textContent ?? "").includes(label));
+      expect(found, label).toBeDefined();
+      await act(async () => {
+        found!.click();
+      });
+    };
+    await click("Ver 1");
+    expect(lastUrl()).toBe("/?atraso=ate7");
+
+    await act(async () => {
+      root.render(
+        createElement(Workspace, {
+          ...base,
+          filter: { ...EMPTY, overdue: "ate7" },
+          todayOverview,
+          overdueList: [
+            {
+              id: "t",
+              code: "IN-310",
+              title: "Revisar criativos",
+              status: "todo",
+              clientName: "Loja",
+              dueAt: new Date("2026-12-17T15:00:00Z"),
+              parentCode: "IN-300",
+              parentTitle: "Campanha",
+            },
+          ],
+        }),
+      );
+    });
+    expect(host.querySelector("h1")?.textContent).toBe("Atrasadas");
+    expect(host.textContent).toContain("1 tarefa atrasada · há até 7 dias · atribuídas a você, contando subtarefas");
+    expect(host.textContent).toContain("subtarefa de Campanha");
+    expect(host.querySelector('input[placeholder="Buscar tarefa..."]')).toBeNull();
+
+    await click("Revisar criativos");
+    expect(lastUrl()).toBe("/?atraso=ate7&tarefa=IN-310");
+
+    await click("Voltar para Hoje");
+    expect(lastUrl()).toBe("/?visao=hoje");
+  });
+
   it("opens a late task from the Hoje view keeping the view behind it", async () => {
     await act(async () => {
       root.render(

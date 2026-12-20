@@ -39,26 +39,26 @@ function makeClient(overrides: Partial<ClientSummary> = {}): ClientSummary {
   };
 }
 
+let host: HTMLElement | null = null;
+let root: Root | null = null;
+
+beforeEach(() => {
+  stubMatchMedia(false);
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  root = createRoot(host);
+});
+
+afterEach(async () => {
+  if (root) {
+    await act(async () => root!.unmount());
+    root = null;
+  }
+  host?.remove();
+  host = null;
+});
+
 describe("DirectorSummary ad-account CTA (F-16)", () => {
-  let host: HTMLElement | null = null;
-  let root: Root | null = null;
-
-  beforeEach(() => {
-    stubMatchMedia(false);
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
-  });
-
-  afterEach(async () => {
-    if (root) {
-      await act(async () => root!.unmount());
-      root = null;
-    }
-    host?.remove();
-    host = null;
-  });
-
   it("opens the account dialog directly when there is a single client with no connected account", async () => {
     const only = makeClient();
     const onManageAccounts = vi.fn();
@@ -150,24 +150,10 @@ describe("DirectorSummary ad-account CTA (F-16)", () => {
 });
 
 describe("DirectorSummary indicators (#123)", () => {
-  let host: HTMLElement;
-  let root: Root;
-
-  beforeEach(() => {
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
-  });
-
-  afterEach(async () => {
-    await act(async () => root.unmount());
-    host.remove();
-  });
-
   async function indicators(clients: ClientSummary[], isPhone: boolean) {
     stubMatchMedia(isPhone);
-    await act(async () => root.render(createElement(DirectorSummary, { clients, onBack: vi.fn() })));
-    return [...host.querySelectorAll("dl")].map((list) => [
+    await act(async () => root!.render(createElement(DirectorSummary, { clients, onBack: vi.fn() })));
+    return [...host!.querySelectorAll("dl")].map((list) => [
       list.querySelector("dt")?.textContent,
       list.querySelector("dd")?.textContent,
     ]);
@@ -179,16 +165,17 @@ describe("DirectorSummary indicators (#123)", () => {
         [
           makeClient({ id: "c1", healthStatus: "critical", openTaskCount: 1250, totalTaskCount: 3730 }),
           makeClient({ id: "c2", healthStatus: "warning", openTaskCount: 0, totalTaskCount: 10 }),
+          makeClient({ id: "c3", healthStatus: "warning", openTaskCount: 0, totalTaskCount: 0 }),
         ],
         isPhone,
       ),
     ).toEqual([
       ["Clientes em estado crítico", "1"],
-      ["Clientes em atenção", "1"],
+      ["Clientes em atenção", "2"],
       ["Tarefas em aberto (com filhas)", "1.250"],
       ["Concluídas (com filhas)", "2.490/3.740"],
     ]);
-    const headings = [...host.querySelectorAll("h1, h2, h3")].map((heading) => heading.textContent);
+    const headings = [...host!.querySelectorAll("h1, h2, h3")].map((heading) => heading.textContent);
     expect(headings).toHaveLength(1);
     expect(headings[0]).toMatch(/^Contas de anúncio em /);
 

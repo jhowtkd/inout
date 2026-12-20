@@ -120,8 +120,8 @@ export function TodayView({
           <Heading level={2}>
             <Text type="display-1" hasTabularNumbers>
               {formatCount(totals.overdue)}
-            </Text>{" "}
-            {totals.overdue === 1 ? "tarefa atrasada" : "tarefas atrasadas"}
+            </Text>
+            {totals.overdue === 1 ? " tarefa atrasada" : " tarefas atrasadas"}
           </Heading>
           <Text type="supporting" color="secondary">
             {`${overview.isAgencyWide ? "na agência toda" : "atribuídas a você"}, contando subtarefas`}
@@ -169,14 +169,15 @@ export function TodayView({
                   label={row.name}
                   description={
                     <Text type="supporting" color="secondary">
+                      {/* The visible number is outside the row's button; the button has to say it too. */}
+                      <VisuallyHidden>{`${plural(row.counts.overdue, "atrasada", "atrasadas")} · `}</VisuallyHidden>
                       {phoneDetail(row.counts)}
                     </Text>
                   }
                   endContent={
                     <HStack gap={2} vAlign="center">
-                      <Text weight="semibold" hasTabularNumbers>
+                      <Text weight="semibold" hasTabularNumbers aria-hidden="true">
                         {formatCount(row.counts.overdue)}
-                        <VisuallyHidden>{row.counts.overdue === 1 ? " atrasada" : " atrasadas"}</VisuallyHidden>
                       </Text>
                       {row.open ? <Icon icon="chevronRight" color="secondary" /> : null}
                     </HStack>

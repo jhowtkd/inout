@@ -139,7 +139,12 @@ describe("TodayView", () => {
     const card = host.querySelector('[aria-label="9 há até 7 dias: abrir a lista de atrasadas"]');
     expect(card?.parentElement?.querySelector('[aria-hidden="true"]')?.textContent).toBe("9há até 7 dias");
 
-    if (phone) expect([...host.querySelectorAll("li")][0]?.textContent).toContain("41 atrasadas");
+    // On the phone the number sits outside the row's button, so the button itself has to say it.
+    if (phone) expect(button("Cliente A")?.textContent).toBe("Cliente A41 atrasadas · 4 nos últimos 7 dias · 2 até domingo");
+
+    // A text node with only the space is dropped from the accessible name: it must lead the words.
+    const total = host.querySelector("h2")!;
+    expect([...total.childNodes].map((node) => node.textContent)).toEqual(["128", " tarefas atrasadas"]);
 
     await render({ ...OVERVIEW, totals: counts({ upToWeek: 1, overdue: 1 }) }, phone);
     expect(headings()[0]).toBe("1 tarefa atrasada");

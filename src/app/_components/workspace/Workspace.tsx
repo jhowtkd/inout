@@ -68,6 +68,7 @@ import { QuickCreateBar } from "./QuickCreateBar";
 import { initialSearchSync, markSearchSubmitted, resolveSearchSync } from "./searchSync";
 import { TaskDueGroups } from "./TaskDueGroups";
 import { TaskGroups } from "./TaskGroups";
+import { useListExpansion } from "./useListExpansion";
 import { TaskPanel, type TaskPanelData, type TaskPanelView } from "./TaskPanel";
 import { TodayView, type OverdueTarget } from "./TodayView";
 import type { AssistantQuota, Chat } from "@/assistant/history";
@@ -152,6 +153,8 @@ export function WorkspaceTaskArea({
   onNewTaskHandled?: () => void;
 }) {
   const isPhone = useIsPhone();
+  // Held here so a search with no result, which takes the list off the screen, forgets nothing.
+  const expansion = useListExpansion(filter, selectedClient?.id ?? null);
   return (
     <VStack gap={isPhone ? 4 : 5} paddingBlockEnd={6}>
       <QuickCreateBar
@@ -205,6 +208,7 @@ export function WorkspaceTaskArea({
                   filter={filter}
                   selectedClientId={selectedClient?.id ?? null}
                   animatedLayout={animatedLayout}
+                  expansion={expansion}
                 />
               ) : (
                 <TaskGroups
@@ -217,6 +221,7 @@ export function WorkspaceTaskArea({
                   filter={filter}
                   selectedClientId={selectedClient?.id ?? null}
                   animatedLayout={animatedLayout}
+                  expansion={expansion}
                 />
               )}
             </VStack>

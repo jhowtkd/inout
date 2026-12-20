@@ -1,9 +1,10 @@
-import { and, asc, desc, eq, gte, ilike, inArray, isNull, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { getDb, type Database, type DbTransaction } from "@/db/client";
 import { activityTypes, clients, taskEvents, tasks, workstreams } from "@/db/schema";
 import { assertActiveClient } from "./clients";
 import { DataError, pgErrorCode } from "./errors";
+import { foldForSearch } from "./search-text";
 import { writeTaskEvent } from "./task-events";
 import { STATUS_ORDER, canTransition, transitionErrorMessage } from "./transitions";
 import {
@@ -149,8 +150,41 @@ function endOfChildren(parentId: string): SQL {
   return sql`(select coalesce(max(${tasks.position}), -1) + 1 from ${tasks} where ${tasks.parentId} = ${parentId})`;
 }
 
-function escapeLike(value: string): string {
-  return value.replace(/[\\%_]/g, (character) => `\\${character}`);
+// ---- List search ----
+
+interface SearchMatches {
+  /** Tasks that match by themselves (title, code or description), at any depth. */
+  matched: ReadonlySet<string>;
+  /** The top tasks of the trees holding a match: what the list shows. */
+  rootIds: string[];
+}
+
+/**
+ * The list search. Text is compared here, not in SQL, so it reads exactly like the command palette
+ * (foldForSearch). Only active clients, and only the selected one when there is one; descendants carry the
+ * client and front of their root, so the remaining list filters apply to the root.
+ */
+async function findSearchMatches(db: Database, search: string, clientId?: string): Promise<SearchMatches> {
+  const needle = foldForSearch(search);
+  const rows = await db
+    .select({
+      id: tasks.id, parentId: tasks.parentId, code: tasks.code, title: tasks.title, description: tasks.description,
+    })
+    .from(tasks)
+    .innerJoin(clients, eq(tasks.clientId, clients.id))
+    .where(and(isNull(clients.archivedAt), clientId ? eq(tasks.clientId, clientId) : undefined));
+
+  const parents = new Map(rows.map((row) => [row.id, row.parentId]));
+  const matched = new Set<string>();
+  const rootIds = new Set<string>();
+  for (const row of rows) {
+    if (![row.code, row.title, row.description].some((text) => text && foldForSearch(text).includes(needle))) continue;
+    matched.add(row.id);
+    let id = row.id;
+    for (let parent = parents.get(id); parent; parent = parents.get(id)) id = parent;
+    rootIds.add(id);
+  }
+  return { matched, rootIds: [...rootIds] };
 }
 
 // ---- Hierarchy helpers (recursive queries; the tree is at most two levels below the top task) ----
@@ -224,23 +258,22 @@ function buildTaskConditions({
   workstreamId,
   parentId,
   includeArchivedClients,
-  search,
+  searchRootIds,
 }: {
   clientId?: string;
   workstreamId?: string;
   parentId: string | null;
   includeArchivedClients: boolean;
-  search?: string;
+  /** With a search on, the only roots that may show (findSearchMatches). */
+  searchRootIds?: string[];
 }): SQL[] {
   const conditions: SQL[] = [];
   if (clientId) conditions.push(eq(tasks.clientId, clientId));
   if (workstreamId) conditions.push(eq(tasks.workstreamId, workstreamId));
   conditions.push(parentId === null ? isNull(tasks.parentId) : eq(tasks.parentId, parentId));
   if (!includeArchivedClients) conditions.push(isNull(clients.archivedAt));
-  if (search) {
-    const pattern = `%${escapeLike(search)}%`;
-    conditions.push(or(ilike(tasks.title, pattern), ilike(tasks.description, pattern), ilike(tasks.code, pattern))!);
-  }
+  // One array parameter: a broad term can match more roots than a statement takes parameters.
+  if (searchRootIds) conditions.push(sql`${tasks.id} = any(${sql.param(searchRootIds)}::uuid[])`);
   return conditions;
 }
 
@@ -483,21 +516,25 @@ function leanJoinedTaskQuery(db: Database) {
 
 type LeanJoinedRow = Awaited<ReturnType<typeof leanJoinedTaskQuery>>[number];
 
-function leanFields(row: LeanJoinedRow) {
+function leanFields(row: LeanJoinedRow, matched?: ReadonlySet<string>) {
   return {
     ...row,
+    ...(matched?.has(row.id) ? { isSearchMatch: true } : {}),
     activityType: row.activityType?.id ? row.activityType : null,
     workstream: row.workstream?.id ? row.workstream : null,
     detailsLoaded: false as const,
   };
 }
 
-function attachLeanDetails(db: Database, rows: LeanJoinedRow[]): Promise<TaskListItem[]> {
-  return attachChildren(rows.map(leanFields), async (ids) => {
+function attachLeanDetails(
+  db: Database, rows: LeanJoinedRow[], matched?: ReadonlySet<string>,
+): Promise<TaskListItem[]> {
+  const fields = (row: LeanJoinedRow) => leanFields(row, matched);
+  return attachChildren(rows.map(fields), async (ids) => {
     const children = await leanJoinedTaskQuery(db)
       .where(inArray(tasks.parentId, ids))
       .orderBy(...CHILD_ORDER);
-    return children.map(leanFields);
+    return children.map(fields);
   });
 }
 
@@ -568,10 +605,6 @@ export type TaskForSearch = Awaited<ReturnType<typeof listTasksForSearch>>[numbe
 /** How many tasks the command palette shows for one query. */
 export const PALETTE_TASK_LIMIT = 8;
 
-function normalizeForSearch(value: string): string {
-  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-}
-
 function flattenForSearch(roots: TaskForSearch[], out: TaskForSearch[] = []): TaskForSearch[] {
   for (const root of roots) {
     out.push(root);
@@ -581,8 +614,8 @@ function flattenForSearch(roots: TaskForSearch[], out: TaskForSearch[] = []): Ta
 }
 
 /**
- * Read-only command palette search: tasks by code or title, children included (the list search only sees
- * root tasks), same visibility as the list (active clients), limited to 8. Exact and prefix code matches
+ * Read-only command palette search: tasks by code or title, children included, same visibility as the list
+ * (active clients), limited to 8. Exact and prefix code matches
  * come first, then title matches, preserving the list order on ties. Empty query returns no tasks.
  */
 export async function searchTasksForPalette(query: unknown): Promise<TaskSearchHit[]> {
@@ -591,12 +624,12 @@ export async function searchTasksForPalette(query: unknown): Promise<TaskSearchH
   reader.done();
   if (!text) return [];
 
-  const needle = normalizeForSearch(text);
+  const needle = foldForSearch(text);
   const rows = flattenForSearch(await listTasksForSearch());
   const scored: Array<{ row: TaskForSearch; score: number; index: number }> = [];
   rows.forEach((row, index) => {
-    const code = normalizeForSearch(row.code);
-    const title = normalizeForSearch(row.title);
+    const code = foldForSearch(row.code);
+    const title = foldForSearch(row.title);
     const score =
       code === needle ? 0
         : code.startsWith(needle) ? 1
@@ -619,7 +652,8 @@ export async function searchTasksForPalette(query: unknown): Promise<TaskSearchH
 /**
  * Initial workspace projection: counts matching root tasks per displayed status and returns up to
  * `limit` lean root rows (plus two child levels, without descriptions/links/events) per open group.
- * Completed ("done") rows are omitted unless explicitly requested by `filter.status === "done"`.
+ * Completed ("done") rows are omitted unless requested by `filter.status === "done"` or a search is on, when
+ * every group with a result loads so none of them stays hidden.
  */
 export async function listWorkspaceTaskGroups(
   filter: unknown = {},
@@ -638,17 +672,18 @@ export async function listWorkspaceTaskGroups(
     : TASK_GROUP_PAGE_SIZE;
   optionsReader.done();
 
+  const { db } = getDb();
+  const matches = search ? await findSearchMatches(db, search, clientId) : null;
   const baseWhere = and(
     ...buildTaskConditions({
       clientId,
       workstreamId,
       parentId: null,
       includeArchivedClients: false,
-      search: search ?? undefined,
+      searchRootIds: matches?.rootIds,
     }),
   )!;
 
-  const { db } = getDb();
   const countResult = await db.execute<{ status: TaskStatus; count: number }>(sql`
     with filtered as (
       select ${displayedStatusSql()} as displayed_status
@@ -669,7 +704,7 @@ export async function listWorkspaceTaskGroups(
     ? statusCounts[status] > 0
       ? [status]
       : []
-    : OPEN_TASK_STATUSES.filter((entry) => statusCounts[entry] > 0);
+    : (search ? TASK_STATUSES : OPEN_TASK_STATUSES).filter((entry) => statusCounts[entry] > 0);
 
   if (statusesToLoad.length === 0) return { tasks: [], statusCounts };
 
@@ -697,7 +732,7 @@ export async function listWorkspaceTaskGroups(
     .where(inArray(tasks.id, rootIds))
     .orderBy(...GROUP_ORDER);
   return {
-    tasks: await attachLeanDetails(db, rows),
+    tasks: await attachLeanDetails(db, rows, matches?.matched),
     statusCounts,
   };
 }
@@ -717,17 +752,18 @@ export async function listTaskGroupPage(input: unknown): Promise<TaskGroupPage> 
     : 0;
   reader.done();
 
+  const { db } = getDb();
+  const matches = search ? await findSearchMatches(db, search, clientId) : null;
   const baseWhere = and(
     ...buildTaskConditions({
       clientId,
       workstreamId,
       parentId: null,
       includeArchivedClients: false,
-      search: search ?? undefined,
+      searchRootIds: matches?.rootIds,
     }),
   )!;
 
-  const { db } = getDb();
   const idResult = await db.execute<{ id: string }>(sql`
     with filtered as (
       select ${tasks.id} as id, ${tasks.position} as position, ${tasks.createdAt} as created_at,
@@ -751,7 +787,7 @@ export async function listTaskGroupPage(input: unknown): Promise<TaskGroupPage> 
     .where(inArray(tasks.id, rootIds))
     .orderBy(...GROUP_ORDER);
   return {
-    tasks: await attachLeanDetails(db, rows),
+    tasks: await attachLeanDetails(db, rows, matches?.matched),
     hasMore,
   };
 }
@@ -760,9 +796,9 @@ export async function listTaskGroupPage(input: unknown): Promise<TaskGroupPage> 
  * Due grouping sibling of listWorkspaceTaskGroups: counts matching root tasks per due bucket in São
  * Paulo time (late, today, this week up to Sunday like the daily overview, later, no due date) and
  * returns up to `limit` lean root rows per open bucket. Completed tasks (displayed status done) stay
- * out of the initial load unless the status filter asks for them; they live in their own collapsed
- * group at the end. Also returns the same filtered status counts as the status grouping, so the
- * header subtitle does not change when the grouping does.
+ * out of the initial load unless the status filter asks for them or a search is on; they live in their
+ * own group at the end, collapsed outside a search. Also returns the same filtered status counts as the
+ * status grouping, so the header subtitle does not change when the grouping does.
  */
 export async function listWorkspaceTaskGroupsByDue(
   filter: unknown = {},
@@ -782,18 +818,19 @@ export async function listWorkspaceTaskGroupsByDue(
     : TASK_GROUP_PAGE_SIZE;
   optionsReader.done();
 
+  const { db } = getDb();
+  const matches = search ? await findSearchMatches(db, search, clientId) : null;
   const baseWhere = and(
     ...buildTaskConditions({
       clientId,
       workstreamId,
       parentId: null,
       includeArchivedClients: false,
-      search: search ?? undefined,
+      searchRootIds: matches?.rootIds,
     }),
   )!;
   const { today, sunday } = dueGroupBounds(now);
 
-  const { db } = getDb();
   const countResult = await db.execute<{ status: TaskStatus; group: TaskDueGroup; count: number }>(sql`
     with filtered as (
       select ${displayedStatusSql()} as displayed_status, ${tasks.dueAt} as due_at
@@ -823,7 +860,7 @@ export async function listWorkspaceTaskGroupsByDue(
       ? dueCounts.done > 0
         ? ["done"]
         : []
-      : OPEN_DUE_GROUPS.filter((group) => dueCounts[group] > 0);
+      : (search ? TASK_DUE_GROUPS : OPEN_DUE_GROUPS).filter((group) => dueCounts[group] > 0);
   if (groupsToLoad.length === 0) return { tasks: [], dueCounts, statusCounts };
 
   const idResult = await db.execute<{ id: string }>(sql`
@@ -856,7 +893,7 @@ export async function listWorkspaceTaskGroupsByDue(
     .where(inArray(tasks.id, rootIds))
     .orderBy(...GROUP_ORDER);
   return {
-    tasks: await attachLeanDetails(db, rows),
+    tasks: await attachLeanDetails(db, rows, matches?.matched),
     dueCounts,
     statusCounts,
   };
@@ -878,17 +915,18 @@ export async function listTaskDueGroupPage(input: unknown, now: Date = new Date(
     : 0;
   reader.done();
 
+  const { db } = getDb();
+  const matches = search ? await findSearchMatches(db, search, clientId) : null;
   const baseWhere = and(
     ...buildTaskConditions({
       clientId,
       workstreamId,
       parentId: null,
       includeArchivedClients: false,
-      search: search ?? undefined,
+      searchRootIds: matches?.rootIds,
     }),
   )!;
   const { today, sunday } = dueGroupBounds(now);
-  const { db } = getDb();
   const idResult = await db.execute<{ id: string }>(sql`
     with filtered as (
       select ${tasks.id} as id, ${tasks.position} as position, ${tasks.createdAt} as created_at,
@@ -918,7 +956,7 @@ export async function listTaskDueGroupPage(input: unknown, now: Date = new Date(
     .where(inArray(tasks.id, rootIds))
     .orderBy(...GROUP_ORDER);
   return {
-    tasks: await attachLeanDetails(db, rows),
+    tasks: await attachLeanDetails(db, rows, matches?.matched),
     hasMore,
   };
 }

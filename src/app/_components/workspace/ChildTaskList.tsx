@@ -13,6 +13,7 @@ import { errorStatus, withoutError } from "./fieldErrors";
 import { STATUS_DOT_VARIANT, STATUS_LABELS } from "./labels";
 import { clearEditorDraft, editorDraftKey, type DraftOrigin } from "./taskEditorState";
 import { useActionFeedback } from "./useActionFeedback";
+import { isSearchMatch } from "./useListExpansion";
 import { useIsPhone } from "./useViewport";
 
 function shownStatus(task: WorkspaceTask) {
@@ -70,6 +71,8 @@ export function ChildTaskRow<T extends WorkspaceTask>({
   const isExpanded = editors.openIds.has(child.id);
   const status = shownStatus(child);
   const isDone = !isOpenStatus(status);
+  // Steps only show inside the editor, so a search opens the matching ones right under their delivery.
+  const matchingSteps = origin === "row" && !isExpanded ? (child.children.filter(isSearchMatch) as T[]) : [];
 
   return (
     <VStack gap={1}>
@@ -87,6 +90,11 @@ export function ChildTaskRow<T extends WorkspaceTask>({
               {child.activityType.name}
             </Text>
           ) : null}
+          {isSearchMatch(child) ? (
+            <Text type="supporting" color="accent" weight="semibold">
+              Corresponde à busca
+            </Text>
+          ) : null}
         </HStack>
         <Button
           size={controlSize}
@@ -101,6 +109,9 @@ export function ChildTaskRow<T extends WorkspaceTask>({
         />
       </HStack>
       {isExpanded ? editor(child, origin, () => editors.setExpanded(child, origin, false)) : null}
+      {matchingSteps.length > 0 ? (
+        <ChildTaskList childTasks={matchingSteps} editors={editors} origin={origin} editor={editor} />
+      ) : null}
     </VStack>
   );
 }

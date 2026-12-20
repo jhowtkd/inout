@@ -93,10 +93,6 @@ describe("createClient", () => {
         slaTargetMinutes: "Meta de SLA: entre 1 e 43200.",
       },
     });
-    await expect(createClient({ name: "!!! ???" })).rejects.toMatchObject({
-      code: "invalid_input",
-      fieldErrors: { slug: "Identificador na URL: não foi possível gerar a partir do nome; informe um." },
-    });
   });
 
   it.each([null, undefined, "cliente", 42, ["name"]])("rejects a non-object input (%j)", async (input) => {
@@ -106,7 +102,7 @@ describe("createClient", () => {
   it("rejects a name from which no slug can be derived", async () => {
     await expect(createClient({ name: "!!! ???" })).rejects.toMatchObject({
       code: "invalid_input",
-      fieldErrors: { slug: expect.any(String) },
+      fieldErrors: { slug: "Identificador na URL: não foi possível gerar a partir do nome; informe um." },
     });
   });
 

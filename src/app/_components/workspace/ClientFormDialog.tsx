@@ -37,10 +37,12 @@ export function ClientFormDialog({
   const channelRef = useRef<HTMLButtonElement>(null);
   const healthRef = useRef<HTMLButtonElement>(null);
   const slaRef = useRef<HTMLInputElement>(null);
+  const typedSinceSubmit = useRef(false);
 
   const save = async () => {
     if (isSaving) return;
     setIsSaving(true);
+    typedSinceSubmit.current = false;
     let action;
     if (isNew) {
       action = createClientAction({
@@ -69,6 +71,8 @@ export function ClientFormDialog({
       return;
     }
     setFieldErrors(result.fieldErrors);
+    // A late refusal must not move the cursor while the person is typing somewhere else.
+    if (typedSinceSubmit.current) return;
     const firstInvalid = [
       ["name", nameRef],
       ["slug", slugRef],
@@ -99,7 +103,12 @@ export function ClientFormDialog({
         </HStack>
       }
     >
-      <VStack gap={4}>
+      <VStack
+        gap={4}
+        onInputCapture={() => {
+          typedSinceSubmit.current = true;
+        }}
+      >
         <TextInput
           ref={nameRef}
           label="Nome"
@@ -156,7 +165,10 @@ export function ClientFormDialog({
           label="Meta de SLA"
           description="Tempo de resposta combinado com o cliente, em minutos. Mínimo de 1 minuto."
           value={slaTargetMinutes}
-          onChange={(value) => setSlaTargetMinutes(Number.isFinite(value) ? value : null)}
+          onChange={(value) => {
+            setSlaTargetMinutes(Number.isFinite(value) ? value : null);
+            setFieldErrors((errors) => withoutError(errors, "slaTargetMinutes"));
+          }}
           units="min"
           isIntegerOnly
           isOptional

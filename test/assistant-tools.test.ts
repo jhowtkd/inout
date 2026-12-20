@@ -122,6 +122,29 @@ it("orders by deadline: latest miss first for past lists, earliest first otherwi
   }
 });
 
+it("keeps open work inside the cap when years of finished tasks have earlier deadlines", async () => {
+  const { db } = getDb();
+  const [{ id: clientId }] = await db.insert(clients).values({ name: "Delta", slug: "delta" }).returning();
+  await db.insert(tasks).values([
+    ...Array.from({ length: 50 }, (_, i) => ({
+      clientId, title: "Feita " + i, status: "done" as const, dueAt: new Date("2025-03-01T12:00:00Z"),
+    })),
+    { clientId, title: "Sem prazo" },
+    { clientId, title: "Próxima", dueAt: new Date("2026-06-10T12:00:00Z") },
+  ]);
+  try {
+    const every = await call("search_tasks", { client: "delta" });
+    expect(every).toMatchObject({ total: 52, order: "due_asc" });
+    expect(every.items.slice(0, 3).map((t: { title: string }) => t.title.split(" ")[0]))
+      .toEqual(["Próxima", "Sem", "Feita"]);
+    expect(await call("client_summary", { client: "delta" }))
+      .toMatchObject({ overdue: { order: "due_desc" }, nextSevenDays: { order: "due_asc", total: 1 } });
+  } finally {
+    await db.delete(tasks).where(eq(tasks.clientId, clientId));
+    await db.delete(clients).where(eq(clients.id, clientId));
+  }
+});
+
 it.each([
   ["ANA@example.com", "Ana"],
   ["mariana@example.com", "Mariana Rosa"],

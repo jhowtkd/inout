@@ -133,6 +133,16 @@ export function TaskDueGroups({
   const isDoneOpen = expansion.isGroupOpen("due:done", filter?.status === "done");
   const isDoneOpenRef = useRef(isDoneOpen);
   const previousRefreshRef = useRef<{ filterKey: string; tasks: WorkspaceTask[] }>({ filterKey, tasks });
+  // The completed group can be open without its rows: a remembered choice brings it back after a filter change
+  // dropped them, and nobody clicks then.
+  const needsDoneRows =
+    isDoneOpen &&
+    (dueCounts?.done ?? 0) > 0 &&
+    !extraPages.done &&
+    !errorByGroup.done &&
+    !tasks.some((task) => dueGroupForTask(task, today) === "done");
+  /** The filter the first completed page was already asked under. */
+  const requestedDoneRef = useRef<string | null>(null);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -152,6 +162,7 @@ export function TaskDueGroups({
   useEffect(() => {
     if (activeFilterKeyRef.current !== filterKey) {
       activeFilterKeyRef.current = filterKey;
+      requestedDoneRef.current = null;
       for (const group of TASK_DUE_GROUPS) {
         requestIdsRef.current[group] = (requestIdsRef.current[group] ?? 0) + 1;
       }
@@ -248,6 +259,8 @@ export function TaskDueGroups({
     const isDoneExpanded = isDoneOpenRef.current && (dueCounts?.done ?? 0) > 0;
     const groupsToRefresh = new Set<TaskDueGroup>(Object.keys(currentExtra) as TaskDueGroup[]);
     if (isDoneExpanded && filter?.status !== "done" && !filter?.search) groupsToRefresh.add("done");
+    // This reload covers a completed group that only now has something to show.
+    if (groupsToRefresh.has("done")) requestedDoneRef.current = filterKey;
 
     for (const group of groupsToRefresh) {
       if (dueCounts && (dueCounts[group] ?? 0) === 0) continue;
@@ -257,6 +270,12 @@ export function TaskDueGroups({
       void fetchGroupPage(group, baseCount, false, reloadLimit, filterKey);
     }
   }, [filterKey, tasks, filter?.status, filter?.search, dueCounts, fetchGroupPage, today]);
+
+  useEffect(() => {
+    if (!needsDoneRows || requestedDoneRef.current === filterKey) return;
+    requestedDoneRef.current = filterKey;
+    void fetchGroupPage("done", 0, false, TASK_GROUP_PAGE_SIZE, filterKey);
+  }, [needsDoneRows, filterKey, fetchGroupPage]);
 
   const setRowChildExpanded = useCallback(
     (rootId: string, child: ChildEditorTask, _origin: DraftOrigin, expanded: boolean) => {
@@ -305,7 +324,7 @@ export function TaskDueGroups({
         const badgeTotal = Math.max(total, pinnedCount);
 
         const isOpen = expansion.isGroupOpen(`due:${group}`, group !== "done" || filter?.status === "done");
-        const isLoading = Boolean(loadingByGroup[group]);
+        const isLoading = Boolean(loadingByGroup[group]) || (group === "done" && needsDoneRows);
         const hasError = Boolean(errorByGroup[group]);
         const hasMore = extra ? extra.hasMore : visible.length < total;
         const nextOffset = extra?.nextOffset ?? baseGroup.length;
@@ -317,7 +336,8 @@ export function TaskDueGroups({
             isOpen={isOpen}
             onOpenChange={(next) => {
               expansion.setGroupOpen(`due:${group}`, next);
-              if (next && visible.length === 0 && total > 0 && !isLoading) {
+              // The first completed page has its own effect; a click only repeats a failed one.
+              if (next && visible.length === 0 && total > 0 && !isLoading && (group !== "done" || hasError)) {
                 loadGroupPage(group, 0, false);
               }
             }}

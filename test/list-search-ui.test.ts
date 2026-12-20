@@ -6,23 +6,34 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), replace: vi.fn() }) }));
 vi.mock("next/cache", () => ({ refresh: vi.fn() }));
 vi.mock("@/app/assistant-actions", () => ({ askAction: vi.fn(), newChatAction: vi.fn() }));
+const actions = vi.hoisted(() => ({
+  getTask: vi.fn(),
+  listTaskGroup: vi.fn(),
+  listTaskDueGroup: vi.fn(),
+}));
 vi.mock("@/app/actions", () => ({
   createTaskAction: vi.fn(),
   updateTaskAction: vi.fn(),
   deleteTaskAction: vi.fn(),
   setTaskStatusAction: vi.fn(),
   revertTaskStatusAction: vi.fn(),
-  getTaskAction: vi.fn(async () => ({ ok: false as const, error: "x", fieldErrors: {} })),
+  getTaskAction: actions.getTask,
   listTaskEventsAction: vi.fn(async () => ({ ok: true as const, data: { events: [] } })),
-  listTaskGroupAction: vi.fn(async () => ({ ok: true as const, data: { tasks: [], hasMore: false } })),
-  listTaskDueGroupAction: vi.fn(async () => ({ ok: true as const, data: { tasks: [], hasMore: false } })),
+  listTaskGroupAction: actions.listTaskGroup,
+  listTaskDueGroupAction: actions.listTaskDueGroup,
 }));
 
 import { WorkspaceTaskArea } from "@/app/_components/workspace/Workspace";
 import type { WorkspaceFilter } from "@/app/workspace-filter";
-import { TASK_DUE_GROUPS, TASK_STATUSES, type TaskListItem, type TaskStatus } from "@/data/types";
+import {
+  TASK_DUE_GROUPS,
+  TASK_STATUSES,
+  type TaskListItem,
+  type TaskStatus,
+  type TaskWithDetails,
+} from "@/data/types";
 import { dueGroupForTask } from "@/app/_components/workspace/dates";
-import { client } from "./workspace-helpers";
+import { client, task as detailedTask } from "./workspace-helpers";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 window.matchMedia ??= ((query: string) => ({
@@ -79,8 +90,26 @@ const EMPTY_FILTER: WorkspaceFilter = {
 let container: HTMLDivElement;
 let root: Root;
 
+const page = (tasks: TaskListItem[]) => ({ ok: true as const, data: { tasks, hasMore: false } });
+
+/** What getTaskAction answers for a lean row: the same tree with the editor fields and no search mark. */
+function detailed(item: TaskListItem): TaskWithDetails {
+  return {
+    ...detailedTask,
+    id: item.id,
+    code: item.code,
+    title: item.title,
+    status: item.status,
+    parentId: item.parentId,
+    children: item.children.map(detailed),
+  };
+}
+
 beforeEach(() => {
   seq = 0;
+  actions.getTask.mockReset().mockResolvedValue({ ok: false as const, error: "x", fieldErrors: {} });
+  actions.listTaskGroup.mockReset().mockResolvedValue(page([]));
+  actions.listTaskDueGroup.mockReset().mockResolvedValue(page([]));
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -91,7 +120,7 @@ afterEach(() => {
   container.remove();
 });
 
-function render(tasks: TaskListItem[], filter: Partial<WorkspaceFilter> = {}) {
+function render(tasks: TaskListItem[], filter: Partial<WorkspaceFilter> = {}, unloadedDone = 0) {
   const current = { ...EMPTY_FILTER, ...filter };
   const statusCounts = Object.fromEntries(TASK_STATUSES.map((status) => [status, 0])) as Record<TaskStatus, number>;
   const dueCounts = Object.fromEntries(TASK_DUE_GROUPS.map((group) => [group, 0])) as Record<string, number>;
@@ -99,6 +128,9 @@ function render(tasks: TaskListItem[], filter: Partial<WorkspaceFilter> = {}) {
     statusCounts[task.status] += 1;
     dueCounts[dueGroupForTask(task, TODAY)] += 1;
   }
+  // Completed tasks the server counted and did not send: the group asks for them when it opens.
+  statusCounts.done += unloadedDone;
+  dueCounts.done += unloadedDone;
   act(() => {
     root.render(
       createElement(WorkspaceTaskArea, {
@@ -112,7 +144,7 @@ function render(tasks: TaskListItem[], filter: Partial<WorkspaceFilter> = {}) {
         filter: current,
         activityTypes: [],
         today: TODAY,
-        hasAnyTasks: tasks.length > 0,
+        hasAnyTasks: tasks.length + unloadedDone > 0,
         hasNarrowingFilter: Boolean(current.search || current.status),
         isNavigating: false,
         isSearching: false,
@@ -143,13 +175,35 @@ function tree() {
   return { parent, child, grandchild };
 }
 
+type Tree = ReturnType<typeof tree>;
+
 /** The same tree as the server sends it while searching, with one node marked. */
-function searched(match: "child" | "grandchild") {
-  const { parent, child, grandchild } = tree();
-  if (match === "child") child.isSearchMatch = true;
-  else grandchild.isSearchMatch = true;
-  return [parent];
+function marked({ parent, child, grandchild }: Tree, match: "child" | "grandchild") {
+  return {
+    ...parent,
+    children: [
+      {
+        ...child,
+        ...(match === "child" ? { isSearchMatch: true } : {}),
+        children: [{ ...grandchild, ...(match === "grandchild" ? { isSearchMatch: true } : {}) }],
+      },
+    ],
+  };
 }
+
+const searched = (match: "child" | "grandchild") => [marked(tree(), match)];
+
+/** A tree with real parent links, as the server sends it. */
+function linked(): Tree {
+  const nodes = tree();
+  nodes.child.parentId = nodes.parent.id;
+  nodes.grandchild.parentId = nodes.child.id;
+  return nodes;
+}
+
+const labelled = (prefix: string) => (button: HTMLButtonElement) =>
+  (button.getAttribute("aria-label") ?? "").startsWith(prefix);
+const settle = () => act(async () => {});
 
 describe.each(["status", "due"] as const)("search results in the list, grouped by %s", (grouping) => {
   const groupBy = grouping === "due" ? { groupBy: "due" as const } : {};
@@ -179,24 +233,100 @@ describe.each(["status", "due"] as const)("search results in the list, grouped b
   });
 
   it("restores the expansion the person had after the search is cleared", () => {
-    const plain = tree();
+    const nodes = tree();
     const done = item({ title: "Entregue", status: "done" });
-    render([plain.parent], { ...groupBy });
-    click(groupTrigger(openGroup));
-    expect(isOpen(openGroup)).toBe(false);
+    render([nodes.parent], { ...groupBy });
+    click((button) => /^Mostrar filha/.test(button.textContent ?? ""));
+    expect(text()).toContain("Entrega anzol");
 
-    render([...searched("child"), { ...done, isSearchMatch: true }], { search: "anzol", ...groupBy });
-    expect(isOpen(openGroup)).toBe(true);
+    // The same tasks come back marked: hiding them inside the search stays inside the search.
+    render([marked(nodes, "child"), { ...done, isSearchMatch: true }], { search: "anzol", ...groupBy });
     expect(isOpen(doneGroup)).toBe(true);
-    // Toggling inside the search stays inside the search.
     click((button) => /^Ocultar filha/.test(button.textContent ?? ""));
     expect(text()).not.toContain("Entrega anzol");
+    render([nodes.parent], { ...groupBy });
+    expect(text()).toContain("Entrega anzol");
 
+    click(groupTrigger(openGroup));
+    render([marked(nodes, "child")], { search: "anzol", ...groupBy });
+    expect(isOpen(openGroup)).toBe(true);
     // A search with no result at all replaces the list and must not forget the preference either.
     render([], { search: "nada", ...groupBy });
-    render([plain.parent], { ...groupBy });
+    render([nodes.parent], { ...groupBy });
     expect(isOpen(openGroup)).toBe(false);
     click(groupTrigger(openGroup));
-    expect(text()).not.toContain("Entrega anzol");
+    expect(text()).toContain("Entrega anzol");
+  });
+
+  it.each(["with a result", "with no result"])(
+    "loads the completed rows again when the open group comes back after a search %s",
+    async (kind) => {
+      const open = item({ title: "Aberta" });
+      const done = item({ title: "Entregue", status: "done" });
+      const load = grouping === "due" ? actions.listTaskDueGroup : actions.listTaskGroup;
+      load.mockResolvedValue(page([done]));
+
+      render([open], { ...groupBy }, 1);
+      click(groupTrigger(doneGroup));
+      await settle();
+      expect(text()).toContain("Entregue");
+      expect(load).toHaveBeenCalledTimes(1);
+
+      render(kind === "with a result" ? [{ ...done, isSearchMatch: true }] : [], { search: "entregue", ...groupBy });
+      await settle();
+      render([open], { ...groupBy }, 1);
+      await settle();
+      expect(isOpen(doneGroup)).toBe(true);
+      expect(text()).toContain("Entregue");
+      expect(text()).not.toContain("Nenhuma tarefa neste grupo");
+      expect(load).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it("asks once for the completed rows while the request is in flight", async () => {
+    const open = item({ title: "Aberta" });
+    const load = grouping === "due" ? actions.listTaskDueGroup : actions.listTaskGroup;
+    load.mockReturnValue(new Promise(() => {}));
+    render([open], { ...groupBy }, 1);
+    click(groupTrigger(doneGroup));
+    click(groupTrigger(doneGroup));
+    click(groupTrigger(doneGroup));
+    await settle();
+    render([open], { search: "nada", ...groupBy });
+    render([open], { ...groupBy }, 1);
+    await settle();
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(text()).toContain("Carregando tarefas…");
+    click(groupTrigger(doneGroup));
+    click(groupTrigger(doneGroup));
+    await settle();
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not offer to add a step under the matching grandchild", async () => {
+    const nodes = linked();
+    actions.getTask.mockResolvedValue({ ok: true as const, data: detailed(nodes.grandchild) });
+    render([marked(nodes, "grandchild")], { search: "bigorna", ...groupBy });
+    click(labelled(`Editar subtarefa ${nodes.grandchild.code}`));
+    await settle();
+    expect(text()).toContain("Atividade");
+    expect(container.querySelector('input[placeholder^="Adicionar"]')).toBeNull();
+  });
+
+  it.each(["before", "after"])("says which step matched when the delivery is opened %s the search", async (when) => {
+    const nodes = linked();
+    actions.getTask.mockResolvedValue({ ok: true as const, data: detailed(nodes.child) });
+    const open = () => click(labelled(`Editar subtarefa ${nodes.child.code}`));
+    if (when === "before") {
+      render([nodes.parent], { ...groupBy });
+      click((button) => /^Mostrar filha/.test(button.textContent ?? ""));
+      open();
+      await settle();
+    }
+    render([marked(nodes, "grandchild")], { search: "bigorna", ...groupBy });
+    if (when === "after") open();
+    await settle();
+    expect(text().match(/Corresponde à busca/g)).toHaveLength(1);
+    expect(text().match(/Etapa bigorna/g)).toHaveLength(1);
   });
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { createContext, useCallback, useState } from "react";
 import type { WorkspaceFilter } from "@/app/workspace-filter";
 import type { WorkspaceTask } from "@/data/types";
 
@@ -12,6 +12,20 @@ export function isSearchMatch(task: WorkspaceTask): boolean {
 /** Something below the task matched: the path to it has to be open. */
 export function hasSearchMatchBelow(task: WorkspaceTask): boolean {
   return task.children.some((child) => isSearchMatch(child) || hasSearchMatchBelow(child));
+}
+
+/**
+ * Matched tasks under one list row. The editors load their own copy of the children, without the search mark,
+ * so the child rows ask here.
+ */
+export const SearchMatchContext = createContext<ReadonlySet<string>>(new Set());
+
+export function searchMatchesBelow(task: WorkspaceTask, ids = new Set<string>()): ReadonlySet<string> {
+  for (const child of task.children) {
+    if (isSearchMatch(child)) ids.add(child.id);
+    searchMatchesBelow(child, ids);
+  }
+  return ids;
 }
 
 type Choices = Readonly<Record<string, boolean>>;

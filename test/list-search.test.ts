@@ -1,5 +1,5 @@
-import { afterAll, afterEach, describe, expect, it } from "vitest";
-import { closeSharedDb } from "@/db/client";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { closeSharedDb, getDb } from "@/db/client";
 import {
   createClient,
   createWorkstream,
@@ -9,6 +9,7 @@ import {
   listWorkspaceTaskGroupsByDue,
   searchTasksForPalette,
   updateClient,
+  updateTask,
   type TaskListItem,
 } from "@/data";
 import { createFixtures, insertTaskRow } from "./fixtures";
@@ -197,6 +198,52 @@ describe("list search", () => {
     }
     expect((await listWorkspaceTaskGroups({ clientId: archived.id, search: fx.run })).tasks).toEqual([]);
   });
+
+  it.each(["status", "due", "status page", "due page"])(
+    "reads the match and the rows from one snapshot, so a rename in between cannot mislabel a row (%s)",
+    async (entry) => {
+      const client = await newClient();
+      const parent = await insertTaskRow({ clientId: client.id, title: `Raiz ${fx.run}` });
+      const child = await insertTaskRow({ clientId: client.id, parentId: parent.id, title: `Natal ${fx.run}` });
+      const filter = { clientId: client.id, search: `natal ${fx.run}` };
+
+      // Rename the match right before the first query that follows the text comparison.
+      const { db } = getDb();
+      const real = db.transaction.bind(db);
+      let renamed = false;
+      const spy = vi.spyOn(db, "transaction").mockImplementation((work, config) => {
+        if (!config?.isolationLevel) return real(work, config);
+        return real(async (tx) => {
+          const execute = tx.execute.bind(tx);
+          vi.spyOn(tx, "execute").mockImplementation(((query: Parameters<typeof execute>[0]) => {
+            const run = async () => {
+              if (!renamed) {
+                renamed = true;
+                await updateTask(child.id, { title: `Páscoa ${fx.run}` });
+              }
+              return execute(query);
+            };
+            return run();
+          }) as typeof tx.execute);
+          return work(tx);
+        }, config);
+      });
+      try {
+        const result =
+          entry === "status"
+            ? await listWorkspaceTaskGroups(filter)
+            : entry === "due"
+              ? await listWorkspaceTaskGroupsByDue(filter)
+              : entry === "status page"
+                ? await listTaskGroupPage({ ...filter, status: "not_started" })
+                : await listTaskDueGroupPage({ ...filter, group: "no_due" });
+        expect(renamed).toBe(true);
+        expect(result.tasks[0].children).toMatchObject([{ title: `Natal ${fx.run}`, isSearchMatch: true }]);
+      } finally {
+        spy.mockRestore();
+      }
+    },
+  );
 
   it("marks nothing when there is no search", async () => {
     const client = await newClient();

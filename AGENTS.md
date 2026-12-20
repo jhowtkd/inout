@@ -186,7 +186,7 @@ O botão do cabeçalho "Buscar ou executar…" (com `Kbd`) e as teclas **Ctrl K*
 O campo "Buscar tarefa" (`?busca=`) procura em **título, código e descrição**, em tarefas, filhas e netas, sem diferenciar acento nem maiúsculas. A regra é `foldForSearch` (`src/data/search-text.ts`), a mesma da paleta, aplicada na aplicação (`findSearchMatches` em `src/data/tasks.ts`): o banco não precisa de extensão nem de índice, e cada busca lê os textos das tarefas ativas (do cliente, quando há um selecionado).
 
 - **A lista continua sendo de tarefas principais**: uma raiz aparece quando ela ou algo abaixo dela casa, e conta uma vez só. Os filtros de cliente, frente e status valem na raiz (filha herda cliente e frente); cliente arquivado fica de fora.
-- **Resultado à vista**: com busca, os grupos com resultado abrem (inclusive Concluído/Concluídas, que já vêm carregados), a lista de filhas abre até a que casou (a neta aparece sob a entrega) e cada filha ou neta encontrada diz "Corresponde à busca".
+- **Resultado à vista**: com busca, os grupos com resultado abrem (inclusive Concluído/Concluídas, que já vêm carregados), a lista de filhas abre até a que casou (a neta aparece sob a entrega) e cada filha ou neta encontrada diz "Corresponde à busca", também na lista do editor da entrega. A comparação e a página leem o mesmo retrato do banco (transação `repeatable read` só de leitura).
 - **Preferência**: abrir e fechar durante a busca vale só para ela; limpar a busca devolve o que estava aberto ou fechado antes (`useListExpansion.ts`).
 - Testes: `test/list-search.test.ts` (dados e escopo) e `test/list-search-ui.test.ts` (tela).
 

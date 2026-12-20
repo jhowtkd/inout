@@ -159,12 +159,25 @@ interface SearchMatches {
   rootIds: string[];
 }
 
+type ListReader = Pick<Database, "select" | "execute">;
+
+/**
+ * A search compares the text first and loads the rows after. Both read one snapshot, so an edit in between
+ * never leaves a row marked for text it no longer has.
+ */
+function readList<T>(search: string | null | undefined, read: (db: ListReader) => Promise<T>): Promise<T> {
+  const { db } = getDb();
+  return search ? db.transaction(read, { isolationLevel: "repeatable read", accessMode: "read only" }) : read(db);
+}
+
 /**
  * The list search. Text is compared here, not in SQL, so it reads exactly like the command palette
- * (foldForSearch). Only active clients, and only the selected one when there is one; descendants carry the
- * client and front of their root, so the remaining list filters apply to the root.
+ * (foldForSearch). Only active clients, narrowed to the selected client and front, which descendants inherit
+ * from their root; the status filter applies to the root alone.
  */
-async function findSearchMatches(db: Database, search: string, clientId?: string): Promise<SearchMatches> {
+async function findSearchMatches(
+  db: ListReader, search: string, clientId?: string, workstreamId?: string,
+): Promise<SearchMatches> {
   const needle = foldForSearch(search);
   const rows = await db
     .select({
@@ -172,7 +185,11 @@ async function findSearchMatches(db: Database, search: string, clientId?: string
     })
     .from(tasks)
     .innerJoin(clients, eq(tasks.clientId, clients.id))
-    .where(and(isNull(clients.archivedAt), clientId ? eq(tasks.clientId, clientId) : undefined));
+    .where(and(
+      isNull(clients.archivedAt),
+      clientId ? eq(tasks.clientId, clientId) : undefined,
+      workstreamId ? eq(tasks.workstreamId, workstreamId) : undefined,
+    ));
 
   const parents = new Map(rows.map((row) => [row.id, row.parentId]));
   const matched = new Set<string>();
@@ -471,7 +488,7 @@ function attachDetails(rows: JoinedTaskRow[]): Promise<TaskWithDetails[]> {
   });
 }
 
-function leanJoinedTaskQuery(db: Database) {
+function leanJoinedTaskQuery(db: ListReader) {
   return db
     .select({
       id: tasks.id,
@@ -527,7 +544,7 @@ function leanFields(row: LeanJoinedRow, matched?: ReadonlySet<string>) {
 }
 
 function attachLeanDetails(
-  db: Database, rows: LeanJoinedRow[], matched?: ReadonlySet<string>,
+  db: ListReader, rows: LeanJoinedRow[], matched?: ReadonlySet<string>,
 ): Promise<TaskListItem[]> {
   const fields = (row: LeanJoinedRow) => leanFields(row, matched);
   return attachChildren(rows.map(fields), async (ids) => {
@@ -672,69 +689,70 @@ export async function listWorkspaceTaskGroups(
     : TASK_GROUP_PAGE_SIZE;
   optionsReader.done();
 
-  const { db } = getDb();
-  const matches = search ? await findSearchMatches(db, search, clientId) : null;
-  const baseWhere = and(
-    ...buildTaskConditions({
-      clientId,
-      workstreamId,
-      parentId: null,
-      includeArchivedClients: false,
-      searchRootIds: matches?.rootIds,
-    }),
-  )!;
+  return readList(search, async (db) => {
+    const matches = search ? await findSearchMatches(db, search, clientId, workstreamId) : null;
+    const baseWhere = and(
+      ...buildTaskConditions({
+        clientId,
+        workstreamId,
+        parentId: null,
+        includeArchivedClients: false,
+        searchRootIds: matches?.rootIds,
+      }),
+    )!;
 
-  const countResult = await db.execute<{ status: TaskStatus; count: number }>(sql`
-    with filtered as (
-      select ${displayedStatusSql()} as displayed_status
-      from ${tasks}
-      inner join ${clients} on ${eq(tasks.clientId, clients.id)}
-      left join ${activityTypes} on ${eq(tasks.activityTypeId, activityTypes.id)}
-      where ${baseWhere}
-    )
-    select displayed_status as status, count(*)::int as count
-    from filtered
-    ${status ? sql`where displayed_status = ${status}::"public"."task_status"` : sql``}
-    group by displayed_status`);
-
-  const statusCounts = emptyStatusCounts();
-  for (const row of countResult.rows) statusCounts[row.status] = row.count;
-
-  const statusesToLoad = status
-    ? statusCounts[status] > 0
-      ? [status]
-      : []
-    : (search ? TASK_STATUSES : OPEN_TASK_STATUSES).filter((entry) => statusCounts[entry] > 0);
-
-  if (statusesToLoad.length === 0) return { tasks: [], statusCounts };
-
-  const idResult = await db.execute<{ id: string }>(sql`
-    with filtered as (
-      select ${tasks.id} as id, ${tasks.position} as position, ${tasks.createdAt} as created_at,
-             ${displayedStatusSql()} as displayed_status
-      from ${tasks}
-      inner join ${clients} on ${eq(tasks.clientId, clients.id)}
-      left join ${activityTypes} on ${eq(tasks.activityTypeId, activityTypes.id)}
-      where ${baseWhere}
-    ),
-    ranked as (
-      select id,
-             row_number() over (partition by displayed_status order by position asc, created_at asc, id asc) as rn
+    const countResult = await db.execute<{ status: TaskStatus; count: number }>(sql`
+      with filtered as (
+        select ${displayedStatusSql()} as displayed_status
+        from ${tasks}
+        inner join ${clients} on ${eq(tasks.clientId, clients.id)}
+        left join ${activityTypes} on ${eq(tasks.activityTypeId, activityTypes.id)}
+        where ${baseWhere}
+      )
+      select displayed_status as status, count(*)::int as count
       from filtered
-      where displayed_status in (${sql.join(statusesToLoad.map((entry) => sql`${entry}::"public"."task_status"`), sql`, `)})
-    )
-    select id from ranked where rn <= ${limit}`);
+      ${status ? sql`where displayed_status = ${status}::"public"."task_status"` : sql``}
+      group by displayed_status`);
 
-  const rootIds = idResult.rows.map((row) => row.id);
-  if (rootIds.length === 0) return { tasks: [], statusCounts };
+    const statusCounts = emptyStatusCounts();
+    for (const row of countResult.rows) statusCounts[row.status] = row.count;
 
-  const rows = await leanJoinedTaskQuery(db)
-    .where(inArray(tasks.id, rootIds))
-    .orderBy(...GROUP_ORDER);
-  return {
-    tasks: await attachLeanDetails(db, rows, matches?.matched),
-    statusCounts,
-  };
+    const statusesToLoad = status
+      ? statusCounts[status] > 0
+        ? [status]
+        : []
+      : (search ? TASK_STATUSES : OPEN_TASK_STATUSES).filter((entry) => statusCounts[entry] > 0);
+
+    if (statusesToLoad.length === 0) return { tasks: [], statusCounts };
+
+    const idResult = await db.execute<{ id: string }>(sql`
+      with filtered as (
+        select ${tasks.id} as id, ${tasks.position} as position, ${tasks.createdAt} as created_at,
+               ${displayedStatusSql()} as displayed_status
+        from ${tasks}
+        inner join ${clients} on ${eq(tasks.clientId, clients.id)}
+        left join ${activityTypes} on ${eq(tasks.activityTypeId, activityTypes.id)}
+        where ${baseWhere}
+      ),
+      ranked as (
+        select id,
+               row_number() over (partition by displayed_status order by position asc, created_at asc, id asc) as rn
+        from filtered
+        where displayed_status in (${sql.join(statusesToLoad.map((entry) => sql`${entry}::"public"."task_status"`), sql`, `)})
+      )
+      select id from ranked where rn <= ${limit}`);
+
+    const rootIds = idResult.rows.map((row) => row.id);
+    if (rootIds.length === 0) return { tasks: [], statusCounts };
+
+    const rows = await leanJoinedTaskQuery(db)
+      .where(inArray(tasks.id, rootIds))
+      .orderBy(...GROUP_ORDER);
+    return {
+      tasks: await attachLeanDetails(db, rows, matches?.matched),
+      statusCounts,
+    };
+  });
 }
 
 /** One page of lean root tasks for a single displayed-status group ("Carregar mais" or expanding Concluído). */
@@ -752,44 +770,45 @@ export async function listTaskGroupPage(input: unknown): Promise<TaskGroupPage> 
     : 0;
   reader.done();
 
-  const { db } = getDb();
-  const matches = search ? await findSearchMatches(db, search, clientId) : null;
-  const baseWhere = and(
-    ...buildTaskConditions({
-      clientId,
-      workstreamId,
-      parentId: null,
-      includeArchivedClients: false,
-      searchRootIds: matches?.rootIds,
-    }),
-  )!;
+  return readList(search, async (db) => {
+    const matches = search ? await findSearchMatches(db, search, clientId, workstreamId) : null;
+    const baseWhere = and(
+      ...buildTaskConditions({
+        clientId,
+        workstreamId,
+        parentId: null,
+        includeArchivedClients: false,
+        searchRootIds: matches?.rootIds,
+      }),
+    )!;
 
-  const idResult = await db.execute<{ id: string }>(sql`
-    with filtered as (
-      select ${tasks.id} as id, ${tasks.position} as position, ${tasks.createdAt} as created_at,
-             ${displayedStatusSql()} as displayed_status
-      from ${tasks}
-      inner join ${clients} on ${eq(tasks.clientId, clients.id)}
-      left join ${activityTypes} on ${eq(tasks.activityTypeId, activityTypes.id)}
-      where ${baseWhere}
-    )
-    select id
-    from filtered
-    where displayed_status = ${status!}::"public"."task_status"
-    order by position asc, created_at asc, id asc
-    limit ${limit + 1} offset ${offset}`);
+    const idResult = await db.execute<{ id: string }>(sql`
+      with filtered as (
+        select ${tasks.id} as id, ${tasks.position} as position, ${tasks.createdAt} as created_at,
+               ${displayedStatusSql()} as displayed_status
+        from ${tasks}
+        inner join ${clients} on ${eq(tasks.clientId, clients.id)}
+        left join ${activityTypes} on ${eq(tasks.activityTypeId, activityTypes.id)}
+        where ${baseWhere}
+      )
+      select id
+      from filtered
+      where displayed_status = ${status!}::"public"."task_status"
+      order by position asc, created_at asc, id asc
+      limit ${limit + 1} offset ${offset}`);
 
-  const hasMore = idResult.rows.length > limit;
-  const rootIds = idResult.rows.slice(0, limit).map((row) => row.id);
-  if (rootIds.length === 0) return { tasks: [], hasMore: false };
+    const hasMore = idResult.rows.length > limit;
+    const rootIds = idResult.rows.slice(0, limit).map((row) => row.id);
+    if (rootIds.length === 0) return { tasks: [], hasMore: false };
 
-  const rows = await leanJoinedTaskQuery(db)
-    .where(inArray(tasks.id, rootIds))
-    .orderBy(...GROUP_ORDER);
-  return {
-    tasks: await attachLeanDetails(db, rows, matches?.matched),
-    hasMore,
-  };
+    const rows = await leanJoinedTaskQuery(db)
+      .where(inArray(tasks.id, rootIds))
+      .orderBy(...GROUP_ORDER);
+    return {
+      tasks: await attachLeanDetails(db, rows, matches?.matched),
+      hasMore,
+    };
+  });
 }
 
 /**
@@ -818,85 +837,86 @@ export async function listWorkspaceTaskGroupsByDue(
     : TASK_GROUP_PAGE_SIZE;
   optionsReader.done();
 
-  const { db } = getDb();
-  const matches = search ? await findSearchMatches(db, search, clientId) : null;
-  const baseWhere = and(
-    ...buildTaskConditions({
-      clientId,
-      workstreamId,
-      parentId: null,
-      includeArchivedClients: false,
-      searchRootIds: matches?.rootIds,
-    }),
-  )!;
-  const { today, sunday } = dueGroupBounds(now);
+  return readList(search, async (db) => {
+    const matches = search ? await findSearchMatches(db, search, clientId, workstreamId) : null;
+    const baseWhere = and(
+      ...buildTaskConditions({
+        clientId,
+        workstreamId,
+        parentId: null,
+        includeArchivedClients: false,
+        searchRootIds: matches?.rootIds,
+      }),
+    )!;
+    const { today, sunday } = dueGroupBounds(now);
 
-  const countResult = await db.execute<{ status: TaskStatus; group: TaskDueGroup; count: number }>(sql`
-    with filtered as (
-      select ${displayedStatusSql()} as displayed_status, ${tasks.dueAt} as due_at
-      from ${tasks}
-      inner join ${clients} on ${eq(tasks.clientId, clients.id)}
-      left join ${activityTypes} on ${eq(tasks.activityTypeId, activityTypes.id)}
-      where ${baseWhere}
-    ),
-    bucketed as (
-      select displayed_status, ${dueGroupCaseSql(today, sunday)} as due_group
-      from filtered
-    )
-    select displayed_status as status, due_group as "group", count(*)::int as count
-    from bucketed
-    ${status ? sql`where displayed_status = ${status}::"public"."task_status"` : sql``}
-    group by displayed_status, due_group`);
-
-  const statusCounts = emptyStatusCounts();
-  const dueCounts = emptyDueCounts();
-  for (const row of countResult.rows) {
-    statusCounts[row.status] += row.count;
-    dueCounts[row.group] += row.count;
-  }
-
-  const groupsToLoad: TaskDueGroup[] =
-    status === "done"
-      ? dueCounts.done > 0
-        ? ["done"]
-        : []
-      : (search ? TASK_DUE_GROUPS : OPEN_DUE_GROUPS).filter((group) => dueCounts[group] > 0);
-  if (groupsToLoad.length === 0) return { tasks: [], dueCounts, statusCounts };
-
-  const idResult = await db.execute<{ id: string }>(sql`
-    with filtered as (
-      select ${tasks.id} as id, ${tasks.position} as position, ${tasks.createdAt} as created_at,
-             ${displayedStatusSql()} as displayed_status, ${tasks.dueAt} as due_at
-      from ${tasks}
-      inner join ${clients} on ${eq(tasks.clientId, clients.id)}
-      left join ${activityTypes} on ${eq(tasks.activityTypeId, activityTypes.id)}
-      where ${baseWhere}
-    ),
-    bucketed as (
-      select id, position, created_at, displayed_status,
-             ${dueGroupCaseSql(today, sunday)} as due_group
-      from filtered
-    ),
-    ranked as (
-      select id,
-             row_number() over (partition by due_group order by position asc, created_at asc, id asc) as rn
+    const countResult = await db.execute<{ status: TaskStatus; group: TaskDueGroup; count: number }>(sql`
+      with filtered as (
+        select ${displayedStatusSql()} as displayed_status, ${tasks.dueAt} as due_at
+        from ${tasks}
+        inner join ${clients} on ${eq(tasks.clientId, clients.id)}
+        left join ${activityTypes} on ${eq(tasks.activityTypeId, activityTypes.id)}
+        where ${baseWhere}
+      ),
+      bucketed as (
+        select displayed_status, ${dueGroupCaseSql(today, sunday)} as due_group
+        from filtered
+      )
+      select displayed_status as status, due_group as "group", count(*)::int as count
       from bucketed
-      where due_group in (${sql.join(groupsToLoad.map((group) => sql`${group}::text`), sql`, `)})
-        ${status ? sql`and displayed_status = ${status}::"public"."task_status"` : sql``}
-    )
-    select id from ranked where rn <= ${limit}`);
+      ${status ? sql`where displayed_status = ${status}::"public"."task_status"` : sql``}
+      group by displayed_status, due_group`);
 
-  const rootIds = idResult.rows.map((row) => row.id);
-  if (rootIds.length === 0) return { tasks: [], dueCounts, statusCounts };
+    const statusCounts = emptyStatusCounts();
+    const dueCounts = emptyDueCounts();
+    for (const row of countResult.rows) {
+      statusCounts[row.status] += row.count;
+      dueCounts[row.group] += row.count;
+    }
 
-  const rows = await leanJoinedTaskQuery(db)
-    .where(inArray(tasks.id, rootIds))
-    .orderBy(...GROUP_ORDER);
-  return {
-    tasks: await attachLeanDetails(db, rows, matches?.matched),
-    dueCounts,
-    statusCounts,
-  };
+    const groupsToLoad: TaskDueGroup[] =
+      status === "done"
+        ? dueCounts.done > 0
+          ? ["done"]
+          : []
+        : (search ? TASK_DUE_GROUPS : OPEN_DUE_GROUPS).filter((group) => dueCounts[group] > 0);
+    if (groupsToLoad.length === 0) return { tasks: [], dueCounts, statusCounts };
+
+    const idResult = await db.execute<{ id: string }>(sql`
+      with filtered as (
+        select ${tasks.id} as id, ${tasks.position} as position, ${tasks.createdAt} as created_at,
+               ${displayedStatusSql()} as displayed_status, ${tasks.dueAt} as due_at
+        from ${tasks}
+        inner join ${clients} on ${eq(tasks.clientId, clients.id)}
+        left join ${activityTypes} on ${eq(tasks.activityTypeId, activityTypes.id)}
+        where ${baseWhere}
+      ),
+      bucketed as (
+        select id, position, created_at, displayed_status,
+               ${dueGroupCaseSql(today, sunday)} as due_group
+        from filtered
+      ),
+      ranked as (
+        select id,
+               row_number() over (partition by due_group order by position asc, created_at asc, id asc) as rn
+        from bucketed
+        where due_group in (${sql.join(groupsToLoad.map((group) => sql`${group}::text`), sql`, `)})
+          ${status ? sql`and displayed_status = ${status}::"public"."task_status"` : sql``}
+      )
+      select id from ranked where rn <= ${limit}`);
+
+    const rootIds = idResult.rows.map((row) => row.id);
+    if (rootIds.length === 0) return { tasks: [], dueCounts, statusCounts };
+
+    const rows = await leanJoinedTaskQuery(db)
+      .where(inArray(tasks.id, rootIds))
+      .orderBy(...GROUP_ORDER);
+    return {
+      tasks: await attachLeanDetails(db, rows, matches?.matched),
+      dueCounts,
+      statusCounts,
+    };
+  });
 }
 
 /** One page of lean root tasks for a single due bucket ("Carregar mais" or expanding Concluídas). */
@@ -915,50 +935,51 @@ export async function listTaskDueGroupPage(input: unknown, now: Date = new Date(
     : 0;
   reader.done();
 
-  const { db } = getDb();
-  const matches = search ? await findSearchMatches(db, search, clientId) : null;
-  const baseWhere = and(
-    ...buildTaskConditions({
-      clientId,
-      workstreamId,
-      parentId: null,
-      includeArchivedClients: false,
-      searchRootIds: matches?.rootIds,
-    }),
-  )!;
-  const { today, sunday } = dueGroupBounds(now);
-  const idResult = await db.execute<{ id: string }>(sql`
-    with filtered as (
-      select ${tasks.id} as id, ${tasks.position} as position, ${tasks.createdAt} as created_at,
-             ${displayedStatusSql()} as displayed_status, ${tasks.dueAt} as due_at
-      from ${tasks}
-      inner join ${clients} on ${eq(tasks.clientId, clients.id)}
-      left join ${activityTypes} on ${eq(tasks.activityTypeId, activityTypes.id)}
-      where ${baseWhere}
-    ),
-    bucketed as (
-      select id, position, created_at, displayed_status,
-             ${dueGroupCaseSql(today, sunday)} as due_group
-      from filtered
-    )
-    select id
-    from bucketed
-    where due_group = ${group!}::text
-      ${status ? sql`and displayed_status = ${status}::"public"."task_status"` : sql``}
-    order by position asc, created_at asc, id asc
-    limit ${limit + 1} offset ${offset}`);
+  return readList(search, async (db) => {
+    const matches = search ? await findSearchMatches(db, search, clientId, workstreamId) : null;
+    const baseWhere = and(
+      ...buildTaskConditions({
+        clientId,
+        workstreamId,
+        parentId: null,
+        includeArchivedClients: false,
+        searchRootIds: matches?.rootIds,
+      }),
+    )!;
+    const { today, sunday } = dueGroupBounds(now);
+    const idResult = await db.execute<{ id: string }>(sql`
+      with filtered as (
+        select ${tasks.id} as id, ${tasks.position} as position, ${tasks.createdAt} as created_at,
+               ${displayedStatusSql()} as displayed_status, ${tasks.dueAt} as due_at
+        from ${tasks}
+        inner join ${clients} on ${eq(tasks.clientId, clients.id)}
+        left join ${activityTypes} on ${eq(tasks.activityTypeId, activityTypes.id)}
+        where ${baseWhere}
+      ),
+      bucketed as (
+        select id, position, created_at, displayed_status,
+               ${dueGroupCaseSql(today, sunday)} as due_group
+        from filtered
+      )
+      select id
+      from bucketed
+      where due_group = ${group!}::text
+        ${status ? sql`and displayed_status = ${status}::"public"."task_status"` : sql``}
+      order by position asc, created_at asc, id asc
+      limit ${limit + 1} offset ${offset}`);
 
-  const hasMore = idResult.rows.length > limit;
-  const rootIds = idResult.rows.slice(0, limit).map((row) => row.id);
-  if (rootIds.length === 0) return { tasks: [], hasMore: false };
+    const hasMore = idResult.rows.length > limit;
+    const rootIds = idResult.rows.slice(0, limit).map((row) => row.id);
+    if (rootIds.length === 0) return { tasks: [], hasMore: false };
 
-  const rows = await leanJoinedTaskQuery(db)
-    .where(inArray(tasks.id, rootIds))
-    .orderBy(...GROUP_ORDER);
-  return {
-    tasks: await attachLeanDetails(db, rows, matches?.matched),
-    hasMore,
-  };
+    const rows = await leanJoinedTaskQuery(db)
+      .where(inArray(tasks.id, rootIds))
+      .orderBy(...GROUP_ORDER);
+    return {
+      tasks: await attachLeanDetails(db, rows, matches?.matched),
+      hasMore,
+    };
+  });
 }
 
 export async function getTask(id: unknown): Promise<TaskWithDetails> {

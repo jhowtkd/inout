@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition, type ComponentProps } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition, type ComponentProps } from "react";
 import { flushSync } from "react-dom";
 import { useRouter } from "next/navigation";
 import { AppShell } from "@astryxdesign/core/AppShell";
@@ -66,6 +66,7 @@ import {
   sameWorkspaceFilter,
 } from "./filterSync";
 import { QuickCreateBar } from "./QuickCreateBar";
+import { useQuickCreate, type QuickCreate } from "./useQuickCreate";
 import { initialSearchSync, markSearchSubmitted, resolveSearchSync } from "./searchSync";
 import { TaskDueGroups } from "./TaskDueGroups";
 import { TaskGroups } from "./TaskGroups";
@@ -105,7 +106,6 @@ type ClientDialog = { mode: "create" } | { mode: "edit"; client: Client } | null
 export function WorkspaceTaskArea({
   clients,
   selectedClient,
-  pageClientSlug,
   workstreams,
   tasks,
   statusCounts,
@@ -125,10 +125,10 @@ export function WorkspaceTaskArea({
   newTaskSignal = 0,
   onNewTaskHandled,
   animatedLayout,
+  quickCreate,
 }: {
   clients: ClientSummary[];
   selectedClient: ClientSummary | null;
-  pageClientSlug: string | null;
   workstreams: Workstream[];
   tasks: WorkspaceTask[];
   statusCounts?: Partial<Record<TaskStatus, number>>;
@@ -151,17 +151,17 @@ export function WorkspaceTaskArea({
   /** Increments when the command palette asks to focus the quick create title. */
   newTaskSignal?: number;
   onNewTaskHandled?: () => void;
+  quickCreate: QuickCreate;
 }) {
   const isPhone = useIsPhone();
   return (
     <VStack gap={isPhone ? 4 : 5} paddingBlockEnd={6}>
       <QuickCreateBar
         clients={clients}
-        selectedClient={selectedClient}
-        pageClientSlug={pageClientSlug}
         workstreams={workstreams}
         focusSignal={newTaskSignal}
         onFocusHandled={onNewTaskHandled}
+        quickCreate={quickCreate}
       />
       {clients.length > 0 && !hasNarrowingFilter && onOpenPriorityTask && onOpenAlerts ? (
         <PriorityBlock items={priorities} onOpenTask={onOpenPriorityTask} onOpenAlerts={onOpenAlerts} />
@@ -487,10 +487,12 @@ export function Workspace({
   }, [searchText, filter, filterSync, router, navView]);
 
   const selectedClient = clients.find((client) => client.slug === filter.clientSlug) ?? null;
+  const quickCreate = useQuickCreate({ clients, selectedClient, pageClientSlug });
   const openTaskCount = summary.openRootTaskCount ?? summary.openTaskCount;
   const openAlerts = alerts.filter((alert) => alert.state === "open");
   const hasNarrowingFilter = Boolean(filter.status || filter.workstreamId || filter.search);
-  const activeWorkstreams = workstreams.filter((front) => !front.archivedAt);
+  // Same list while the fronts do not change, so typing in the quick create does not redraw the task rows.
+  const activeWorkstreams = useMemo(() => workstreams.filter((front) => !front.archivedAt), [workstreams]);
   const hasAnyTasks = statusCounts
     ? Object.values(statusCounts).some((count) => (count ?? 0) > 0)
     : tasks.length > 0;
@@ -740,7 +742,6 @@ export function Workspace({
     <WorkspaceTaskArea
       clients={clients}
       selectedClient={selectedClient}
-      pageClientSlug={pageClientSlug}
       workstreams={activeWorkstreams}
       tasks={tasks}
       statusCounts={statusCounts}
@@ -760,6 +761,7 @@ export function Workspace({
       newTaskSignal={newTaskSignal > handledTaskSignal ? newTaskSignal : 0}
       onNewTaskHandled={() => setHandledTaskSignal(newTaskSignal)}
       animatedLayout={animatedLayout}
+      quickCreate={quickCreate}
     />
   );
 

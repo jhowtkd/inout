@@ -1,19 +1,19 @@
 import { describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { QuickCreateBar } from "@/app/_components/workspace/QuickCreateBar";
 import {
   createQuickCreateState,
   quickCreateReducer,
   type QuickCreateState,
 } from "@/app/_components/workspace/quickCreateClient";
 import type { ClientSummary } from "@/data/types";
+import { QuickCreateHarness } from "./quick-create-harness";
 
 vi.mock("next/cache", () => ({ refresh: vi.fn() }));
 
-// The bar seeds its destination state through createQuickCreateState. Mocking that one factory lets a
-// test hand the bar a state prepared by the real reducer (a draft that lost its destination and then
-// navigated), while every transition the bar itself runs stays the real reducer.
+// The bar seeds its state through createQuickCreateState. Mocking that one factory lets a test hand the
+// bar a state prepared by the real reducer (a draft whose client left the list, then navigation), while
+// every transition the bar itself runs stays the real reducer.
 const hoisted = vi.hoisted(() => ({ injectedDestination: null as QuickCreateState | null }));
 vi.mock("@/app/_components/workspace/quickCreateClient", async (importOriginal) => {
   const actual =
@@ -56,7 +56,7 @@ function barHtml(args: {
   pageClientSlug: string | null;
 }): string {
   args = { ...args };
-  return renderToStaticMarkup(createElement(QuickCreateBar, { ...args, workstreams: [] }));
+  return renderToStaticMarkup(createElement(QuickCreateHarness, { ...args, workstreams: [] }));
 }
 
 // The client selector sits between its label and the priority label; slicing there isolates it, and its combobox
@@ -112,41 +112,35 @@ describe("QuickCreateBar", () => {
     expect(submitButtonTag(page)).not.toContain(DISABLED);
   });
 
-  it("keeps the selector empty and submission blocked when a lost draft navigates to an active client page", () => {
-    // Prepare the state with the bar's own rule: type on the shop page, lose the destination when the
-    // shop leaves the list, then navigate to the clinic page, which is active and listed.
+  it("shows the destination's own draft, not one whose client left the list", () => {
+    // Prepare the state with the bar's own rule: type on the shop page, lose the shop from the list, then
+    // navigate to the clinic page, which is active and listed.
     let state = createQuickCreateState({
       availableClientIds: [LOJA.id, CLINICA.id],
       pageClientId: LOJA.id,
       pageClientSlug: LOJA.slug,
     });
-    state = quickCreateReducer(state, { type: "titleChanged", title: "tarefa da loja" });
+    state = quickCreateReducer(state, { type: "draftChanged", patch: { title: "tarefa da loja" } });
     state = quickCreateReducer(state, {
       type: "sync",
       availableClientIds: [CLINICA.id],
       pageClientId: null,
       pageClientSlug: LOJA.slug,
     });
-    expect(state.kind).toBe("lost");
     state = quickCreateReducer(state, {
       type: "sync",
       availableClientIds: [CLINICA.id],
       pageClientId: CLINICA.id,
       pageClientSlug: CLINICA.slug,
     });
-    expect(state.kind).toBe("lost");
-    expect(state.hasDraft).toBe(true);
 
     // Hand that prepared state to the bar; it now renders on the active clinic page.
     hoisted.injectedDestination = state;
     try {
       const html = barHtml({ clients: [CLINICA], selectedClient: CLINICA, pageClientSlug: CLINICA.slug });
-      const selector = clientSelectorSlice(html);
-      expect(selector).toContain('role="combobox"');
-      expect(selector).toContain(">Cliente</span>");
-      expect(selector).not.toContain(CLINICA.name);
-      expect(selector).not.toContain(DISABLED);
-      expect(submitButtonTag(html)).toContain(DISABLED);
+      expect(html).not.toContain("tarefa da loja");
+      expect(html).not.toContain(">Cliente<");
+      expect(submitButtonTag(html)).not.toContain(DISABLED);
     } finally {
       hoisted.injectedDestination = null;
     }

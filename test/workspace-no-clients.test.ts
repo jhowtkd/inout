@@ -186,7 +186,7 @@ describe("Workspace with no active clients", () => {
       root = createRoot(container);
       const workspaceRoot = root;
       // One mounted screen for the whole sequence: every step below re-renders this same root with
-      // new props, never unmounting, so the bar's own title state is what carries the draft across.
+      // new props, never unmounting, so the workspace's quick create state is what carries the draft across.
       await act(async () => {
         workspaceRoot.render(
           workspaceElement({ clients: [LOJA], filterClientSlug: LOJA.slug, pageClientSlug: LOJA.slug }),
@@ -212,18 +212,21 @@ describe("Workspace with no active clients", () => {
       expect(hoisted.createTaskAction).not.toHaveBeenCalled();
       expect(titleInput(container).value).toBe("tarefa da loja");
 
-      // A new client is registered and the address now names it, but the draft lost its destination:
-      // it still asks for an explicit pick instead of adopting the new client on its own.
+      // A new client is registered and the address now names it: its page shows its own, empty draft.
       await act(async () => {
         workspaceRoot.render(
           workspaceElement({ clients: [NOVO], filterClientSlug: NOVO.slug, pageClientSlug: NOVO.slug }),
         );
       });
+      expect(titleInput(container).value).toBe("");
+
+      // The lost draft waits on "Minhas Tarefas", still asking for an explicit pick.
+      await act(async () => {
+        workspaceRoot.render(workspaceElement({ clients: [NOVO], filterClientSlug: null, pageClientSlug: null }));
+      });
       expect(titleInput(container).value).toBe("tarefa da loja");
       expect(submitButton(container).getAttribute("aria-disabled")).toBe("true");
       await clickSubmit(container);
-      expect(hoisted.createTaskAction).not.toHaveBeenCalled();
-      expect(titleInput(container).value).toBe("tarefa da loja");
       await pressEnterOnTitle(container);
       expect(hoisted.createTaskAction).not.toHaveBeenCalled();
       expect(titleInput(container).value).toBe("tarefa da loja");

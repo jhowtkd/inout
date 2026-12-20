@@ -15,9 +15,13 @@ vi.mock("@/app/actions", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/app/actions")>()),
   listAdAccountsAction: vi.fn(),
   listAgentAlertsAction: vi.fn(),
+  setAdAccountActiveAction: vi.fn(),
 }));
+// Only observed: tells how many lines each text was allowed to take.
+vi.mock("@astryxdesign/core/Text", { spy: true });
 
-import { listAdAccountsAction, listAgentAlertsAction } from "@/app/actions";
+import { Text } from "@astryxdesign/core/Text";
+import { listAdAccountsAction, listAgentAlertsAction, setAdAccountActiveAction } from "@/app/actions";
 import { Workspace } from "@/app/_components/workspace/Workspace";
 import type { AuthUser } from "@/auth/users";
 import type { AdAccountWithBudgets, AgentAlertListItem, ClientSummary, CompanionSummary } from "@/data/types";
@@ -122,6 +126,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", async () => Response.json({ overview: null }));
   vi.mocked(listAdAccountsAction).mockReset().mockResolvedValue({ ok: true, data: ACCOUNTS });
   vi.mocked(listAgentAlertsAction).mockReset();
+  vi.mocked(setAdAccountActiveAction).mockReset().mockResolvedValue({ ok: true, data: ACCOUNTS[1] });
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
@@ -133,12 +138,12 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-async function renderAlerts(alerts: AgentAlertListItem[]) {
+async function renderAlerts(alerts: AgentAlertListItem[], clients: ClientSummary[] = [CLIENT]) {
   await act(async () => {
     root.render(
       createElement(Workspace, {
         user,
-        clients: [CLIENT],
+        clients,
         tasks: [],
         summary,
         activityTypes: [],
@@ -164,6 +169,13 @@ async function press(label: string) {
     target.focus();
     target.click();
   });
+  await act(async () => {});
+}
+
+async function pressNamed(label: string) {
+  const target = document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+  if (!target) throw new Error(`button "${label}" not found`);
+  await act(async () => target.click());
   await act(async () => {});
 }
 
@@ -209,6 +221,66 @@ describe.each([
     expect(document.activeElement).toBe(opener);
   });
 
+  it("keeps the linked account focused after going back from the edit form", async () => {
+    await renderAlerts([alert()]);
+    await press("Abrir conta");
+    await pressNamed(`Editar conta ${ACCOUNTS[1].name}`);
+    await press("Voltar");
+
+    expect(markedRows().map((row) => row.dataset.accountId)).toEqual(["conta-2"]);
+    expect(document.activeElement).toBe(markedRows()[0]);
+  });
+
+  it("reloads the filtered alerts after the account changes", async () => {
+    vi.mocked(listAgentAlertsAction)
+      .mockResolvedValueOnce({ ok: true, data: [alert()] })
+      .mockResolvedValue({ ok: true, data: [alert({ state: "resolved" })] });
+    await renderAlerts([alert()]);
+    await press("Mostrar todos");
+    await press("Abrir conta");
+    await pressNamed(`Desativar conta ${ACCOUNTS[1].name}`);
+    await press("Fechar");
+
+    expect(listAgentAlertsAction).toHaveBeenCalledTimes(2);
+    expect(button("Marcar como visto")).toBeNull();
+  });
+
+  it("keeps another client's accounts when a change from the previous dialog lands late", async () => {
+    const other: ClientSummary = { ...CLIENT, id: "cliente-b", name: "Cliente B", slug: "cliente-b" };
+    const otherAccounts = [{ ...account("conta-b", "Conta do cliente B"), clientId: other.id }];
+    vi.mocked(listAdAccountsAction).mockImplementation(async (clientId) => ({
+      ok: true,
+      data: clientId === other.id ? otherAccounts : ACCOUNTS,
+    }));
+    let confirm = () => {};
+    vi.mocked(setAdAccountActiveAction).mockReturnValue(
+      new Promise((resolve) => {
+        confirm = () => resolve({ ok: true, data: ACCOUNTS[1] });
+      }),
+    );
+    await renderAlerts(
+      [
+        alert(),
+        alert({ id: "alerta-b", clientId: other.id, clientName: other.name, clientSlug: other.slug, adAccountId: "conta-b" }),
+      ],
+      [CLIENT, other],
+    );
+    const openButtons = () => [...document.querySelectorAll("button")].filter((b) => b.textContent === "Abrir conta");
+    const [openA, openB] = openButtons();
+
+    await act(async () => openA.click());
+    await act(async () => {});
+    await pressNamed(`Desativar conta ${ACCOUNTS[1].name}`);
+    await press("Fechar");
+    await act(async () => openB.click());
+    await act(async () => {});
+    await act(async () => confirm());
+    await act(async () => {});
+
+    expect(accountRows().map((row) => row.dataset.accountId)).toEqual(["conta-b"]);
+    expect(markedRows().map((row) => row.dataset.accountId)).toEqual(["conta-b"]);
+  });
+
   it("says the account is gone and never picks another one", async () => {
     await renderAlerts([alert({ adAccountId: "conta-removida" })]);
     await press("Abrir conta");
@@ -231,9 +303,14 @@ describe.each([
 
   it("shows each account name whole, with the commands below it", async () => {
     await renderAlerts([alert()]);
+    vi.mocked(Text).mockClear();
     await press("Abrir conta");
 
+    expect(accountRows()).toHaveLength(ACCOUNTS.length);
     for (const [index, row] of accountRows().entries()) {
+      const nameTexts = vi.mocked(Text).mock.calls.filter(([props]) => props.children === ACCOUNTS[index].name);
+      expect(nameTexts.length).toBeGreaterThan(0);
+      for (const [props] of nameTexts) expect(props.maxLines ?? 0).toBe(0);
       const name = [...row.querySelectorAll("*")].find(
         (element) => element.textContent === ACCOUNTS[index].name && element.children.length === 0,
       ) as HTMLElement | undefined;

@@ -119,8 +119,8 @@ export function AgentAlertsView({
   focusAlert?: AgentAlertListItem | null;
   onBack: () => void;
   onOpenClient: (slug: string) => void;
-  /** Shows the ad account linked to an alert, over this view. */
-  onOpenAccount: (alert: AgentAlertListItem) => void;
+  /** Shows the ad account linked to an alert, over this view; onChanged runs when the account changes. */
+  onOpenAccount: (alert: AgentAlertListItem, onChanged?: () => void) => void;
   /** Opens the corrective task already linked to an alert in the detail panel. */
   onOpenTask?: (taskCode: string) => void;
   /** Called when the requested round finishes, so the page reloads alerts and the latest run. */

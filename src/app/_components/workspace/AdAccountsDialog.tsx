@@ -187,7 +187,8 @@ function AdAccountRow({
     <ListItem
       ref={rowRef}
       tabIndex={isFocused ? -1 : undefined}
-      aria-current={isFocused ? "true" : undefined}
+      // Also the dialog's own autofocus target: back from the edit form it focuses after the row does.
+      data-autofocus={isFocused ? "" : undefined}
       data-account-id={account.id}
       isSelected={isFocused}
       // Nodes, not strings (a string is cut to one line), and the commands under them, so names that

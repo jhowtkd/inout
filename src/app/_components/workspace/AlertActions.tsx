@@ -25,7 +25,7 @@ export function AlertActions({
   alert: AgentAlertListItem;
   onOpenClient: (slug: string) => void;
   /** Shows the ad account linked to the alert, without leaving the current view. */
-  onOpenAccount: (alert: AgentAlertListItem) => void;
+  onOpenAccount: (alert: AgentAlertListItem, onChanged?: () => void) => void;
   /** Opens the corrective task already linked to the alert in the detail panel. */
   onOpenTask?: (taskCode: string) => void;
   /** Called after a successful action, so a locally fetched list can reload and show the result. */
@@ -87,7 +87,7 @@ export function AlertActions({
         <Button size="sm" variant="secondary" label="Marcar como visto" isLoading={busy === "seen"} onClick={markSeen} />
       ) : null}
       {alert.clientId && alert.adAccountId ? (
-        <Button size="sm" variant="ghost" label="Abrir conta" onClick={() => onOpenAccount(alert)} />
+        <Button size="sm" variant="ghost" label="Abrir conta" onClick={() => onOpenAccount(alert, onActionDone)} />
       ) : alert.clientSlug ? (
         <Button size="sm" variant="ghost" label="Abrir cliente" onClick={() => onOpenClient(alert.clientSlug!)} />
       ) : null}

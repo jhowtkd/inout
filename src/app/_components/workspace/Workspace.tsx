@@ -319,6 +319,11 @@ export function Workspace({
   // The account an alert pointed to, and what had the focus when the dialog opened, to give it back.
   const [focusedAccountId, setFocusedAccountId] = useState<string | null>(null);
   const accountsOpenerRef = useRef<HTMLElement | null>(null);
+  // Client of the dialog on screen: a change confirmed late, after another client was opened, must not
+  // load its accounts into that other dialog.
+  const accountsClientIdRef = useRef<string | null>(null);
+  // What else reloads when an account changes: the alerts list that asked for the dialog.
+  const [accountsOnChanged, setAccountsOnChanged] = useState<{ run: () => void } | null>(null);
   const [isCompanionSheetOpen, setIsCompanionSheetOpen] = useState(false);
   const [isDesktopCompanionOpen, setDesktopCompanionOpen] = useDesktopCompanionOpen();
   const [quota, setQuota] = useState<AssistantQuota | null>(initialQuota);
@@ -349,7 +354,9 @@ export function Workspace({
     }
   };
 
-  const openAccounts = (client: ClientSummary, accountId: string | null = null) => {
+  const openAccounts = (client: ClientSummary, accountId: string | null = null, onChanged?: () => void) => {
+    accountsClientIdRef.current = client.id;
+    setAccountsOnChanged(onChanged ? { run: onChanged } : null);
     accountsOpenerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setFocusedAccountId(accountId);
     setAccounts([]);
@@ -359,11 +366,18 @@ export function Workspace({
   };
 
   const reloadAccounts = () => {
-    if (accountsClient) void loadAccounts(accountsClient.id);
+    if (accountsClient && accountsClientIdRef.current === accountsClient.id) void loadAccounts(accountsClient.id);
+  };
+
+  // Deactivating an account resolves its alerts, so the list behind the dialog reloads too.
+  const handleAccountsChanged = () => {
+    reloadAccounts();
+    accountsOnChanged?.run();
   };
 
   const closeAccounts = () => {
     accountsRequest.current += 1;
+    accountsClientIdRef.current = null;
     // Flushed so the dialog is gone before the focus returns: under a modal the page is inert.
     flushSync(() => {
       setAccountsClient(null);
@@ -376,13 +390,13 @@ export function Workspace({
 
   // "Abrir conta" of an alert: the accounts of its client, over the alerts view, so the filter stays. The
   // account is found by id; the name in the alert is only text.
-  const openAlertAccount = (alert: AgentAlertListItem) => {
+  const openAlertAccount = (alert: AgentAlertListItem, onChanged?: () => void) => {
     const client = clients.find((candidate) => candidate.id === alert.clientId);
     if (!client) {
       showToast({ body: "O cliente deste aviso está arquivado ou não existe mais." });
       return;
     }
-    openAccounts(client, alert.adAccountId);
+    openAccounts(client, alert.adAccountId, onChanged);
   };
 
   // Search text is typed locally and reaches the URL after a short pause; only a URL change from outside
@@ -884,7 +898,7 @@ export function Workspace({
                 director={director}
                 alerts={openAlerts}
                 onBack={() => showView("tasks")}
-                onManageAccounts={openAccounts}
+                onManageAccounts={(client) => openAccounts(client)}
               />
             ) : navView === "alerts" ? (
               <AgentAlertsView
@@ -979,7 +993,7 @@ export function Workspace({
           isLoading={accountsLoading}
           loadError={accountsError}
           onRetry={reloadAccounts}
-          onChanged={reloadAccounts}
+          onChanged={handleAccountsChanged}
           onClose={closeAccounts}
         />
       ) : null}

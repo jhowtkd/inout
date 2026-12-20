@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
@@ -85,13 +84,8 @@ function childCounts(task: WorkspaceTask): { done: number; total: number } {
 }
 
 /** Each task below the row with its saved date: a rename further down keeps the same ids. */
-function descendantSaves(task: WorkspaceTask): string[] {
+function descendantSaves(task: TaskListItem): string[] {
   return task.children.flatMap((child) => [`${child.id}@${child.updatedAt.getTime()}`, ...descendantSaves(child)]);
-}
-
-function sameSaves(one: readonly string[], other: readonly string[]): boolean {
-  const saves = new Set(one);
-  return one.length === other.length && other.every((save) => saves.has(save));
 }
 
 function LeanTaskEditorLoader({
@@ -114,14 +108,12 @@ function LeanTaskEditorLoader({
   onClose: () => void;
 }) {
   const controlSize = useIsPhone() ? "md" : "sm";
-  // The details with the list version they were asked for.
-  const [loaded, setLoaded] = useState<{ task: TaskWithDetails; refreshKey: string } | null>(null);
+  const [loaded, setLoaded] = useState<TaskWithDetails | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
-  const listedSaves = descendantSaves(task);
-  const refreshKey = taskEditorVersion(task.updatedAt, task.activityType, false, listedSaves);
+  const refreshKey = taskEditorVersion(task.updatedAt, task.activityType, false, descendantSaves(task));
 
   useEffect(() => {
     let cancelled = false;
@@ -131,7 +123,7 @@ function LeanTaskEditorLoader({
         setIsLoading(false);
         if (result.ok) {
           setError(null);
-          setLoaded({ task: result.data, refreshKey });
+          setLoaded(result.data);
         } else {
           setError(result.error);
         }
@@ -145,18 +137,6 @@ function LeanTaskEditorLoader({
       cancelled = true;
     };
   }, [task.id, refreshKey, attempt]);
-
-  // Details can be newer than the list they answered (someone saved in between). The list decides what matches
-  // the search, so it is read again, once per difference: a refresh that changes nothing must not loop.
-  const loadedSaves = loaded?.refreshKey === refreshKey ? descendantSaves(loaded.task) : listedSaves;
-  const newerSaves = sameSaves(loadedSaves, listedSaves) ? null : loadedSaves.join();
-  const router = useRouter();
-  const lastRefresh = useRef<string | null>(null);
-  useEffect(() => {
-    if (newerSaves === null || newerSaves === lastRefresh.current) return;
-    lastRefresh.current = newerSaves;
-    router.refresh();
-  }, [newerSaves, router]);
 
   if (loaded) {
     // The editor keeps its place whether or not the notice shows, so nothing open or typed in it is lost.
@@ -183,7 +163,7 @@ function LeanTaskEditorLoader({
           />
         )}
         <TaskEditor
-          task={loaded.task}
+          task={loaded}
           draftOrigin={draftOrigin}
           childEditors={childEditors}
           activityTypes={activityTypes}

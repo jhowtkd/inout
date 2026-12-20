@@ -259,7 +259,7 @@ describe("list search", () => {
     for (const grouping of ["byStatus", "byDue"] as const) {
       const before = listed[grouping].tasks[0].children[0].children[0];
       const after = read[grouping].tasks[0].children[0].children[0];
-      // The editor tells an older list by this date, and the next reading of the list settles it.
+      // The mark needs the same date in both copies, so the next reading of the list brings it back.
       expect(step.updatedAt.getTime()).toBeGreaterThan(before.updatedAt.getTime());
       expect(after).toMatchObject({ id: grandchild.id, isSearchMatch: true, updatedAt: step.updatedAt });
     }

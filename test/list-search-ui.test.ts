@@ -473,68 +473,32 @@ describe.each(["status", "due"] as const)("search results in the list, grouped b
     expect(markedRows().every((row) => row.includes("Páscoa"))).toBe(true);
   });
 
-  describe("with details newer than the list", () => {
-    /** The step matches by its description; someone else then changes only its priority. */
-    function reprioritized() {
-      const listed = linked();
-      const saved = structuredClone(listed);
-      saved.grandchild.priority = "high";
-      saved.grandchild.updatedAt = new Date("2027-02-02T12:00:00.000Z");
-      return { listed, saved };
-    }
+  it("never reloads the list by itself when the opened delivery is newer, and keeps what was being typed", async () => {
+    // The step matches by its description; someone else then changes only its priority.
+    const listed = linked();
+    const saved = structuredClone(listed);
+    saved.grandchild.priority = "high";
+    saved.grandchild.updatedAt = new Date("2027-02-02T12:00:00.000Z");
+    actions.getTask.mockResolvedValue({ ok: true as const, data: detailed(saved.child) });
+    render([marked(listed, "grandchild")], { search: "pascoa", ...groupBy });
+    expect(markedRows()).toHaveLength(1);
+    click(labelled(`Editar subtarefa ${listed.child.code}`));
+    await settle();
+    const draft = () =>
+      [...container.querySelectorAll("input")].find((input) => [listed.child.title, "Rascunho"].includes(input.value));
+    type(draft()!, "Rascunho");
+    await settle();
 
-    it("asks for the list once and keeps the mark when it arrives", async () => {
-      const { listed, saved } = reprioritized();
-      actions.getTask.mockResolvedValue({ ok: true as const, data: detailed(saved.child) });
-      render([marked(listed, "grandchild")], { search: "pascoa", ...groupBy });
-      expect(markedRows()).toHaveLength(1);
-      click(labelled(`Editar subtarefa ${listed.child.code}`));
-      await settle();
-      expect(router.refresh).toHaveBeenCalledTimes(1);
+    // Accepted limit: the mark waits for the next reading of the list.
+    expect(router.refresh).not.toHaveBeenCalled();
+    expect(text()).toContain(saved.grandchild.title);
+    expect(markedRows()).toEqual([]);
 
-      // The list comes back changed, so the details are read again, but still behind on the step: the same
-      // difference does not ask twice.
-      const behind = structuredClone(listed);
-      behind.child.updatedAt = new Date("2027-02-01T12:00:00.000Z");
-      render([marked(behind, "grandchild")], { search: "pascoa", ...groupBy });
-      await settle();
-      expect(actions.getTask).toHaveBeenCalledTimes(2);
-      expect(router.refresh).toHaveBeenCalledTimes(1);
-
-      render([marked(saved, "grandchild")], { search: "pascoa", ...groupBy });
-      await settle();
-      expect(markedRows()).toEqual([expect.stringContaining(saved.grandchild.title)]);
-      expect(router.refresh).toHaveBeenCalledTimes(1);
-
-      // A later save seen first by the details is another difference.
-      const later = structuredClone(saved);
-      later.grandchild.updatedAt = new Date("2027-02-03T12:00:00.000Z");
-      const newest = structuredClone(later);
-      newest.grandchild.updatedAt = new Date("2027-02-04T12:00:00.000Z");
-      actions.getTask.mockResolvedValue({ ok: true as const, data: detailed(newest.child) });
-      render([marked(later, "grandchild")], { search: "pascoa", ...groupBy });
-      await settle();
-      expect(router.refresh).toHaveBeenCalledTimes(2);
-    });
-
-    it("does not ask for the list when only the details are behind or both agree", async () => {
-      const { listed, saved } = reprioritized();
-      actions.getTask.mockResolvedValue({ ok: true as const, data: detailed(listed.child) });
-      render([marked(listed, "grandchild")], { search: "pascoa", ...groupBy });
-      click(labelled(`Editar subtarefa ${listed.child.code}`));
-      await settle();
-      expect(router.refresh).not.toHaveBeenCalled();
-
-      // The list moves first: the details are on their way, and asking for the list would be useless.
-      let answer: (value: unknown) => void = () => {};
-      actions.getTask.mockReturnValue(new Promise((resolve) => (answer = resolve)));
-      render([marked(saved, "grandchild")], { search: "pascoa", ...groupBy });
-      await settle();
-      expect(router.refresh).not.toHaveBeenCalled();
-      await act(async () => answer({ ok: true as const, data: detailed(saved.child) }));
-      expect(router.refresh).not.toHaveBeenCalled();
-      expect(markedRows()).toHaveLength(1);
-    });
+    render([marked(saved, "grandchild")], { search: "pascoa", ...groupBy });
+    await settle();
+    expect(router.refresh).not.toHaveBeenCalled();
+    expect(markedRows()).toEqual([expect.stringContaining(saved.grandchild.title)]);
+    expect(draft()?.value).toBe("Rascunho");
   });
 
   it.each(["before", "after"])("says which step matched when the delivery is opened %s the search", async (when) => {

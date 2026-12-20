@@ -83,7 +83,8 @@ O esforço é da thread inteira, que atende os 3 projetos: testado em 20/12/2026
 No máximo 2 rodando, somando AdScale, Inout e Winefolio. Quem for abrir uma thread de código, rotina ou outra thread, confere antes com `t3_thread_list`, `allProjects: true` e `statuses` `["preparing", "queued", "starting", "running"]`:
 
 - contam as que implementam, retomam ou corrigem código nos 3 projetos. Não contam a triagem, a `revisor`, as de só documentação nem as paradas à espera de revisão ou de CI;
-- com 2 rodando, não abra a 3ª: agende um lembrete único na própria thread para dali a 30 minutos (`schedule_task`, tipo `once`), encerre o turno e confira de novo quando ele chegar;
+- para duas rotinas não pegarem a mesma vaga, faça `mkdir /home/ubuntu/.t3/fabrica-vaga.lock` antes de contar e `rmdir` logo depois de abrir a thread ou desistir. Se a pasta já existe, outra está abrindo: trate como sem vaga. Pasta com mais de 10 minutos é sobra de uma execução interrompida: remova e tente de novo;
+- com 2 rodando, não abra a 3ª: agende um lembrete único na própria thread para dali a 30 minutos (`schedule_task`, tipo `once`), encerre o turno e confira de novo quando ele chegar. Depois de esperar, refaça a escolha da issue desde a listagem, porque outra execução pode ter pegado a mesma;
 - a rotina que não achar vaga até o fim do dia termina `bloqueado`, com o motivo "limite de 2 threads de código". A issue continua na fila para a rodada seguinte.
 
 ### Prompt da rotina de triagem

@@ -68,7 +68,7 @@ Regra do Jhonatan, de 20/12/2026 ("Pode usar no high"): todo código é escrito 
 Regra do Jhonatan, de 20/12/2026 ("Pode aplicar os 4 tb"). A thread `revisor` usa Codex `gpt-6.3-astra`.
 
 - **Só documentação não passa pelo revisor.** Vale quando todos os arquivos tocados são texto: `.md`, `docs/` ou skills, sem código, script nem configuração. Um `.md` que o produto lê em execução (um prompt, por exemplo) conta como código. Quem cobre é o Kody, nos projetos em que ele revisa; em 20/12/2026 ele não revisou o PR do Inout, então lá a leitura fica para o merge do Jhonatan.
-- **Da 2ª ida em diante, ela revisa só o diff da correção**, desde o SHA que já viu, não o PR inteiro. Se o SHA não mudou porque nenhum achado procede, o escopo são os achados contestados, com o motivo de cada um. Só quando não há diff nem achado contestado para revisar, como numa retomada em que nada mudou, o escopo é o branch inteiro.
+- **Da 2ª ida em diante, ela revisa só o diff da correção**, desde o SHA que já viu, não o PR inteiro. Se o SHA não mudou porque nenhum achado procede, o escopo são os achados contestados, com o motivo de cada um. O escopo só é o branch inteiro em dois casos: não há diff nem achado contestado para revisar, como numa retomada em que nada mudou; ou o SHA já visto não é o do último veredito dela neste branch, o que ela confere antes de revisar.
 - **O esforço segue o risco.** Quem decide é o executor, pelos arquivos tocados no branch inteiro. Na dúvida, é alto:
 
 | Esforço | Arquivos tocados | `modelSelection` no T3 |

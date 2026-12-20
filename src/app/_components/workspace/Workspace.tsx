@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition, type ComponentProps } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition, type ComponentProps } from "react";
 import { flushSync } from "react-dom";
 import { useRouter } from "next/navigation";
 import { AppShell } from "@astryxdesign/core/AppShell";
@@ -23,6 +23,7 @@ import { normalizeSearch, VIEW_PARAM, workspaceFilterQuery, type WorkspaceFilter
 import type { AuthUser } from "@/auth/users";
 import type {
   ActivityType,
+  AdAccount,
   AdAccountWithBudgets,
   AgentAlertListItem,
   AgentAlertSeverity,
@@ -65,9 +66,11 @@ import {
   sameWorkspaceFilter,
 } from "./filterSync";
 import { QuickCreateBar } from "./QuickCreateBar";
+import { useQuickCreate, type QuickCreate } from "./useQuickCreate";
 import { initialSearchSync, markSearchSubmitted, resolveSearchSync } from "./searchSync";
 import { TaskDueGroups } from "./TaskDueGroups";
 import { TaskGroups } from "./TaskGroups";
+import { useListExpansion } from "./useListExpansion";
 import { TaskPanel, type TaskPanelData, type TaskPanelView } from "./TaskPanel";
 import { TodayView, type OverdueTarget } from "./TodayView";
 import type { AssistantQuota, Chat } from "@/assistant/history";
@@ -104,7 +107,6 @@ type ClientDialog = { mode: "create" } | { mode: "edit"; client: Client } | null
 export function WorkspaceTaskArea({
   clients,
   selectedClient,
-  pageClientSlug,
   workstreams,
   tasks,
   statusCounts,
@@ -124,10 +126,10 @@ export function WorkspaceTaskArea({
   newTaskSignal = 0,
   onNewTaskHandled,
   animatedLayout,
+  quickCreate,
 }: {
   clients: ClientSummary[];
   selectedClient: ClientSummary | null;
-  pageClientSlug: string | null;
   workstreams: Workstream[];
   tasks: WorkspaceTask[];
   statusCounts?: Partial<Record<TaskStatus, number>>;
@@ -150,17 +152,19 @@ export function WorkspaceTaskArea({
   /** Increments when the command palette asks to focus the quick create title. */
   newTaskSignal?: number;
   onNewTaskHandled?: () => void;
+  quickCreate: QuickCreate;
 }) {
   const isPhone = useIsPhone();
+  // Held here so a search with no result, which takes the list off the screen, forgets nothing.
+  const expansion = useListExpansion(filter, selectedClient?.id ?? null);
   return (
     <VStack gap={isPhone ? 4 : 5} paddingBlockEnd={6}>
       <QuickCreateBar
         clients={clients}
-        selectedClient={selectedClient}
-        pageClientSlug={pageClientSlug}
         workstreams={workstreams}
         focusSignal={newTaskSignal}
         onFocusHandled={onNewTaskHandled}
+        quickCreate={quickCreate}
       />
       {clients.length > 0 && !hasNarrowingFilter && onOpenPriorityTask && onOpenAlerts ? (
         <PriorityBlock items={priorities} onOpenTask={onOpenPriorityTask} onOpenAlerts={onOpenAlerts} />
@@ -205,6 +209,7 @@ export function WorkspaceTaskArea({
                   filter={filter}
                   selectedClientId={selectedClient?.id ?? null}
                   animatedLayout={animatedLayout}
+                  expansion={expansion}
                 />
               ) : (
                 <TaskGroups
@@ -217,6 +222,7 @@ export function WorkspaceTaskArea({
                   filter={filter}
                   selectedClientId={selectedClient?.id ?? null}
                   animatedLayout={animatedLayout}
+                  expansion={expansion}
                 />
               )}
             </VStack>
@@ -316,6 +322,14 @@ export function Workspace({
   const [accounts, setAccounts] = useState<AdAccountWithBudgets[]>([]);
   const [accountsLoading, setAccountsLoading] = useState(false);
   const [accountsError, setAccountsError] = useState(false);
+  // The account an alert pointed to, and what had the focus when the dialog opened, to give it back.
+  const [focusedAccountId, setFocusedAccountId] = useState<string | null>(null);
+  const accountsOpenerRef = useRef<HTMLElement | null>(null);
+  // Client of the dialog on screen: a change confirmed late, after another client was opened, must not
+  // load its accounts into that other dialog.
+  const accountsClientIdRef = useRef<string | null>(null);
+  // What else reloads when an account changes: the alerts list that asked for the dialog.
+  const [accountsOnChanged, setAccountsOnChanged] = useState<{ run: (account: AdAccount) => void } | null>(null);
   const [isCompanionSheetOpen, setIsCompanionSheetOpen] = useState(false);
   const [isDesktopCompanionOpen, setDesktopCompanionOpen] = useDesktopCompanionOpen();
   const [quota, setQuota] = useState<AssistantQuota | null>(initialQuota);
@@ -346,7 +360,15 @@ export function Workspace({
     }
   };
 
-  const openAccounts = (client: ClientSummary) => {
+  const openAccounts = (
+    client: ClientSummary,
+    accountId: string | null = null,
+    onChanged?: (account: AdAccount) => void,
+  ) => {
+    accountsClientIdRef.current = client.id;
+    setAccountsOnChanged(onChanged ? { run: onChanged } : null);
+    accountsOpenerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setFocusedAccountId(accountId);
     setAccounts([]);
     setAccountsError(false);
     setAccountsClient(client);
@@ -354,15 +376,37 @@ export function Workspace({
   };
 
   const reloadAccounts = () => {
-    if (accountsClient) void loadAccounts(accountsClient.id);
+    if (accountsClient && accountsClientIdRef.current === accountsClient.id) void loadAccounts(accountsClient.id);
+  };
+
+  // Deactivating an account resolves its alerts, so whoever opened the dialog hears about the change too.
+  const handleAccountsChanged = (account: AdAccount) => {
+    reloadAccounts();
+    accountsOnChanged?.run(account);
   };
 
   const closeAccounts = () => {
     accountsRequest.current += 1;
-    setAccountsClient(null);
-    setAccounts([]);
-    setAccountsError(false);
-    setAccountsLoading(false);
+    accountsClientIdRef.current = null;
+    // Flushed so the dialog is gone before the focus returns: under a modal the page is inert.
+    flushSync(() => {
+      setAccountsClient(null);
+      setAccounts([]);
+      setAccountsError(false);
+      setAccountsLoading(false);
+    });
+    accountsOpenerRef.current?.focus();
+  };
+
+  // "Abrir conta" of an alert: the accounts of its client, over the alerts view, so the filter stays. The
+  // account is found by id; the name in the alert is only text.
+  const openAlertAccount = (alert: AgentAlertListItem, onChanged: (account: AdAccount) => void) => {
+    const client = clients.find((candidate) => candidate.id === alert.clientId);
+    if (!client) {
+      showToast({ body: "O cliente deste aviso está arquivado ou não existe mais." });
+      return;
+    }
+    openAccounts(client, alert.adAccountId, onChanged);
   };
 
   // Search text is typed locally and reaches the URL after a short pause; only a URL change from outside
@@ -448,10 +492,12 @@ export function Workspace({
   }, [searchText, filter, filterSync, router, navView]);
 
   const selectedClient = clients.find((client) => client.slug === filter.clientSlug) ?? null;
+  const quickCreate = useQuickCreate({ clients, selectedClient, pageClientSlug });
   const openTaskCount = summary.openRootTaskCount ?? summary.openTaskCount;
   const openAlerts = alerts.filter((alert) => alert.state === "open");
   const hasNarrowingFilter = Boolean(filter.status || filter.workstreamId || filter.search);
-  const activeWorkstreams = workstreams.filter((front) => !front.archivedAt);
+  // Same list while the fronts do not change, so typing in the quick create does not redraw the task rows.
+  const activeWorkstreams = useMemo(() => workstreams.filter((front) => !front.archivedAt), [workstreams]);
   const hasAnyTasks = statusCounts
     ? Object.values(statusCounts).some((count) => (count ?? 0) > 0)
     : tasks.length > 0;
@@ -701,7 +747,6 @@ export function Workspace({
     <WorkspaceTaskArea
       clients={clients}
       selectedClient={selectedClient}
-      pageClientSlug={pageClientSlug}
       workstreams={activeWorkstreams}
       tasks={tasks}
       statusCounts={statusCounts}
@@ -721,6 +766,7 @@ export function Workspace({
       newTaskSignal={newTaskSignal > handledTaskSignal ? newTaskSignal : 0}
       onNewTaskHandled={() => setHandledTaskSignal(newTaskSignal)}
       animatedLayout={animatedLayout}
+      quickCreate={quickCreate}
     />
   );
 
@@ -864,7 +910,7 @@ export function Workspace({
                 director={director}
                 alerts={openAlerts}
                 onBack={() => showView("tasks")}
-                onManageAccounts={openAccounts}
+                onManageAccounts={(client) => openAccounts(client)}
               />
             ) : navView === "alerts" ? (
               <AgentAlertsView
@@ -876,6 +922,7 @@ export function Workspace({
                 focusAlert={focusedAlert}
                 onBack={() => showView("tasks")}
                 onOpenClient={openClient}
+                onOpenAccount={openAlertAccount}
                 onOpenTask={openTaskPanel}
                 onRunFinished={() => router.refresh()}
               />
@@ -954,10 +1001,11 @@ export function Workspace({
         <AdAccountsDialog
           client={accountsClient}
           accounts={accounts}
+          focusAccountId={focusedAccountId}
           isLoading={accountsLoading}
           loadError={accountsError}
           onRetry={reloadAccounts}
-          onChanged={reloadAccounts}
+          onChanged={handleAccountsChanged}
           onClose={closeAccounts}
         />
       ) : null}

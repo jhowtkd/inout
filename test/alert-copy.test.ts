@@ -215,6 +215,7 @@ describe("Plain-language alerts and collapsible technical details (F-11)", () =>
           lastRun: null,
           onBack: vi.fn(),
           onOpenClient: vi.fn(),
+          onOpenAccount: vi.fn(),
         }),
       );
     });
@@ -247,6 +248,7 @@ describe("Plain-language alerts and collapsible technical details (F-11)", () =>
           lastRun: null,
           onBack: vi.fn(),
           onOpenClient: vi.fn(),
+          onOpenAccount: vi.fn(),
         }),
       );
     });

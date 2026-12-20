@@ -27,6 +27,7 @@ import { dueGroupForTask } from "./dates";
 import { DUE_GROUP_DOT_VARIANT, DUE_GROUP_LABELS, DUE_GROUP_ORDER } from "./labels";
 import { TaskGroupRow } from "./TaskGroups";
 import type { DraftOrigin } from "./taskEditorState";
+import { useListExpansion, type ListExpansion } from "./useListExpansion";
 import {
   pinLingering,
   useAgentEntryIds,
@@ -58,6 +59,7 @@ export function TaskDueGroups({
   filter,
   selectedClientId,
   animatedLayout,
+  expansion: sharedExpansion,
 }: {
   tasks: WorkspaceTask[];
   clients: ClientSummary[];
@@ -68,11 +70,14 @@ export function TaskDueGroups({
   filter?: WorkspaceFilter;
   selectedClientId?: string | null;
   animatedLayout?: AnimatedLayout;
+  /** Passed by the task area, which outlives this list; a list on its own keeps its own. */
+  expansion?: ListExpansion;
 }) {
   const [expandedTaskId, setExpandedTaskId] = useState<string | null>(null);
   // A deletion can finish after the user has switched editors.
   const expandedTaskRef = useRef<string | null>(null);
-  const [expandedRowChildrenIds, setExpandedRowChildrenIds] = useState<ReadonlySet<string>>(() => new Set());
+  const ownExpansion = useListExpansion(filter, selectedClientId);
+  const expansion = sharedExpansion ?? ownExpansion;
   // Keep row children isolated per root task so opening a delivery only re-renders its campaign row.
   const [rowChildIdsByRoot, setRowChildIdsByRoot] = useState<ReadonlyMap<string, ReadonlySet<string>>>(() => new Map());
   const editorChildren = useChildEditors();
@@ -110,14 +115,12 @@ export function TaskDueGroups({
   );
 
   const [syncedFilterKey, setSyncedFilterKey] = useState(filterKey);
-  const [openOverrides, setOpenOverrides] = useState<Partial<Record<TaskDueGroup, boolean>>>({});
   const [extraPages, setExtraPages] = useState<Partial<Record<TaskDueGroup, ExtraGroupPage>>>({});
   const [loadingByGroup, setLoadingByGroup] = useState<Partial<Record<TaskDueGroup, boolean>>>({});
   const [errorByGroup, setErrorByGroup] = useState<Partial<Record<TaskDueGroup, boolean>>>({});
 
   if (filterKey !== syncedFilterKey) {
     setSyncedFilterKey(filterKey);
-    setOpenOverrides({});
     setExtraPages({});
     setLoadingByGroup({});
     setErrorByGroup({});
@@ -127,8 +130,19 @@ export function TaskDueGroups({
   const requestIdsRef = useRef<Partial<Record<TaskDueGroup, number>>>({});
   const isMountedRef = useRef(true);
   const extraPagesRef = useRef(extraPages);
-  const openOverridesRef = useRef(openOverrides);
+  const isDoneOpen = expansion.isGroupOpen("due:done", filter?.status === "done");
+  const isDoneOpenRef = useRef(isDoneOpen);
   const previousRefreshRef = useRef<{ filterKey: string; tasks: WorkspaceTask[] }>({ filterKey, tasks });
+  // The completed group can be open without its rows: a remembered choice brings it back after a filter change
+  // dropped them, and nobody clicks then.
+  const needsDoneRows =
+    isDoneOpen &&
+    (dueCounts?.done ?? 0) > 0 &&
+    !extraPages.done &&
+    !errorByGroup.done &&
+    !tasks.some((task) => dueGroupForTask(task, today) === "done");
+  /** The filter the first completed page was already asked under. */
+  const requestedDoneRef = useRef<string | null>(null);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -142,12 +156,13 @@ export function TaskDueGroups({
   }, [extraPages]);
 
   useEffect(() => {
-    openOverridesRef.current = openOverrides;
-  }, [openOverrides]);
+    isDoneOpenRef.current = isDoneOpen;
+  }, [isDoneOpen]);
 
   useEffect(() => {
     if (activeFilterKeyRef.current !== filterKey) {
       activeFilterKeyRef.current = filterKey;
+      requestedDoneRef.current = null;
       for (const group of TASK_DUE_GROUPS) {
         requestIdsRef.current[group] = (requestIdsRef.current[group] ?? 0) + 1;
       }
@@ -241,10 +256,11 @@ export function TaskDueGroups({
     if (prev.filterKey !== filterKey || prev.tasks === tasks) return;
 
     const currentExtra = extraPagesRef.current;
-    const isDoneExpanded =
-      (openOverridesRef.current.done ?? filter?.status === "done") && (dueCounts?.done ?? 0) > 0;
+    const isDoneExpanded = isDoneOpenRef.current && (dueCounts?.done ?? 0) > 0;
     const groupsToRefresh = new Set<TaskDueGroup>(Object.keys(currentExtra) as TaskDueGroup[]);
-    if (isDoneExpanded && filter?.status !== "done") groupsToRefresh.add("done");
+    if (isDoneExpanded && filter?.status !== "done" && !filter?.search) groupsToRefresh.add("done");
+    // This reload covers a completed group that only now has something to show.
+    if (groupsToRefresh.has("done")) requestedDoneRef.current = filterKey;
 
     for (const group of groupsToRefresh) {
       if (dueCounts && (dueCounts[group] ?? 0) === 0) continue;
@@ -253,7 +269,13 @@ export function TaskDueGroups({
       const reloadLimit = Math.min(MAX_REFRESH_LIMIT, Math.max(TASK_GROUP_PAGE_SIZE, prevItemsCount));
       void fetchGroupPage(group, baseCount, false, reloadLimit, filterKey);
     }
-  }, [filterKey, tasks, filter?.status, dueCounts, fetchGroupPage, today]);
+  }, [filterKey, tasks, filter?.status, filter?.search, dueCounts, fetchGroupPage, today]);
+
+  useEffect(() => {
+    if (!needsDoneRows || requestedDoneRef.current === filterKey) return;
+    requestedDoneRef.current = filterKey;
+    void fetchGroupPage("done", 0, false, TASK_GROUP_PAGE_SIZE, filterKey);
+  }, [needsDoneRows, filterKey, fetchGroupPage]);
 
   const setRowChildExpanded = useCallback(
     (rootId: string, child: ChildEditorTask, _origin: DraftOrigin, expanded: boolean) => {
@@ -283,17 +305,6 @@ export function TaskDueGroups({
     [collapseEditorChildren],
   );
 
-  const handleToggleChildrenExpanded = useCallback((taskId: string, expanded: boolean) => {
-    setExpandedRowChildrenIds((current) => {
-      const has = current.has(taskId);
-      if (has === expanded) return current;
-      const next = new Set(current);
-      if (expanded) next.add(taskId);
-      else next.delete(taskId);
-      return next;
-    });
-  }, []);
-
   return (
     <VStack gap={5}>
       {DUE_GROUP_ORDER.map((group) => {
@@ -312,8 +323,8 @@ export function TaskDueGroups({
         if (total === 0 && visible.length === 0) return null;
         const badgeTotal = Math.max(total, pinnedCount);
 
-        const isOpen = openOverrides[group] ?? (group !== "done" || filter?.status === "done");
-        const isLoading = Boolean(loadingByGroup[group]);
+        const isOpen = expansion.isGroupOpen(`due:${group}`, group !== "done" || filter?.status === "done");
+        const isLoading = Boolean(loadingByGroup[group]) || (group === "done" && needsDoneRows);
         const hasError = Boolean(errorByGroup[group]);
         const hasMore = extra ? extra.hasMore : visible.length < total;
         const nextOffset = extra?.nextOffset ?? baseGroup.length;
@@ -324,8 +335,10 @@ export function TaskDueGroups({
             key={group}
             isOpen={isOpen}
             onOpenChange={(next) => {
-              setOpenOverrides((prev) => ({ ...prev, [group]: next }));
-              if (next && visible.length === 0 && total > 0 && !isLoading) {
+              expansion.setGroupOpen(`due:${group}`, next);
+              // The first completed page has its own effect; a click only repeats one that brought no row.
+              const cameEmpty = hasError || extra?.items.length === 0;
+              if (next && visible.length === 0 && total > 0 && !isLoading && (group !== "done" || cameEmpty)) {
                 loadGroupPage(group, 0, false);
               }
             }}
@@ -352,8 +365,8 @@ export function TaskDueGroups({
                             today={today}
                             isExpanded={rowExpanded}
                             onToggleExpanded={handleToggleExpanded}
-                            isChildrenExpanded={expandedRowChildrenIds.has(task.id)}
-                            onToggleChildrenExpanded={handleToggleChildrenExpanded}
+                            isChildrenExpanded={expansion.isRowOpen(task)}
+                            onToggleChildrenExpanded={expansion.setRowOpen}
                             openRowChildIds={rowChildIdsByRoot.get(task.id) ?? EMPTY_IDS}
                             onSetRowChildExpanded={setRowChildExpanded}
                             editorChildren={rowExpanded ? editorChildren : undefined}

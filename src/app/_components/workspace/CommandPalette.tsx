@@ -18,6 +18,7 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { Kbd } from "@astryxdesign/core/Kbd";
 import { HStack, StackItem } from "@astryxdesign/core/Layout";
 import { Text } from "@astryxdesign/core/Text";
+import { isImeKeyEvent } from "@astryxdesign/core/utils";
 import { searchTasksAction } from "@/app/actions";
 import { useThemeMode } from "@/app/providers";
 import type { ClientSummary } from "@/data/types";
@@ -60,11 +61,11 @@ function renderPaletteItem(item: PaletteItem) {
 }
 
 /**
- * Astryx only highlights the first result when the palette opens with a
- * preselected value, and clears the highlight on every search. Keep the first
- * settled result active so Enter opens what is visibly highlighted, and keep
- * Enter inert while a newer query is still loading so a stale option cannot
- * run.
+ * Astryx leaves every search result unselected. When the settled results are a
+ * single task, make it active so Enter opens it; anything else waits for an
+ * explicit choice, so Enter never runs an action or overrides what the arrows
+ * picked. Enter stays inert while a newer query is still loading so a stale
+ * option cannot run.
  */
 function PaletteInput() {
   const ctx = useCommandPaletteContext();
@@ -76,13 +77,12 @@ function PaletteInput() {
     if (settledResultsRef.current === ctx.searchResults) return;
     settledResultsRef.current = ctx.searchResults;
     isLoadingRef.current = false;
-    if (ctx.selectableItems.length === 0) return;
-    const firstEnabled = ctx.selectableItems.findIndex((item) => !item.disabled);
-    if (firstEnabled >= 0) ctx.setHighlightedIndex(firstEnabled);
+    const [only, ...others] = ctx.selectableItems;
+    if (others.length === 0 && only?.value.startsWith("task:")) ctx.setHighlightedIndex(0);
   }, [ctx]);
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
-    if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+    if (event.key !== "Enter" || isImeKeyEvent(event.nativeEvent)) return;
     if (ctx?.isBusy || isLoadingRef.current) event.preventDefault();
   };
 

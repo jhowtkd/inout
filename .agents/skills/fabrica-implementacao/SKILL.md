@@ -9,7 +9,7 @@ Adaptado de `warpdotdev-demos/cloud-factory-demo` (skill `implementation`), sem 
 
 ## Modelo
 
-Regra do Jhonatan: "Pode deixar por padrão o opus no high pra executar código". Toda thread que executa código (implementação, retomada, correção de achado do revisor, de comentário do PR ou de CI) roda com Claude Opus 5.5, esforço alto. Quem abre a thread escolhe o modelo ao criá-la; se ele não estiver disponível, pare e relate, sem trocar por outro. Só um pedido explícito do Jhonatan muda o modelo de uma execução.
+O executor de código muda a cada `REJECT` do revisor, pela tabela "Escada de executor" de `docs/agents/fabrica-t3.md`. Quem abre a thread escolhe o modelo da rodada 1 ao criá-la; as trocas seguintes são da própria thread (seção "Troca de executor"). Vale também para retomada e para correção de comentário do PR ou de CI.
 
 ## Pré-condições (pare se alguma falhar)
 
@@ -46,11 +46,11 @@ Se no meio da implementação a mudança passar a tocar um desses pontos, pare a
    - commit em português com `Co-Authored-By` do modelo que rodou, e `git push -u origin <branch>`, sem force.
 9. **Passe pelo revisor**, como manda a seção "Revisor antes do PR" abaixo. Sem `APPROVE`, não há PR.
 10. **Abra o PR como rascunho** contra `main`, só com `APPROVE` do SHA que está na branch:
-   - corpo em português com Antes/Depois, o que mudou e por quê, validações rodadas (comandos e resultado), risco e como desfazer, o que ficou de fora, e `Closes #<numero>` só se resolver a issue inteira (senão `Relacionado a #<numero>`);
+   - corpo em português com Antes/Depois, o que mudou e por quê, validações rodadas (comandos e resultado), risco e como desfazer, o que ficou de fora, a seção "Rodadas" ("Registro das rodadas" abaixo), e `Closes #<numero>` só se resolver a issue inteira (senão `Relacionado a #<numero>`);
    - marca `<!-- fabrica-t3:implementacao -->` no fim do corpo.
 11. **Trate os comentários de revisão e o CI** do PR, como manda a seção "Comentários de revisão e CI" abaixo.
 12. **Publique o aviso de fim** (seção "Aviso de fim").
-13. **Devolva** um JSON único: `{"issue": 123, "pr": "url ou null", "status": "pr-rascunho | bloqueado | pulada", "validacao": "resumo", "motivo": "se bloqueado ou pulada"}`. Em `validacao` entram o SHA aprovado pelo revisor, quantas idas ao revisor e rodadas de comentários houve, os commits feitos depois do `APPROVE` e o que sobrou (achado do revisor, comentário aberto, CI vermelho).
+13. **Devolva** um JSON único: `{"issue": 123, "pr": "url ou null", "status": "pr-rascunho | bloqueado | pulada", "validacao": "resumo", "motivo": "se bloqueado ou pulada", "rodadas": [{"modelo": "claude-sonnet-5-5 high", "veredito": "REJECT | APPROVE | null", "custo": null}]}`. Em `validacao` entram o SHA aprovado pelo revisor, quantas idas ao revisor e rodadas de comentários houve, os commits feitos depois do `APPROVE` e o que sobrou (achado do revisor, comentário aberto, CI vermelho).
 
 ## Limites
 
@@ -69,9 +69,40 @@ O revisor é a thread `revisor` do projeto commander no T3, id `mcp:launch:11b55
 
 1. Com o trabalho terminado e os testes locais rodados, mande o pedido com `t3_thread_send` (`mode: "queue"`, para não interromper a revisão em andamento): repositório, base, branch, SHA completo, link do PR se já houver, resumo do que mudou, o que foi validado e o id da sua thread, para onde o veredito volta. Nada de segredo nem de dado de cliente.
 2. Encerre o turno; a resposta acorda a thread. Nada de `sleep` em laço. Sem resposta não é `APPROVE`.
-3. `REJECT`: verifique cada achado contra o código, corrija os que procedem, valide de novo, faça push sem force e peça nova revisão com o SHA novo, dizendo o que foi corrigido e por que o resto não procede. Se nenhum proceder e não houver mudança, peça nova análise do mesmo SHA com a justificativa de cada um; também conta uma ida. O limite é de 3 idas ao revisor por issue, contando a primeira; outra thread ou uma retomada não zera a contagem.
+3. `REJECT`: passe antes para o executor da próxima rodada (seção "Troca de executor"). Depois verifique cada achado contra o código, corrija os que procedem, valide de novo, faça push sem force e peça nova revisão com o SHA novo, dizendo o que foi corrigido e por que o resto não procede. Se nenhum proceder e não houver mudança, peça nova análise do mesmo SHA com a justificativa de cada um; também conta uma ida. O limite é de 3 idas ao revisor por issue, contando a primeira; outra thread ou uma retomada não zera a contagem.
 4. Sem `APPROVE` depois da terceira ida, não abra o PR: termine com `status: bloqueado` e leve os achados que sobraram ao Jhonatan. A branch fica, e por isso a rotina não pega a issue de novo. Para devolvê-la à fila do zero, ele apaga a branch (local e em `origin`); para continuar dela, pede a retomada.
 5. `APPROVE` vale para o SHA revisado. Se a branch mudar antes de o PR abrir, peça nova revisão, dentro do mesmo limite.
+
+## Troca de executor
+
+O modelo de cada rodada está só na tabela "Escada de executor" de `docs/agents/fabrica-t3.md`. A rodada é o número de `REJECT` já recebidos na issue mais 1.
+
+1. **No começo**, chame `t3_thread_configure` sem argumentos: ele devolve o id e o modelo desta thread. Se o modelo não for o da rodada atual (thread aberta à mão, por exemplo), troque pelos passos 3 a 5 antes de mexer no código.
+2. **A cada `REJECT`**, antes de verificar os achados, anote o modelo e o veredito da rodada que terminou e veja a linha da próxima. Se o `modelSelection` for o mesmo, siga no mesmo turno. No 3º `REJECT` não há próxima rodada: siga a regra de quem ficou sem `APPROVE`.
+3. Se for outro, chame `t3_thread_configure` sem `threadId`, com o `modelSelection` da linha. A troca só vale no turno seguinte; não mexa no código neste turno.
+4. Mande uma mensagem para esta mesma thread com `t3_thread_send`, `mode: "queue"`: número da rodada, SHA recusado, registro das rodadas até aqui e o pedido para verificar e corrigir os achados do último veredito (ou para começar a implementação, se a troca é a do passo 1). Encerre o turno.
+5. Ao acordar, confira com `t3_thread_read` desta thread que o `executedModel` do turno atual é o da linha. Se não for, repita a troca uma vez. Se falhar de novo, ou se o modelo não estiver disponível, pare com `bloqueado` e esse motivo, sem usar outro modelo.
+
+Depois do `APPROVE`, as correções de comentário e de CI ficam com o executor da rodada aprovada. Só um pedido explícito do Jhonatan muda o modelo de uma execução fora da escada.
+
+## Registro das rodadas
+
+Serve para comparar a escada com o Opus puro depois de 2 semanas. O corpo do PR leva esta seção curta, logo antes da marca `<!-- fabrica-t3:implementacao -->`:
+
+```markdown
+## Rodadas
+
+| Rodada | Modelo | Veredito | Custo/uso |
+| --- | --- | --- | --- |
+| 1 | <modelo e esforço> | REJECT | <o que o T3 mostrar, ou "não mostrado"> |
+| 2 | <modelo e esforço> | APPROVE | <o que o T3 mostrar, ou "não mostrado"> |
+
+Rodadas até o APPROVE: 2
+```
+
+- O mesmo registro vai no campo `rodadas` do JSON final, um item por rodada, na ordem. `modelo` é o `executedModel` com o esforço; `veredito` é `APPROVE`, `REJECT` ou `null`, se a rodada acabou sem veredito válido; `custo` é `null` se o T3 não mostrar. Sem rodada iniciada, a lista é vazia. Sem `APPROVE` não há PR, e o registro fica só no JSON.
+- Não estime custo. Em 20/12/2026, o `t3_thread_read` mostra o modelo e os horários de cada turno, mas não custo nem tokens.
+- O Kody pode reescrever o corpo do PR. Antes de encerrar, releia o corpo; se a seção ou a marca sumiu, acrescente de novo no fim, sem apagar o que ele escreveu.
 
 ## Retomada
 

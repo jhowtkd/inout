@@ -2,16 +2,19 @@
 
 import { useRef, type ComponentProps, type RefObject } from "react";
 import { DateInput } from "@astryxdesign/core/DateInput";
-import { formatDayKeyBR } from "./dates";
+import { formatDayKeyBR, textNamesDay, todayKey } from "./dates";
 import { errorStatus } from "./fieldErrors";
 
 /** The day format DateInput works with (YYYY-MM-DD); toDayKey produces exactly that. */
 export type IsoDay = NonNullable<ComponentProps<typeof DateInput>["value"]>;
 
+/** What `rejected` holds for the browser's own date field (touch), which does not tell what was typed. */
+const UNREADABLE = "";
+
 /**
  * The due date field of the quick create bar and of the task editor. Text that is not a date takes the place
- * of the day that was there: the caller keeps it as `rejected`, with no day, and must not send until it is
- * gone. It outlives the field (another client, another view), which then comes back empty with the message.
+ * of the day that was there: the caller keeps it as `rejected`, with no day, and must not send until a date or
+ * an emptied field replaces it. The field shows it again when it comes back (another client, another view).
  */
 export function DueDateInput({
   value,
@@ -29,35 +32,53 @@ export function DueDateInput({
   /** The server's error for this field. */
   error: string | undefined;
 }) {
-  const rejectedIn = useRef<HTMLInputElement | null>(null);
+  // Set while the text in the field was typed and not yet settled by Enter or blur; a calendar pick is not typed.
+  const isTyped = useRef(false);
+  // DateInput only shows text of ours in the place of a day, so rejected text stands on today's.
+  const standIn = todayKey() as IsoDay;
+
+  /** Enter or blur, once DateInput did its part. */
+  const settle = (input: HTMLInputElement) => {
+    const wasTyped = isTyped.current;
+    isTyped.current = false;
+    if (input.validity.badInput) onChange(undefined, UNREADABLE);
+    else if (rejected === UNREADABLE && !input.value) onChange(undefined);
+    // DateInput does not report the day it believes it already has.
+    else if (rejected && wasTyped && textNamesDay(input.value, standIn)) onChange(standIn);
+  };
+
   return (
     <DateInput
       {...props}
       ref={inputRef}
       label="Prazo"
-      value={value}
-      onChange={(day) => onChange(day)}
+      value={rejected ? standIn : value}
+      format={(day) => rejected || formatDayKeyBR(day)}
+      onInput={() => {
+        isTyped.current = true;
+      }}
+      onChange={(day) => {
+        const text = inputRef.current?.value ?? "";
+        // DateInput guesses when the text is not a date as written here: 05/13 turns into 13 May.
+        if (day && isTyped.current && !textNamesDay(text, day)) onChange(undefined, text);
+        else onChange(day);
+      }}
       // Only with Enter or blur does the field keep its text while the day is taken away.
       entryErrorBehavior="blur-or-enter"
+      // The end of the error needs nothing: what ended it, a day or an emptied field, comes through onChange.
       onEntryErrorChange={(entryError) => {
-        if (entryError) {
-          rejectedIn.current = inputRef.current;
-          onChange(undefined, entryError.text);
-        } else if (inputRef.current === rejectedIn.current) {
-          onChange(undefined);
-        }
-        // Otherwise the field left the screen with the text still wrong, which corrects nothing.
+        if (entryError) onChange(undefined, entryError.text);
       }}
-      onBlur={(event) => {
-        // A field that came back empty: leaving it so is the choice of no due date.
-        if (rejected !== undefined && !event.target.value.trim()) onChange(undefined);
+      onBlur={(event) => settle(event.currentTarget)}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") settle(event.currentTarget);
       }}
       hasClear
-      // Read back as typed: without the year, an edit would fall in the current one.
-      format={formatDayKeyBR}
       placeholder="Sem prazo"
       status={errorStatus(
-        rejected === undefined ? error : `“${rejected}” não é uma data válida. Informe outra ou deixe em branco.`,
+        rejected === undefined
+          ? error
+          : `${rejected ? `“${rejected}”` : "O prazo digitado"} não é uma data válida. Informe outra ou deixe em branco.`,
       )}
     />
   );

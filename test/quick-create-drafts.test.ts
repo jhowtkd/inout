@@ -25,6 +25,7 @@ vi.mock("@/app/actions", () => ({
 import { createTaskAction } from "@/app/actions";
 import { Workspace } from "@/app/_components/workspace/Workspace";
 import type { AuthUser } from "@/auth/users";
+import { pickDay } from "./due-date-helpers";
 import type { ClientSummary, CompanionSummary, Workstream } from "@/data/types";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -356,6 +357,10 @@ describe("quick create draft per client", { timeout: 20_000 }, () => {
     await type("Sem prazo", text);
   };
 
+  const clearDue = async () => {
+    await act(async () => bar().querySelector<HTMLElement>('button[aria-label="Limpar Prazo"]')!.click());
+  };
+
   it.each(["20/", "31/02/2027"])("an unfinished due date (%s) does not follow a selector switch", async (text) => {
     await open(null);
     await choose("Cliente", A.name);
@@ -367,7 +372,7 @@ describe("quick create draft per client", { timeout: 20_000 }, () => {
   });
 
   // Issue #108: text that is not a date is never sent, nor does the day before it come back in its place.
-  it.each(["31/02/2027", "29/02/2027", "20/", "abc"])("%s is never sent, nor swapped for the day before it", async (text) => {
+  it.each(["31/02/2027", "29/02/2027", "20/", "20/12/", "05/13/2027", "2027/02/31", "abc"])("%s is never sent, nor swapped for the day before it", async (text) => {
     await open(A);
     await type("Nova tarefa", "Tarefa do A");
     await typeDue("12/01/2027");
@@ -394,6 +399,92 @@ describe("quick create draft per client", { timeout: 20_000 }, () => {
     await clickAdd();
     expect(createMock.mock.calls).toEqual([
       [{ clientId: A.id, title: "Tarefa do A", priority: "normal", dueAt: "2028-02-29T12:00:00.000Z" }],
+    ]);
+  });
+
+  it.each([
+    ["28/02/27", "2027-02-28"],
+    ["28/02/2027", "2027-02-28"],
+    ["24/12", "2026-12-24"],
+    // The day the rejected text stands on inside the field.
+    ["20/12/2026", "2026-12-20"],
+    ["20/12", "2026-12-20"],
+  ])("a date that is not one corrected to %s sends that day", async (text, day) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-20T12:00:00-03:00"));
+      await open(A);
+      await type("Nova tarefa", "Tarefa do A");
+      await typeDue("31/02/2027");
+      await blur();
+      await typeDue(text);
+      await blur();
+      expect(bar().textContent).not.toContain(NOT_A_DATE);
+      await clickAdd();
+      expect(createMock.mock.calls).toEqual([
+        [{ clientId: A.id, title: "Tarefa do A", priority: "normal", dueAt: `${day}T12:00:00.000Z` }],
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(["31/02/2027", "05/13/2027", "20/"])("a calendar pick replaces %s and is sent", async (text) => {
+    await open(A);
+    await type("Nova tarefa", "Tarefa do A");
+    await typeDue(text);
+    await blur();
+    const picked = await pickDay(bar(), 15);
+    expect(bar().textContent).not.toContain(NOT_A_DATE);
+    expect(due()).toBe(picked.split("-").reverse().join("/"));
+    await clickAdd();
+    expect(createMock.mock.calls).toEqual([
+      [{ clientId: A.id, title: "Tarefa do A", priority: "normal", dueAt: `${picked}T12:00:00.000Z` }],
+    ]);
+  });
+
+  it("the browser's own date field, on touch, holds the send while its date is wrong or unfinished", async () => {
+    const isCoarse = (query: string) => query.includes("coarse");
+    window.matchMedia = ((query: string) => ({
+      matches: isCoarse(query),
+      media: query,
+      onchange: null,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      dispatchEvent: () => false,
+    })) as typeof window.matchMedia;
+    await open(A);
+    await type("Nova tarefa", "Tarefa do A");
+    const field = () => bar().querySelector<HTMLInputElement>('input[type="date"]')!;
+    const typeNative = async (value: string, badInput: boolean) => {
+      await act(async () => field().focus());
+      Object.defineProperty(field(), "validity", { configurable: true, value: { badInput } });
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(field(), value);
+        field().dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => field().blur());
+    };
+    await typeNative("2027-01-31", false);
+    expect(bar().textContent).not.toContain(NOT_A_DATE);
+    // The month changed to 02: the browser answers with an empty value and badInput.
+    await typeNative("", true);
+    expect(bar().textContent).toContain(NOT_A_DATE);
+    await clickAdd();
+    expect(createMock).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(field());
+
+    await typeNative("2027-02-28", false);
+    expect(bar().textContent).not.toContain(NOT_A_DATE);
+    await typeNative("", true);
+    await typeNative("", false);
+    expect(bar().textContent).not.toContain(NOT_A_DATE);
+    await typeNative("2027-02-27", false);
+    await clickAdd();
+    expect(createMock.mock.calls).toEqual([
+      [{ clientId: A.id, title: "Tarefa do A", priority: "normal", dueAt: "2027-02-27T12:00:00.000Z" }],
     ]);
   });
 
@@ -427,15 +518,19 @@ describe("quick create draft per client", { timeout: 20_000 }, () => {
     createMock.mockClear();
 
     await open(A);
-    expect(due()).toBe("");
+    expect(due()).toBe("31/02/2027");
     expect(bar().textContent).toContain(`“31/02/2027” ${NOT_A_DATE}`);
     await act(async () => input("Nova tarefa").focus());
     await pressEnter();
     expect(createMock).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(input("Sem prazo"));
 
-    // Leaving the empty field is the answer "no due date".
     await blur();
+    await pressEnter();
+    expect(createMock).not.toHaveBeenCalled();
+
+    await clearDue();
+    expect(due()).toBe("");
     expect(bar().textContent).not.toContain(NOT_A_DATE);
     await pressEnter();
     expect(createMock.mock.calls).toEqual([[{ clientId: A.id, title: "Tarefa do A", priority: "normal" }]]);
@@ -482,8 +577,7 @@ describe("quick create draft per client", { timeout: 20_000 }, () => {
     await type("Nova tarefa", "Tarefa do A");
     await typeDue("05/01/2027");
     await blur();
-    const x = bar().querySelector<HTMLElement>('button[aria-label="Limpar Prazo"]')!;
-    await act(async () => x.click());
+    await clearDue();
     expect(due()).toBe("");
     expect(title()).toBe("Tarefa do A");
     expect(createMock).not.toHaveBeenCalled();

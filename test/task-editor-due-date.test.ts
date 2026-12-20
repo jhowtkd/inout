@@ -18,6 +18,7 @@ import { updateTaskAction } from "@/app/actions";
 import { TaskEditor } from "@/app/_components/workspace/TaskEditor";
 import { clearAllEditorDrafts } from "@/app/_components/workspace/taskEditorState";
 import type { TaskWithDetails } from "@/data/types";
+import { pickDay } from "./due-date-helpers";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -124,16 +125,41 @@ describe("TaskEditor due date", () => {
     expect(updateMock.mock.calls).toEqual([["task-id", { dueAt: "2027-02-28T12:00:00.000Z" }]]);
   });
 
-  it("keeps blocking after the editor is mounted again, and an empty field clears the due date", async () => {
+  it.each([
+    ["28/02/27", "2027-02-28"],
+    ["24/12/2027", "2027-12-24"],
+  ])("sends the day when the text is corrected to %s", async (text, day) => {
+    await typeDue("31/02/2027");
+    await typeDue(text);
+    await save();
+    expect(updateMock.mock.calls).toEqual([["task-id", { dueAt: `${day}T12:00:00.000Z` }]]);
+  });
+
+  it.each(["31/02/2027", "05/13/2027", "abc"])("sends the calendar pick that replaces %s", async (text) => {
+    await typeDue(text);
+    const picked = await pickDay(host, 15);
+    await save();
+    expect(updateMock.mock.calls).toEqual([["task-id", { dueAt: `${picked}T12:00:00.000Z` }]]);
+  });
+
+  it.each(["05/13/2027", "2027/02/31", "20/12/"])("does not guess a day out of %s", async (text) => {
+    await typeDue(text);
+    expect(due().value).toBe(text);
+    expect(host.textContent).toContain(`“${text}” não é uma data válida`);
+    await save();
+    expect(updateMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps blocking after the editor is mounted again, until the field is emptied", async () => {
     await typeDue("31/02/2027");
     await unmount();
     await mount();
-    expect(due().value).toBe("");
+    expect(due().value).toBe("31/02/2027");
     expect(host.textContent).toContain("“31/02/2027” não é uma data válida");
     await save();
     expect(updateMock).not.toHaveBeenCalled();
 
-    await act(async () => due().blur());
+    await typeDue("");
     expect(host.textContent).not.toContain("não é uma data válida");
     await save();
     expect(updateMock.mock.calls).toEqual([["task-id", { dueAt: null }]]);

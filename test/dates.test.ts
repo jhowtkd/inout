@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { dueLabel, formatDay, formatTime, msUntilNextMidnight, toDayKey, todayKey } from "@/app/_components/workspace/dates";
+import {
+  dueLabel,
+  formatDay,
+  formatTime,
+  msUntilNextMidnight,
+  textNamesDay,
+  toDayKey,
+  todayKey,
+} from "@/app/_components/workspace/dates";
 
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -45,6 +53,27 @@ describe("toDayKey", () => {
   it("keeps modern years unchanged", () => {
     expect(toDayKey(new Date("2027-01-15T15:00:00.000Z"))).toBe("2027-01-15");
   });
+});
+
+describe("textNamesDay", () => {
+  it.each([
+    ["12/01/2027", "2027-01-12"],
+    ["5/1/27", "2027-01-05"],
+    ["24/12", "2026-12-24"],
+    ["24.12.2026", "2026-12-24"],
+    ["2027-02-28", "2027-02-28"],
+    ["2027/2/5", "2027-02-05"],
+    ["5 de jan. de 2027", "2027-01-05"],
+  ])("%s is %s", (text, day) => expect(textNamesDay(text, day)).toBe(true));
+
+  it.each([
+    ["05/13/2027", "2027-05-13"],
+    ["2027/02/31", "2027-03-03"],
+    ["20/12/", "2026-12-20"],
+    ["2027 feb 31", "2027-03-03"],
+    ["20/12/2027", "2026-12-20"],
+    ["", "2026-12-20"],
+  ])("%s is not %s", (text, day) => expect(textNamesDay(text, day)).toBe(false));
 });
 
 describe("formatDay", () => {

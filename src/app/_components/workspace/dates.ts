@@ -84,6 +84,20 @@ export function formatDayKeyBR(dayKey: string): string {
   return `${dayKey.slice(8, 10)}/${dayKey.slice(5, 7)}/${dayKey.slice(0, 4)}`;
 }
 
+/**
+ * Whether a typed text names this day as dates are written here: day first, or year first. The year may be
+ * short or missing, but not half typed ("20/12/"). With a month name only the day number is compared.
+ */
+export function textNamesDay(text: string, dayKey: string): boolean {
+  const [year, month, day] = dayKey.split("-").map(Number);
+  if (/\p{L}/u.test(text)) return (text.match(/\d+/g) ?? []).some((group) => Number(group) === day);
+  const parts = text.trim().split(/\D+/);
+  if (parts[0].length === 4) parts.reverse();
+  const [typedDay, typedMonth, typedYear] = parts;
+  if (Number(typedDay) !== day || Number(typedMonth) !== month) return false;
+  return typedYear === undefined || Number(typedYear) === (typedYear.length === 2 ? year % 100 : year);
+}
+
 /** "10 de dez." in the year of `today`, "10 de dez. de 2027" in any other year. */
 export function formatDay(date: Date, today: string = todayKey()): string {
   const isThisYear = toDayKey(date).slice(0, 4) === today.slice(0, 4);

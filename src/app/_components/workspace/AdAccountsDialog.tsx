@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
 import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { List, ListItem } from "@astryxdesign/core/List";
@@ -16,7 +17,7 @@ import {
   setAdAccountActiveAction,
   updateAdAccountAction,
 } from "@/app/actions";
-import type { AdAccountWithBudgets, ClientSummary, UpdateAdAccountInput } from "@/data/types";
+import type { AdAccount, AdAccountWithBudgets, ClientSummary, UpdateAdAccountInput } from "@/data/types";
 import { PLATFORM_LABELS } from "./labels";
 import { ResponsiveDialog } from "./ResponsiveDialog";
 import { errorStatus, withoutError } from "./fieldErrors";
@@ -40,6 +41,7 @@ function budgetOf(account: AdAccountWithBudgets | null, month: string): number |
 export function AdAccountsDialog({
   client,
   accounts,
+  focusAccountId = null,
   onClose,
   isLoading = false,
   loadError = false,
@@ -48,16 +50,20 @@ export function AdAccountsDialog({
 }: {
   client: ClientSummary;
   accounts: AdAccountWithBudgets[];
+  /** Account to mark and focus (the one an alert is about). Never another one when it is not listed. */
+  focusAccountId?: string | null;
   onClose: () => void;
   /** True while the parent fetches the accounts of this client. */
   isLoading?: boolean;
   /** True when the parent could not fetch the accounts. */
   loadError?: boolean;
   onRetry?: () => void;
-  /** Called after a save or toggle so the parent reloads the accounts. */
-  onChanged?: () => void;
+  /** Called with the account the server saved, after a save or toggle, so the parent reloads. */
+  onChanged?: (account: AdAccount) => void;
 }) {
   const [form, setForm] = useState<FormState>(null);
+  const isFocusMissing =
+    focusAccountId !== null && !isLoading && !loadError && !accounts.some((account) => account.id === focusAccountId);
 
   if (form) {
     return (
@@ -96,6 +102,11 @@ export function AdAccountsDialog({
             {onRetry ? <Button size="sm" variant="secondary" label="Tentar de novo" onClick={onRetry} /> : null}
           </VStack>
         ) : null}
+        {isFocusMissing ? (
+          <Text type="supporting" color="secondary" role="status">
+            A conta deste aviso não está na lista deste cliente.
+          </Text>
+        ) : null}
         {isLoading && accounts.length === 0 ? (
           <HStack gap={2} vAlign="center" role="status" aria-live="polite">
             <Spinner size="sm" aria-label="Carregando contas de anúncio" />
@@ -115,6 +126,7 @@ export function AdAccountsDialog({
               <AdAccountRow
                 key={account.id}
                 account={account}
+                isFocused={account.id === focusAccountId}
                 onEdit={() => setForm({ account })}
                 onChanged={onChanged}
               />
@@ -128,17 +140,26 @@ export function AdAccountsDialog({
 
 function AdAccountRow({
   account,
+  isFocused,
   onEdit,
   onChanged,
 }: {
   account: AdAccountWithBudgets;
+  isFocused: boolean;
   onEdit: () => void;
-  onChanged?: () => void;
+  onChanged?: (account: AdAccount) => void;
 }) {
   const runAction = useActionFeedback();
   const isPhone = useIsPhone();
   const controlSize = isPhone ? "md" : "sm";
   const [isBusy, setIsBusy] = useState(false);
+  const rowRef = useRef<HTMLLIElement>(null);
+  // The rows arrive after the dialog has already placed its own focus, so this one wins.
+  useEffect(() => {
+    if (!isFocused) return;
+    rowRef.current?.focus();
+    rowRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [isFocused]);
   const current = currentMonthKey();
   const currentBudget = budgetOf(account, current);
   const nextBudget = budgetOf(account, nextMonthKey(current));
@@ -159,31 +180,46 @@ function AdAccountRow({
       success: account.active ? `${account.name} desativada.` : `${account.name} ativada.`,
     });
     setIsBusy(false);
-    if (result.ok) onChanged?.();
+    if (result.ok) onChanged?.(result.data);
   };
 
   return (
     <ListItem
-      label={account.name}
-      description={<Text type="supporting">{parts.join(" · ")}</Text>}
-      endContent={
-        <HStack gap={isPhone ? 2 : 1.5}>
-          <Button
-            size={controlSize}
-            variant="ghost"
-            label="Editar"
-            aria-label={`Editar conta ${account.name}`}
-            onClick={onEdit}
-          />
-          <Button
-            size={controlSize}
-            variant="ghost"
-            label={account.active ? "Desativar" : "Ativar"}
-            aria-label={`${account.active ? "Desativar" : "Ativar"} conta ${account.name}`}
-            isLoading={isBusy}
-            onClick={toggleActive}
-          />
-        </HStack>
+      ref={rowRef}
+      tabIndex={isFocused ? -1 : undefined}
+      // Also the dialog's own autofocus target: back from the edit form it focuses after the row does.
+      data-autofocus={isFocused ? "" : undefined}
+      data-account-id={account.id}
+      isSelected={isFocused}
+      // Nodes, not strings (a string is cut to one line), and the commands under them, so names that
+      // only differ at the end stay readable on a narrow screen.
+      label={
+        <Text display="block" style={{ overflowWrap: "anywhere" }}>
+          {account.name}
+        </Text>
+      }
+      description={
+        <VStack gap={1.5} hAlign="start">
+          {isFocused ? <Badge variant="purple" label="Conta deste aviso" /> : null}
+          <Text type="supporting">{parts.join(" · ")}</Text>
+          <HStack gap={isPhone ? 2 : 1.5} wrap="wrap">
+            <Button
+              size={controlSize}
+              variant="ghost"
+              label="Editar"
+              aria-label={`Editar conta ${account.name}`}
+              onClick={onEdit}
+            />
+            <Button
+              size={controlSize}
+              variant="ghost"
+              label={account.active ? "Desativar" : "Ativar"}
+              aria-label={`${account.active ? "Desativar" : "Ativar"} conta ${account.name}`}
+              isLoading={isBusy}
+              onClick={toggleActive}
+            />
+          </HStack>
+        </VStack>
       }
     />
   );
@@ -202,7 +238,7 @@ function AdAccountForm({
   account: AdAccountWithBudgets | null;
   onBack: () => void;
   onClose: () => void;
-  onChanged?: () => void;
+  onChanged?: (account: AdAccount) => void;
 }) {
   const isNew = !account;
   const runAction = useActionFeedback();
@@ -274,7 +310,7 @@ function AdAccountForm({
     });
     setIsSaving(false);
     if (result.ok) {
-      onChanged?.();
+      onChanged?.(result.data);
       onBack();
       return;
     }

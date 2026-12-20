@@ -152,6 +152,7 @@ describe("Responsive tables on desktop and phone", () => {
       lastRun: null,
       onBack: vi.fn(),
       onOpenClient: vi.fn(),
+      onOpenAccount: vi.fn(),
     });
 
     it("renders 3 consolidated columns on desktop and preserves SSR rendering", async () => {

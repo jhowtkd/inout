@@ -60,7 +60,7 @@ Regra do Jhonatan, de 20/12/2026, no lugar da antiga "Opus alto para executar c�
 
 - Esta tabela é o único lugar com o modelo de cada rodada: trocar um modelo é mudar a linha dele. O prompt da rotina e a skill citam só o número da rodada.
 - A rodada é o número de `REJECT` já recebidos na tentativa atual mais 1, mesmo quando nenhum achado procede. Uma retomada não zera a conta; uma tentativa nova do zero, que o Jhonatan libera apagando a branch, recomeça na rodada 1. Depois do `APPROVE`, as correções de comentário e de CI ficam com o executor da rodada aprovada. Depois do 3º `REJECT` não há rodada 4: o caso vai para o Jhonatan; se ele liberar mais idas, vale a última linha.
-- A troca é feita na própria thread de implementação, como manda a seção "Troca de executor" da skill. Testado no T3 em 20/12/2026: `t3_thread_configure` vale a partir do turno seguinte e mantém o contexto, também de um provedor para outro (Claude para Codex).
+- A troca é feita na própria thread de implementação, como manda a seção "Troca de executor" da skill. Testado no T3 em 20/12/2026: `t3_thread_configure` vale a partir do turno seguinte e mantém o contexto, também de um provedor para outro (Claude para Codex); a mensagem que a thread manda para si mesma com `mode: "queue"` abre esse turno sozinha.
 - A triagem continua com Claude Sonnet 5.5, esforço médio, e a thread `revisor`, com Codex `gpt-6.3-astra`, esforço alto.
 - Gemini Helium e MiniMax ficaram de fora: não rodam na VPS. O DeepSeek V4.1 Flash ainda vai ser testado e pode virar a rodada 1.
 - Cada PR registra o modelo, o veredito e o custo de cada rodada (seção "Registro das rodadas" da skill), para comparar com o Opus puro depois de 2 semanas.

@@ -117,7 +117,12 @@ describe("quick create draft per client", { timeout: 20_000 }, () => {
   });
 
   /** The page for a client's address, or "Minhas Tarefas" when there is none. */
-  async function open(page: ClientSummary | null, clients: ClientSummary[] = [A, B, C], slug = page?.slug ?? null) {
+  async function open(
+    page: ClientSummary | null,
+    clients: ClientSummary[] = [A, B, C],
+    slug = page?.slug ?? null,
+    workstreams: Workstream[] = [frontA],
+  ) {
     const props: InternationalizationProviderProps = {
       locale: "pt-BR",
       messages: { "pt-BR": ptBR },
@@ -127,7 +132,7 @@ describe("quick create draft per client", { timeout: 20_000 }, () => {
         tasks: [],
         summary,
         activityTypes: [],
-        workstreams: [frontA],
+        workstreams,
         pageClientSlug: slug,
         filter: { clientSlug: slug, status: null, workstreamId: null, search: "", taskCode: null },
       }),
@@ -455,6 +460,7 @@ describe("quick create draft per client", { timeout: 20_000 }, () => {
     await open(null, [B, C]);
     expect(title()).toBe("Sem cliente");
     await open(null, [B, C], A.slug);
+    expect(title()).toBe("Do A");
     await open(null, [A, B, C]);
     await open(A);
     expect(title()).toBe("Do A");
@@ -470,5 +476,79 @@ describe("quick create draft per client", { timeout: 20_000 }, () => {
     await answer(ok);
     expect(title()).toBe("");
     expect(due()).toBe("");
+  });
+
+  it("a client refusal is announced when its selector left the screen with the same client", async () => {
+    await open(null);
+    await choose("Cliente", A.name);
+    await type("Nova tarefa", "Enviar proposta");
+    const answer = holdNextSend();
+    await pressEnter();
+    await open(A);
+    await answer(refused({ clientId: "Cliente arquivado não recebe tarefas novas." }));
+    expect(toasts()).toEqual(["A tarefa de Cliente A não foi criada: Cliente arquivado não recebe tarefas novas."]);
+  });
+
+  it("a front refusal is announced when the front left the bar", async () => {
+    await open(A);
+    await type("Nova tarefa", "Publicar");
+    await choose("Frente", "Frente A");
+    const answer = holdNextSend();
+    await pressEnter();
+    await open(A, [A, B, C], A.slug, []);
+    await answer(refused({ workstreamId: "Frente arquivada." }));
+    expect(toasts()).toEqual(["A tarefa de Cliente A não foi criada: Frente arquivada."]);
+  });
+
+  it("a valid title does not inherit the empty title error of the client it is taken to", async () => {
+    await open(A);
+    createMock.mockResolvedValueOnce(refused({ title: "Título: obrigatório." }) as never);
+    await pressEnter();
+    await open(null);
+    await type("Nova tarefa", "Preparar campanha");
+    await pressEnter();
+    await choose("Cliente", A.name);
+    expect(title()).toBe("Preparar campanha");
+    expect(bar().textContent).not.toContain("Título: obrigatório.");
+  });
+
+  it("a refusal for the old client does not mark the one picked while the send was on the way", async () => {
+    await open(null);
+    await choose("Cliente", A.name);
+    await type("Nova tarefa", "Do A");
+    const answer = holdNextSend();
+    await pressEnter();
+    await open(null, [B, C]);
+    await choose("Cliente", B.name);
+    await answer(refused({ clientId: "Cliente arquivado não recebe tarefas novas." }));
+    expect(title()).toBe("Do A");
+    expect(bar().textContent).not.toContain("Cliente arquivado");
+    expect(toasts()).toEqual(["A tarefa de Cliente A não foi criada: Cliente arquivado não recebe tarefas novas."]);
+  });
+
+  it("focusing the due date while the send is on the way is not an edit", async () => {
+    await open(A);
+    await type("Nova tarefa", "Primeira");
+    await type("Sem prazo", "20/12/2027");
+    const answer = holdNextSend();
+    await pressEnter();
+    await act(async () => input("Sem prazo").focus());
+    await blur();
+    await answer(ok);
+    expect(title()).toBe("");
+    expect(due()).toBe("");
+  });
+
+  it("the error of a front that left the bar does not sit on the selector of the others", async () => {
+    const other = { ...frontA, id: "frente-a2-id", name: "Frente A2" };
+    await open(A, [A, B, C], A.slug, [frontA, other]);
+    await type("Nova tarefa", "Publicar");
+    await choose("Frente", "Frente A");
+    const answer = holdNextSend();
+    await pressEnter();
+    await open(A, [A, B, C], A.slug, [other]);
+    await answer(refused({ workstreamId: "Frente arquivada." }));
+    expect(toasts()).toEqual(["A tarefa de Cliente A não foi criada: Frente arquivada."]);
+    expect(bar().textContent).not.toContain("Frente arquivada.");
   });
 });

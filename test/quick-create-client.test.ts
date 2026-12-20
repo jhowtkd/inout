@@ -5,6 +5,7 @@ import {
   hiddenClientErrorNotice,
   quickCreateDestinationId,
   quickCreateDraft,
+  quickCreateDraftKey,
   quickCreateReducer,
   type QuickCreateEvent,
   type QuickCreateState,
@@ -220,6 +221,25 @@ describe("quickCreateReducer", () => {
     expect(shown(state)).toEqual([null, "sem cliente"]);
   });
 
+  it("records each field edited during a send only once", () => {
+    let state = startSend(typeTitle(start(ALL, LOJA), "enviada"));
+    for (let i = 0; i < 100; i++) state = typeTitle(state, `próxima ${i}`);
+    expect(state.sending?.edited).toEqual(["title"]);
+  });
+
+  it("a second archived client shown on the same address does not take the first one's link", () => {
+    let state = typeTitle(start(ALL, null), "sem cliente");
+    state = typeTitle(sync(state, ALL, LOJA), "da loja");
+    state = syncAddress(state, [CLINICA, PADARIA], "loja");
+    state = typeTitle(sync(state, [CLINICA, PADARIA], CLINICA), "da clínica");
+    state = syncAddress(state, [CLINICA, PADARIA], "loja");
+    state = choose(state, CLINICA);
+    state = syncAddress(state, [PADARIA], "loja");
+    expect(shown(state)).toEqual([null, "da clínica"]);
+    state = syncAddress(sync(state, [PADARIA], null), [PADARIA], "loja");
+    expect(shown(state)).toEqual([null, "da loja"]);
+  });
+
   it("keeps each refusal with its own draft, and drops the part about a rewritten field", () => {
     let state = startSend(typeTitle(start(ALL, LOJA), "enviada"));
     state = typeTitle(state, "outra");
@@ -292,7 +312,7 @@ describe("quickCreateReducer property", () => {
 
         if (destination !== null && !state.availableClientIds.includes(destination)) fail("unlisted destination");
         if (state.pageClientId !== null && destination !== state.pageClientId) fail("page client is not the destination");
-        if (event.type === "draftChanged" && title) owner.set(title, destination ?? state.heldKey ?? NO_CLIENT_KEY);
+        if (event.type === "draftChanged" && title) owner.set(title, destination ?? quickCreateDraftKey(state));
         // The explicit pick from no client takes the draft on screen along.
         if (event.type === "clientChosen" && before === null && titleBefore && title === titleBefore) {
           owner.set(title, destination ?? NO_CLIENT_KEY);
@@ -303,7 +323,7 @@ describe("quickCreateReducer property", () => {
         }
         // With no destination the text on screen is nobody's, or held from the client that left the list.
         if (title && destination !== null && owner.get(title) !== destination) fail("title shown under another client");
-        if (title && destination === null && owner.get(title) !== (state.heldKey ?? NO_CLIENT_KEY)) {
+        if (title && destination === null && owner.get(title) !== quickCreateDraftKey(state)) {
           fail("title with no destination from an unexpected key");
         }
         for (const [key, draft] of Object.entries(state.drafts)) {

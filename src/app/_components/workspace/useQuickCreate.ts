@@ -5,6 +5,7 @@ import {
   createQuickCreateState,
   quickCreateReducer,
   type QuickCreateEvent,
+  type QuickCreateShown,
 } from "./quickCreateClient";
 import type { ClientSummary } from "@/data/types";
 
@@ -39,18 +40,18 @@ export function useQuickCreate({
   }
 
   // For a server answer, which arrives long after the render that sent it: the state as it is by then,
-  // and the draft on screen (null while the form is not).
+  // and what the bar has on screen.
   const latestRef = useRef(synced);
   useLayoutEffect(() => {
     latestRef.current = synced;
   });
-  const shownKeyRef = useRef<string | null>(null);
+  const shownRef = useRef<QuickCreateShown | null>(null);
 
   return {
     state: synced,
     dispatch: (event: QuickCreateEvent) => setState((current) => quickCreateReducer(current, event)),
     latestRef,
-    shownKeyRef,
+    shownRef,
   };
 }
 

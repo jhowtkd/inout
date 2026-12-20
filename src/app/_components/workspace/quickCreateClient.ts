@@ -9,7 +9,8 @@
 // Text moves between keys in two cases only, both leaving no client on screen or starting from none:
 // - typed with no client, it follows the person's pick, unless that client already has a text of its own;
 // - when the destination leaves the client list, it stays on screen with no destination until a new pick.
-//   It moves to the no-client key, or stays held under its own when that key already has a text.
+//   It moves to the no-client key, or stays under its own when that key already has a text, and then shows
+//   on that client's address.
 //
 // The home pick is remembered across pages while that client's draft has a title or a due date.
 
@@ -29,9 +30,14 @@ export interface QuickCreateDraft {
 }
 
 type DraftField = keyof QuickCreateDraft;
+/** A part of what was sent: a draft field, or the client. */
+type SentField = DraftField | "clientId";
 
 /** Draft key while there is no destination. */
 export const NO_CLIENT_KEY = "";
+
+/** The entry of `held` for the view on screen; it lasts while that view does. */
+const THIS_VIEW = "";
 
 const EMPTY_DRAFT: QuickCreateDraft = { title: "", priority: null, workstreamId: null, dueDay: undefined };
 
@@ -42,10 +48,13 @@ export interface QuickCreateState {
   drafts: Readonly<Record<string, QuickCreateDraft>>;
   /** Field errors of the last refused send, by the same keys: they never show under another draft. */
   errors: Readonly<Record<string, Record<string, string>>>;
-  /** The send on the way: where its draft is now, and the fields edited since it left. */
-  sending: { key: string; edited: readonly DraftField[] } | null;
-  /** Draft of a client that left the list, shown with no destination while NO_CLIENT_KEY is taken. */
-  heldKey: string | null;
+  /** The send on the way: where its draft is now, and what changed in it since it left. */
+  sending: { key: string; edited: readonly SentField[] } | null;
+  /**
+   * Drafts of clients that left the list while NO_CLIENT_KEY was taken, shown with no destination: by
+   * THIS_VIEW for the one on screen, and by client slug for its address on a later visit.
+   */
+  held: Readonly<Record<string, string>>;
   /** Page client from the latest sync; null when the address names no listed client. */
   pageClientId: string | null;
   /** Slug from the address from the latest sync, kept even when that client left the list. */
@@ -87,10 +96,48 @@ function draftField(errorField: string): string {
   return errorField === "dueAt" ? "dueDay" : errorField;
 }
 
-/** Whether any refused field was edited after the send left, so the error no longer describes it. */
-export function refusalIsStale(state: QuickCreateState, fieldErrors: Record<string, string>): boolean {
-  const edited: readonly string[] = state.sending?.edited ?? [];
-  return Object.keys(fieldErrors).some((field) => edited.includes(draftField(field)));
+/** Adds what is not listed yet; the same list when nothing is new. */
+function addEdited(edited: readonly SentField[], fields: readonly SentField[]): readonly SentField[] {
+  const fresh = fields.filter((field) => !edited.includes(field));
+  return fresh.length === 0 ? edited : [...edited, ...fresh];
+}
+
+/** What the bar has on screen; null while the form is not. */
+export interface QuickCreateShown {
+  key: string;
+  destinationId: string | null;
+  hasClientSelector: boolean;
+  frontId: string | null;
+}
+
+/**
+ * Whether a refusal can be read on the bar as it is when the answer arrives: the sent draft is on screen for
+ * the same client, and each refused field is there with the value sent. A client error whose selector was
+ * hidden at send and still is counts too: it has its own notice (hiddenClientErrorNotice).
+ */
+export function refusalIsOnScreen({
+  state,
+  shown,
+  sent,
+  fieldErrors,
+}: {
+  state: QuickCreateState;
+  shown: QuickCreateShown | null;
+  sent: { clientId: string; frontId: string | null; hasClientSelector: boolean };
+  fieldErrors: Record<string, string>;
+}): boolean {
+  if (!shown || shown.destinationId !== sent.clientId) return false;
+  const { sending } = state;
+  if (sending && sending.key !== sent.clientId) return false;
+  const edited: readonly string[] = sending?.edited ?? [];
+  return Object.keys(fieldErrors).every((field) => {
+    if (edited.includes(draftField(field))) return false;
+    if (field === "title" || field === "dueAt") return true;
+    if (field === "workstreamId") return sent.frontId !== null && shown.frontId === sent.frontId;
+    if (field === "clientId") return shown.hasClientSelector || !sent.hasClientSelector;
+    // A field the bar has no place for.
+    return false;
+  });
 }
 
 function without<T>(record: Readonly<Record<string, T>>, key: string): Record<string, T> {
@@ -110,7 +157,7 @@ export function createQuickCreateState(args: {
     drafts: {},
     errors: {},
     sending: null,
-    heldKey: null,
+    held: {},
     pageClientId: args.pageClientId,
     pageClientSlug: args.pageClientSlug,
     availableClientIds: [...args.availableClientIds],
@@ -123,9 +170,20 @@ export function quickCreateDestinationId(state: QuickCreateState): string | null
   return state.availableClientIds.includes(state.pageClientId) ? state.pageClientId : null;
 }
 
+/** The held draft of this address, unless its client is back in the list. */
+function heldDraftKey(state: QuickCreateState): string | null {
+  const key = state.held[THIS_VIEW] ?? state.held[state.pageClientSlug ?? THIS_VIEW];
+  return key !== undefined && !state.availableClientIds.includes(key) ? key : null;
+}
+
 /** The key of the draft on screen. */
 export function quickCreateDraftKey(state: QuickCreateState): string {
-  return quickCreateDestinationId(state) ?? state.heldKey ?? NO_CLIENT_KEY;
+  return quickCreateDestinationId(state) ?? heldDraftKey(state) ?? NO_CLIENT_KEY;
+}
+
+/** Drops the links to a key whose draft moved away or ended. */
+function unhold(held: QuickCreateState["held"], key: string): QuickCreateState["held"] {
+  return Object.fromEntries(Object.entries(held).filter(([, heldKey]) => heldKey !== key));
 }
 
 /** The draft on screen: what the bar shows and what a send takes. */
@@ -146,14 +204,25 @@ function moveDraft(state: QuickCreateState, from: string, to: string): QuickCrea
     priority: source.priority ?? target?.priority ?? null,
     workstreamId: target?.workstreamId ?? null,
   };
+  // Title and due date errors come with the draft, even when it has none. The target's other errors stay
+  // only for a value the move left as it was. Client and front errors stay behind with their client.
+  const kept = Object.entries(state.errors[to] ?? {}).filter(([field]) => {
+    if (field === "title" || field === "dueAt" || field === "clientId") return false;
+    const name = draftField(field) as DraftField;
+    return drafts[to][name] === target?.[name];
+  });
+  const brought = without(without(state.errors[from] ?? {}, "clientId"), "workstreamId");
+  const fieldErrors = { ...Object.fromEntries(kept), ...brought };
   const errors = without(state.errors, from);
-  const fieldErrors = without(state.errors[from] ?? {}, "clientId");
   if (Object.keys(fieldErrors).length > 0) errors[to] = fieldErrors;
+  else delete errors[to];
+
   let { sending } = state;
-  if (sending?.key === from) sending = { ...sending, key: to };
+  // A send that changes key no longer speaks about the client and front on screen.
+  if (sending?.key === from) sending = { key: to, edited: addEdited(sending.edited, ["clientId", "workstreamId"]) };
   // Text arriving where a send is on the way is not the text that was sent: the success must leave it.
-  else if (sending?.key === to) sending = { ...sending, edited: [...sending.edited, "title", "dueDay"] };
-  return { ...state, drafts, errors, sending };
+  else if (sending?.key === to) sending = { key: to, edited: addEdited(sending.edited, ["title", "dueDay"]) };
+  return { ...state, drafts, errors, sending, held: unhold(state.held, from) };
 }
 
 export function quickCreateReducer(state: QuickCreateState, event: QuickCreateEvent): QuickCreateState {
@@ -166,9 +235,15 @@ export function quickCreateReducer(state: QuickCreateState, event: QuickCreateEv
       const listed = (clientId: string | null) => clientId !== null && event.availableClientIds.includes(clientId);
       const previous = quickCreateDestinationId(state);
       let pickedClientId = listed(state.pickedClientId) ? state.pickedClientId : null;
-      let heldKey = pageChanged ? null : state.heldKey;
       let next = state;
 
+      if (pageChanged) {
+        // Leaving the view lets go of what it held, and of any address whose draft has nothing left to take.
+        const held = Object.entries(state.held).filter(
+          ([slug, key]) => slug !== THIS_VIEW && hasText(state.drafts[key]),
+        );
+        next = { ...state, held: Object.fromEntries(held) };
+      }
       if (pageChanged && event.pageClientId === null) {
         // Back home the pick returns with its draft; an address naming an unlisted client starts blank.
         const keeps =
@@ -178,14 +253,22 @@ export function quickCreateReducer(state: QuickCreateState, event: QuickCreateEv
       if (previous !== null && !listed(previous)) {
         pickedClientId = null;
         if (hasText(state.drafts[previous])) {
-          if (hasText(state.drafts[NO_CLIENT_KEY])) heldKey = previous;
-          else next = moveDraft(state, previous, NO_CLIENT_KEY);
+          if (hasText(state.drafts[NO_CLIENT_KEY])) {
+            const held = { ...next.held };
+            // Where the person is now, when no other client is named there, and on its own page's address.
+            if (event.pageClientId === null) held[THIS_VIEW] = previous;
+            if (state.pageClientId === previous && state.pageClientSlug !== null) {
+              held[state.pageClientSlug] = previous;
+            }
+            next = { ...next, held };
+          } else {
+            next = moveDraft(next, previous, NO_CLIENT_KEY);
+          }
         }
       }
       return {
         ...next,
         pickedClientId,
-        heldKey,
         pageClientId: event.pageClientId,
         pageClientSlug: event.pageClientSlug,
         availableClientIds: [...event.availableClientIds],
@@ -203,9 +286,7 @@ export function quickCreateReducer(state: QuickCreateState, event: QuickCreateEv
         drafts: { ...state.drafts, [key]: { ...quickCreateDraft(state), ...event.patch } },
         errors: { ...state.errors, [key]: fieldErrors },
         sending:
-          state.sending?.key === key
-            ? { key, edited: [...state.sending.edited, ...fields] }
-            : state.sending,
+          state.sending?.key === key ? { key, edited: addEdited(state.sending.edited, fields) } : state.sending,
       };
     }
     case "clientChosen": {
@@ -225,7 +306,7 @@ export function quickCreateReducer(state: QuickCreateState, event: QuickCreateEv
         errors: { ...state.errors, [from]: without(state.errors[from] ?? {}, "clientId") },
       };
       const moved = adopts ? moveDraft(answered, from, pickedClientId) : answered;
-      return { ...moved, pickedClientId, heldKey: null };
+      return { ...moved, pickedClientId, held: without(moved.held, THIS_VIEW) };
     }
     case "submitBlocked": {
       const key = quickCreateDraftKey(state);
@@ -250,7 +331,7 @@ export function quickCreateReducer(state: QuickCreateState, event: QuickCreateEv
         errors: without(state.errors, key),
         // A sent pick is over: home goes back to asking for the destination.
         pickedClientId: over && state.pickedClientId === key ? null : state.pickedClientId,
-        heldKey: over && state.heldKey === key ? null : state.heldKey,
+        held: over ? unhold(state.held, key) : state.held,
       };
     }
     case "submitFailed": {

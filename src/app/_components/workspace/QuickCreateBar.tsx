@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { DateInput } from "@astryxdesign/core/DateInput";
@@ -18,7 +18,7 @@ import {
   quickCreateDestinationId,
   quickCreateDraft,
   quickCreateDraftKey,
-  refusalIsStale,
+  refusalIsOnScreen,
 } from "./quickCreateClient";
 import { useActionFeedback } from "./useActionFeedback";
 import type { QuickCreate } from "./useQuickCreate";
@@ -64,7 +64,7 @@ export function QuickCreateBar({
     titleRef.current?.focus();
     onFocusHandled?.();
   }, [focusSignal, isPhone, isExpanded, onFocusHandled]);
-  const { state, dispatch, latestRef, shownKeyRef } = quickCreate;
+  const { state, dispatch, latestRef, shownRef } = quickCreate;
 
   const clientId = quickCreateDestinationId(state);
   const draftKey = quickCreateDraftKey(state);
@@ -80,12 +80,15 @@ export function QuickCreateBar({
   const destinationFronts = clientId ? workstreams.filter((candidate) => candidate.clientId === clientId) : [];
 
   const isFormShown = !isPhone || isExpanded;
-  useEffect(() => {
-    shownKeyRef.current = isFormShown ? draftKey : null;
+  const frontId = front?.id ?? null;
+  useLayoutEffect(() => {
+    shownRef.current = isFormShown
+      ? { key: draftKey, destinationId: clientId, hasClientSelector: showClientSelector, frontId }
+      : null;
     return () => {
-      shownKeyRef.current = null;
+      shownRef.current = null;
     };
-  }, [shownKeyRef, isFormShown, draftKey]);
+  }, [shownRef, isFormShown, draftKey, clientId, showClientSelector, frontId]);
 
   const create = async () => {
     if (isSaving) return;
@@ -98,7 +101,8 @@ export function QuickCreateBar({
     }
     dispatch({ type: "submitStarted" });
     const clientName = clients.find((client) => client.id === clientId)?.name ?? "outro cliente";
-    const errorToastId = `task:create:${clientId}:${front?.id ?? ""}`;
+    const sent = { clientId, frontId, hasClientSelector: showClientSelector };
+    const errorToastId = `task:create:${clientId}:${frontId ?? ""}`;
     const result = await runAction(
       createTaskAction({
         clientId,
@@ -110,11 +114,13 @@ export function QuickCreateBar({
       {
         hasInlineFieldErrors: true,
         errorToastId,
-        // Read when the answer arrives: the person may be on another draft, or have rewritten this one.
-        hiddenFieldNotice: (errors) =>
-          shownKeyRef.current !== clientId || refusalIsStale(latestRef.current, errors)
-            ? `A tarefa de ${clientName} não foi criada: ${Object.values(errors).join(" ")}`
-            : hiddenClientErrorNotice(showClientSelector, errors),
+        // Read when the answer arrives: the draft, or one of its fields, may no longer be where it was.
+        hiddenFieldNotice: (errors) => {
+          const shown = shownRef.current;
+          return refusalIsOnScreen({ state: latestRef.current, shown, sent, fieldErrors: errors })
+            ? hiddenClientErrorNotice(shown!.hasClientSelector, errors)
+            : `A tarefa de ${clientName} não foi criada: ${Object.values(errors).join(" ")}`;
+        },
       },
     );
     dispatch(result.ok ? { type: "submitSucceeded" } : { type: "submitFailed", fieldErrors: result.fieldErrors });
@@ -180,7 +186,8 @@ export function QuickCreateBar({
                 dispatch({ type: "draftChanged", patch: { workstreamId: value } });
               }}
               width={170}
-              status={errorStatus(fieldErrors.workstreamId)}
+              // The refused front left the bar: its error was announced and has no value to sit on.
+              status={errorStatus(front ? fieldErrors.workstreamId : undefined)}
             />
           ) : null}
           <Selector

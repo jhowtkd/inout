@@ -111,7 +111,7 @@ Rodadas até o APPROVE: 2
 Idas ao revisor: 2
 ```
 
-- PR só de documentação: uma linha, com veredito "não passou (só documentação)", "Rodadas até o APPROVE: não se aplica" e "Idas ao revisor: 0".
+- PR só de documentação: a mesma tabela, com uma linha só, com veredito "não passou (só documentação)", "Rodadas até o APPROVE: não se aplica" e "Idas ao revisor: 0".
 - O mesmo registro vai no campo `rodadas` do JSON final, um item por rodada, na ordem. `modelo` é o `executedModel` do turno (ou o `model`, se ele faltar) com o esforço que o `t3_thread_configure` mostra (ou "padrão", se não mostrar), os dois lidos antes de qualquer troca de esforço, porque depois dela o valor já é o da rodada seguinte; `veredito` é `APPROVE`, `REJECT` ou `null`, se a rodada acabou sem veredito válido ou se o PR é só de documentação; `custo` é o texto da coluna "Tempo e tokens", ou `null` se nem o tempo deu para ler. Sem rodada iniciada, a lista é vazia. Sem `APPROVE` não há PR, e o registro fica só no JSON.
 - O total de idas pode ser maior que o de rodadas, porque uma ida que se encerra sem `REJECT` também conta. No JSON, ele vai no campo numérico `idas_revisor`, também quando não há `APPROVE` nem PR.
 - O Kody pode reescrever o corpo do PR. Antes de encerrar, releia o corpo: se algo sumiu, reponha a seção logo antes da marca e a marca no fim do corpo; se a seção ficou desatualizada, corrija-a. Não apague o que ele escreveu.

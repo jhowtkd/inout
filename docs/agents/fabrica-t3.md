@@ -68,7 +68,7 @@ Regra do Jhonatan, de 20/12/2026 ("Pode usar no high"): todo código é escrito 
 Regra do Jhonatan, de 20/12/2026 ("Pode aplicar os 4 tb"). A thread `revisor` usa Codex `gpt-6.3-astra`.
 
 - **Só documentação não passa pelo revisor.** Vale quando todos os arquivos tocados são texto: `.md`, `docs/` ou skills, sem código, script nem configuração. Um `.md` que o produto lê em execução (um prompt, por exemplo) conta como código. Quem cobre é o Kody, nos projetos em que ele revisa; em 20/12/2026 ele não revisou o PR do Inout, então lá a leitura fica para o merge do Jhonatan.
-- **Da 2ª ida em diante, ela revisa só o diff da correção**, desde o SHA que já viu, não o PR inteiro. Se o SHA não mudou, o escopo são os achados contestados.
+- **Da 2ª ida em diante, ela revisa só o diff da correção**, desde o SHA que já viu, não o PR inteiro. Se o SHA não mudou porque nenhum achado procede, o escopo são os achados contestados, com o motivo de cada um. Sem SHA já visto ou sem achado contestado, como numa retomada em que nada mudou, o escopo é o branch inteiro.
 - **O esforço segue o risco.** Quem decide é o executor, pelos arquivos tocados no branch inteiro. Na dúvida, é alto:
 
 | Esforço | Arquivos tocados | `modelSelection` no T3 |
@@ -83,9 +83,9 @@ O esforço é da thread inteira, que atende os 3 projetos: testado em 20/12/2026
 No máximo 2 rodando, somando AdScale, Inout e Winefolio. Quem for abrir uma thread de código, rotina ou outra thread, confere antes com `t3_thread_list`, `allProjects: true` e `statuses` `["preparing", "queued", "starting", "running"]`:
 
 - contam as que implementam, retomam ou corrigem código nos 3 projetos. Não contam a triagem, a `revisor`, as de só documentação nem as paradas à espera de revisão ou de CI;
-- para duas rotinas não pegarem a mesma vaga, faça `mkdir /home/ubuntu/.t3/fabrica-vaga.lock` antes de contar e `rmdir` assim que abrir a thread ou vir que não vai abrir agora. Nunca encerre o turno com a trava: quem espera solta antes e faz `mkdir` de novo quando o lembrete chegar. Se a pasta já existe, outra está abrindo: trate como sem vaga. Como a trava só dura a contagem e a abertura, pasta com mais de 10 minutos é sobra de uma execução interrompida: remova e tente de novo;
-- quem abre a thread põe `#<n>`, o número da issue, no título. Com a trava na mão, veja na mesma lista se a issue escolhida já tem thread de código no mesmo projeto, porque o branch e o PR só aparecem no fim do trabalho. Se tiver, solte a trava e escolha outra issue;
-- com 2 rodando, não abra a 3ª: agende um lembrete único na própria thread para dali a 30 minutos (`schedule_task`, tipo `once`), encerre o turno e confira de novo quando ele chegar. Depois de esperar, refaça a escolha da issue desde a listagem;
+- para duas rotinas não pegarem a mesma vaga, faça `mkdir /home/ubuntu/.t3/fabrica-vaga.lock` antes de contar e `rmdir` assim que a thread aberta aparecer na lista, ou assim que vir que não vai abrir agora. Nunca encerre o turno com a trava: quem espera solta antes e faz `mkdir` de novo quando o lembrete chegar. Se a pasta já existe, outra está abrindo: trate como sem vaga. Como a trava só dura a contagem e a abertura, pasta com mais de 10 minutos é sobra de uma execução interrompida: remova e tente de novo;
+- quem abre a thread põe `#<n>`, o número da issue, no título. Com a trava na mão, veja na mesma lista se a issue escolhida já tem thread de código no mesmo projeto, comparando o número inteiro (`#12` não é `#123`), porque o branch e o PR só aparecem no fim do trabalho. Se tiver, solte a trava, escolha outra issue e recomece do `mkdir`, contando de novo. Se não sobrar nenhuma, termine com o JSON de "nenhuma candidata elegível" do prompt da rotina, com o motivo "já tem thread de código" em cada issue descartada por isso;
+- com 2 rodando, não abra a 3ª: agende um lembrete único na própria thread para dali a 30 minutos (`schedule_task`, tipo `once`), encerre o turno sem JSON, porque esperar não é `bloqueado`, e confira de novo quando ele chegar. Depois de esperar, refaça a escolha da issue desde a listagem;
 - a rotina que não achar vaga até o fim do dia termina `bloqueado`, com o motivo "limite de 2 threads de código". A issue continua na fila para a rodada seguinte.
 
 ### Prompt da rotina de triagem

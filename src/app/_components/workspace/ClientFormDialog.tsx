@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { NumberInput } from "@astryxdesign/core/NumberInput";
@@ -32,6 +32,11 @@ export function ClientFormDialog({
   const [slaTargetMinutes, setSlaTargetMinutes] = useState<number | null>(client?.slaTargetMinutes ?? null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [isSaving, setIsSaving] = useState(false);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const slugRef = useRef<HTMLInputElement>(null);
+  const channelRef = useRef<HTMLButtonElement>(null);
+  const healthRef = useRef<HTMLButtonElement>(null);
+  const slaRef = useRef<HTMLInputElement>(null);
 
   const save = async () => {
     if (isSaving) return;
@@ -64,6 +69,14 @@ export function ClientFormDialog({
       return;
     }
     setFieldErrors(result.fieldErrors);
+    const firstInvalid = [
+      ["name", nameRef],
+      ["slug", slugRef],
+      ["channel", channelRef],
+      ["healthStatus", healthRef],
+      ["slaTargetMinutes", slaRef],
+    ] as const;
+    firstInvalid.find(([key]) => result.fieldErrors[key])?.[1].current?.focus();
   };
 
   return (
@@ -88,6 +101,7 @@ export function ClientFormDialog({
     >
       <VStack gap={4}>
         <TextInput
+          ref={nameRef}
           label="Nome"
           value={name}
           onChange={(value) => {
@@ -101,6 +115,7 @@ export function ClientFormDialog({
           status={errorStatus(fieldErrors.name)}
         />
         <TextInput
+          ref={slugRef}
           label="Identificador na URL"
           value={slug}
           onChange={(value) => {
@@ -111,12 +126,13 @@ export function ClientFormDialog({
           isOptional={isNew}
           description={
             isNew
-              ? "Letras minúsculas, números e hífens. Em branco, é gerado a partir do nome."
-              : "Letras minúsculas, números e hífens."
+              ? "Letras minúsculas, números e hífens (ex.: cliente-exemplo). Em branco, é gerado a partir do nome."
+              : "Letras minúsculas, números e hífens (ex.: cliente-exemplo)."
           }
           status={errorStatus(fieldErrors.slug)}
         />
         <Selector
+          ref={channelRef}
           label="Canal"
           options={CHANNEL_OPTIONS}
           value={channel}
@@ -126,6 +142,7 @@ export function ClientFormDialog({
           status={errorStatus(fieldErrors.channel)}
         />
         <Selector
+          ref={healthRef}
           label="Saúde da conta"
           options={HEALTH_OPTIONS}
           value={healthStatus}
@@ -135,12 +152,12 @@ export function ClientFormDialog({
           status={errorStatus(fieldErrors.healthStatus)}
         />
         <NumberInput
+          ref={slaRef}
           label="Meta de SLA"
-          description="Tempo de resposta combinado com o cliente, em minutos."
+          description="Tempo de resposta combinado com o cliente, em minutos. Mínimo de 1 minuto."
           value={slaTargetMinutes}
           onChange={(value) => setSlaTargetMinutes(Number.isFinite(value) ? value : null)}
           units="min"
-          min={1}
           isIntegerOnly
           isOptional
           hasClear

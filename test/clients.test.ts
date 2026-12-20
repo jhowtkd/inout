@@ -82,6 +82,23 @@ describe("createClient", () => {
     });
   });
 
+  it("uses the labels shown on the form in validation messages", async () => {
+    await expect(
+      createClient({ name: "", slug: "Texto com espaços!", slaTargetMinutes: -3 }),
+    ).rejects.toMatchObject({
+      code: "invalid_input",
+      fieldErrors: {
+        name: "Nome: obrigatório.",
+        slug: "Identificador na URL: use letras minúsculas, números e hífens (ex.: cliente-exemplo).",
+        slaTargetMinutes: "Meta de SLA: entre 1 e 43200.",
+      },
+    });
+    await expect(createClient({ name: "!!! ???" })).rejects.toMatchObject({
+      code: "invalid_input",
+      fieldErrors: { slug: "Identificador na URL: não foi possível gerar a partir do nome; informe um." },
+    });
+  });
+
   it.each([null, undefined, "cliente", 42, ["name"]])("rejects a non-object input (%j)", async (input) => {
     await expect(createClient(input)).rejects.toMatchObject({ code: "invalid_input" });
   });
@@ -98,7 +115,7 @@ describe("createClient", () => {
     await createClient({ name: fx.name(), slug });
     await expect(createClient({ name: fx.name(), slug })).rejects.toMatchObject({
       code: "conflict",
-      fieldErrors: { slug: expect.any(String) },
+      fieldErrors: { slug: "Identificador na URL: já existe um cliente com esse identificador." },
     });
   });
 });

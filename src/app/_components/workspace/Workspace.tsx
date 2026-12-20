@@ -23,6 +23,7 @@ import { normalizeSearch, VIEW_PARAM, workspaceFilterQuery, type WorkspaceFilter
 import type { AuthUser } from "@/auth/users";
 import type {
   ActivityType,
+  AdAccount,
   AdAccountWithBudgets,
   AgentAlertListItem,
   AgentAlertSeverity,
@@ -323,7 +324,7 @@ export function Workspace({
   // load its accounts into that other dialog.
   const accountsClientIdRef = useRef<string | null>(null);
   // What else reloads when an account changes: the alerts list that asked for the dialog.
-  const [accountsOnChanged, setAccountsOnChanged] = useState<{ run: () => void } | null>(null);
+  const [accountsOnChanged, setAccountsOnChanged] = useState<{ run: (account: AdAccount) => void } | null>(null);
   const [isCompanionSheetOpen, setIsCompanionSheetOpen] = useState(false);
   const [isDesktopCompanionOpen, setDesktopCompanionOpen] = useDesktopCompanionOpen();
   const [quota, setQuota] = useState<AssistantQuota | null>(initialQuota);
@@ -354,7 +355,11 @@ export function Workspace({
     }
   };
 
-  const openAccounts = (client: ClientSummary, accountId: string | null = null, onChanged?: () => void) => {
+  const openAccounts = (
+    client: ClientSummary,
+    accountId: string | null = null,
+    onChanged?: (account: AdAccount) => void,
+  ) => {
     accountsClientIdRef.current = client.id;
     setAccountsOnChanged(onChanged ? { run: onChanged } : null);
     accountsOpenerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -369,10 +374,10 @@ export function Workspace({
     if (accountsClient && accountsClientIdRef.current === accountsClient.id) void loadAccounts(accountsClient.id);
   };
 
-  // Deactivating an account resolves its alerts, so the list behind the dialog reloads too.
-  const handleAccountsChanged = () => {
+  // Deactivating an account resolves its alerts, so whoever opened the dialog hears about the change too.
+  const handleAccountsChanged = (account: AdAccount) => {
     reloadAccounts();
-    accountsOnChanged?.run();
+    accountsOnChanged?.run(account);
   };
 
   const closeAccounts = () => {
@@ -390,7 +395,7 @@ export function Workspace({
 
   // "Abrir conta" of an alert: the accounts of its client, over the alerts view, so the filter stays. The
   // account is found by id; the name in the alert is only text.
-  const openAlertAccount = (alert: AgentAlertListItem, onChanged?: () => void) => {
+  const openAlertAccount = (alert: AgentAlertListItem, onChanged: (account: AdAccount) => void) => {
     const client = clients.find((candidate) => candidate.id === alert.clientId);
     if (!client) {
       showToast({ body: "O cliente deste aviso está arquivado ou não existe mais." });

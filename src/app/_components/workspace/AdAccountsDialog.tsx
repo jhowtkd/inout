@@ -17,7 +17,7 @@ import {
   setAdAccountActiveAction,
   updateAdAccountAction,
 } from "@/app/actions";
-import type { AdAccountWithBudgets, ClientSummary, UpdateAdAccountInput } from "@/data/types";
+import type { AdAccount, AdAccountWithBudgets, ClientSummary, UpdateAdAccountInput } from "@/data/types";
 import { PLATFORM_LABELS } from "./labels";
 import { ResponsiveDialog } from "./ResponsiveDialog";
 import { errorStatus, withoutError } from "./fieldErrors";
@@ -58,8 +58,8 @@ export function AdAccountsDialog({
   /** True when the parent could not fetch the accounts. */
   loadError?: boolean;
   onRetry?: () => void;
-  /** Called after a save or toggle so the parent reloads the accounts. */
-  onChanged?: () => void;
+  /** Called with the account the server saved, after a save or toggle, so the parent reloads. */
+  onChanged?: (account: AdAccount) => void;
 }) {
   const [form, setForm] = useState<FormState>(null);
   const isFocusMissing =
@@ -147,7 +147,7 @@ function AdAccountRow({
   account: AdAccountWithBudgets;
   isFocused: boolean;
   onEdit: () => void;
-  onChanged?: () => void;
+  onChanged?: (account: AdAccount) => void;
 }) {
   const runAction = useActionFeedback();
   const isPhone = useIsPhone();
@@ -180,7 +180,7 @@ function AdAccountRow({
       success: account.active ? `${account.name} desativada.` : `${account.name} ativada.`,
     });
     setIsBusy(false);
-    if (result.ok) onChanged?.();
+    if (result.ok) onChanged?.(result.data);
   };
 
   return (
@@ -238,7 +238,7 @@ function AdAccountForm({
   account: AdAccountWithBudgets | null;
   onBack: () => void;
   onClose: () => void;
-  onChanged?: () => void;
+  onChanged?: (account: AdAccount) => void;
 }) {
   const isNew = !account;
   const runAction = useActionFeedback();
@@ -310,7 +310,7 @@ function AdAccountForm({
     });
     setIsSaving(false);
     if (result.ok) {
-      onChanged?.();
+      onChanged?.(result.data);
       onBack();
       return;
     }

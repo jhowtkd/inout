@@ -16,15 +16,27 @@ vi.mock("@/app/actions", async (importOriginal) => ({
   listAdAccountsAction: vi.fn(),
   listAgentAlertsAction: vi.fn(),
   setAdAccountActiveAction: vi.fn(),
+  updateAdAccountAction: vi.fn(),
 }));
 // Only observed: tells how many lines each text was allowed to take.
 vi.mock("@astryxdesign/core/Text", { spy: true });
 
 import { Text } from "@astryxdesign/core/Text";
-import { listAdAccountsAction, listAgentAlertsAction, setAdAccountActiveAction } from "@/app/actions";
+import {
+  listAdAccountsAction,
+  listAgentAlertsAction,
+  setAdAccountActiveAction,
+  updateAdAccountAction,
+} from "@/app/actions";
 import { Workspace } from "@/app/_components/workspace/Workspace";
 import type { AuthUser } from "@/auth/users";
-import type { AdAccountWithBudgets, AgentAlertListItem, ClientSummary, CompanionSummary } from "@/data/types";
+import type {
+  AdAccountWithBudgets,
+  AgentAlertListItem,
+  ClientSummary,
+  CompanionSummary,
+  TaskWithDetails,
+} from "@/data/types";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -126,7 +138,12 @@ beforeEach(() => {
   vi.stubGlobal("fetch", async () => Response.json({ overview: null }));
   vi.mocked(listAdAccountsAction).mockReset().mockResolvedValue({ ok: true, data: ACCOUNTS });
   vi.mocked(listAgentAlertsAction).mockReset();
-  vi.mocked(setAdAccountActiveAction).mockReset().mockResolvedValue({ ok: true, data: ACCOUNTS[1] });
+  vi.mocked(setAdAccountActiveAction)
+    .mockReset()
+    .mockImplementation(async (id, active) => ({ ok: true, data: { ...ACCOUNTS.find((a) => a.id === id)!, active } }));
+  vi.mocked(updateAdAccountAction)
+    .mockReset()
+    .mockImplementation(async (id) => ({ ok: true, data: ACCOUNTS.find((a) => a.id === id)! }));
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
@@ -332,3 +349,135 @@ describe.each([
     expect(document.body.textContent).toContain("O cliente deste aviso está arquivado ou não existe mais.");
   });
 });
+
+const openAccountButtons = () =>
+  [...document.querySelectorAll("button")].filter((element) => element.textContent === "Abrir conta");
+
+describe.each([
+  ["desktop", false],
+  ["phone", true],
+] as const)("the alerts list behind the account dialog (%s)", (_viewport, isPhone) => {
+  beforeEach(() => {
+    phone = isPhone;
+  });
+
+  // Two pages of history; the alert opened is the only row of the second one.
+  const history = Array.from({ length: 51 }, (_, index) =>
+    alert({ id: `alerta-${index + 1}`, state: "resolved", adAccountId: index === 50 ? "conta-3" : "conta-2" }),
+  );
+
+  it.each([
+    [
+      "saving without changes",
+      async () => {
+        await pressNamed(`Editar conta ${ACCOUNTS[2].name}`);
+        await press("Salvar alterações");
+      },
+    ],
+    ["deactivating the account", () => pressNamed(`Desativar conta ${ACCOUNTS[2].name}`)],
+  ])("keeps the loaded pages and the focus after %s", async (_case, change) => {
+    vi.mocked(listAgentAlertsAction).mockImplementation(async (query) => {
+      const { limit, offset } = query as { limit: number; offset: number };
+      return { ok: true, data: history.slice(offset, offset + limit) };
+    });
+    await renderAlerts([]);
+    await press("Mostrar todos");
+    await press("Carregar mais");
+    const opener = openAccountButtons()[50];
+    await act(async () => {
+      opener.focus();
+      opener.click();
+    });
+    await act(async () => {});
+    await change();
+    await press("Fechar");
+
+    expect(openAccountButtons()).toHaveLength(51);
+    expect(document.activeElement).toBe(opener);
+    expect(button("Carregar mais")).toBeNull();
+    // 51 rows are slow to render in happy-dom.
+  }, 30_000);
+
+  // The task badge pins its alert above the filtered list, from a copy read before the change.
+  it.each([
+    ["deactivating its account", () => pressNamed(`Desativar conta ${ACCOUNTS[1].name}`), false],
+    ["deactivating another account", () => pressNamed(`Desativar conta ${ACCOUNTS[0].name}`), true],
+    [
+      "saving its account",
+      async () => {
+        await pressNamed(`Editar conta ${ACCOUNTS[1].name}`);
+        await press("Salvar alterações");
+      },
+      true,
+    ],
+  ])("shows the alert of a task as the server has it after %s", async (_case, change, isStillSeen) => {
+    const linked = alert({ state: "acknowledged", createdTaskId: "task-1", createdTaskCode: "IN-310" });
+    vi.mocked(listAgentAlertsAction)
+      .mockResolvedValueOnce({ ok: true, data: [linked] })
+      .mockResolvedValue({ ok: true, data: [] });
+    await act(async () => {
+      root.render(
+        createElement(Workspace, {
+          user,
+          clients: [CLIENT],
+          tasks: [],
+          summary,
+          activityTypes: [],
+          workstreams: [],
+          pageClientSlug: null,
+          initialView: "alerts",
+          filter: { clientSlug: null, status: null, workstreamId: null, search: "", taskCode: "IN-310" },
+          taskPanel: { code: "IN-310", task: linkedTask(), sourceAlert: linked },
+        }),
+      );
+    });
+    const badge = document.querySelector<HTMLButtonElement>('button[aria-label^="Criada a partir de um aviso"]')!;
+    await act(async () => badge.click());
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const opener = openAccountButtons()[0];
+    await press("Abrir conta");
+    await change();
+    await press("Fechar");
+
+    expect(openAccountButtons()).toHaveLength(isStillSeen ? 1 : 0);
+    if (isStillSeen) expect(document.activeElement).toBe(opener);
+    expect(document.body.textContent?.includes("Aviso vinculado à tarefa")).toBe(isStillSeen);
+    expect(document.body.textContent?.includes("Nenhum aviso neste estado")).toBe(!isStillSeen);
+  });
+});
+
+function linkedTask(): TaskWithDetails {
+  return {
+    id: "task-1",
+    number: 310,
+    code: "IN-310",
+    clientId: CLIENT.id,
+    client: { id: CLIENT.id, name: CLIENT.name, slug: CLIENT.slug, healthStatus: "ok" },
+    assigneeId: null,
+    parentId: null,
+    activityTypeId: null,
+    activityType: null,
+    workstreamId: null,
+    workstream: null,
+    title: "Conferir a conta",
+    description: null,
+    status: "todo",
+    priority: "urgent",
+    source: "agent",
+    dueAt: null,
+    copyUrl: null,
+    kvUrl: null,
+    creativeUrl: null,
+    landingPageUrl: null,
+    position: 0,
+    externalRef: null,
+    externalSyncedAt: null,
+    createdAt: NOW,
+    updatedAt: NOW,
+    children: [],
+    derivedStatus: null,
+    events: [],
+  };
+}

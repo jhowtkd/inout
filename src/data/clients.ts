@@ -19,7 +19,7 @@ const NAME_MAX = 120;
 const SLUG_MAX = 64;
 const SLA_MAX_MINUTES = 60 * 24 * 30;
 
-const DUPLICATE_SLUG = "Já existe um cliente com esse identificador (slug).";
+const DUPLICATE_SLUG = "Identificador na URL: já existe um cliente com esse identificador.";
 
 function readClientFields(reader: InputReader, mode: "create" | "update") {
   const required = (key: string) => mode === "create" || reader.has(key);
@@ -27,9 +27,9 @@ function readClientFields(reader: InputReader, mode: "create" | "update") {
   const slug = reader.has("slug")
     ? reader.string("slug", {
         max: SLUG_MAX,
-        label: "Slug",
+        label: "Identificador na URL",
         pattern: SLUG_PATTERN,
-        patternMessage: "Slug: use letras minúsculas, números e hífens.",
+        patternMessage: "Identificador na URL: use letras minúsculas, números e hífens (ex.: cliente-exemplo).",
       })
     : undefined;
   const channel = reader.has("channel") ? reader.oneOf("channel", CLIENT_CHANNELS, "Canal") : undefined;
@@ -37,7 +37,7 @@ function readClientFields(reader: InputReader, mode: "create" | "update") {
     ? reader.oneOf("healthStatus", CLIENT_HEALTH_STATUSES, "Saúde")
     : undefined;
   const slaTargetMinutes = reader.has("slaTargetMinutes")
-    ? reader.nullableInt("slaTargetMinutes", { min: 1, max: SLA_MAX_MINUTES, label: "SLA (minutos)" })
+    ? reader.nullableInt("slaTargetMinutes", { min: 1, max: SLA_MAX_MINUTES, label: "Meta de SLA" })
     : undefined;
   return { name, slug, channel, healthStatus, slaTargetMinutes };
 }
@@ -109,7 +109,7 @@ export async function createClient(input: unknown): Promise<Client> {
 
   const slug = fields.slug ?? slugify(fields.name!);
   if (!SLUG_PATTERN.test(slug)) {
-    const message = "Slug: não foi possível gerar a partir do nome; informe um.";
+    const message = "Identificador na URL: não foi possível gerar a partir do nome; informe um.";
     throw new DataError("invalid_input", message, { slug: message });
   }
 

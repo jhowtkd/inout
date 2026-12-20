@@ -11,17 +11,21 @@ import { useActionFeedback } from "./useActionFeedback";
 
 /**
  * The one row of actions of an alert, shared by the Companion banners and the alerts view: file
- * the corrective task (once, in the alert client), mark as seen (while open) and open the client.
- * Alerts without a client (a missed round) only carry the seen action.
+ * the corrective task (once, in the alert client), mark as seen (while open) and open what the alert is
+ * about: its ad account when one is linked, only the client otherwise. Alerts without a client (a missed
+ * round) only carry the seen action.
  */
 export function AlertActions({
   alert,
   onOpenClient,
+  onOpenAccount,
   onOpenTask,
   onActionDone,
 }: {
   alert: AgentAlertListItem;
   onOpenClient: (slug: string) => void;
+  /** Shows the ad account linked to the alert, without leaving the current view. */
+  onOpenAccount: (alert: AgentAlertListItem) => void;
   /** Opens the corrective task already linked to the alert in the detail panel. */
   onOpenTask?: (taskCode: string) => void;
   /** Called after a successful action, so a locally fetched list can reload and show the result. */
@@ -82,8 +86,10 @@ export function AlertActions({
       {alert.state === "open" ? (
         <Button size="sm" variant="secondary" label="Marcar como visto" isLoading={busy === "seen"} onClick={markSeen} />
       ) : null}
-      {alert.clientSlug ? (
-        <Button size="sm" variant="ghost" label="Abrir conta" onClick={() => onOpenClient(alert.clientSlug!)} />
+      {alert.clientId && alert.adAccountId ? (
+        <Button size="sm" variant="ghost" label="Abrir conta" onClick={() => onOpenAccount(alert)} />
+      ) : alert.clientSlug ? (
+        <Button size="sm" variant="ghost" label="Abrir cliente" onClick={() => onOpenClient(alert.clientSlug!)} />
       ) : null}
     </HStack>
   );

@@ -40,6 +40,14 @@ const searchHit = {
   status: "todo" as const,
 };
 
+const secondHit = {
+  id: "task-2",
+  code: "IN-311",
+  title: "Aprovar campanha",
+  clientName: "Loja Aurora",
+  status: "todo" as const,
+};
+
 function stubMatchMedia(isPhone = false) {
   window.matchMedia = ((query: string) => ({
     matches: isPhone && query.includes("767"),
@@ -70,7 +78,7 @@ describe("CommandPalette UI", () => {
   beforeEach(() => {
     stubMatchMedia(false);
     window.localStorage.clear();
-    hoisted.searchTasksAction.mockClear();
+    hoisted.searchTasksAction.mockReset();
     callbacks = {
       onOpenTask: vi.fn<(code: string) => void>(),
       onOpenClient: vi.fn<(slug: string) => void>(),
@@ -124,6 +132,26 @@ describe("CommandPalette UI", () => {
   };
 
   const input = () => dialog()?.querySelector<HTMLInputElement>('input[placeholder="Buscar tarefa, cliente ou comando"]') ?? null;
+
+  const options = () => Array.from(dialog()?.querySelectorAll<HTMLElement>('[role="option"]') ?? []);
+
+  const activeOption = () => {
+    const id = input()?.getAttribute("aria-activedescendant");
+    return id ? document.getElementById(id) : null;
+  };
+
+  const keyDown = async (key: string) => {
+    await act(async () => {
+      input()!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    });
+  };
+
+  const waitForSearch = async () => {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 240));
+    });
+    await settle();
+  };
 
   async function typeInto(field: HTMLInputElement, value: string) {
     const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!;
@@ -224,12 +252,275 @@ describe("CommandPalette UI", () => {
     await act(async () => {
       paletteInput.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
     });
+    expect(activeOption()?.getAttribute("data-value")).toBe("task:IN-310");
     await act(async () => {
       paletteInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
     });
     await settle();
     expect(callbacks.onOpenTask).toHaveBeenCalledWith("IN-310");
     expect(isOpen()).toBe(false);
+  });
+
+  it("keeps nothing active on open, so Enter waits for an explicit choice", async () => {
+    await act(async () => {
+      root.render(render());
+    });
+    await openWithClick();
+
+    expect(options().length).toBeGreaterThan(1);
+    expect(activeOption()).toBeNull();
+    await keyDown("Enter");
+    await settle();
+    expect(callbacks.onOpenClient).not.toHaveBeenCalled();
+    expect(isOpen()).toBe(true);
+
+    await keyDown("ArrowDown");
+    expect(activeOption()).toBe(options()[0]);
+    await keyDown("Enter");
+    await settle();
+    expect(callbacks.onOpenClient).toHaveBeenCalledWith("loja-aurora");
+    expect(isOpen()).toBe(false);
+  });
+
+  it("highlights a single task and opens it with Enter without pressing an arrow key", async () => {
+    hoisted.searchTasksAction.mockResolvedValueOnce({ ok: true, data: [searchHit] });
+    await act(async () => {
+      root.render(render());
+    });
+    await openWithClick();
+    await typeInto(input()!, "IN-310");
+    await waitForSearch();
+
+    const first = options()[0];
+    expect(first).not.toBeNull();
+    expect(activeOption()).toBe(first);
+    expect(first.getAttribute("data-highlighted")).toBe("highlighted");
+
+    await keyDown("Enter");
+    await settle();
+    expect(callbacks.onOpenTask).toHaveBeenCalledWith("IN-310");
+    expect(isOpen()).toBe(false);
+  });
+
+  it("waits for the arrows when there are several results and opens the highlighted one", async () => {
+    hoisted.searchTasksAction.mockResolvedValueOnce({ ok: true, data: [searchHit, secondHit] });
+    await act(async () => {
+      root.render(render());
+    });
+    await openWithClick();
+    await typeInto(input()!, "IN-31");
+    await waitForSearch();
+
+    const [first, second] = options();
+    expect(activeOption()).toBeNull();
+    await keyDown("Enter");
+    await settle();
+    expect(callbacks.onOpenTask).not.toHaveBeenCalled();
+    expect(isOpen()).toBe(true);
+
+    await keyDown("ArrowDown");
+    expect(activeOption()).toBe(first);
+    expect(first.getAttribute("data-highlighted")).toBe("highlighted");
+    await keyDown("ArrowDown");
+    expect(activeOption()).toBe(second);
+    expect(second.getAttribute("data-highlighted")).toBe("highlighted");
+    expect(first.getAttribute("data-highlighted")).toBeNull();
+    await keyDown("ArrowUp");
+    expect(activeOption()).toBe(first);
+
+    await keyDown("ArrowDown");
+    await keyDown("Enter");
+    await settle();
+    expect(callbacks.onOpenTask).toHaveBeenCalledWith("IN-311");
+    expect(isOpen()).toBe(false);
+  });
+
+  it("keeps the choice made with the arrows while the same results are loading", async () => {
+    hoisted.searchTasksAction
+      .mockResolvedValueOnce({ ok: true, data: [searchHit, secondHit] })
+      .mockResolvedValueOnce({ ok: true, data: [searchHit, secondHit] });
+    await act(async () => {
+      root.render(render());
+    });
+    await openWithClick();
+    await typeInto(input()!, "IN-3");
+    await waitForSearch();
+
+    await typeInto(input()!, "IN-31");
+    await keyDown("ArrowDown");
+    await keyDown("ArrowDown");
+    expect(activeOption()?.getAttribute("data-value")).toBe("task:IN-311");
+
+    await waitForSearch();
+    expect(hoisted.searchTasksAction).toHaveBeenCalledTimes(2);
+    expect(activeOption()?.getAttribute("data-value")).toBe("task:IN-311");
+    await keyDown("Enter");
+    await settle();
+    expect(callbacks.onOpenTask).toHaveBeenCalledWith("IN-311");
+  });
+
+  it("highlights the single task left when the chosen position no longer exists", async () => {
+    hoisted.searchTasksAction
+      .mockResolvedValueOnce({ ok: true, data: [searchHit, secondHit] })
+      .mockResolvedValueOnce({ ok: true, data: [searchHit] });
+    await act(async () => {
+      root.render(render());
+    });
+    await openWithClick();
+    await typeInto(input()!, "IN-3");
+    await waitForSearch();
+
+    await typeInto(input()!, "IN-31");
+    await keyDown("ArrowDown");
+    await keyDown("ArrowDown");
+
+    await waitForSearch();
+    expect(activeOption()?.getAttribute("data-value")).toBe("task:IN-310");
+  });
+
+  it.each([
+    ["nova tarefa", "action:new-task"],
+    ["tema", "action:theme"],
+    ["aurora", "client:loja-aurora"],
+  ])("does not highlight or run the only result of %s, which is not a task", async (query, value) => {
+    hoisted.searchTasksAction.mockResolvedValueOnce({ ok: true, data: [] });
+    await act(async () => {
+      root.render(render());
+    });
+    await openWithClick();
+    await typeInto(input()!, query);
+    await waitForSearch();
+
+    expect(options().map((option) => option.getAttribute("data-value"))).toEqual([value]);
+    expect(activeOption()).toBeNull();
+    await keyDown("Enter");
+    await settle();
+    expect(isOpen()).toBe(true);
+    expect(callbacks.onNewTask).not.toHaveBeenCalled();
+    expect(callbacks.onOpenClient).not.toHaveBeenCalled();
+    expect(document.cookie).not.toContain("inout-color-mode=");
+
+    await keyDown("ArrowDown");
+    expect(activeOption()).toBe(options()[0]);
+  });
+
+  it("does not execute a stale option while the next search is loading", async () => {
+    const nextHit = {
+      id: "task-3",
+      code: "IN-320",
+      title: "Conferir relatório",
+      clientName: "Loja Aurora",
+      status: "todo" as const,
+    };
+    hoisted.searchTasksAction
+      .mockResolvedValueOnce({ ok: true, data: [searchHit] })
+      .mockResolvedValueOnce({ ok: true, data: [nextHit] });
+    await act(async () => {
+      root.render(render());
+    });
+    await openWithClick();
+    await typeInto(input()!, "IN-310");
+    await waitForSearch();
+    expect(activeOption()?.getAttribute("data-value")).toBe("task:IN-310");
+
+    await typeInto(input()!, "IN-3");
+    expect(activeOption()).toBeNull();
+    await keyDown("ArrowDown");
+    expect(activeOption()?.getAttribute("data-value")).toBe("task:IN-310");
+    await keyDown("Enter");
+    await settle();
+    expect(callbacks.onOpenTask).not.toHaveBeenCalled();
+    expect(isOpen()).toBe(true);
+
+    await waitForSearch();
+    expect(activeOption()?.getAttribute("data-value")).toBe("task:IN-320");
+    await keyDown("Enter");
+    await settle();
+    expect(callbacks.onOpenTask).toHaveBeenCalledWith("IN-320");
+  });
+
+  it("leaves an IME Enter to the input method while a search is loading", async () => {
+    await act(async () => {
+      root.render(render());
+    });
+    await openWithClick();
+    await typeInto(input()!, "IN-310");
+
+    // Some input methods report composition only through keyCode 229.
+    const composing = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    Object.defineProperty(composing, "keyCode", { value: 229 });
+    await act(async () => {
+      input()!.dispatchEvent(composing);
+    });
+    expect(composing.isComposing).toBe(false);
+    expect(composing.defaultPrevented).toBe(false);
+  });
+
+  it("ignores a delayed answer from an older query and keeps the current highlight", async () => {
+    const staleHit = {
+      id: "task-old",
+      code: "IN-900",
+      title: "Resultado atrasado",
+      clientName: "Loja Aurora",
+      status: "todo" as const,
+    };
+    const currentHit = {
+      id: "task-current",
+      code: "IN-320",
+      title: "Resultado atual",
+      clientName: "Loja Aurora",
+      status: "todo" as const,
+    };
+    type SearchResult = { ok: true; data: TaskSearchHit[] };
+    let resolveOld!: (value: SearchResult) => void;
+    hoisted.searchTasksAction
+      .mockImplementationOnce(
+        () =>
+          new Promise<SearchResult>((resolve) => {
+            resolveOld = resolve;
+          }),
+      )
+      .mockResolvedValueOnce({ ok: true, data: [currentHit] });
+    await act(async () => {
+      root.render(render());
+    });
+    await openWithClick();
+    await typeInto(input()!, "revis");
+    await waitForSearch();
+    await typeInto(input()!, "IN-320");
+    await waitForSearch();
+
+    expect(activeOption()?.getAttribute("data-value")).toBe("task:IN-320");
+
+    await act(async () => {
+      resolveOld({ ok: true, data: [staleHit] });
+    });
+    await settle();
+    expect(dialog()?.textContent).not.toContain("IN-900");
+    expect(activeOption()?.getAttribute("data-value")).toBe("task:IN-320");
+
+    await keyDown("Enter");
+    await settle();
+    expect(callbacks.onOpenTask).toHaveBeenCalledWith("IN-320");
+  });
+
+  it("leaves nothing active and keeps Enter inert when there are no results", async () => {
+    hoisted.searchTasksAction.mockResolvedValueOnce({ ok: true, data: [] });
+    await act(async () => {
+      root.render(render());
+    });
+    await openWithClick();
+    await typeInto(input()!, "zzzz");
+    await waitForSearch();
+
+    expect(options()).toHaveLength(0);
+    expect(activeOption()).toBeNull();
+    expect(input()?.getAttribute("aria-activedescendant")).toBeNull();
+    await keyDown("Enter");
+    await settle();
+    expect(isOpen()).toBe(true);
+    expect(callbacks.onOpenTask).not.toHaveBeenCalled();
+    expect(callbacks.onNewTask).not.toHaveBeenCalled();
   });
 
   it("navigates to a client and runs the actions from the palette", async () => {
@@ -295,6 +586,15 @@ describe("CommandPalette UI", () => {
     });
     await settle();
     expect(document.cookie).toContain("inout-color-mode=light");
+  });
+
+  // Order matters: the second test fails if the reset between tests keeps queued answers.
+  it("leaves a queued answer unused", () => {
+    hoisted.searchTasksAction.mockResolvedValueOnce({ ok: true, data: [searchHit] });
+  });
+
+  it("does not receive the answer queued by the previous test", async () => {
+    await expect(Promise.resolve(hoisted.searchTasksAction("zzzz"))).resolves.toBeUndefined();
   });
 
   it("shows the empty state text when nothing matches", async () => {

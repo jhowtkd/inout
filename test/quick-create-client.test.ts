@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  NO_CLIENT_KEY,
   createQuickCreateState,
   hiddenClientErrorNotice,
   quickCreateDestinationId,
+  quickCreateDraft,
+  quickCreateDraftKey,
   quickCreateReducer,
   type QuickCreateEvent,
   type QuickCreateState,
@@ -29,275 +32,225 @@ function syncAddress(state: QuickCreateState, available: string[], pageSlug: str
 }
 
 function typeTitle(state: QuickCreateState, title: string): QuickCreateState {
-  return quickCreateReducer(state, { type: "titleChanged", title });
+  return quickCreateReducer(state, { type: "draftChanged", patch: { title } });
 }
 
 function choose(state: QuickCreateState, clientId: string): QuickCreateState {
   return quickCreateReducer(state, { type: "clientChosen", clientId });
 }
 
-function send(state: QuickCreateState): QuickCreateState {
+function startSend(state: QuickCreateState): QuickCreateState {
+  return quickCreateReducer(state, { type: "submitStarted" });
+}
+
+function succeed(state: QuickCreateState): QuickCreateState {
   return quickCreateReducer(state, { type: "submitSucceeded" });
 }
 
-function destination(state: QuickCreateState): string | null {
-  return quickCreateDestinationId(state);
+function send(state: QuickCreateState): QuickCreateState {
+  return succeed(startSend(state));
 }
 
+function shown(state: QuickCreateState): [string | null, string] {
+  return [quickCreateDestinationId(state), quickCreateDraft(state).title];
+}
+
+const ALL = [LOJA, CLINICA, PADARIA];
+
 describe("quickCreateReducer", () => {
-  it("R1-1: reordering the list does not move the draft destination", () => {
+  it("keeps one draft per client page: A, B, then A again", () => {
+    let state = start(ALL, LOJA);
+    state = quickCreateReducer(state, {
+      type: "draftChanged",
+      patch: { title: "da loja", priority: "urgent", workstreamId: "frente-loja", dueDay: "2026-12-20" },
+    });
+    const draft = quickCreateDraft(state);
+    state = sync(state, ALL, CLINICA);
+    expect(quickCreateDraft(state)).toEqual({ title: "", priority: null, workstreamId: null, dueDay: undefined });
+    state = typeTitle(state, "da clínica");
+    state = sync(state, ALL, LOJA);
+    expect(quickCreateDraft(state)).toEqual(draft);
+    state = sync(state, ALL, CLINICA);
+    expect(shown(state)).toEqual([CLINICA, "da clínica"]);
+  });
+
+  it("home has no automatic client, and remembers the pick while its draft has text", () => {
+    let state = start(ALL, null);
+    expect(quickCreateDestinationId(state)).toBeNull();
+    state = choose(state, CLINICA);
+    state = typeTitle(state, "da clínica");
+    state = sync(state, ALL, PADARIA);
+    expect(shown(state)).toEqual([PADARIA, ""]);
+    state = sync(state, ALL, null);
+    expect(shown(state)).toEqual([CLINICA, "da clínica"]);
+
+    // Without text the pick is not brought back.
+    state = typeTitle(state, "");
+    expect(quickCreateDestinationId(state)).toBe(CLINICA);
+    state = sync(state, ALL, PADARIA);
+    state = sync(state, ALL, null);
+    expect(quickCreateDestinationId(state)).toBeNull();
+  });
+
+  it("reordering the list does not move the destination or the draft", () => {
     let state = start([CLINICA, LOJA], null);
-    state = choose(state, CLINICA);
-    state = typeTitle(state, "tarefa");
-    expect(destination(state)).toBe(CLINICA);
+    state = typeTitle(choose(state, CLINICA), "tarefa");
     state = sync(state, [LOJA, CLINICA], null);
-    expect(destination(state)).toBe(CLINICA);
-    expect(state.kind).toBe("chosen");
+    expect(shown(state)).toEqual([CLINICA, "tarefa"]);
   });
 
-  it("without a draft it follows the page client and leaves home without an automatic destination", () => {
+  it("the selector swaps drafts", () => {
+    let state = start(ALL, null);
+    state = typeTitle(choose(state, LOJA), "da loja");
+    state = choose(state, CLINICA);
+    expect(shown(state)).toEqual([CLINICA, ""]);
+    state = choose(state, LOJA);
+    expect(shown(state)).toEqual([LOJA, "da loja"]);
+  });
+
+  it("a draft with no client follows the pick, but never over that client's own text", () => {
+    let state = start(ALL, CLINICA);
+    state = typeTitle(state, "da clínica");
+    state = sync(state, ALL, null);
+    state = typeTitle(state, "sem cliente");
+    state = choose(state, CLINICA);
+    expect(shown(state)).toEqual([CLINICA, "da clínica"]);
+    expect(state.drafts[NO_CLIENT_KEY]?.title).toBe("sem cliente");
+
+    let free = typeTitle(start(ALL, null), "sem cliente");
+    free = choose(free, LOJA);
+    expect(shown(free)).toEqual([LOJA, "sem cliente"]);
+    expect(free.drafts[NO_CLIENT_KEY]).toBeUndefined();
+  });
+
+  it("an emptied draft with no client does not reset the picked client's sticky priority", () => {
+    let state = start(ALL, LOJA);
+    state = quickCreateReducer(state, { type: "draftChanged", patch: { title: "x", priority: "high" } });
+    state = send(state);
+    state = sync(state, ALL, null);
+    state = typeTitle(typeTitle(state, "x"), "");
+    state = choose(state, LOJA);
+    expect(quickCreateDraft(state).priority).toBe("high");
+  });
+
+  it.each([
+    ["list first", [["loja"], [null]]],
+    ["address and list together", [[null]]],
+  ] as const)("archiving the page client keeps the text with no destination (%s)", (_name, steps) => {
+    let state = start([LOJA, CLINICA], LOJA);
+    state = quickCreateReducer(state, {
+      type: "draftChanged",
+      patch: { title: "da loja", workstreamId: "frente-loja" },
+    });
+    for (const [slug] of steps) state = syncAddress(state, [CLINICA], slug);
+    expect(shown(state)).toEqual([null, "da loja"]);
+    // The front belongs to the archived client and does not travel.
+    expect(quickCreateDraft(state).workstreamId).toBeNull();
+    // Another client's page shows its own draft, and only an explicit pick takes the text.
+    const onPage = sync(state, [CLINICA], CLINICA);
+    expect(shown(onPage)).toEqual([CLINICA, ""]);
+    expect(shown(choose(state, CLINICA))).toEqual([CLINICA, "da loja"]);
+  });
+
+  it("archiving the picked client on home keeps the text with no destination", () => {
     let state = start([CLINICA, LOJA], null);
-    expect(destination(state)).toBeNull();
-    state = sync(state, [CLINICA, LOJA], LOJA);
-    expect(destination(state)).toBe(LOJA);
-    state = sync(state, [CLINICA, LOJA], null);
-    expect(destination(state)).toBeNull();
-    state = sync(state, [LOJA, CLINICA], null);
-    expect(destination(state)).toBeNull();
-  });
-
-  it("R2-1 / R3-1: archiving the page client loses the draft instead of falling back to the initial client", () => {
-    let state = start([LOJA, CLINICA], LOJA);
-    state = typeTitle(state, "tarefa da loja");
-    // List refresh after the archive: address still names the shop, list no longer has it.
-    state = syncAddress(state, [CLINICA], "loja");
-    expect(state.kind).toBe("lost");
-    expect(destination(state)).toBeNull();
-    // Clearing the filter ("Minhas Tarefas") does not give the destination back.
+    state = typeTitle(choose(state, LOJA), "tarefa");
     state = sync(state, [CLINICA], null);
-    expect(state.kind).toBe("lost");
-    expect(destination(state)).toBeNull();
+    expect(shown(state)).toEqual([null, "tarefa"]);
   });
 
-  it("R3-1 variant: a choice made before opening the page does not resurface when the page client is archived", () => {
-    let state = start([PADARIA, CLINICA, LOJA], null);
-    state = choose(state, PADARIA);
-    // Opening the shop page before typing replaces the earlier pick with the page destination.
-    state = sync(state, [PADARIA, CLINICA, LOJA], LOJA);
-    state = typeTitle(state, "tarefa da loja");
-    expect(destination(state)).toBe(LOJA);
-    state = syncAddress(state, [PADARIA, CLINICA], "loja");
-    expect(state.kind).toBe("lost");
-    expect(destination(state)).toBeNull();
-  });
-
-  it("R4-1: clicking Minhas Tarefas first still loses the draft when address and list arrive together", () => {
-    let state = start([LOJA, CLINICA], LOJA);
-    state = typeTitle(state, "tarefa da loja");
-    // One sync: address already has no client and the updated list already has no shop.
-    state = sync(state, [CLINICA], null);
-    expect(state.kind).toBe("lost");
-    expect(destination(state)).toBeNull();
-  });
-
-  it("without a draft, a pick on an unchanged archived address survives a list update", () => {
-    // Open the archived shop address, pick the clinic before typing, then another client is archived
-    // elsewhere and the refreshed list arrives on the same address.
-    let state = start([CLINICA, PADARIA], null, "loja");
-    expect(destination(state)).toBeNull();
-    state = choose(state, CLINICA);
-    expect(destination(state)).toBe(CLINICA);
-    state = syncAddress(state, [CLINICA], "loja");
-    expect(state.kind).toBe("chosen");
-    expect(destination(state)).toBe(CLINICA);
-  });
-
-  it("without a draft, arriving at an archived address clears a previous pick", () => {
-    let state = start([CLINICA, PADARIA], null);
-    state = choose(state, CLINICA);
-    expect(destination(state)).toBe(CLINICA);
-    // Navigating to the archived shop address is a new address, not a list update on the same one.
+  it("an archived address clears the pick, and a pick made there survives a list update", () => {
+    let state = typeTitle(choose(start([CLINICA, PADARIA], null), CLINICA), "tarefa");
     state = syncAddress(state, [CLINICA, PADARIA], "loja");
-    expect(state.kind).toBe("auto");
-    expect(destination(state)).toBeNull();
+    expect(quickCreateDestinationId(state)).toBeNull();
+    state = choose(state, PADARIA);
+    state = syncAddress(state, [PADARIA], "loja");
+    expect(quickCreateDestinationId(state)).toBe(PADARIA);
   });
 
-  it("without a draft, a pick on an archived address is cleared when the pick leaves the list", () => {
-    let state = start([CLINICA, PADARIA], null, "loja");
+  it("a send clears title and due date, keeps priority and front, and forgets the home pick", () => {
+    let state = choose(start(ALL, null), LOJA);
+    state = quickCreateReducer(state, {
+      type: "draftChanged",
+      patch: { title: "tarefa", priority: "high", workstreamId: "frente-loja", dueDay: "2026-12-20" },
+    });
+    state = send(state);
+    expect(quickCreateDestinationId(state)).toBeNull();
+    expect(state.drafts[LOJA]).toEqual({ title: "", priority: "high", workstreamId: "frente-loja", dueDay: undefined });
+  });
+
+  it("a send that lands late leaves fields edited since, even back to the sent value", () => {
+    let state = typeTitle(start(ALL, LOJA), "enviada");
+    state = quickCreateReducer(state, { type: "draftChanged", patch: { dueDay: "2026-12-20" } });
+    state = startSend(state);
+    state = typeTitle(state, "próxima");
+    state = quickCreateReducer(state, { type: "draftChanged", patch: { dueDay: undefined } });
+    state = quickCreateReducer(state, { type: "draftChanged", patch: { dueDay: "2026-12-20" } });
+    state = sync(state, ALL, CLINICA);
+    state = typeTitle(state, "da clínica");
+    state = succeed(state);
+    expect(shown(state)).toEqual([CLINICA, "da clínica"]);
+    expect(state.drafts[LOJA]).toMatchObject({ title: "próxima", dueDay: "2026-12-20" });
+  });
+
+  it("a send follows its draft when the client leaves the list", () => {
+    let state = startSend(typeTitle(start([LOJA, CLINICA], LOJA), "enviada"));
+    state = syncAddress(state, [CLINICA], "loja");
+    state = succeed(state);
+    expect(shown(state)).toEqual([null, ""]);
+  });
+
+  it("text moved over a send on the way is not cleared by its success", () => {
+    // The clinic's send is on the way with its field emptied, then a draft with no client is taken to it.
+    let state = startSend(typeTitle(choose(start(ALL, null), CLINICA), "enviada"));
+    state = typeTitle(state, "");
+    state = sync(state, ALL, PADARIA);
+    state = sync(state, ALL, null);
+    state = typeTitle(state, "sem cliente");
+    state = succeed(choose(state, CLINICA));
+    expect(shown(state)).toEqual([CLINICA, "sem cliente"]);
+  });
+
+  it("holds the draft of a client that left the list while another one waits with no client", () => {
+    let state = typeTitle(start(ALL, null), "sem cliente");
+    state = typeTitle(sync(state, ALL, LOJA), "da loja");
+    state = syncAddress(state, [CLINICA], "loja");
+    expect(shown(state)).toEqual([null, "da loja"]);
+    expect(shown(choose(state, CLINICA))).toEqual([CLINICA, "da loja"]);
+    state = sync(state, [CLINICA], null);
+    expect(shown(state)).toEqual([null, "sem cliente"]);
+  });
+
+  it("records each field edited during a send only once", () => {
+    let state = startSend(typeTitle(start(ALL, LOJA), "enviada"));
+    for (let i = 0; i < 100; i++) state = typeTitle(state, `próxima ${i}`);
+    expect(state.sending?.edited).toEqual(["title"]);
+  });
+
+  it("a second archived client shown on the same address does not take the first one's link", () => {
+    let state = typeTitle(start(ALL, null), "sem cliente");
+    state = typeTitle(sync(state, ALL, LOJA), "da loja");
+    state = syncAddress(state, [CLINICA, PADARIA], "loja");
+    state = typeTitle(sync(state, [CLINICA, PADARIA], CLINICA), "da clínica");
+    state = syncAddress(state, [CLINICA, PADARIA], "loja");
     state = choose(state, CLINICA);
     state = syncAddress(state, [PADARIA], "loja");
-    expect(destination(state)).toBeNull();
+    expect(shown(state)).toEqual([null, "da clínica"]);
+    state = syncAddress(sync(state, [PADARIA], null), [PADARIA], "loja");
+    expect(shown(state)).toEqual([null, "da loja"]);
   });
 
-  it("R4-1 orders: list-first and address-first interleavings both end lost", () => {
-    // List arrives first, then the address is cleared.
-    let listFirst = start([LOJA, CLINICA], LOJA);
-    listFirst = typeTitle(listFirst, "tarefa");
-    listFirst = syncAddress(listFirst, [CLINICA], "loja");
-    expect(destination(listFirst)).toBeNull();
-    listFirst = sync(listFirst, [CLINICA], null);
-    expect(listFirst.kind).toBe("lost");
-    expect(destination(listFirst)).toBeNull();
-
-    // Address is cleared first (draft stays pinned to the shop), then the list arrives without it.
-    let addressFirst = start([LOJA, CLINICA], LOJA);
-    addressFirst = typeTitle(addressFirst, "tarefa");
-    addressFirst = sync(addressFirst, [LOJA, CLINICA], null);
-    expect(destination(addressFirst)).toBe(LOJA);
-    addressFirst = sync(addressFirst, [CLINICA], null);
-    expect(addressFirst.kind).toBe("lost");
-    expect(destination(addressFirst)).toBeNull();
-  });
-
-  it("R4-3: navigating to another client page while lost does not release the draft", () => {
-    let state = start([LOJA, CLINICA], LOJA);
-    state = typeTitle(state, "tarefa da loja");
-    state = syncAddress(state, [CLINICA], "loja");
-    expect(state.kind).toBe("lost");
-    state = sync(state, [CLINICA], CLINICA);
-    expect(state.kind).toBe("lost");
-    expect(destination(state)).toBeNull();
-    // Only an explicit pick releases it.
-    state = choose(state, CLINICA);
-    expect(state.kind).toBe("chosen");
-    expect(destination(state)).toBe(CLINICA);
-  });
-
-  it("starting to draft on home without picking a client leaves the draft without a destination", () => {
-    let state = start([CLINICA, LOJA], null);
-    expect(destination(state)).toBeNull();
-    state = typeTitle(state, "tarefa");
-    expect(state.kind).toBe("lost");
-    expect(destination(state)).toBeNull();
-    state = sync(state, [LOJA], null);
-    expect(state.kind).toBe("lost");
-    expect(destination(state)).toBeNull();
-  });
-
-  it("archiving the chosen client while drafting loses the draft", () => {
-    let state = start([CLINICA, LOJA], null);
-    state = choose(state, LOJA);
-    state = typeTitle(state, "tarefa");
-    state = sync(state, [CLINICA], null);
-    expect(state.kind).toBe("lost");
-    expect(destination(state)).toBeNull();
-  });
-
-  it("two losses in a row: loss, explicit pick, then that pick is archived", () => {
-    let state = start([LOJA, CLINICA, PADARIA], LOJA);
-    state = typeTitle(state, "primeira");
-    state = syncAddress(state, [CLINICA, PADARIA], "loja");
-    expect(state.kind).toBe("lost");
-    state = choose(state, PADARIA);
-    expect(destination(state)).toBe(PADARIA);
-    state = sync(state, [CLINICA], null);
-    expect(state.kind).toBe("lost");
-    expect(destination(state)).toBeNull();
-  });
-
-  it("R4-2: a second archiving after a recovered send does not reuse the previous pick", () => {
-    let state = start([LOJA, CLINICA, PADARIA], LOJA);
-    state = typeTitle(state, "primeira");
-    state = syncAddress(state, [CLINICA, PADARIA], "loja");
-    state = choose(state, PADARIA);
-    state = send(state);
-    // Draft ended: back to automatic (address still names the missing shop, so no automatic client).
-    expect(state.hasDraft).toBe(false);
-    expect(state.kind).toBe("auto");
-    // Open the clinic page with no draft, type there, then the clinic is archived.
-    state = sync(state, [CLINICA, PADARIA], CLINICA);
-    expect(destination(state)).toBe(CLINICA);
-    state = typeTitle(state, "segunda");
-    state = syncAddress(state, [PADARIA], "clinica");
-    expect(state.kind).toBe("lost");
-    expect(destination(state)).toBeNull();
-  });
-
-  it("loss, pick, send: returns to the automatic destination and the pick is forgotten", () => {
-    let state = start([CLINICA, LOJA, PADARIA], LOJA);
-    state = typeTitle(state, "tarefa");
-    state = sync(state, [CLINICA, PADARIA], null);
-    expect(state.kind).toBe("lost");
-    state = choose(state, PADARIA);
-    expect(destination(state)).toBe(PADARIA);
-    state = send(state);
-    expect(state.hasDraft).toBe(false);
-    expect(state.kind).toBe("auto");
-    // Home has no automatic client, and the pick used for the sent draft is forgotten.
-    expect(destination(state)).toBeNull();
-    state = typeTitle(state, "outra tarefa");
-    expect(state.kind).toBe("lost");
-    expect(destination(state)).toBeNull();
-  });
-
-  it("clearing the title ends the draft and restores automatic behaviour", () => {
-    let state = start([CLINICA, LOJA], LOJA);
-    state = typeTitle(state, "tarefa");
-    state = sync(state, [CLINICA], null);
-    expect(state.kind).toBe("lost");
-    state = typeTitle(state, "");
-    expect(state.hasDraft).toBe(false);
-    expect(state.kind).toBe("auto");
-    expect(destination(state)).toBeNull();
-    // Returning to an active client page without a draft restores that page as automatic destination.
-    state = sync(state, [CLINICA], CLINICA);
-    expect(destination(state)).toBe(CLINICA);
-    state = typeTitle(state, "nova tarefa");
-    expect(destination(state)).toBe(CLINICA);
-  });
-
-  it("clearing the title while the page is still missing keeps no destination until navigation without a draft", () => {
-    let state = start([LOJA, CLINICA], LOJA);
-    state = typeTitle(state, "tarefa");
-    state = syncAddress(state, [CLINICA], "loja");
-    state = typeTitle(state, "");
-    expect(state.kind).toBe("auto");
-    expect(destination(state)).toBeNull();
-    state = sync(state, [CLINICA], CLINICA);
-    expect(destination(state)).toBe(CLINICA);
-  });
-
-  it("a draft started without a selected destination is lost from the start", () => {
-    let state = start([CLINICA], null);
-    state = sync(state, [LOJA], null);
-    // Without a draft on home the selector stays blank until a client is chosen.
-    expect(destination(state)).toBeNull();
-    state = typeTitle(state, "tarefa");
-    expect(state.kind).toBe("lost");
-    expect(destination(state)).toBeNull();
-    state = choose(state, LOJA);
-    expect(destination(state)).toBe(LOJA);
-  });
-
-  it("a draft lost to an empty list stays lost when a new client arrives, until an explicit pick", () => {
-    let state = start([LOJA], LOJA);
-    state = typeTitle(state, "tarefa da loja");
-    // The last active client is archived: the list arrives empty and the draft loses its destination.
-    state = syncAddress(state, [], "loja");
-    expect(state.kind).toBe("lost");
-    expect(destination(state)).toBeNull();
-    // Registering a new client does not take the draft over: even landing on its page, the destination
-    // stays empty until the person picks it for this draft.
-    state = sync(state, [PADARIA], PADARIA);
-    expect(state.kind).toBe("lost");
-    expect(destination(state)).toBeNull();
-    state = choose(state, PADARIA);
-    expect(destination(state)).toBe(PADARIA);
-  });
-
-  it("an explicit pick after a loss that later disappears returns to lost, repeatedly", () => {
-    let state = start([LOJA, CLINICA, PADARIA], LOJA);
-    state = typeTitle(state, "tarefa");
-    state = syncAddress(state, [CLINICA, PADARIA], "loja");
-    state = choose(state, CLINICA);
-    expect(destination(state)).toBe(CLINICA);
-    state = sync(state, [PADARIA], null);
-    expect(state.kind).toBe("lost");
-    state = choose(state, PADARIA);
-    expect(destination(state)).toBe(PADARIA);
-    state = sync(state, [], null);
-    expect(state.kind).toBe("lost");
-    expect(destination(state)).toBeNull();
+  it("keeps each refusal with its own draft, and drops the part about a rewritten field", () => {
+    let state = startSend(typeTitle(start(ALL, LOJA), "enviada"));
+    state = typeTitle(state, "outra");
+    state = quickCreateReducer(state, {
+      type: "submitFailed",
+      fieldErrors: { title: "Título recusado", dueAt: "Prazo recusado" },
+    });
+    expect(state.errors[LOJA]).toEqual({ dueAt: "Prazo recusado" });
+    expect(state.errors[CLINICA]).toBeUndefined();
+    state = quickCreateReducer(state, { type: "draftChanged", patch: { dueDay: "2026-12-20" } });
+    expect(state.errors[LOJA]).toEqual({});
   });
 });
 
@@ -313,105 +266,69 @@ function mulberry32(seed: number): () => number {
 }
 
 describe("quickCreateReducer property", () => {
-  it("never allows a send to a client outside the list or not accepted for this draft", () => {
-    const ALL = [LOJA, CLINICA, PADARIA];
+  it("never shows, under a client, a title that was not typed there or taken there by an explicit pick", () => {
     const SLUGS: (string | null)[] = [null, "loja", "clinica", "padaria"];
 
-    for (let sequenceIndex = 0; sequenceIndex < 300; sequenceIndex++) {
+    for (let sequenceIndex = 0; sequenceIndex < 500; sequenceIndex++) {
       const rng = mulberry32(0x9e3779b9 + sequenceIndex * 7919);
       let state = start(ALL, rng() < 0.5 ? LOJA : null);
-      // One single expected destination for the current draft: set from the destination in effect when
-      // the draft starts, replaced by each valid pick, zeroed when it leaves the list, and reset when
-      // the draft ends. The reducer result must equal this value exactly while a draft exists.
-      let expectedDestination: string | null = null;
-      // Whether a title exists, tracked by this model from the events alone: what was typed and a
-      // successful send. Syncs and picks never clear the field (the bar keeps the text apart from the
-      // reducer), so they leave this untouched. The reducer never decides this value.
-      let modelHasDraft = false;
-      const history: string[] = [`init available=${state.availableClientIds.join(",")} page=${state.pageClientId}`];
-
-      const check = (step: string) => {
-        const dest = destination(state);
-        if (state.hasDraft !== modelHasDraft) {
-          throw new Error(
-            `hasDraft differs from the title tracked by the test at ${step}\nstate=${JSON.stringify(state)} modelHasDraft=${modelHasDraft}\nsequence:\n${history.join("\n")}`,
-          );
-        }
-        if (modelHasDraft && dest !== expectedDestination) {
-          throw new Error(
-            `draft destination differs from the single expected destination at ${step}\nstate=${JSON.stringify(state)} expected=${expectedDestination} dest=${dest}\nsequence:\n${history.join("\n")}`,
-          );
-        }
+      // Owner of every title, decided from the events alone: the client on screen when it was typed
+      // (NO_CLIENT_KEY with none). Only two events may change it, both checked below.
+      const owner = new Map<string, string>();
+      const history: string[] = [`init page=${state.pageClientId}`];
+      const fail = (reason: string) => {
+        throw new Error(`sequence ${sequenceIndex}: ${reason}\nstate=${JSON.stringify(state)}\n${history.join("\n")}`);
       };
-      check("init");
 
-      for (let stepIndex = 0; stepIndex < 40; stepIndex++) {
+      for (let step = 0; step < 40; step++) {
         const roll = rng();
         let event: QuickCreateEvent;
-        if (roll < 0.4) {
+        if (roll < 0.35) {
           const available = ALL.filter(() => rng() < 0.75);
           // Shuffle to exercise reorderings.
           for (let i = available.length - 1; i > 0; i--) {
             const j = Math.floor(rng() * (i + 1));
             [available[i], available[j]] = [available[j], available[i]];
           }
-          const pageSlug = SLUGS[Math.floor(rng() * SLUGS.length)];
-          const pageClientId = pageSlug ? (available.find((id) => SLUG[id] === pageSlug) ?? null) : null;
-          event = { type: "sync", availableClientIds: available, pageClientId, pageClientSlug: pageSlug };
+          const pageClientSlug = SLUGS[Math.floor(rng() * SLUGS.length)];
+          const pageClientId = pageClientSlug ? (available.find((id) => SLUG[id] === pageClientSlug) ?? null) : null;
+          event = { type: "sync", availableClientIds: available, pageClientId, pageClientSlug };
         } else if (roll < 0.65) {
-          const titles = ["", "tarefa", "x"];
-          event = { type: "titleChanged", title: titles[Math.floor(rng() * titles.length)] };
-        } else if (roll < 0.85) {
-          const selectorVisible =
-            state.clientId === null || state.pageClientId === null || state.clientId !== state.pageClientId;
-          if (!selectorVisible || state.availableClientIds.length === 0) {
-            event = { type: "titleChanged", title: modelHasDraft ? "tarefa" : "" };
-          } else {
-            const clientId = state.availableClientIds[Math.floor(rng() * state.availableClientIds.length)];
-            event = { type: "clientChosen", clientId };
-          }
-        } else if (modelHasDraft && destination(state) !== null) {
-          event = { type: "submitSucceeded" };
+          event = { type: "draftChanged", patch: { title: rng() < 0.2 ? "" : `t${step}` } };
+        } else if (roll < 0.85 && state.pageClientId === null && state.availableClientIds.length > 0) {
+          const clientId = state.availableClientIds[Math.floor(rng() * state.availableClientIds.length)];
+          event = { type: "clientChosen", clientId };
+        } else if (state.sending === null) {
+          if (quickCreateDestinationId(state) === null) continue;
+          event = { type: "submitStarted" };
         } else {
-          event = { type: "titleChanged", title: "tarefa" };
+          event = rng() < 0.7 ? { type: "submitSucceeded" } : { type: "submitFailed", fieldErrors: {} };
         }
 
-        const prev = state;
-        const prevModelHasDraft = modelHasDraft;
+        const [before, titleBefore] = shown(state);
         state = quickCreateReducer(state, event);
-        history.push(`${stepIndex}: ${JSON.stringify(event)} -> kind=${state.kind} dest=${destination(state)} draft=${state.hasDraft}`);
+        history.push(`${step}: ${JSON.stringify(event)} -> ${JSON.stringify(shown(state))}`);
+        const [destination, title] = shown(state);
 
-        // The model learns whether a title exists from the event alone, before any check below.
-        if (event.type === "titleChanged") {
-          modelHasDraft = event.title.length > 0;
-        } else if (event.type === "submitSucceeded") {
-          modelHasDraft = false;
+        if (destination !== null && !state.availableClientIds.includes(destination)) fail("unlisted destination");
+        if (state.pageClientId !== null && destination !== state.pageClientId) fail("page client is not the destination");
+        if (event.type === "draftChanged" && title) owner.set(title, destination ?? quickCreateDraftKey(state));
+        // The explicit pick from no client takes the draft on screen along.
+        if (event.type === "clientChosen" && before === null && titleBefore && title === titleBefore) {
+          owner.set(title, destination ?? NO_CLIENT_KEY);
         }
-
-        // Update the single expected destination from the previous state and the event alone. The
-        // sync loss is judged against the list that came in the event, never the list the reducer
-        // returned, so a destination the reducer resurrects cannot validate itself.
-        if (event.type === "titleChanged" && !prevModelHasDraft && event.title.length > 0) {
-          const startDestination = destination(prev);
-          expectedDestination =
-            startDestination !== null && prev.availableClientIds.includes(startDestination)
-              ? startDestination
-              : null;
-        } else if (event.type === "titleChanged" && event.title.length === 0) {
-          expectedDestination = null;
-        } else if (event.type === "submitSucceeded") {
-          expectedDestination = null;
-        } else if (event.type === "clientChosen" && prevModelHasDraft) {
-          expectedDestination =
-            event.clientId !== null && prev.availableClientIds.includes(event.clientId)
-              ? event.clientId
-              : null;
-        } else if (event.type === "sync" && prevModelHasDraft) {
-          if (expectedDestination !== null && !event.availableClientIds.includes(expectedDestination)) {
-            expectedDestination = null;
-          }
+        // A client that left the list leaves its text on screen with no destination.
+        if (event.type === "sync" && before !== null && !event.availableClientIds.includes(before)) {
+          if (state.drafts[NO_CLIENT_KEY]?.title === titleBefore && titleBefore) owner.set(titleBefore, NO_CLIENT_KEY);
         }
-        check(`sequence ${sequenceIndex} step ${stepIndex}`);
+        // With no destination the text on screen is nobody's, or held from the client that left the list.
+        if (title && destination !== null && owner.get(title) !== destination) fail("title shown under another client");
+        if (title && destination === null && owner.get(title) !== quickCreateDraftKey(state)) {
+          fail("title with no destination from an unexpected key");
+        }
+        for (const [key, draft] of Object.entries(state.drafts)) {
+          if (draft.title && owner.get(draft.title) !== key) fail(`title stored under another client: ${key}`);
+        }
       }
     }
   });

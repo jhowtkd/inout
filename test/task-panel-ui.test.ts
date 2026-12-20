@@ -403,6 +403,7 @@ describe("AlertActions open task", () => {
         createElement(AlertActions, {
           alert,
           onOpenClient: vi.fn(),
+          onOpenAccount: vi.fn(),
           ...(onOpenTask ? { onOpenTask } : {}),
         }),
       );

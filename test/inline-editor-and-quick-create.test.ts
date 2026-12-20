@@ -21,7 +21,6 @@ vi.mock("@/app/actions", () => ({
 
 import { createTaskAction } from "@/app/actions";
 import { AddChildInput } from "@/app/_components/workspace/ChildTaskList";
-import { QuickCreateBar } from "@/app/_components/workspace/QuickCreateBar";
 import { TaskEditor } from "@/app/_components/workspace/TaskEditor";
 import {
   clearAllEditorDrafts,
@@ -29,6 +28,7 @@ import {
   saveEditorDraft,
 } from "@/app/_components/workspace/taskEditorState";
 import type { ClientSummary, TaskWithDetails } from "@/data/types";
+import { QuickCreateHarness } from "./quick-create-harness";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -57,7 +57,7 @@ function quickCreate() {
   const props: InternationalizationProviderProps = {
     locale: "pt-BR",
     messages: { "pt-BR": ptBR },
-    children: createElement(QuickCreateBar, {
+    children: createElement(QuickCreateHarness, {
       clients: [sampleClient],
       selectedClient: sampleClient,
       pageClientSlug: sampleClient.slug,
@@ -235,7 +235,7 @@ describe("Inline TaskEditor footer and QuickCreateBar improvements (F-15, F-20)"
   it("uses short placeholder, requires explicit client pick on home, and adapts hint text for phone vs desktop", async () => {
     await act(async () => {
       root!.render(
-        createElement(QuickCreateBar, {
+        createElement(QuickCreateHarness, {
           clients: [sampleClient],
           selectedClient: null,
           pageClientSlug: null,
@@ -255,7 +255,7 @@ describe("Inline TaskEditor footer and QuickCreateBar improvements (F-15, F-20)"
     root = createRoot(host!);
     await act(async () => {
       root!.render(
-        createElement(QuickCreateBar, {
+        createElement(QuickCreateHarness, {
           clients: [sampleClient],
           selectedClient: sampleClient,
           pageClientSlug: sampleClient.slug,
@@ -295,7 +295,7 @@ describe("Inline TaskEditor footer and QuickCreateBar improvements (F-15, F-20)"
     const onFocusHandled = vi.fn();
     await act(async () => {
       root!.render(
-        createElement(QuickCreateBar, {
+        createElement(QuickCreateHarness, {
           clients: [sampleClient],
           selectedClient: sampleClient,
           pageClientSlug: sampleClient.slug,
@@ -320,12 +320,12 @@ describe("Inline TaskEditor footer and QuickCreateBar improvements (F-15, F-20)"
       workstreams: [],
     };
     await act(async () => {
-      root!.render(createElement(QuickCreateBar, { ...props, focusSignal: 0 }));
+      root!.render(createElement(QuickCreateHarness, { ...props, focusSignal: 0 }));
     });
     expect(host!.querySelector('input[placeholder="Nova tarefa"]')).toBeNull();
 
     await act(async () => {
-      root!.render(createElement(QuickCreateBar, { ...props, focusSignal: 1 }));
+      root!.render(createElement(QuickCreateHarness, { ...props, focusSignal: 1 }));
     });
     const input = host!.querySelector<HTMLInputElement>('input[placeholder="Nova tarefa"]');
     expect(input).not.toBeNull();

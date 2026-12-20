@@ -352,6 +352,11 @@ describe("quick create draft per client", { timeout: 20_000 }, () => {
   const blur = async () => {
     await act(async () => input("Sem prazo").blur());
   };
+  const enterIn = async (field: HTMLElement) => {
+    await act(async () => {
+      field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+  };
   const typeDue = async (text: string) => {
     await act(async () => input("Sem prazo").focus());
     await type("Sem prazo", text);
@@ -409,6 +414,11 @@ describe("quick create draft per client", { timeout: 20_000 }, () => {
     // The day the rejected text stands on inside the field.
     ["20/12/2026", "2026-12-20"],
     ["20/12", "2026-12-20"],
+    // The same day number in another month is not that day.
+    ["20 de fev", "2026-02-20"],
+    ["20 de fev. de 2027", "2027-02-20"],
+    ["2027-02-20", "2027-02-20"],
+    ["20.02.2027", "2027-02-20"],
   ])("a date that is not one corrected to %s sends that day", async (text, day) => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
@@ -427,6 +437,35 @@ describe("quick create draft per client", { timeout: 20_000 }, () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  // DateInput reads each of these as the day that is already there, and then reports nothing.
+  describe.each(["blur", "Enter"])("left with %s", (leave) => {
+    it.each([
+      ["13/05/2027", "05/13/2027"],
+      ["03/03/2027", "2027/02/31"],
+      ["20/12/2026", "20/12/"],
+      ["20/12/2026", "20/13/2027x"],
+      ["31/02/2027", "20/13/2027x"],
+    ])("%s changed to %s is not sent", async (before, text) => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        vi.setSystemTime(new Date("2026-12-20T12:00:00-03:00"));
+        await open(A);
+        await type("Nova tarefa", "Tarefa do A");
+        await typeDue(before);
+        await blur();
+        await typeDue(text);
+        if (leave === "Enter") await enterIn(input("Sem prazo"));
+        else await blur();
+        expect(due()).toBe(text);
+        expect(bar().textContent).toContain(`“${text}” ${NOT_A_DATE}`);
+        await clickAdd();
+        expect(createMock).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 
   it.each(["31/02/2027", "05/13/2027", "20/"])("a calendar pick replaces %s and is sent", async (text) => {
@@ -459,13 +498,28 @@ describe("quick create draft per client", { timeout: 20_000 }, () => {
     await type("Nova tarefa", "Tarefa do A");
   };
   const nativeField = () => bar().querySelector<HTMLInputElement>('input[type="date"]')!;
-  const typeNative = async (value: string, badInput: boolean) => {
-    await act(async () => nativeField().focus());
-    Object.defineProperty(nativeField(), "validity", { configurable: true, value: { badInput } });
+  /** What Chrome does with a key in its date field; as there, writing the value from code forgets the bad input. */
+  const keyNative = async (value: string, badInput: boolean) => {
+    const field = nativeField();
+    await act(async () => field.focus());
+    const proto = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!;
+    const validity = { badInput };
+    Object.defineProperty(field, "validity", { configurable: true, value: validity });
     await act(async () => {
-      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(nativeField(), value);
-      nativeField().dispatchEvent(new Event("input", { bubbles: true }));
+      proto.set!.call(field, value);
+      Object.defineProperty(field, "value", {
+        configurable: true,
+        get: () => proto.get!.call(field),
+        set: (next) => {
+          validity.badInput = false;
+          proto.set!.call(field, next);
+        },
+      });
+      field.dispatchEvent(new Event("input", { bubbles: true }));
     });
+  };
+  const typeNative = async (value: string, badInput: boolean) => {
+    await keyNative(value, badInput);
     await act(async () => nativeField().blur());
   };
 
@@ -490,6 +544,18 @@ describe("quick create draft per client", { timeout: 20_000 }, () => {
     expect(createMock.mock.calls).toEqual([
       [{ clientId: A.id, title: "Tarefa do A", priority: "normal", dueAt: "2027-02-27T12:00:00.000Z" }],
     ]);
+  });
+
+  it.each(["blur", "Enter"])("one key that makes the browser's date impossible holds the send (%s)", async (leave) => {
+    await openOnTouch();
+    await typeNative("2027-01-31", false);
+    await keyNative("", true);
+    expect(nativeField().validity.badInput).toBe(true);
+    if (leave === "Enter") await enterIn(nativeField());
+    else await act(async () => nativeField().blur());
+    expect(bar().textContent).toContain(NOT_A_DATE);
+    await clickAdd();
+    expect(createMock).not.toHaveBeenCalled();
   });
 
   it("a date cleared in the browser's own field does not come back when the field is left", async () => {

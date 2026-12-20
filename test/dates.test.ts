@@ -4,7 +4,7 @@ import {
   formatDay,
   formatTime,
   msUntilNextMidnight,
-  textNamesDay,
+  parseDayKey,
   toDayKey,
   todayKey,
 } from "@/app/_components/workspace/dates";
@@ -55,25 +55,39 @@ describe("toDayKey", () => {
   });
 });
 
-describe("textNamesDay", () => {
+describe("parseDayKey", () => {
   it.each([
     ["12/01/2027", "2027-01-12"],
     ["5/1/27", "2027-01-05"],
     ["24/12", "2026-12-24"],
     ["24.12.2026", "2026-12-24"],
+    [" 24-12-2026 ", "2026-12-24"],
+    ["24 12 2026", "2026-12-24"],
     ["2027-02-28", "2027-02-28"],
     ["2027/2/5", "2027-02-05"],
+    ["29/02/2028", "2028-02-29"],
+    ["20 de fev", "2026-02-20"],
     ["5 de jan. de 2027", "2027-01-05"],
-  ])("%s is %s", (text, day) => expect(textNamesDay(text, day)).toBe(true));
+    ["5 março 2027", "2027-03-05"],
+  ])("%s is %s", (text, day) => expect(parseDayKey(text, "2026-12-20")).toBe(day));
 
   it.each([
-    ["05/13/2027", "2027-05-13"],
-    ["2027/02/31", "2027-03-03"],
-    ["20/12/", "2026-12-20"],
-    ["2027 feb 31", "2027-03-03"],
-    ["20/12/2027", "2026-12-20"],
-    ["", "2026-12-20"],
-  ])("%s is not %s", (text, day) => expect(textNamesDay(text, day)).toBe(false));
+    "31/02/2027",
+    "29/02/2027",
+    "05/13/2027",
+    "2027/02/31",
+    "20/12/",
+    "20/12/202",
+    "20/12/0026",
+    "20/13/2027x",
+    "20 de xyz",
+    "2027 feb 31",
+    "20/12/2027 10:00",
+    "5",
+    "2027",
+    "abc",
+    "",
+  ])("%s is not a day", (text) => expect(parseDayKey(text, "2026-12-20")).toBeNull());
 });
 
 describe("formatDay", () => {

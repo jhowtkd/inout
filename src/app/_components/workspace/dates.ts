@@ -2,6 +2,7 @@
 // server render and the browser agree (no hydration mismatch) whatever the machine's own zone is.
 // The team works in Brazil; when users get their own zone (PR 3), this becomes a user setting.
 import { addDaysKey, toAgentDayKey } from "@/agent/calendar";
+import { foldForSearch } from "@/search-text";
 import type { TaskDueGroup, WorkspaceTask } from "@/data/types";
 
 export const APP_TIME_ZONE = "America/Sao_Paulo";
@@ -84,18 +85,42 @@ export function formatDayKeyBR(dayKey: string): string {
   return `${dayKey.slice(8, 10)}/${dayKey.slice(5, 7)}/${dayKey.slice(0, 4)}`;
 }
 
+const MONTH_NAMES = [
+  "janeiro",
+  "fevereiro",
+  "março",
+  "abril",
+  "maio",
+  "junho",
+  "julho",
+  "agosto",
+  "setembro",
+  "outubro",
+  "novembro",
+  "dezembro",
+].map(foldForSearch);
+
+const DAY_FIRST =
+  /^(\d{1,2})\s*[\s/.-]\s*(?:de\s+)?(\d{1,2}|\p{L}{3,}\.?)(?:\s*[\s/.-]\s*(?:de\s+)?(\d{4}|\d{2}))?$/u;
+const YEAR_FIRST = /^(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})$/;
+
 /**
- * Whether a typed text names this day as dates are written here: day first, or year first. The year may be
- * short or missing, but not half typed ("20/12/"). With a month name only the day number is compared.
+ * The day a typed text names, as "YYYY-MM-DD", or null. It never guesses: the whole text has to be a date
+ * that exists, day first or year first. With no year it is the year of `today`.
  */
-export function textNamesDay(text: string, dayKey: string): boolean {
-  const [year, month, day] = dayKey.split("-").map(Number);
-  if (/\p{L}/u.test(text)) return (text.match(/\d+/g) ?? []).some((group) => Number(group) === day);
-  const parts = text.trim().split(/\D+/);
-  if (parts[0].length === 4) parts.reverse();
-  const [typedDay, typedMonth, typedYear] = parts;
-  if (Number(typedDay) !== day || Number(typedMonth) !== month) return false;
-  return typedYear === undefined || Number(typedYear) === (typedYear.length === 2 ? year % 100 : year);
+export function parseDayKey(text: string, today: string = todayKey()): string | null {
+  const typed = text.trim();
+  const yearFirst = YEAR_FIRST.exec(typed);
+  const dayFirst = DAY_FIRST.exec(typed);
+  const [day, month, year] = yearFirst ? yearFirst.slice(1).reverse() : (dayFirst?.slice(1) ?? []);
+  if (!day || !month) return null;
+  const name = foldForSearch(month.replace(".", ""));
+  const monthNumber = /\d/.test(month) ? Number(month) : MONTH_NAMES.findIndex((full) => full.startsWith(name)) + 1;
+  const fullYear = year ? year.padStart(4, "20") : today.slice(0, 4);
+  // Date.UTC rolls a day that does not exist over to another one, which the comparison catches.
+  const key = `${fullYear}-${String(monthNumber).padStart(2, "0")}-${day.padStart(2, "0")}`;
+  const real = new Date(Date.UTC(Number(fullYear), monthNumber - 1, Number(day))).toISOString().slice(0, 10);
+  return real === key ? key : null;
 }
 
 /** "10 de dez." in the year of `today`, "10 de dez. de 2027" in any other year. */

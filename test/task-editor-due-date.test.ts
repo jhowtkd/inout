@@ -150,6 +150,26 @@ describe("TaskEditor due date", () => {
     expect(updateMock).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["13/05/2027", "05/13/2027"],
+    ["03/03/2027", "2027/02/31"],
+    ["31/02/2027", "20/13/2027x"],
+  ])("%s changed to %s is not saved", async (before, text) => {
+    await typeDue(before);
+    await typeDue(text);
+    expect(due().value).toBe(text);
+    expect(host.textContent).toContain(`“${text}” não é uma data válida`);
+    await save();
+    expect(updateMock).not.toHaveBeenCalled();
+  });
+
+  it("the saved day with its year half erased is not saved as another day", async () => {
+    await typeDue("05/01/");
+    expect(due().value).toBe("05/01/");
+    await save();
+    expect(updateMock).not.toHaveBeenCalled();
+  });
+
   it("keeps blocking after the editor is mounted again, until the field is emptied", async () => {
     await typeDue("31/02/2027");
     await unmount();

@@ -366,6 +366,120 @@ describe.each([
     alert({ id: `alerta-${index + 1}`, state: "resolved", adAccountId: index === 50 ? "conta-3" : "conta-2" }),
   );
 
+  /** Serves pages of the list as it is at each query (1 = the first one), like the server does. */
+  function serveHistory(rowsAt: (query: number) => AgentAlertListItem[]) {
+    let query = 0;
+    vi.mocked(listAgentAlertsAction).mockImplementation(async (input) => {
+      const { limit, offset } = input as { limit: number; offset: number };
+      return { ok: true, data: rowsAt(++query).slice(offset, offset + limit) };
+    });
+  }
+
+  /** Loads both pages (queries 1 and 2) and opens the account of one row. */
+  async function openAccountOfRow(index: number): Promise<HTMLButtonElement> {
+    await renderAlerts([]);
+    await press("Mostrar todos");
+    await press("Carregar mais");
+    const opener = openAccountButtons()[index];
+    await act(async () => {
+      opener.focus();
+      opener.click();
+    });
+    await act(async () => {});
+    return opener;
+  }
+
+  const saveAccount = async () => {
+    await pressNamed(`Editar conta ${ACCOUNTS[2].name}`);
+    await press("Salvar alterações");
+  };
+  const rowIds = () => [...document.querySelectorAll<HTMLElement>("[data-alert-id]")].map((row) => row.dataset.alertId);
+  const idsOf = (rows: AgentAlertListItem[]) => rows.map((row) => row.id);
+  const incoming = (id = "alerta-novo") => alert({ id, state: "open" });
+
+  // Query 3 is the first page of the reload and query 4 the second: the list changes between them.
+  it("shows a new alert once, and repeats none, when it arrives between two pages of the reload", async () => {
+    const after = [incoming(), ...history];
+    serveHistory((query) => (query < 4 ? history : after));
+    const opener = await openAccountOfRow(50);
+    await saveAccount();
+    await press("Fechar");
+
+    expect(rowIds()).toEqual(idsOf(after));
+    expect(document.activeElement).toBe(opener);
+  }, 30_000);
+
+  it("repeats no alert that moves down while a new one takes its place", async () => {
+    // The last row of the first page stays where it was, so only the repeated id tells the list moved.
+    const after = [incoming(), ...history.slice(1, 50), history[0], history[50]];
+    serveHistory((query) => (query < 4 ? history : after));
+    await openAccountOfRow(50);
+    await saveAccount();
+    await press("Fechar");
+
+    expect(rowIds()).toEqual(idsOf(after));
+  }, 30_000);
+
+  it("skips no alert when another one leaves between two pages of the reload", async () => {
+    const before = [...history, alert({ id: "alerta-52", state: "resolved" })];
+    const after = before.slice(1);
+    serveHistory((query) => (query < 4 ? before : after));
+    const opener = await openAccountOfRow(50);
+    await saveAccount();
+    await press("Fechar");
+
+    expect(rowIds()).toEqual(idsOf(after));
+    expect(document.activeElement).toBe(opener);
+  }, 30_000);
+
+  it("shows a new alert once, and repeats none, when it arrives before Carregar mais", async () => {
+    const after = [incoming(), ...history];
+    serveHistory((query) => (query < 2 ? history : after));
+    await renderAlerts([]);
+    await press("Mostrar todos");
+    await press("Carregar mais");
+
+    expect(rowIds()).toEqual(idsOf(after));
+  }, 30_000);
+
+  it("offers to try again when the list keeps moving, and then recovers", async () => {
+    let arrivals = 0;
+    let isMoving = true;
+    let rows = history;
+    serveHistory((query) => {
+      if (query > 3 && isMoving) rows = [incoming(`alerta-novo-${++arrivals}`), ...rows];
+      return rows;
+    });
+    await openAccountOfRow(50);
+    await saveAccount();
+    await press("Fechar");
+    // One new start only: first and second page, twice.
+    expect(listAgentAlertsAction).toHaveBeenCalledTimes(6);
+    expect(document.body.textContent).toContain("Não foi possível carregar os avisos");
+
+    isMoving = false;
+    await press("Tentar de novo");
+    expect(rowIds()).toEqual(idsOf(rows));
+  }, 30_000);
+
+  it("stops asking for pages after leaving the alerts", async () => {
+    serveHistory(() => history);
+    await openAccountOfRow(50);
+    let release = () => {};
+    vi.mocked(listAgentAlertsAction).mockReturnValueOnce(
+      new Promise((resolve) => {
+        release = () => resolve({ ok: true, data: history.slice(0, 50) });
+      }),
+    );
+    await saveAccount();
+    await press("Fechar");
+    await press("Voltar às tarefas");
+    await act(async () => release());
+    await act(async () => {});
+
+    expect(listAgentAlertsAction).toHaveBeenCalledTimes(3);
+  }, 30_000);
+
   it.each([
     [
       "saving without changes",
@@ -376,19 +490,8 @@ describe.each([
     ],
     ["deactivating the account", () => pressNamed(`Desativar conta ${ACCOUNTS[2].name}`)],
   ])("keeps the loaded pages and the focus after %s", async (_case, change) => {
-    vi.mocked(listAgentAlertsAction).mockImplementation(async (query) => {
-      const { limit, offset } = query as { limit: number; offset: number };
-      return { ok: true, data: history.slice(offset, offset + limit) };
-    });
-    await renderAlerts([]);
-    await press("Mostrar todos");
-    await press("Carregar mais");
-    const opener = openAccountButtons()[50];
-    await act(async () => {
-      opener.focus();
-      opener.click();
-    });
-    await act(async () => {});
+    serveHistory(() => history);
+    const opener = await openAccountOfRow(50);
     await change();
     await press("Fechar");
 
@@ -398,23 +501,10 @@ describe.each([
     // 51 rows are slow to render in happy-dom.
   }, 30_000);
 
-  // The task badge pins its alert above the filtered list, from a copy read before the change.
-  it.each([
-    ["deactivating its account", () => pressNamed(`Desativar conta ${ACCOUNTS[1].name}`), false],
-    ["deactivating another account", () => pressNamed(`Desativar conta ${ACCOUNTS[0].name}`), true],
-    [
-      "saving its account",
-      async () => {
-        await pressNamed(`Editar conta ${ACCOUNTS[1].name}`);
-        await press("Salvar alterações");
-      },
-      true,
-    ],
-  ])("shows the alert of a task as the server has it after %s", async (_case, change, isStillSeen) => {
-    const linked = alert({ state: "acknowledged", createdTaskId: "task-1", createdTaskCode: "IN-310" });
-    vi.mocked(listAgentAlertsAction)
-      .mockResolvedValueOnce({ ok: true, data: [linked] })
-      .mockResolvedValue({ ok: true, data: [] });
+  const linked = alert({ state: "acknowledged", createdTaskId: "task-1", createdTaskCode: "IN-310" });
+
+  /** Opens the alerts through the badge of the task the linked alert created. */
+  async function returnFromTask() {
     await act(async () => {
       root.render(
         createElement(Workspace, {
@@ -436,6 +526,53 @@ describe.each([
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
+  }
+
+  it("keeps a pinned alert, and the focus on it, while the list without it reloads", async () => {
+    const others = Array.from({ length: 50 }, (_, index) => alert({ id: `visto-${index + 1}`, state: "acknowledged" }));
+    vi.mocked(listAgentAlertsAction).mockResolvedValueOnce({ ok: true, data: others });
+    await returnFromTask();
+    const withPinned = [linked.id, ...idsOf(others)];
+    expect(rowIds()).toEqual(withPinned);
+
+    let release = () => {};
+    vi.mocked(listAgentAlertsAction).mockReturnValueOnce(
+      new Promise((resolve) => {
+        release = () => resolve({ ok: true, data: others });
+      }),
+    );
+    const opener = openAccountButtons()[0];
+    await press("Abrir conta");
+    await pressNamed(`Editar conta ${ACCOUNTS[1].name}`);
+    await press("Salvar alterações");
+    await press("Fechar");
+    expect(listAgentAlertsAction).toHaveBeenCalledTimes(2);
+    expect(rowIds()).toEqual(withPinned);
+    expect(document.activeElement).toBe(opener);
+
+    await act(async () => release());
+    await act(async () => {});
+    expect(rowIds()).toEqual(withPinned);
+    expect(document.activeElement).toBe(opener);
+  }, 30_000);
+
+  // The task badge pins its alert above the filtered list, from a copy read before the change.
+  it.each([
+    ["deactivating its account", () => pressNamed(`Desativar conta ${ACCOUNTS[1].name}`), false],
+    ["deactivating another account", () => pressNamed(`Desativar conta ${ACCOUNTS[0].name}`), true],
+    [
+      "saving its account",
+      async () => {
+        await pressNamed(`Editar conta ${ACCOUNTS[1].name}`);
+        await press("Salvar alterações");
+      },
+      true,
+    ],
+  ])("shows the alert of a task as the server has it after %s", async (_case, change, isStillSeen) => {
+    vi.mocked(listAgentAlertsAction)
+      .mockResolvedValueOnce({ ok: true, data: [linked] })
+      .mockResolvedValue({ ok: true, data: [] });
+    await returnFromTask();
     const opener = openAccountButtons()[0];
     await press("Abrir conta");
     await change();

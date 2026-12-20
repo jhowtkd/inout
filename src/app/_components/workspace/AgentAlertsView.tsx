@@ -139,7 +139,6 @@ export function AgentAlertsView({
   const initialFilter: AgentAlertState | typeof ALL_STATES = focusAlert?.state ?? "open";
   const [stateFilter, setStateFilter] = useState<AgentAlertState | typeof ALL_STATES>(initialFilter);
   const [fetched, setFetched] = useState<AgentAlertListItem[]>([]);
-  const [fetchedOffset, setFetchedOffset] = useState(0);
   const [hasMore, setHasMore] = useState(false);
   // A page of this filter has arrived: from then on a reload keeps what is on screen.
   const [hasPage, setHasPage] = useState(false);
@@ -154,7 +153,7 @@ export function AgentAlertsView({
   // one, not the filter captured when the action was clicked.
   const stateFilterRef = useRef<AgentAlertState | typeof ALL_STATES>(initialFilter);
   // How many rows are loaded and which alert is focused, for the same late callbacks.
-  const fetchedOffsetRef = useRef(0);
+  const fetchedCountRef = useRef(0);
   const focusAlertRef = useRef(focusAlert);
 
   // Back from the task badge: the alert may no longer be open, so switch to its state instead of
@@ -166,7 +165,6 @@ export function AgentAlertsView({
       const next = focusAlert.state;
       setStateFilter(next);
       setFetched([]);
-      setFetchedOffset(0);
       setHasMore(false);
       setHasPage(false);
       setLoadError(false);
@@ -179,67 +177,86 @@ export function AgentAlertsView({
   // Keeps the refs used after actions in step with the screen (refs are updated outside render).
   useEffect(() => {
     stateFilterRef.current = stateFilter;
-    fetchedOffsetRef.current = fetchedOffset;
+    fetchedCountRef.current = fetched.length;
     focusAlertRef.current = focusAlert;
-  }, [stateFilter, fetchedOffset, focusAlert]);
+  }, [stateFilter, fetched, focusAlert]);
+
+  // Leaving the view discards the reply on its way, so a reload of several pages stops asking for them.
+  useEffect(
+    () => () => {
+      requestId.current += 1;
+    },
+    [],
+  );
 
   // The request part of a page load: sets state only after the server answers, so effects can start
-  // it without synchronously setting state. loadPage below adds the loading flags for event handlers.
-  const fetchPage = useCallback(
+  // it without synchronously setting state. loadRows below adds the loading flags for event handlers.
+  const fetchRows = useCallback(
     async (
       filter: Exclude<AgentAlertState | typeof ALL_STATES, "open">,
-      offset: number,
-      append: boolean,
-      /** Rows to bring, page by page: a reload asks for as many as were on screen. */
-      count: number = ALERTS_PAGE_LIMIT,
+      /** Rows to have at the end, read page by page: a reload asks for as many as were on screen. */
+      count: number,
+      /** Rows already on screen to continue from; none reads the list from its start. */
+      known: AgentAlertListItem[] = [],
     ): Promise<void> => {
       const id = ++requestId.current;
-      const loaded: AgentAlertListItem[] = [];
-      let isFullPage: boolean;
-      do {
+      const fail = (): void => {
+        setIsLoading(false);
+        setLoadError(true);
+      };
+      let loaded = known;
+      let hasRestarted = false;
+      let isFullPage = true;
+      while (isFullPage && loaded.length < count) {
+        // Pages are cut by position, so an alert that enters or leaves between two queries would repeat
+        // or hide another one. Each page starts at the last row already read: if that row is not there
+        // anymore, or a row comes twice, the list moved and is read again from its start, once.
+        const last = loaded.at(-1);
+        const overlap = last ? 1 : 0;
         let result: Awaited<ReturnType<typeof listAgentAlertsAction>>;
         try {
           result = await listAgentAlertsAction({
             state: filter,
-            limit: ALERTS_PAGE_LIMIT,
-            offset: offset + loaded.length,
+            limit: ALERTS_PAGE_LIMIT + overlap,
+            offset: loaded.length - overlap,
           });
         } catch {
-          if (requestId.current !== id) return;
-          setIsLoading(false);
-          setLoadError(true);
+          if (requestId.current === id) fail();
           return;
         }
         if (requestId.current !== id) return;
-        if (!result.ok) {
-          setIsLoading(false);
-          setLoadError(true);
-          return;
+        if (!result.ok) return fail();
+        const page = result.data.slice(overlap);
+        const loadedIds = new Set(loaded.map((alert) => alert.id));
+        if (last && (result.data[0]?.id !== last.id || page.some((alert) => loadedIds.has(alert.id)))) {
+          if (hasRestarted) return fail();
+          hasRestarted = true;
+          loaded = [];
+          continue;
         }
-        loaded.push(...result.data);
-        isFullPage = result.data.length === ALERTS_PAGE_LIMIT;
-      } while (isFullPage && loaded.length < count);
+        loaded = [...loaded, ...page];
+        isFullPage = page.length === ALERTS_PAGE_LIMIT;
+      }
       setIsLoading(false);
-      setFetched((previous) => (append ? [...previous, ...loaded] : loaded));
-      setFetchedOffset(offset + loaded.length);
+      setFetched(loaded);
       setHasMore(isFullPage);
       setHasPage(true);
     },
     [],
   );
 
-  const loadPage = useCallback(
+  const loadRows = useCallback(
     (
       filter: Exclude<AgentAlertState | typeof ALL_STATES, "open">,
-      offset: number,
-      append: boolean,
-      count?: number,
+      count: number = ALERTS_PAGE_LIMIT,
+      known?: AgentAlertListItem[],
     ): void => {
       setIsLoading(true);
       setLoadError(false);
-      void fetchPage(filter, offset, append, count);
+      // An empty list still asks for its first page.
+      void fetchRows(filter, Math.max(count, ALERTS_PAGE_LIMIT), known);
     },
-    [fetchPage],
+    [fetchRows],
   );
 
   const changeFilter = useCallback(
@@ -248,17 +265,16 @@ export function AgentAlertsView({
       const next = isAlertState(value) ? value : ALL_STATES;
       setStateFilter(next);
       setFetched([]);
-      setFetchedOffset(0);
       setHasMore(false);
       setHasPage(false);
       setLoadError(false);
       if (next === "open") {
         setIsLoading(false);
       } else {
-        loadPage(next, 0, false);
+        loadRows(next);
       }
     },
-    [loadPage],
+    [loadRows],
   );
 
   // Starts the page of the focused alert's state when the view lands with it (or switches to it).
@@ -266,29 +282,29 @@ export function AgentAlertsView({
     if (!focusAlert || focusAlert.state === "open") return;
     const state = focusAlert.state;
     const timer = setTimeout(() => {
-      void fetchPage(state, 0, false);
+      void fetchRows(state, ALERTS_PAGE_LIMIT);
     }, 0);
     return () => clearTimeout(timer);
-  }, [focusAlert, fetchPage]);
+  }, [focusAlert, fetchRows]);
 
   function loadMore(): void {
     if (showingOpen || isLoading) return;
-    loadPage(stateFilter, fetchedOffset, true);
+    loadRows(stateFilter, fetched.length + ALERTS_PAGE_LIMIT, fetched);
   }
 
   function retry(): void {
     if (showingOpen) return;
-    loadPage(stateFilter, 0, false, fetchedOffset);
+    loadRows(stateFilter, fetched.length);
   }
 
   // After the table's own actions, reload what is loaded of the current filter so the row shows
-  // the result (seen, task filed). loadPage takes a fresh request id, discarding older replies.
+  // the result (seen, task filed). loadRows takes a fresh request id, discarding older replies.
   // The open list ships with the page and refreshes through the server action already.
   const reloadAfterAction = useCallback((): void => {
     const current = stateFilterRef.current;
     if (current === "open") return;
-    loadPage(current, 0, false, fetchedOffsetRef.current);
-  }, [loadPage]);
+    loadRows(current, fetchedCountRef.current);
+  }, [loadRows]);
 
   // Deactivating an account resolves its alerts, so the pinned copy of one of them no longer holds.
   const handleAccountChanged = useCallback(

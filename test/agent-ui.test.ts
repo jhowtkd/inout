@@ -557,13 +557,14 @@ describe("AgentAlertsView", () => {
 
     hoisted.listAgentAlertsAction.mockResolvedValueOnce({
       ok: true,
-      data: [alert({ id: "hist-50", state: "resolved", title: "Histórico 50" })],
+      // The page starts at the last row on screen, the proof that the list did not move.
+      data: [first[49], alert({ id: "hist-50", state: "resolved", title: "Histórico 50" })],
     });
     await act(async () => {
       click("Carregar mais");
     });
     expect(host!.textContent).toContain("Histórico 50");
-    expect(hoisted.listAgentAlertsAction).toHaveBeenCalledWith(expect.objectContaining({ offset: 50 }));
+    expect(hoisted.listAgentAlertsAction).toHaveBeenCalledWith(expect.objectContaining({ offset: 49, limit: 51 }));
   });
 
   it("explains when the history fails to load", async () => {

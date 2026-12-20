@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { QuickCreateBar } from "@/app/_components/workspace/QuickCreateBar";
 import {
   createQuickCreateState,
   quickCreateReducer,
   type QuickCreateState,
 } from "@/app/_components/workspace/quickCreateClient";
 import type { ClientSummary } from "@/data/types";
+import { QuickCreateHarness } from "./quick-create-harness";
 
 vi.mock("next/cache", () => ({ refresh: vi.fn() }));
 
@@ -56,7 +56,7 @@ function barHtml(args: {
   pageClientSlug: string | null;
 }): string {
   args = { ...args };
-  return renderToStaticMarkup(createElement(QuickCreateBar, { ...args, workstreams: [] }));
+  return renderToStaticMarkup(createElement(QuickCreateHarness, { ...args, workstreams: [] }));
 }
 
 // The client selector sits between its label and the priority label; slicing there isolates it, and its combobox

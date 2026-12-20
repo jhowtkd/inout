@@ -38,9 +38,16 @@ function choose(state: QuickCreateState, clientId: string): QuickCreateState {
   return quickCreateReducer(state, { type: "clientChosen", clientId });
 }
 
+function startSend(state: QuickCreateState): QuickCreateState {
+  return quickCreateReducer(state, { type: "submitStarted" });
+}
+
+function succeed(state: QuickCreateState): QuickCreateState {
+  return quickCreateReducer(state, { type: "submitSucceeded" });
+}
+
 function send(state: QuickCreateState): QuickCreateState {
-  const { title, dueDay } = quickCreateDraft(state);
-  return quickCreateReducer(state, { type: "submitSucceeded", clientId: quickCreateDestinationId(state)!, title, dueDay });
+  return succeed(startSend(state));
 }
 
 function shown(state: QuickCreateState): [string | null, string] {
@@ -58,7 +65,7 @@ describe("quickCreateReducer", () => {
     });
     const draft = quickCreateDraft(state);
     state = sync(state, ALL, CLINICA);
-    expect(quickCreateDraft(state)).toEqual({ title: "", priority: "normal", workstreamId: null, dueDay: undefined });
+    expect(quickCreateDraft(state)).toEqual({ title: "", priority: null, workstreamId: null, dueDay: undefined });
     state = typeTitle(state, "da clínica");
     state = sync(state, ALL, LOJA);
     expect(quickCreateDraft(state)).toEqual(draft);
@@ -171,14 +178,59 @@ describe("quickCreateReducer", () => {
     expect(state.drafts[LOJA]).toEqual({ title: "", priority: "high", workstreamId: "frente-loja", dueDay: undefined });
   });
 
-  it("a send that lands late leaves newer text and another client's draft alone", () => {
+  it("a send that lands late leaves fields edited since, even back to the sent value", () => {
     let state = typeTitle(start(ALL, LOJA), "enviada");
-    state = typeTitle(state, "enviada e editada");
+    state = quickCreateReducer(state, { type: "draftChanged", patch: { dueDay: "2026-12-20" } });
+    state = startSend(state);
+    state = typeTitle(state, "próxima");
+    state = quickCreateReducer(state, { type: "draftChanged", patch: { dueDay: undefined } });
+    state = quickCreateReducer(state, { type: "draftChanged", patch: { dueDay: "2026-12-20" } });
     state = sync(state, ALL, CLINICA);
     state = typeTitle(state, "da clínica");
-    state = quickCreateReducer(state, { type: "submitSucceeded", clientId: LOJA, title: "enviada", dueDay: undefined });
+    state = succeed(state);
     expect(shown(state)).toEqual([CLINICA, "da clínica"]);
-    expect(state.drafts[LOJA]?.title).toBe("enviada e editada");
+    expect(state.drafts[LOJA]).toMatchObject({ title: "próxima", dueDay: "2026-12-20" });
+  });
+
+  it("a send follows its draft when the client leaves the list", () => {
+    let state = startSend(typeTitle(start([LOJA, CLINICA], LOJA), "enviada"));
+    state = syncAddress(state, [CLINICA], "loja");
+    state = succeed(state);
+    expect(shown(state)).toEqual([null, ""]);
+  });
+
+  it("text moved over a send on the way is not cleared by its success", () => {
+    // The clinic's send is on the way with its field emptied, then a draft with no client is taken to it.
+    let state = startSend(typeTitle(choose(start(ALL, null), CLINICA), "enviada"));
+    state = typeTitle(state, "");
+    state = sync(state, ALL, PADARIA);
+    state = sync(state, ALL, null);
+    state = typeTitle(state, "sem cliente");
+    state = succeed(choose(state, CLINICA));
+    expect(shown(state)).toEqual([CLINICA, "sem cliente"]);
+  });
+
+  it("holds the draft of a client that left the list while another one waits with no client", () => {
+    let state = typeTitle(start(ALL, null), "sem cliente");
+    state = typeTitle(sync(state, ALL, LOJA), "da loja");
+    state = syncAddress(state, [CLINICA], "loja");
+    expect(shown(state)).toEqual([null, "da loja"]);
+    expect(shown(choose(state, CLINICA))).toEqual([CLINICA, "da loja"]);
+    state = sync(state, [CLINICA], null);
+    expect(shown(state)).toEqual([null, "sem cliente"]);
+  });
+
+  it("keeps each refusal with its own draft, and drops the part about a rewritten field", () => {
+    let state = startSend(typeTitle(start(ALL, LOJA), "enviada"));
+    state = typeTitle(state, "outra");
+    state = quickCreateReducer(state, {
+      type: "submitFailed",
+      fieldErrors: { title: "Título recusado", dueAt: "Prazo recusado" },
+    });
+    expect(state.errors[LOJA]).toEqual({ dueAt: "Prazo recusado" });
+    expect(state.errors[CLINICA]).toBeUndefined();
+    state = quickCreateReducer(state, { type: "draftChanged", patch: { dueDay: "2026-12-20" } });
+    expect(state.errors[LOJA]).toEqual({});
   });
 });
 
@@ -226,10 +278,11 @@ describe("quickCreateReducer property", () => {
         } else if (roll < 0.85 && state.pageClientId === null && state.availableClientIds.length > 0) {
           const clientId = state.availableClientIds[Math.floor(rng() * state.availableClientIds.length)];
           event = { type: "clientChosen", clientId };
+        } else if (state.sending === null) {
+          if (quickCreateDestinationId(state) === null) continue;
+          event = { type: "submitStarted" };
         } else {
-          const [clientId, title] = shown(state);
-          if (clientId === null) continue;
-          event = { type: "submitSucceeded", clientId, title, dueDay: quickCreateDraft(state).dueDay };
+          event = rng() < 0.7 ? { type: "submitSucceeded" } : { type: "submitFailed", fieldErrors: {} };
         }
 
         const [before, titleBefore] = shown(state);
@@ -239,7 +292,7 @@ describe("quickCreateReducer property", () => {
 
         if (destination !== null && !state.availableClientIds.includes(destination)) fail("unlisted destination");
         if (state.pageClientId !== null && destination !== state.pageClientId) fail("page client is not the destination");
-        if (event.type === "draftChanged" && title) owner.set(title, destination ?? NO_CLIENT_KEY);
+        if (event.type === "draftChanged" && title) owner.set(title, destination ?? state.heldKey ?? NO_CLIENT_KEY);
         // The explicit pick from no client takes the draft on screen along.
         if (event.type === "clientChosen" && before === null && titleBefore && title === titleBefore) {
           owner.set(title, destination ?? NO_CLIENT_KEY);
@@ -248,7 +301,11 @@ describe("quickCreateReducer property", () => {
         if (event.type === "sync" && before !== null && !event.availableClientIds.includes(before)) {
           if (state.drafts[NO_CLIENT_KEY]?.title === titleBefore && titleBefore) owner.set(titleBefore, NO_CLIENT_KEY);
         }
-        if (title && owner.get(title) !== (destination ?? NO_CLIENT_KEY)) fail("title shown under another client");
+        // With no destination the text on screen is nobody's, or held from the client that left the list.
+        if (title && destination !== null && owner.get(title) !== destination) fail("title shown under another client");
+        if (title && destination === null && owner.get(title) !== (state.heldKey ?? NO_CLIENT_KEY)) {
+          fail("title with no destination from an unexpected key");
+        }
         for (const [key, draft] of Object.entries(state.drafts)) {
           if (draft.title && owner.get(draft.title) !== key) fail(`title stored under another client: ${key}`);
         }

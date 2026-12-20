@@ -7,7 +7,13 @@ import { createRoot, type Root } from "react-dom/client";
 import { InternationalizationProvider, type InternationalizationProviderProps } from "@astryxdesign/core/i18n";
 import ptBR from "@astryxdesign/core/locales/pt-BR.generated.js";
 
+const showToast = vi.hoisted(() => vi.fn<(options: { body: unknown }) => () => void>(() => () => undefined));
+
 vi.mock("next/cache", () => ({ refresh: vi.fn() }));
+vi.mock("@astryxdesign/core/Toast", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@astryxdesign/core/Toast")>()),
+  useToast: () => showToast,
+}));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }) }));
 vi.mock("@/app/assistant-actions", () => ({ askAction: vi.fn(), newChatAction: vi.fn() }));
 vi.mock("@/app/actions", () => ({
@@ -24,6 +30,20 @@ import type { ClientSummary, CompanionSummary, Workstream } from "@/data/types";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const createMock = vi.mocked(createTaskAction);
+
+const toasts = () => showToast.mock.calls.map(([options]) => String(options.body));
+
+/** Holds the next create until the test answers it. */
+function holdNextSend() {
+  let answer!: (value: unknown) => void;
+  createMock.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)) as never);
+  return async (value: unknown) => {
+    await act(async () => answer(value));
+  };
+}
+
+const ok = { ok: true, data: null };
+const refused = (fieldErrors: Record<string, string>) => ({ ok: false, error: "x", fieldErrors });
 
 const user: AuthUser = {
   id: "user-ficticio",
@@ -83,6 +103,7 @@ describe("quick create draft per client", { timeout: 20_000 }, () => {
       removeListener: () => undefined,
       dispatchEvent: () => false,
     })) as typeof window.matchMedia;
+    showToast.mockClear();
     createMock.mockReset();
     createMock.mockResolvedValue({ ok: true, data: null } as never);
     host = document.createElement("div");
@@ -129,7 +150,7 @@ describe("quick create draft per client", { timeout: 20_000 }, () => {
   /** The quick create card: the header has its own front filter, with the same label. */
   function bar(): HTMLElement {
     let element: HTMLElement = input("Nova tarefa");
-    while (![...element.querySelectorAll("button")].some((button) => button.textContent?.trim() === "Adicionar")) {
+    while (![...element.querySelectorAll("button")].some((button) => button.textContent?.includes("Adicionar"))) {
       element = element.parentElement!;
     }
     return element;
@@ -228,6 +249,8 @@ describe("quick create draft per client", { timeout: 20_000 }, () => {
     expect(title()).toBe("");
     expect(selector("Cliente")).toBeNull();
     await type("Nova tarefa", "Tarefa do C");
+    await pressEnter();
+    expect(createMock).toHaveBeenLastCalledWith({ clientId: C.id, title: "Tarefa do C", priority: "normal" });
 
     await open(null);
     expect(selector("Cliente")!.textContent).toContain(B.name);
@@ -316,5 +339,136 @@ describe("quick create draft per client", { timeout: 20_000 }, () => {
     await choose("Cliente", C.name);
     await pressEnter();
     expect(createMock).toHaveBeenLastCalledWith({ clientId: C.id, title: "Tarefa do A", priority: "normal" });
+  });
+
+  const blur = async () => {
+    await act(async () => input("Sem prazo").blur());
+  };
+  const typeDue = async (text: string) => {
+    await act(async () => input("Sem prazo").focus());
+    await type("Sem prazo", text);
+  };
+
+  it.each(["20/", "31/02/2027"])("an unfinished due date (%s) does not follow a selector switch", async (text) => {
+    await open(null);
+    await choose("Cliente", A.name);
+    await typeDue(text);
+    await blur();
+    await choose("Cliente", B.name);
+    expect(due()).toBe("");
+    expect(bar().textContent).not.toContain("Data inválida");
+  });
+
+  it("a due date still focused when the page changes is not committed to the new client", async () => {
+    await open(A);
+    await typeDue("20/12");
+    await open(B);
+    expect(due()).toBe("");
+    await blur();
+    await pressEnter();
+    expect(createMock).toHaveBeenLastCalledWith({ clientId: B.id, title: "", priority: "normal" });
+  });
+
+  it.each([
+    ["untouched", null, "urgent"],
+    ["explicitly Normal", "Normal", "normal"],
+  ])("a title typed with no client takes the client's priority only when priority was %s", async (_n, pick, sent) => {
+    await open(A);
+    await choose("Prioridade", "Urgente");
+    await open(null);
+    await type("Nova tarefa", "Sem destino ainda");
+    if (pick) {
+      await choose("Prioridade", "Urgente");
+      await choose("Prioridade", pick);
+    }
+    await choose("Cliente", A.name);
+    await pressEnter();
+    expect(createMock).toHaveBeenLastCalledWith({ clientId: A.id, title: "Sem destino ainda", priority: sent });
+  });
+
+  it("a due date chosen again while the send is on the way belongs to the next task", async () => {
+    await open(A);
+    await type("Nova tarefa", "Primeira");
+    await type("Sem prazo", "20/12/2027");
+    const answer = holdNextSend();
+    await pressEnter();
+    await type("Nova tarefa", "Segunda");
+    await type("Sem prazo", "21/12/2027");
+    await type("Sem prazo", "20/12/2027");
+    await answer(ok);
+    expect(title()).toBe("Segunda");
+    await pressEnter();
+    expect(createMock).toHaveBeenLastCalledWith({
+      clientId: A.id,
+      title: "Segunda",
+      priority: "normal",
+      dueAt: "2027-12-20T12:00:00.000Z",
+    });
+  });
+
+  it("a refusal that arrives under another client is announced with the client's name", async () => {
+    await open(null);
+    await choose("Cliente", A.name);
+    await type("Nova tarefa", "Do A");
+    const answer = holdNextSend();
+    await pressEnter();
+    await choose("Cliente", B.name);
+    await answer(refused({ clientId: "Cliente arquivado não recebe tarefas novas." }));
+    expect(toasts()).toEqual(["A tarefa de Cliente A não foi criada: Cliente arquivado não recebe tarefas novas."]);
+    expect(bar().textContent).not.toContain("Cliente arquivado");
+  });
+
+  it("each draft keeps its own field errors", async () => {
+    await open(A);
+    createMock.mockResolvedValueOnce(refused({ title: "Título do A" }) as never);
+    await pressEnter();
+    await open(B);
+    createMock.mockResolvedValueOnce(refused({ title: "Título do B" }) as never);
+    await pressEnter();
+    expect(bar().textContent).toContain("Título do B");
+    await open(A);
+    expect(bar().textContent).toContain("Título do A");
+    expect(bar().textContent).not.toContain("Título do B");
+  });
+
+  it("a late refusal does not mark a title written after the send", async () => {
+    await open(A);
+    const answer = holdNextSend();
+    await pressEnter();
+    await clickText("Alertas do Agente");
+    await clickText(A.name);
+    await type("Nova tarefa", "Fechar relatório");
+    await answer(refused({ title: "Título: obrigatório." }));
+    expect(bar().textContent).not.toContain("Título: obrigatório.");
+    expect(toasts()).toEqual(["A tarefa de Cliente A não foi criada: Título: obrigatório."]);
+  });
+
+  it("archiving the open client shows its draft even when a draft with no client already exists", async () => {
+    await open(null);
+    await type("Nova tarefa", "Sem cliente");
+    await open(A);
+    await type("Nova tarefa", "Do A");
+    await open(null, [B, C], A.slug);
+    expect(title()).toBe("Do A");
+    await pressEnter();
+    expect(createMock).not.toHaveBeenCalled();
+    await open(null, [B, C]);
+    expect(title()).toBe("Sem cliente");
+    await open(null, [B, C], A.slug);
+    await open(null, [A, B, C]);
+    await open(A);
+    expect(title()).toBe("Do A");
+  });
+
+  it("a client leaving the list while its send succeeds does not bring the sent text back", async () => {
+    await open(A);
+    await type("Nova tarefa", "Primeira");
+    await type("Sem prazo", "20/12/2027");
+    const answer = holdNextSend();
+    await pressEnter();
+    await open(null, [B, C], A.slug);
+    await answer(ok);
+    expect(title()).toBe("");
+    expect(due()).toBe("");
   });
 });

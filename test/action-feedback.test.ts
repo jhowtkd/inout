@@ -8,7 +8,6 @@ import { AlertActions } from "@/app/_components/workspace/AlertActions";
 import { AddChildInput } from "@/app/_components/workspace/ChildTaskList";
 import { ClientActions } from "@/app/_components/workspace/ClientActions";
 import { ClientFormDialog } from "@/app/_components/workspace/ClientFormDialog";
-import { QuickCreateBar } from "@/app/_components/workspace/QuickCreateBar";
 import { TaskItem } from "@/app/_components/workspace/TaskItem";
 import { WorkstreamDialog } from "@/app/_components/workspace/WorkstreamDialog";
 import { ActivityTypesManager } from "@/app/configuracoes/tipos-de-atividade/ActivityTypesManager";
@@ -16,6 +15,7 @@ import { TaskActivity, TASK_ACTIVITY_PAGE_SIZE, TaskEditor } from "@/app/_compon
 import { useActionFeedback } from "@/app/_components/workspace/useActionFeedback";
 import { clearAllEditorDrafts } from "@/app/_components/workspace/taskEditorState";
 import { buttonLabels, client, currentDialog, failure, press, task } from "./workspace-helpers";
+import { QuickCreateHarness } from "./quick-create-harness";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -114,7 +114,7 @@ async function pushOutFirstError() {
 }
 
 function quickCreate() {
-  return createElement(QuickCreateBar, {
+  return createElement(QuickCreateHarness, {
     clients: [client], selectedClient: client, pageClientSlug: client.slug, workstreams: [],
   });
 }

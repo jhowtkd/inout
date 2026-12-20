@@ -12,15 +12,16 @@ import { createTaskAction } from "@/app/actions";
 import type { ClientSummary, Workstream } from "@/data/types";
 import { PRIORITY_OPTIONS, isTaskPriority } from "./labels";
 import { dayKeyToDueAt, formatDay } from "./dates";
-import { errorStatus, withoutError } from "./fieldErrors";
+import { errorStatus } from "./fieldErrors";
 import {
-  NO_CLIENT_KEY,
   hiddenClientErrorNotice,
   quickCreateDestinationId,
   quickCreateDraft,
+  quickCreateDraftKey,
+  refusalIsStale,
 } from "./quickCreateClient";
 import { useActionFeedback } from "./useActionFeedback";
-import { useQuickCreate, type QuickCreate } from "./useQuickCreate";
+import type { QuickCreate } from "./useQuickCreate";
 import { useIsPhone } from "./useViewport";
 
 /**
@@ -30,24 +31,19 @@ import { useIsPhone } from "./useViewport";
  */
 export function QuickCreateBar({
   clients,
-  selectedClient,
-  pageClientSlug,
   workstreams,
   focusSignal = 0,
   onFocusHandled,
   quickCreate,
 }: {
   clients: ClientSummary[];
-  selectedClient: ClientSummary | null;
-  /** The client slug from the address, even when that client is no longer listed. */
-  pageClientSlug: string | null;
   workstreams: Workstream[];
   /** Increments when the command palette "Nova tarefa" action asks for the title field. */
   focusSignal?: number;
   /** Called once the field took the request, so a later mount of the bar does not take it again. */
   onFocusHandled?: () => void;
-  /** State held above the bar so it survives view switches; the bar keeps its own when omitted. */
-  quickCreate?: QuickCreate;
+  /** Held above the bar (useQuickCreate) so it survives view switches. */
+  quickCreate: QuickCreate;
 }) {
   const runAction = useActionFeedback();
   const isPhone = useIsPhone();
@@ -68,17 +64,14 @@ export function QuickCreateBar({
     titleRef.current?.focus();
     onFocusHandled?.();
   }, [focusSignal, isPhone, isExpanded, onFocusHandled]);
-  const ownQuickCreate = useQuickCreate({ clients, selectedClient, pageClientSlug });
-  const { state, dispatch, isSaving, setIsSaving, errors, setErrors } = quickCreate ?? ownQuickCreate;
+  const { state, dispatch, latestRef, shownKeyRef } = quickCreate;
 
   const clientId = quickCreateDestinationId(state);
-  const draftKey = clientId ?? NO_CLIENT_KEY;
-  const { title, priority, workstreamId, dueDay } = quickCreateDraft(state);
-  const fieldErrors = errors.key === draftKey ? errors.fields : {};
-  const clearError = (field: string) =>
-    setErrors((current) =>
-      current.key === draftKey ? { key: draftKey, fields: withoutError(current.fields, field) } : current,
-    );
+  const draftKey = quickCreateDraftKey(state);
+  const { title, priority: chosenPriority, workstreamId, dueDay } = quickCreateDraft(state);
+  const priority = chosenPriority ?? "normal";
+  const fieldErrors = state.errors[draftKey] ?? {};
+  const isSaving = state.sending !== null;
   const showClientSelector = clientId === null || state.pageClientId === null;
 
   const front = workstreamId
@@ -86,16 +79,25 @@ export function QuickCreateBar({
     : null;
   const destinationFronts = clientId ? workstreams.filter((candidate) => candidate.clientId === clientId) : [];
 
+  const isFormShown = !isPhone || isExpanded;
+  useEffect(() => {
+    shownKeyRef.current = isFormShown ? draftKey : null;
+    return () => {
+      shownKeyRef.current = null;
+    };
+  }, [shownKeyRef, isFormShown, draftKey]);
+
   const create = async () => {
     if (isSaving) return;
     if (!clientId) {
-      setErrors({
-        key: NO_CLIENT_KEY,
-        fields: { clientId: clients.length === 0 ? "Cadastre um cliente primeiro." : "Escolha um cliente." },
+      dispatch({
+        type: "submitBlocked",
+        message: clients.length === 0 ? "Cadastre um cliente primeiro." : "Escolha um cliente.",
       });
       return;
     }
-    setIsSaving(true);
+    dispatch({ type: "submitStarted" });
+    const clientName = clients.find((client) => client.id === clientId)?.name ?? "outro cliente";
     const errorToastId = `task:create:${clientId}:${front?.id ?? ""}`;
     const result = await runAction(
       createTaskAction({
@@ -108,16 +110,14 @@ export function QuickCreateBar({
       {
         hasInlineFieldErrors: true,
         errorToastId,
-        hiddenFieldNotice: (errors) => hiddenClientErrorNotice(showClientSelector, errors),
+        // Read when the answer arrives: the person may be on another draft, or have rewritten this one.
+        hiddenFieldNotice: (errors) =>
+          shownKeyRef.current !== clientId || refusalIsStale(latestRef.current, errors)
+            ? `A tarefa de ${clientName} não foi criada: ${Object.values(errors).join(" ")}`
+            : hiddenClientErrorNotice(showClientSelector, errors),
       },
     );
-    setIsSaving(false);
-    if (result.ok) {
-      dispatch({ type: "submitSucceeded", clientId, title, dueDay });
-      setErrors((current) => (current.key === clientId ? { key: clientId, fields: {} } : current));
-      return;
-    }
-    setErrors({ key: clientId, fields: result.fieldErrors });
+    dispatch(result.ok ? { type: "submitSucceeded" } : { type: "submitFailed", fieldErrors: result.fieldErrors });
   };
 
   const trigger = isPhone ? (
@@ -145,7 +145,6 @@ export function QuickCreateBar({
               value={title}
               onChange={(value) => {
                 dispatch({ type: "draftChanged", patch: { title: value } });
-                clearError("title");
               }}
               onEnter={create}
               enterKeyHint="done"
@@ -163,7 +162,6 @@ export function QuickCreateBar({
               value={clientId ?? undefined}
               onChange={(value) => {
                 dispatch({ type: "clientChosen", clientId: value });
-                clearError("clientId");
               }}
               width={170}
               status={errorStatus(fieldErrors.clientId)}
@@ -180,7 +178,6 @@ export function QuickCreateBar({
               value={front?.id ?? null}
               onChange={(value) => {
                 dispatch({ type: "draftChanged", patch: { workstreamId: value } });
-                clearError("workstreamId");
               }}
               width={170}
               status={errorStatus(fieldErrors.workstreamId)}
@@ -198,13 +195,14 @@ export function QuickCreateBar({
             width={130}
           />
           <DateInput
+            // The field keeps unfinished text of its own: a new one per draft, so it never changes client.
+            key={draftKey}
             label="Prazo"
             isLabelHidden
             size={isPhone ? "lg" : "md"}
             value={dueDay}
             onChange={(value) => {
               dispatch({ type: "draftChanged", patch: { dueDay: value } });
-              clearError("dueAt");
             }}
             hasClear
             format={(value) => formatDay(new Date(dayKeyToDueAt(value)))}

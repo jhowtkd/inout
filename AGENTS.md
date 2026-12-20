@@ -194,8 +194,9 @@ No cabeçalho da lista ("Minhas Tarefas" e tela do cliente), o `SegmentedControl
 Cada cliente guarda o próprio rascunho da barra "Nova tarefa" (título, frente, prioridade e prazo); trocar de cliente, pela página ou pelo seletor, mostra o rascunho daquele cliente, e voltar traz o anterior. O que está na tela é o que é enviado: destino e rascunho saem só do reducer (`quickCreateClient.ts`). O estado é memória do `Workspace` (`useQuickCreate.ts`): sobrevive à troca de tela e some ao recarregar a página.
 
 - Fora da página de um cliente não há destino automático. A escolha do seletor volta junto com o rascunho enquanto ele tem título ou prazo; um envio bem-sucedido a esquece.
-- Texto digitado sem cliente acompanha a primeira escolha, a menos que o cliente escolhido já tenha um rascunho com texto.
-- Se o cliente em tela é arquivado, o texto fica sem destino até uma nova escolha.
+- Texto digitado sem cliente acompanha a primeira escolha, a menos que o cliente escolhido já tenha um rascunho com texto. A prioridade do cliente escolhido fica, salvo se a pessoa escolheu uma antes dele.
+- Se o cliente em tela é arquivado, o texto fica sem destino até uma nova escolha. Se já havia um rascunho sem cliente, os dois são mantidos: o do arquivado aparece no endereço dele e o outro em "Minhas Tarefas".
+- Durante um envio, o sucesso limpa só o título e o prazo que não foram editados desde o clique. Uma recusa vira aviso com o nome do cliente quando o rascunho enviado já não está na tela ou o campo recusado mudou; senão aparece no campo. Cada rascunho guarda os próprios erros.
 - Testes: `test/quick-create-client.test.ts` (regras) e `test/quick-create-drafts.test.ts` (ID recebido pela action).
 
 ## Alertas do Agente

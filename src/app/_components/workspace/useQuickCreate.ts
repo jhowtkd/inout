@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import {
   createQuickCreateState,
   quickCreateReducer,
@@ -29,9 +29,6 @@ export function useQuickCreate({
     pageClientSlug,
   };
   const [state, setState] = useState(() => createQuickCreateState(inputs));
-  const [isSaving, setIsSaving] = useState(false);
-  // Errors belong to the draft they answered: they never show under another client.
-  const [errors, setErrors] = useState<{ key: string; fields: Record<string, string> }>({ key: "", fields: {} });
 
   // Latest list and page client arrive as one sync, so the reducer checks the loss against the previous
   // destination before adopting anything new; adjusting state during render keeps the committed bar on
@@ -41,13 +38,19 @@ export function useQuickCreate({
     setState(synced);
   }
 
+  // For a server answer, which arrives long after the render that sent it: the state as it is by then,
+  // and the draft on screen (null while the form is not).
+  const latestRef = useRef(synced);
+  useLayoutEffect(() => {
+    latestRef.current = synced;
+  });
+  const shownKeyRef = useRef<string | null>(null);
+
   return {
     state: synced,
     dispatch: (event: QuickCreateEvent) => setState((current) => quickCreateReducer(current, event)),
-    isSaving,
-    setIsSaving,
-    errors,
-    setErrors,
+    latestRef,
+    shownKeyRef,
   };
 }
 

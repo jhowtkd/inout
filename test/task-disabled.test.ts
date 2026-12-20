@@ -77,6 +77,7 @@ function fieldsHtml(isDisabled: boolean): string {
       savedStatus: "todo",
       priority: "normal",
       dueDay: undefined,
+      dueInputRef: { current: null },
       title: "",
       description: "",
       activityTypeId: null,

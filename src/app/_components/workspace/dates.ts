@@ -7,6 +7,12 @@ import type { TaskDueGroup, WorkspaceTask } from "@/data/types";
 export const APP_TIME_ZONE = "America/Sao_Paulo";
 
 const shortDateFormat = new Intl.DateTimeFormat("pt-BR", { timeZone: APP_TIME_ZONE, day: "numeric", month: "short" });
+const fullDateFormat = new Intl.DateTimeFormat("pt-BR", {
+  timeZone: APP_TIME_ZONE,
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
 
 const timePartsFormat = new Intl.DateTimeFormat("en-US", {
   timeZone: APP_TIME_ZONE,
@@ -78,9 +84,10 @@ export function formatDayKeyBR(dayKey: string): string {
   return `${dayKey.slice(8, 10)}/${dayKey.slice(5, 7)}/${dayKey.slice(0, 4)}`;
 }
 
-/** "10 de dez." */
-export function formatDay(date: Date): string {
-  return shortDateFormat.format(date);
+/** "10 de dez." in the year of `today`, "10 de dez. de 2027" in any other year. */
+export function formatDay(date: Date, today: string = todayKey()): string {
+  const isThisYear = toDayKey(date).slice(0, 4) === today.slice(0, 4);
+  return (isThisYear ? shortDateFormat : fullDateFormat).format(date);
 }
 
 const dateTimeFormat = new Intl.DateTimeFormat("pt-BR", {
@@ -134,14 +141,14 @@ export function dueState(dueAt: Date | null, today: string): DueState | null {
   return "later";
 }
 
-/** Due date as the task row shows it: "Hoje", "Amanhã", "Atrasada · 3 de dez.", "10 de dez." or "Sem prazo". */
+/** Due date as the task row shows it: "Hoje", "Amanhã", "Atrasada · 3 de dez.", "10 de dez." or "Sem prazo"; other years show. */
 export function dueLabel(dueAt: Date | null, today: string, options?: { isDone?: boolean }): string {
   if (!dueAt) return "Sem prazo";
-  if (options?.isDone) return formatDay(dueAt);
+  if (options?.isDone) return formatDay(dueAt, today);
   const state = dueState(dueAt, today);
   if (!state) return "Sem prazo";
   if (state === "today") return "Hoje";
   if (state === "tomorrow") return "Amanhã";
-  if (state === "overdue") return `Atrasada · ${formatDay(dueAt)}`;
-  return formatDay(dueAt);
+  if (state === "overdue") return `Atrasada · ${formatDay(dueAt, today)}`;
+  return formatDay(dueAt, today);
 }

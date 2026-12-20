@@ -928,6 +928,7 @@ describe("r3 item 4: clearing the type reverts an A fazer draft", () => {
         savedStatus: "briefing",
         priority: "normal",
         dueDay: undefined,
+        dueInputRef: { current: null },
         title: "",
         description: "",
         activityTypeId: null,

@@ -20,6 +20,8 @@ export interface TaskEditorValues {
   title: string;
   description: string;
   dueDay: string | undefined;
+  /** Text in the due date field that is not a date: there is no day, and "Salvar" sends nothing. */
+  rejectedDue?: string;
   status: TaskStatus;
   priority: TaskPriority;
   activityTypeId: string | null;
@@ -133,8 +135,10 @@ export function applyStoredDraft(
     touched.add(field);
     if (field === "title") values.title = draft.values.title;
     else if (field === "description") values.description = draft.values.description;
-    else if (field === "dueAt") values.dueDay = draft.values.dueDay;
-    else if (field === "status") values.status = draft.values.status;
+    else if (field === "dueAt") {
+      values.dueDay = draft.values.dueDay;
+      values.rejectedDue = draft.values.rejectedDue;
+    } else if (field === "status") values.status = draft.values.status;
     else if (field === "priority") values.priority = draft.values.priority;
     else if (field === "activityType") values.activityTypeId = draft.values.activityTypeId;
     else if (field === "workstream") values.workstreamId = draft.values.workstreamId;

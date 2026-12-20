@@ -50,6 +50,7 @@ function fieldsElement(status: TaskStatus, types: ActivityType[], selectedTypeId
     savedStatus: status,
     priority: "normal",
     dueDay: undefined,
+    dueInputRef: { current: null },
     title: "",
     description: "",
     activityTypeId: selectedTypeId,

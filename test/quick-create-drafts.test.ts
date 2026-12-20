@@ -31,6 +31,8 @@ import type { ClientSummary, CompanionSummary, Workstream } from "@/data/types";
 
 const createMock = vi.mocked(createTaskAction);
 
+const NOT_A_DATE = "não é uma data válida";
+
 const toasts = () => showToast.mock.calls.map(([options]) => String(options.body));
 
 /** Holds the next create until the test answers it. */
@@ -361,7 +363,130 @@ describe("quick create draft per client", { timeout: 20_000 }, () => {
     await blur();
     await choose("Cliente", B.name);
     expect(due()).toBe("");
-    expect(bar().textContent).not.toContain("Data inválida");
+    expect(bar().textContent).not.toContain(NOT_A_DATE);
+  });
+
+  // Issue #108: text that is not a date is never sent, nor does the day before it come back in its place.
+  it.each(["31/02/2027", "29/02/2027", "20/", "abc"])("%s is never sent, nor swapped for the day before it", async (text) => {
+    await open(A);
+    await type("Nova tarefa", "Tarefa do A");
+    await typeDue("12/01/2027");
+    await blur();
+    await typeDue(text);
+    await blur();
+    expect(due()).toBe(text);
+    expect(bar().textContent).toContain(`“${text}” ${NOT_A_DATE}`);
+    expect(bar().textContent).not.toContain("Enter a real date");
+    expect(input("Sem prazo").getAttribute("aria-invalid")).toBe("true");
+
+    await clickAdd();
+    expect(document.activeElement).toBe(input("Sem prazo"));
+    await act(async () => input("Nova tarefa").focus());
+    await pressEnter();
+    expect(createMock).not.toHaveBeenCalled();
+    expect(due()).toBe(text);
+    expect(title()).toBe("Tarefa do A");
+
+    await typeDue("29/02/2028");
+    await blur();
+    expect(bar().textContent).not.toContain(NOT_A_DATE);
+    expect(due()).toBe("29/02/2028");
+    await clickAdd();
+    expect(createMock.mock.calls).toEqual([
+      [{ clientId: A.id, title: "Tarefa do A", priority: "normal", dueAt: "2028-02-29T12:00:00.000Z" }],
+    ]);
+  });
+
+  it("erasing the text that is not a date leaves the task with no due date", async () => {
+    await open(A);
+    await type("Nova tarefa", "Tarefa do A");
+    await typeDue("12/01/2027");
+    await blur();
+    await typeDue("31/02/2027");
+    await blur();
+    await typeDue("");
+    await blur();
+    expect(bar().textContent).not.toContain(NOT_A_DATE);
+    await clickAdd();
+    expect(createMock.mock.calls).toEqual([[{ clientId: A.id, title: "Tarefa do A", priority: "normal" }]]);
+  });
+
+  it("a rejected due date keeps holding its own draft after a client switch", async () => {
+    await open(A);
+    await type("Nova tarefa", "Tarefa do A");
+    await typeDue("12/01/2027");
+    await blur();
+    await typeDue("31/02/2027");
+    await blur();
+
+    await open(B);
+    expect(bar().textContent).not.toContain(NOT_A_DATE);
+    await type("Nova tarefa", "Tarefa do B");
+    await pressEnter();
+    expect(createMock.mock.calls).toEqual([[{ clientId: B.id, title: "Tarefa do B", priority: "normal" }]]);
+    createMock.mockClear();
+
+    await open(A);
+    expect(due()).toBe("");
+    expect(bar().textContent).toContain(`“31/02/2027” ${NOT_A_DATE}`);
+    await act(async () => input("Nova tarefa").focus());
+    await pressEnter();
+    expect(createMock).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(input("Sem prazo"));
+
+    // Leaving the empty field is the answer "no due date".
+    await blur();
+    expect(bar().textContent).not.toContain(NOT_A_DATE);
+    await pressEnter();
+    expect(createMock.mock.calls).toEqual([[{ clientId: A.id, title: "Tarefa do A", priority: "normal" }]]);
+  });
+
+  it("a rejected due date typed before picking a client follows the first pick", async () => {
+    await open(null);
+    await type("Nova tarefa", "Sem destino ainda");
+    await typeDue("31/02/2027");
+    await blur();
+    await choose("Cliente", B.name);
+    expect(bar().textContent).toContain(`“31/02/2027” ${NOT_A_DATE}`);
+    await clickAdd();
+    expect(createMock).not.toHaveBeenCalled();
+  });
+
+  it("a due date rejected while a send is on the way stays for the next task", async () => {
+    await open(null);
+    await choose("Cliente", B.name);
+    await type("Nova tarefa", "Primeira");
+    const answer = holdNextSend();
+    await pressEnter();
+    await typeDue("31/02/2027");
+    await blur();
+    await answer(ok);
+    expect(title()).toBe("");
+    expect(selector("Cliente")!.textContent).toContain(B.name);
+    expect(due()).toBe("31/02/2027");
+    expect(bar().textContent).toContain(`“31/02/2027” ${NOT_A_DATE}`);
+  });
+
+  it("shows the due date with its year, and an edit of that text keeps the year", async () => {
+    await open(A);
+    await typeDue("12/01/2028");
+    await blur();
+    expect(due()).toBe("12/01/2028");
+    await typeDue("13/01/2028");
+    await blur();
+    expect(due()).toBe("13/01/2028");
+  });
+
+  it("the X takes only the due date away and sends nothing", async () => {
+    await open(A);
+    await type("Nova tarefa", "Tarefa do A");
+    await typeDue("05/01/2027");
+    await blur();
+    const x = bar().querySelector<HTMLElement>('button[aria-label="Limpar Prazo"]')!;
+    await act(async () => x.click());
+    expect(due()).toBe("");
+    expect(title()).toBe("Tarefa do A");
+    expect(createMock).not.toHaveBeenCalled();
   });
 
   it("a due date still focused when the page changes is not committed to the new client", async () => {

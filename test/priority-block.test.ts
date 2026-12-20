@@ -70,6 +70,15 @@ function alertItem(overrides: Partial<PriorityAlertItem["alert"]> = {}) {
   } satisfies PriorityAlertItem;
 }
 
+// The copy names the year of a deadline in another year, so "today" stays in the year of these fixtures.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-18T12:00:00-03:00"));
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe("priority copy", () => {
   it("says where the item belongs and why, in the order the data layer gave", () => {
     expect(priorityWhy(taskItem())).toBe("Loja Aurora · Atrasada desde 17 de dez. · Urgente");
@@ -92,6 +101,9 @@ describe("priority copy", () => {
     expect(priorityContext(taskItem({ code: "IN-350", rootCode: "IN-300" }))).toBe(
       "Loja Aurora · IN-350 em IN-300 · Prazo 17 de dez.",
     );
+    const lastYear = taskItem({ dueAt: new Date("2025-12-17T15:00:00Z") });
+    expect(priorityContext(lastYear)).toBe("Loja Aurora · IN-310 · Prazo 17 de dez. de 2025");
+    expect(priorityReasons(lastYear)).toBe("Atrasada desde 17 de dez. de 2025 · Urgente");
     expect(priorityContext(taskItem({ dueAt: null }))).toBe("Loja Aurora · IN-310 · Sem prazo");
     expect(priorityContext(alertItem())).toBe("Clínica Boreal · Aviso do agente");
     expect(priorityContext(alertItem({ clientId: null, clientName: null, clientSlug: null }))).toBe(

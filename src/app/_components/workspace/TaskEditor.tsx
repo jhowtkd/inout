@@ -1,10 +1,9 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
+import { useCallback, useEffect, useRef, useState, type ComponentProps, type RefObject } from "react";
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { Button } from "@astryxdesign/core/Button";
-import { DateInput } from "@astryxdesign/core/DateInput";
 import { Divider } from "@astryxdesign/core/Divider";
 import { Heading } from "@astryxdesign/core/Heading";
 import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
@@ -26,7 +25,8 @@ import type {
   TaskWithDetails,
   Workstream,
 } from "@/data/types";
-import { dayKeyToDueAt, formatDay, formatDateTime } from "./dates";
+import { formatDateTime } from "./dates";
+import { DueDateInput, type IsoDay } from "./DueDateInput";
 import { errorStatus, withoutError } from "./fieldErrors";
 import {
   LINK_FIELDS,
@@ -54,9 +54,6 @@ import {
 import { AddChildInput, ChildTaskList, type ChildEditors } from "./ChildTaskList";
 import { useActionFeedback } from "./useActionFeedback";
 import { useIsPhone } from "./useViewport";
-
-// The day format DateInput works with (YYYY-MM-DD); toDayKey produces exactly that
-type IsoDay = NonNullable<ComponentProps<typeof DateInput>["value"]>;
 
 /** How many activity events the editor loads at once; older ones arrive page by page. */
 export const TASK_ACTIVITY_PAGE_SIZE = 5;
@@ -177,6 +174,8 @@ export function TaskEditorFields({
   savedStatus,
   priority,
   dueDay,
+  rejectedDue,
+  dueInputRef,
   title,
   description,
   activityTypeId,
@@ -208,6 +207,9 @@ export function TaskEditorFields({
   savedStatus: TaskStatus;
   priority: TaskPriority;
   dueDay: IsoDay | undefined;
+  /** Text in the due date field that is not a date. */
+  rejectedDue?: string;
+  dueInputRef: RefObject<HTMLInputElement | null>;
   title: string;
   description: string;
   activityTypeId: string | null;
@@ -227,7 +229,7 @@ export function TaskEditorFields({
   isWorkstreamLocked: boolean;
   onStatusChange: (value: string) => void;
   onPriorityChange: (value: string) => void;
-  onDueDayChange: (value: IsoDay | undefined) => void;
+  onDueDayChange: (value: IsoDay | undefined, rejected?: string) => void;
   onActivityTypeChange: (value: string | null) => void;
   onWorkstreamChange: (value: string | null) => void;
   onTitleChange: (value: string) => void;
@@ -271,16 +273,15 @@ export function TaskEditorFields({
           width={130}
           isDisabled={isDisabled}
         />
-        <DateInput
-          label="Prazo"
+        <DueDateInput
           size={controlSize}
           value={dueDay}
+          rejected={rejectedDue}
           onChange={onDueDayChange}
-          hasClear
+          inputRef={dueInputRef}
+          width={200}
           isDisabled={isDisabled}
-          format={(value) => formatDay(new Date(dayKeyToDueAt(value)))}
-          placeholder="Sem prazo"
-          status={errorStatus(fieldErrors.dueAt)}
+          error={fieldErrors.dueAt}
         />
       </HStack>
       <HStack gap={3} wrap="wrap" vAlign="center">
@@ -401,6 +402,8 @@ export function TaskEditor({
   const [title, setTitle] = useState(start.title);
   const [description, setDescription] = useState(start.description);
   const [dueDay, setDueDay] = useState<IsoDay | undefined>(start.dueDay as IsoDay | undefined);
+  const [rejectedDue, setRejectedDue] = useState(start.rejectedDue);
+  const dueInputRef = useRef<HTMLInputElement | null>(null);
   const [status, setStatus] = useState(start.status);
   const [priority, setPriority] = useState(start.priority);
   const [activityTypeId, setActivityTypeId] = useState(start.activityTypeId);
@@ -426,7 +429,7 @@ export function TaskEditor({
     if (skipDraftSaveRef.current) return;
     saveEditorDraft(
       draftKey,
-      { title, description, dueDay, status, priority, activityTypeId, workstreamId, ...links },
+      { title, description, dueDay, rejectedDue, status, priority, activityTypeId, workstreamId, ...links },
       touched,
     );
   });
@@ -486,7 +489,12 @@ export function TaskEditor({
   const hasChanges = Object.keys(changes).length > 0;
 
   const save = async () => {
-    if (isSaving || !hasChanges) return;
+    if (isSaving) return;
+    if (rejectedDue !== undefined) {
+      dueInputRef.current?.focus();
+      return;
+    }
+    if (!hasChanges) return;
     setIsSaving(true);
     const result = await runAction(updateTaskAction(task.id, changes), {
       errorToastId: `task:update:${task.id}`,
@@ -586,6 +594,8 @@ export function TaskEditor({
         savedStatus={original.status}
         priority={priority}
         dueDay={dueDay}
+        rejectedDue={rejectedDue}
+        dueInputRef={dueInputRef}
         title={title}
         description={description}
         activityTypeId={activityTypeId}
@@ -617,8 +627,9 @@ export function TaskEditor({
             touch("priority");
           }
         }}
-        onDueDayChange={(value) => {
+        onDueDayChange={(value, rejected) => {
           setDueDay(value);
+          setRejectedDue(rejected);
           touch("dueAt");
           setFieldErrors((errors) => withoutError(errors, "dueAt"));
         }}
@@ -715,7 +726,7 @@ export function TaskEditor({
                 size={controlSize}
                 variant="primary"
                 label="Salvar"
-                isDisabled={!hasChanges}
+                isDisabled={!hasChanges && rejectedDue === undefined}
                 isLoading={isSaving}
                 onClick={save}
               />

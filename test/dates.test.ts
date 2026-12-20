@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dueLabel, formatTime, msUntilNextMidnight, toDayKey, todayKey } from "@/app/_components/workspace/dates";
+import { dueLabel, formatDay, formatTime, msUntilNextMidnight, toDayKey, todayKey } from "@/app/_components/workspace/dates";
 
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -30,7 +30,7 @@ describe("toDayKey", () => {
     const due = new Date("0099-12-01T12:00:00.000Z");
     expect(toDayKey(due)).toBe("0099-12-01");
     // As text, "0099-12-01" sorts before today, so the row keeps saying the deadline passed.
-    expect(dueLabel(due, "2026-12-09")).toBe("Atrasada · 1 de dez.");
+    expect(dueLabel(due, "2026-12-09")).toBe("Atrasada · 1 de dez. de 99");
     expect(dueLabel(due, "0099-12-01")).toBe("Hoje");
   });
 
@@ -44,6 +44,28 @@ describe("toDayKey", () => {
 
   it("keeps modern years unchanged", () => {
     expect(toDayKey(new Date("2027-01-15T15:00:00.000Z"))).toBe("2027-01-15");
+  });
+});
+
+describe("formatDay", () => {
+  const day = (key: string) => new Date(`${key}T12:00:00.000Z`);
+
+  it("shows the year only when it is not the current one", () => {
+    expect(formatDay(day("2026-12-31"), "2026-12-20")).toBe("31 de dez.");
+    expect(formatDay(day("2026-01-21"), "2026-12-20")).toBe("21 de jan.");
+    expect(formatDay(day("2027-01-05"), "2026-12-20")).toBe("5 de jan. de 2027");
+    expect(formatDay(day("2026-12-31"), "2027-01-01")).toBe("31 de dez. de 2026");
+  });
+
+  it("takes the year from the São Paulo day, not from UTC", () => {
+    expect(formatDay(new Date("2027-01-01T02:59:59.000Z"), "2026-12-31")).toBe("31 de dez.");
+  });
+
+  it("tells the two Januaries of a task list apart", () => {
+    expect(dueLabel(day("2026-01-21"), "2026-12-20")).toBe("Atrasada · 21 de jan.");
+    expect(dueLabel(day("2027-01-21"), "2026-12-20")).toBe("21 de jan. de 2027");
+    expect(dueLabel(day("2026-12-21"), "2027-01-05")).toBe("Atrasada · 21 de dez. de 2026");
+    expect(dueLabel(day("2025-12-21"), "2026-12-20", { isDone: true })).toBe("21 de dez. de 2025");
   });
 });
 

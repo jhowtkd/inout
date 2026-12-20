@@ -51,6 +51,8 @@ export interface WorkspaceProps {
   director: DirectorSummaryData;
   /** Latest Meta Ads round, or null when the agent never ran. */
   agentRun: AgentRun | null;
+  /** When `agentRun` was read, so the screen judges lateness against it and not the browser clock. */
+  agentRunReadAt: Date;
   /** Latest "Rodar agora" request with the round that answered it, or null when nobody ever asked. */
   agentRunRequest: AgentRunRequestWithRun | null;
   /** Newest sync instant the agent recorded in its alerts, for the source line; null when none did. */
@@ -170,6 +172,7 @@ export async function getWorkspaceProps(
     alerts,
     director,
     agentRun,
+    agentRunReadAt: new Date(),
     agentRunRequest,
     agentSyncedAt,
     clientAlertSeverity,

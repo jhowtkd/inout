@@ -145,6 +145,25 @@ it("keeps open work inside the cap when years of finished tasks have earlier dea
   }
 });
 
+it("cuts an overdue list only after sorting it, so the latest misses survive the cap", async () => {
+  const { db } = getDb();
+  const [{ id: clientId }] = await db.insert(clients).values({ name: "Épsilon", slug: "epsilon" }).returning();
+  // Same status, deadlines ascending in the database order: the latest miss comes back last.
+  await db.insert(tasks).values(Array.from({ length: 51 }, (_, i) => ({
+    clientId, title: "Dia " + i, position: i, dueAt: new Date(Date.UTC(2026, 0, 1 + i, 12)),
+  })));
+  try {
+    const late = await call("search_tasks", { client: "epsilon", overdue: true });
+    expect(late.total).toBe(51);
+    expect(late.items).toHaveLength(50);
+    expect(late.items[0].title).toBe("Dia 50");
+    expect(late.items.map((t: { title: string }) => t.title)).not.toContain("Dia 0");
+  } finally {
+    await db.delete(tasks).where(eq(tasks.clientId, clientId));
+    await db.delete(clients).where(eq(clients.id, clientId));
+  }
+});
+
 it.each([
   ["ANA@example.com", "Ana"],
   ["mariana@example.com", "Mariana Rosa"],

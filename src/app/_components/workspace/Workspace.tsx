@@ -243,6 +243,7 @@ export function Workspace({
   alerts = [],
   director,
   agentRun = null,
+  agentRunReadAt,
   agentRunRequest = null,
   agentSyncedAt = null,
   clientAlertSeverity = {},
@@ -271,6 +272,8 @@ export function Workspace({
   director?: DirectorSummaryData;
   /** Latest Meta Ads round; defaulted so tests focused elsewhere omit the agent. */
   agentRun?: AgentRun | null;
+  /** When `agentRun` was read; defaulted for tests. */
+  agentRunReadAt?: Date;
   /** Latest "Rodar agora" request with its answering run; defaulted for tests. */
   agentRunRequest?: AgentRunRequestWithRun | null;
   /** Newest sync instant recorded in the agent alerts; defaulted so tests focused elsewhere omit the agent. */
@@ -612,6 +615,7 @@ export function Workspace({
       summary={summary}
       alerts={openAlerts}
       lastRun={agentRun}
+      lastRunReadAt={agentRunReadAt}
       today={today}
       priorities={priorities}
       showFocus={isCompact || navView !== "tasks"}

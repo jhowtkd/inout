@@ -109,6 +109,20 @@ describe("Daily summary date anchoring and chat divider", () => {
       attention: empty,
     });
     expect(text).toContain("# Atrasadas (9; as 2 mais recentes)");
+    // Saved by the previous version, oldest first: it must not be called the latest misses.
+    const saved = simpleOverview({
+      today: "2027-01-21",
+      sunday: "2027-01-24",
+      overdue: { total: 9, items: [late("2026-11-21", "IN-1"), late("2027-01-20", "IN-2")] },
+      thisWeek: empty,
+      alerts: empty,
+      month: "2027-01",
+      through: "2027-01-20",
+      currency: "BRL",
+      spending: empty,
+      attention: empty,
+    });
+    expect(saved).toContain("# Atrasadas (2 de 9)");
     expect(text).toContain("- 20/01 · Cliente Aurora");
     expect(text).toContain("- 21/11/26 · Cliente Aurora");
     expect(summaryInstructions).toContain("DD/MM/AA");

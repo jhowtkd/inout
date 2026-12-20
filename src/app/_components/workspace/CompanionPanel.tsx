@@ -88,6 +88,7 @@ export function CompanionPanel({
   summary,
   alerts,
   lastRun,
+  lastRunReadAt,
   today,
   priorities = [],
   showFocus = false,
@@ -105,6 +106,8 @@ export function CompanionPanel({
   summary: CompanionSummary;
   alerts: AgentAlertListItem[];
   lastRun: AgentRun | null;
+  /** When `lastRun` was read from the database; lateness is judged against it, not the browser clock. */
+  lastRunReadAt?: Date;
   today: string;
   /** "Comece por aqui" items, shown while the person is away from the task view. */
   priorities?: PriorityItem[];
@@ -229,7 +232,7 @@ export function CompanionPanel({
                 : plural(summary.openTaskCount, "tarefa em aberto", "tarefas em aberto")}
             </Text>
             <HStack gap={1.5} vAlign="center" wrap="wrap">
-              <AgentStatus lastRun={lastRun} now={now} isActive={assistantWorking} />
+              <AgentStatus lastRun={lastRun} now={now} readAt={lastRunReadAt ?? now} isActive={assistantWorking} />
             </HStack>
           </HStack>
         </VStack>
@@ -297,7 +300,7 @@ export function CompanionPanel({
         ) : null;
         // On the phone sheet the summary and the focus queue scroll together, keeping the chat below usable
         return isPhone ? (
-          <VStack isScrollable gap={0} style={{ maxHeight: "46%", minHeight: 0, flexShrink: 1 }}>
+          <VStack isScrollable gap={0} style={{ maxHeight: assistant ? "30%" : "46%", minHeight: 0, flexShrink: 1 }}>
             {summary}
             {focus}
           </VStack>
@@ -403,7 +406,7 @@ export function CompanionPanel({
               <Button size={isPhone ? "lg" : "sm"} variant="ghost" label="Mostrar menos" onClick={() => setLoadedWarnings(null)} />
             </HStack>
           ) : null}
-          {alerts.length === 0 && summary.warningCount === 0 ? <QuietBanner lastRun={lastRun} now={now} /> : null}
+          {alerts.length === 0 && summary.warningCount === 0 ? <QuietBanner lastRun={lastRun} now={lastRunReadAt ?? now} /> : null}
         </VStack>
       )}
       {!assistant ? (
@@ -495,7 +498,7 @@ function DailySummary({ state, hasChat, today }: { state: ReturnType<typeof useO
   const { snapshot, busy, error, refresh, retry } = state;
   const generatedDay = snapshot ? toDayKey(snapshot.generatedAt) : null;
   return (
-    <VStack paddingInline={5} paddingBlock={3} gap={2} style={{ maxHeight: hasChat && !isPhone ? "40%" : undefined, minHeight: 0, flexShrink: 0, overflowWrap: "anywhere" }}>
+    <VStack paddingInline={5} paddingBlock={3} gap={2} style={{ maxHeight: hasChat && !isPhone ? "30%" : undefined, minHeight: 0, flexShrink: 0, overflowWrap: "anywhere" }}>
       <HStack hAlign="between" vAlign="center" gap={2}>
         <VStack gap={0.5}>
           <Heading level={3}>Resumo do dia</Heading>
@@ -582,7 +585,7 @@ function QuotaRelease({ resetAt }: { resetAt: string | null }) {
   );
 }
 
-function AgentStatus({ lastRun, now, isActive }: { lastRun: AgentRun | null; now: Date; isActive: boolean }) {
+function AgentStatus({ lastRun, now, readAt, isActive }: { lastRun: AgentRun | null; now: Date; readAt: Date; isActive: boolean }) {
   if (!lastRun) {
     return (
       <>
@@ -615,9 +618,11 @@ function AgentStatus({ lastRun, now, isActive }: { lastRun: AgentRun | null; now
   }
   const when = lastRun.finishedAt ?? lastRun.startedAt;
   const today = toAgentDayKey(now);
-  const late = quietState(lastRun, now) === "stale";
+  // A tab left open past the next slot must not call late a round it simply has not read yet.
+  const late = quietState(lastRun, readAt) === "stale";
+  const readDay = toAgentDayKey(readAt);
   // On a weekend, or on Monday before the slot, the gap is the schedule and not a problem.
-  const offDays = !isBusinessDay(today) || toAgentDayKey(lastSlotBefore(now)) < previousDayKey(today);
+  const offDays = !isBusinessDay(readDay) || toAgentDayKey(lastSlotBefore(readAt)) < previousDayKey(readDay);
   return (
     <>
       <StatusDot
@@ -630,7 +635,7 @@ function AgentStatus({ lastRun, now, isActive }: { lastRun: AgentRun | null; now
       </Text>
       {offDays ? (
         <Text type="supporting" color="secondary">
-          Roda só em dia útil
+          Agendada para dias úteis às 8h30
         </Text>
       ) : null}
     </>

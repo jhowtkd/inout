@@ -75,7 +75,7 @@ describe("directorAccountSituation", () => {
 
   it("reads missing budget or missing expected pace as no data / no budget instead of zero", () => {
     expect(situation(row({ budgetCents: null, expectedCents: null }), [], TIMING)).toEqual({
-      label: "Sem verba",
+      label: "Orçamento não informado",
       variant: "neutral",
     });
     expect(situation(row({ expectedCents: null }), [], TIMING)).toEqual({
@@ -149,6 +149,35 @@ describe("directorAccountSituation", () => {
       label: plain("R$ 900,00 acima"),
       variant: "error",
     });
+  });
+
+  it("tells a budget not informed from a zero budget and from a reached limit (UX-13)", () => {
+    const read = (spendCents: number, budgetCents: number | null) =>
+      situation(row({ spendCents, budgetCents, expectedCents: budgetCents }), [], TIMING);
+    expect(read(160_000, null)).toEqual({ label: "Orçamento não informado", variant: "neutral" });
+    expect(read(0, 0)).toEqual({ label: "Orçamento zero", variant: "neutral" });
+    expect(read(310_000, 310_000)).toEqual({ label: "Limite atingido", variant: "warning" });
+    expect(read(310_001, 310_000)).toEqual({ label: plain("R$ 0,01 acima"), variant: "error" });
+  });
+
+  it("dates the open alert of the row and leaves the plain reading without a note (UX-14)", () => {
+    const noSpend = alert({
+      kind: "no_spend_active",
+      severity: "info",
+      metrics: { daysWithoutSpend: 17 },
+      dataAsOf: "2026-12-17",
+      // 01:30 UTC is still the day before in São Paulo.
+      createdAt: new Date("2026-12-19T01:30:00.000Z"),
+    });
+    expect(rawSituation(row({ spendCents: null, asOf: null }), [noSpend], TIMING)).toEqual({
+      label: "Sem gasto há 17 dias",
+      variant: "warning",
+      note: "Aviso aberto em 18/12 · dados até 17/12",
+    });
+    expect(rawSituation(row(), [alert({ kind: "collection_failed", dataAsOf: null })], TIMING).note).toBe(
+      "Aviso aberto em 17/12",
+    );
+    expect(rawSituation(row(), [{ ...noSpend, state: "resolved" }], TIMING).note).toBeUndefined();
   });
 
   it("gives an open alert priority over the pace reading, worst severity first, ignoring closed and other accounts", () => {
@@ -296,7 +325,7 @@ describe("directorTotals", () => {
       expectedCents: 516_129,
       spendSharePct: 42,
       monthSharePct: 55,
-      label: "42% da verba, 55% do mês",
+      label: "42% da verba, 55% do mês · 1 conta com orçamento não informado",
     });
   });
 
@@ -323,7 +352,7 @@ describe("directorTotals", () => {
       spendCents: 160_000,
       budgetCents: null,
       spendSharePct: null,
-      label: "Sem verba",
+      label: "Orçamento não informado",
     });
 
     const zeroBudget = directorTotals({
@@ -331,7 +360,18 @@ describe("directorTotals", () => {
       elapsedDays: 16,
       monthDays: 31,
     });
-    expect(zeroBudget).toMatchObject({ spendSharePct: null, label: "Sem verba" });
+    expect(zeroBudget).toMatchObject({ spendSharePct: null, label: "Orçamento zero" });
+  });
+
+  it("says the limit was reached only when every account has a budget (UX-13)", () => {
+    const label = (...accounts: DirectorAccountRow[]) => directorTotals({ accounts, ...TIMING }).label;
+    expect(label(row({ spendCents: 310_000 }))).toBe("100% da verba (limite atingido), 52% do mês");
+    expect(label(row({ spendCents: 620_000 }))).toBe("200% da verba (limite atingido), 52% do mês");
+    // 99.9% rounds to 100%, but the limit was not reached.
+    expect(label(row({ spendCents: 309_999 }))).toBe("100% da verba, 52% do mês");
+    expect(label(row({ spendCents: 310_000 }), row({ budgetCents: null }), row({ budgetCents: null }))).toBe(
+      "203% da verba, 52% do mês · 2 contas com orçamento não informado",
+    );
   });
 
   it("handles an empty list and a zero-day month", () => {

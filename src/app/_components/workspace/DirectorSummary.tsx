@@ -16,7 +16,7 @@ import { Table, TableBody, TableCell, TableFooter, TableHeader, TableHeaderCell,
 import { Text } from "@astryxdesign/core/Text";
 import type { AgentAlertListItem, ClientSummary, DirectorSummaryData } from "@/data/types";
 import { formatDayKeyShort, toDayKey } from "./dates";
-import { directorAccountSituation, directorTotals, type DirectorSituation } from "./directorTable";
+import { BUDGET_NOT_INFORMED, directorAccountSituation, directorTotals, type DirectorSituation } from "./directorTable";
 import { CHANNEL_LABELS, formatCount } from "./labels";
 import { ResponsiveDialog } from "./ResponsiveDialog";
 import { useIsPhone } from "./useViewport";
@@ -83,7 +83,23 @@ function moneyLabel(cents: number | null): string {
 }
 
 function budgetLabel(cents: number | null): string {
-  return cents === null ? "Verba a definir" : formatCentsBRL(cents);
+  return cents === null ? BUDGET_NOT_INFORMED : formatCentsBRL(cents);
+}
+
+/** "Gasto R$ 1,00 · Verba R$ 2,00": the two amounts of a phone card. */
+function amountsLabel(spendCents: number | null, budgetCents: number | null): string {
+  return `Gasto ${moneyLabel(spendCents)} · ${budgetCents === null ? "" : "Verba "}${budgetLabel(budgetCents)}`;
+}
+
+/** The day behind a row's spend. Stored days only: a missing one may be a day without spend or without collection. */
+function SpendDate({ asOf, through }: { asOf: string | null; through: string | null }) {
+  const day = asOf ?? through;
+  if (day === null) return null;
+  return (
+    <Text type="supporting" color="secondary">
+      {`${asOf ? "Último registro:" : "Nenhum registro até"} ${formatDayKeyShort(day)}`}
+    </Text>
+  );
 }
 
 function Metric({ label, value }: { label: string; value: string }) {
@@ -102,12 +118,19 @@ function Metric({ label, value }: { label: string; value: string }) {
 
 function SituationCell({ situation }: { situation: DirectorSituation }) {
   return (
-    <HStack gap={1.5} vAlign="center">
-      <StatusDot variant={situation.variant} label={situation.label} />
-      <Text type="supporting" weight="medium">
-        {situation.label}
-      </Text>
-    </HStack>
+    <VStack gap={0}>
+      <HStack gap={1.5} vAlign="center">
+        <StatusDot variant={situation.variant} label={situation.label} />
+        <Text type="supporting" weight="medium">
+          {situation.label}
+        </Text>
+      </HStack>
+      {situation.note ? (
+        <Text type="supporting" color="secondary">
+          {situation.note}
+        </Text>
+      ) : null}
+    </VStack>
   );
 }
 
@@ -245,8 +268,9 @@ export function DirectorSummary({
                     description={
                       <VStack gap={1.5} width="100%">
                         <Text type="supporting" color="secondary">
-                          {`Gasto ${moneyLabel(account.spendCents)} · Verba ${budgetLabel(account.budgetCents)}`}
+                          {amountsLabel(account.spendCents, account.budgetCents)}
                         </Text>
+                        <SpendDate asOf={account.asOf} through={data.through} />
                         <PaceBar
                           spendCents={account.spendCents}
                           budgetCents={account.budgetCents}
@@ -265,7 +289,7 @@ export function DirectorSummary({
               <VStack gap={1.5}>
                 <Text weight="semibold">Total</Text>
                 <Text type="supporting" color="secondary">
-                  {`Gasto ${moneyLabel(totals.spendCents)} · Verba ${budgetLabel(totals.budgetCents)}`}
+                  {amountsLabel(totals.spendCents, totals.budgetCents)}
                 </Text>
                 <PaceBar
                   spendCents={totals.spendCents}
@@ -305,7 +329,10 @@ export function DirectorSummary({
                       </VStack>
                     </TableCell>
                     <TableCell>
-                      <Text hasTabularNumbers>{moneyLabel(account.spendCents)}</Text>
+                      <VStack gap={0}>
+                        <Text hasTabularNumbers>{moneyLabel(account.spendCents)}</Text>
+                        <SpendDate asOf={account.asOf} through={data.through} />
+                      </VStack>
                     </TableCell>
                     <TableCell>
                       <Text hasTabularNumbers>{budgetLabel(account.budgetCents)}</Text>

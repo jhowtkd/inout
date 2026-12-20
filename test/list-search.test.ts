@@ -3,6 +3,7 @@ import { closeSharedDb, getDb } from "@/db/client";
 import {
   createClient,
   createWorkstream,
+  getTask,
   listTaskDueGroupPage,
   listTaskGroupPage,
   listWorkspaceTaskGroups,
@@ -244,6 +245,25 @@ describe("list search", () => {
       }
     },
   );
+
+  it("still finds a step by its description after only its priority changed, at the save the details carry", async () => {
+    const client = await newClient();
+    const { child, grandchild } = await newTree(client.id, fx.run);
+    await updateTask(grandchild.id, { description: `Páscoa ${fx.run}` });
+    const filter = { clientId: client.id, search: `pascoa ${fx.run}` };
+    const listed = await search(filter);
+    await updateTask(grandchild.id, { priority: "high" });
+
+    const [step] = (await getTask(child.id)).children;
+    const read = await search(filter);
+    for (const grouping of ["byStatus", "byDue"] as const) {
+      const before = listed[grouping].tasks[0].children[0].children[0];
+      const after = read[grouping].tasks[0].children[0].children[0];
+      // The editor tells an older list by this date, and the next reading of the list settles it.
+      expect(step.updatedAt.getTime()).toBeGreaterThan(before.updatedAt.getTime());
+      expect(after).toMatchObject({ id: grandchild.id, isSearchMatch: true, updatedAt: step.updatedAt });
+    }
+  });
 
   it("marks nothing when there is no search", async () => {
     const client = await newClient();

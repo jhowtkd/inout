@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { Badge } from "@astryxdesign/core/Badge";
+import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
 import { Divider } from "@astryxdesign/core/Divider";
@@ -83,8 +85,13 @@ function childCounts(task: WorkspaceTask): { done: number; total: number } {
 }
 
 /** Each task below the row with its saved date: a rename further down keeps the same ids. */
-function descendantSaves(task: TaskListItem): string[] {
+function descendantSaves(task: WorkspaceTask): string[] {
   return task.children.flatMap((child) => [`${child.id}@${child.updatedAt.getTime()}`, ...descendantSaves(child)]);
+}
+
+function sameSaves(one: readonly string[], other: readonly string[]): boolean {
+  const saves = new Set(one);
+  return one.length === other.length && other.every((save) => saves.has(save));
 }
 
 function LeanTaskEditorLoader({
@@ -106,17 +113,15 @@ function LeanTaskEditorLoader({
   depth: number;
   onClose: () => void;
 }) {
-  const [loaded, setLoaded] = useState<TaskWithDetails | null>(null);
+  const controlSize = useIsPhone() ? "md" : "sm";
+  // The details with the list version they were asked for.
+  const [loaded, setLoaded] = useState<{ task: TaskWithDetails; refreshKey: string } | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
-  const refreshKey = taskEditorVersion(
-    task.updatedAt,
-    task.activityType,
-    false,
-    descendantSaves(task),
-  );
+  const listedSaves = descendantSaves(task);
+  const refreshKey = taskEditorVersion(task.updatedAt, task.activityType, false, listedSaves);
 
   useEffect(() => {
     let cancelled = false;
@@ -126,7 +131,7 @@ function LeanTaskEditorLoader({
         setIsLoading(false);
         if (result.ok) {
           setError(null);
-          setLoaded(result.data);
+          setLoaded({ task: result.data, refreshKey });
         } else {
           setError(result.error);
         }
@@ -141,18 +146,53 @@ function LeanTaskEditorLoader({
     };
   }, [task.id, refreshKey, attempt]);
 
+  // Details can be newer than the list they answered (someone saved in between). The list decides what matches
+  // the search, so it is read again, once per difference: a refresh that changes nothing must not loop.
+  const loadedSaves = loaded?.refreshKey === refreshKey ? descendantSaves(loaded.task) : listedSaves;
+  const newerSaves = sameSaves(loadedSaves, listedSaves) ? null : loadedSaves.join();
+  const router = useRouter();
+  const lastRefresh = useRef<string | null>(null);
+  useEffect(() => {
+    if (newerSaves === null || newerSaves === lastRefresh.current) return;
+    lastRefresh.current = newerSaves;
+    router.refresh();
+  }, [newerSaves, router]);
+
   if (loaded) {
+    // The editor keeps its place whether or not the notice shows, so nothing open or typed in it is lost.
     return (
-      <TaskEditor
-        task={loaded}
-        draftOrigin={draftOrigin}
-        childEditors={childEditors}
-        activityTypes={activityTypes}
-        workstreams={workstreams}
-        clients={clients}
-        depth={depth}
-        onClose={onClose}
-      />
+      <VStack gap={2} paddingBlockStart={error === null ? 0 : 3}>
+        {error === null ? null : (
+          <Banner
+            status="warning"
+            title="Não foi possível atualizar os detalhes"
+            description="O que aparece abaixo pode estar desatualizado."
+            collapsible={false}
+            endContent={
+              <Button
+                size={controlSize}
+                variant="secondary"
+                label="Tentar de novo"
+                isLoading={isLoading}
+                onClick={() => {
+                  setIsLoading(true);
+                  setAttempt((count) => count + 1);
+                }}
+              />
+            }
+          />
+        )}
+        <TaskEditor
+          task={loaded.task}
+          draftOrigin={draftOrigin}
+          childEditors={childEditors}
+          activityTypes={activityTypes}
+          workstreams={workstreams}
+          clients={clients}
+          depth={depth}
+          onClose={onClose}
+        />
+      </VStack>
     );
   }
   if (isLoading) {

@@ -125,6 +125,26 @@ describe("CommandPalette UI", () => {
 
   const input = () => dialog()?.querySelector<HTMLInputElement>('input[placeholder="Buscar tarefa, cliente ou comando"]') ?? null;
 
+  const options = () => Array.from(dialog()?.querySelectorAll<HTMLElement>('[role="option"]') ?? []);
+
+  const activeOption = () => {
+    const id = input()?.getAttribute("aria-activedescendant");
+    return id ? document.getElementById(id) : null;
+  };
+
+  const keyDown = async (key: string) => {
+    await act(async () => {
+      input()!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    });
+  };
+
+  const waitForSearch = async () => {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 240));
+    });
+    await settle();
+  };
+
   async function typeInto(field: HTMLInputElement, value: string) {
     const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!;
     await act(async () => {
@@ -230,6 +250,200 @@ describe("CommandPalette UI", () => {
     await settle();
     expect(callbacks.onOpenTask).toHaveBeenCalledWith("IN-310");
     expect(isOpen()).toBe(false);
+  });
+
+  it("selects the first bootstrap result when opened and Enter opens it without a server call", async () => {
+    await act(async () => {
+      root.render(render());
+    });
+    await openWithClick();
+
+    const first = options()[0];
+    expect(first.getAttribute("data-value")).toBe("client:loja-aurora");
+    expect(activeOption()).toBe(first);
+    expect(first.getAttribute("data-highlighted")).toBe("highlighted");
+    expect(hoisted.searchTasksAction).not.toHaveBeenCalled();
+
+    await keyDown("Enter");
+    await settle();
+    expect(callbacks.onOpenClient).toHaveBeenCalledWith("loja-aurora");
+    expect(isOpen()).toBe(false);
+  });
+
+  it("highlights the first result and opens it with Enter without pressing an arrow key", async () => {
+    hoisted.searchTasksAction.mockResolvedValueOnce({ ok: true, data: [searchHit] });
+    await act(async () => {
+      root.render(render());
+    });
+    await openWithClick();
+    await typeInto(input()!, "IN-310");
+    await waitForSearch();
+
+    const first = options()[0];
+    expect(first).not.toBeNull();
+    expect(activeOption()).toBe(first);
+    expect(first.getAttribute("data-highlighted")).toBe("highlighted");
+
+    await keyDown("Enter");
+    await settle();
+    expect(callbacks.onOpenTask).toHaveBeenCalledWith("IN-310");
+    expect(isOpen()).toBe(false);
+  });
+
+  it("keeps arrows working with multiple results and opens the highlighted one", async () => {
+    const secondHit = {
+      id: "task-2",
+      code: "IN-311",
+      title: "Aprovar campanha",
+      clientName: "Loja Aurora",
+      status: "todo" as const,
+    };
+    hoisted.searchTasksAction.mockResolvedValueOnce({ ok: true, data: [searchHit, secondHit] });
+    await act(async () => {
+      root.render(render());
+    });
+    await openWithClick();
+    await typeInto(input()!, "IN-31");
+    await waitForSearch();
+
+    const [first, second] = options();
+    expect(activeOption()).toBe(first);
+    expect(second.getAttribute("data-highlighted")).toBeNull();
+
+    await keyDown("ArrowDown");
+    expect(activeOption()).toBe(second);
+    expect(second.getAttribute("data-highlighted")).toBe("highlighted");
+    expect(first.getAttribute("data-highlighted")).toBeNull();
+
+    await keyDown("ArrowUp");
+    expect(activeOption()).toBe(first);
+
+    await keyDown("ArrowDown");
+    await keyDown("Enter");
+    await settle();
+    expect(callbacks.onOpenTask).toHaveBeenCalledWith("IN-311");
+    expect(isOpen()).toBe(false);
+  });
+
+  it("highlights an isolated action without running it until Enter", async () => {
+    hoisted.searchTasksAction.mockResolvedValueOnce({ ok: true, data: [] });
+    await act(async () => {
+      root.render(render());
+    });
+    await openWithClick();
+    await typeInto(input()!, "nova tarefa");
+    await waitForSearch();
+
+    const only = options()[0];
+    expect(only.getAttribute("data-value")).toBe("action:new-task");
+    expect(activeOption()).toBe(only);
+    expect(only.getAttribute("data-highlighted")).toBe("highlighted");
+    expect(callbacks.onNewTask).not.toHaveBeenCalled();
+
+    await keyDown("Enter");
+    await settle();
+    expect(callbacks.onNewTask).toHaveBeenCalledTimes(1);
+    expect(isOpen()).toBe(false);
+  });
+
+  it("does not execute a stale option while the next search is loading", async () => {
+    const nextHit = {
+      id: "task-3",
+      code: "IN-320",
+      title: "Conferir relatório",
+      clientName: "Loja Aurora",
+      status: "todo" as const,
+    };
+    hoisted.searchTasksAction
+      .mockResolvedValueOnce({ ok: true, data: [searchHit] })
+      .mockResolvedValueOnce({ ok: true, data: [nextHit] });
+    await act(async () => {
+      root.render(render());
+    });
+    await openWithClick();
+    await typeInto(input()!, "IN-310");
+    await waitForSearch();
+    expect(activeOption()?.getAttribute("data-value")).toBe("task:IN-310");
+
+    await typeInto(input()!, "IN-3");
+    expect(activeOption()).toBeNull();
+    await keyDown("Enter");
+    await settle();
+    expect(callbacks.onOpenTask).not.toHaveBeenCalled();
+    expect(isOpen()).toBe(true);
+
+    await waitForSearch();
+    expect(activeOption()?.getAttribute("data-value")).toBe("task:IN-320");
+    await keyDown("Enter");
+    await settle();
+    expect(callbacks.onOpenTask).toHaveBeenCalledWith("IN-320");
+  });
+
+  it("ignores a delayed answer from an older query and keeps the current highlight", async () => {
+    const staleHit = {
+      id: "task-old",
+      code: "IN-900",
+      title: "Resultado atrasado",
+      clientName: "Loja Aurora",
+      status: "todo" as const,
+    };
+    const currentHit = {
+      id: "task-current",
+      code: "IN-320",
+      title: "Resultado atual",
+      clientName: "Loja Aurora",
+      status: "todo" as const,
+    };
+    type SearchResult = { ok: true; data: TaskSearchHit[] };
+    let resolveOld!: (value: SearchResult) => void;
+    hoisted.searchTasksAction
+      .mockImplementationOnce(
+        () =>
+          new Promise<SearchResult>((resolve) => {
+            resolveOld = resolve;
+          }),
+      )
+      .mockResolvedValueOnce({ ok: true, data: [currentHit] });
+    await act(async () => {
+      root.render(render());
+    });
+    await openWithClick();
+    await typeInto(input()!, "revis");
+    await waitForSearch();
+    await typeInto(input()!, "IN-320");
+    await waitForSearch();
+
+    expect(activeOption()?.getAttribute("data-value")).toBe("task:IN-320");
+
+    await act(async () => {
+      resolveOld({ ok: true, data: [staleHit] });
+    });
+    await settle();
+    expect(dialog()?.textContent).not.toContain("IN-900");
+    expect(activeOption()?.getAttribute("data-value")).toBe("task:IN-320");
+
+    await keyDown("Enter");
+    await settle();
+    expect(callbacks.onOpenTask).toHaveBeenCalledWith("IN-320");
+  });
+
+  it("leaves nothing active and keeps Enter inert when there are no results", async () => {
+    hoisted.searchTasksAction.mockResolvedValueOnce({ ok: true, data: [] });
+    await act(async () => {
+      root.render(render());
+    });
+    await openWithClick();
+    await typeInto(input()!, "zzzz");
+    await waitForSearch();
+
+    expect(options()).toHaveLength(0);
+    expect(activeOption()).toBeNull();
+    expect(input()?.getAttribute("aria-activedescendant")).toBeNull();
+    await keyDown("Enter");
+    await settle();
+    expect(isOpen()).toBe(true);
+    expect(callbacks.onOpenTask).not.toHaveBeenCalled();
+    expect(callbacks.onNewTask).not.toHaveBeenCalled();
   });
 
   it("navigates to a client and runs the actions from the palette", async () => {

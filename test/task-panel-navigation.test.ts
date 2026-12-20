@@ -477,7 +477,7 @@ describe("Workspace task panel navigation", () => {
     });
     await clickText("Alertas do Agente");
     expect(lastUrl()).toBe("/?visao=alertas");
-    await clickText("Minhas Tarefas");
+    await clickText("Voltar às tarefas");
     expect(lastUrl()).toBe("/");
   });
 

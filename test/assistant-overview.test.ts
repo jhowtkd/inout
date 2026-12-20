@@ -760,3 +760,23 @@ it("lista as atrasadas da mais recente para a mais antiga, contando o ano, antes
     await db.delete(clients).where(eq(clients.id, client.id));
   }
 });
+
+it("lista até domingo do prazo mais próximo em diante, antes de cortar", async () => {
+  const { db } = getDb();
+  const admin = await login("admin");
+  const [client] = await db.insert(clients).values({ name: "Semana", slug: "semana-" + randomUUID().slice(0, 8) }).returning();
+  const due = (day: string) => ({ clientId: client.id, title: day, dueAt: new Date(day + "T12:00:00Z") });
+  // Ten for Sunday come first from the database; the one for today must still make the cut, and lead it.
+  await db.insert(tasks).values([...Array.from({ length: 10 }, () => due("2026-06-14")), due("2026-06-08")]);
+  try {
+    const result = await db.transaction(tx => collectOverview(tx, admin, true, "2026-06-08", [
+      { id: client.id, name: client.name },
+    ]));
+    const listed = result.thisWeek.items.filter(t => t.client === "Semana").map(t => t.due);
+    expect(listed[0]).toBe("2026-06-08");
+    expect(listed).toEqual([...listed].sort());
+  } finally {
+    await db.delete(tasks).where(eq(tasks.clientId, client.id));
+    await db.delete(clients).where(eq(clients.id, client.id));
+  }
+});

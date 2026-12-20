@@ -184,12 +184,16 @@ describe("ClientFormDialog validation", () => {
     expect(container.textContent).toContain(message);
 
     await type(sla, corrected);
-    await blur(sla);
 
-    expect(sla.value).toBe(corrected);
+    // Gone while the field still has focus: clearing it on blur would move the save button mid-click.
+    expect(document.activeElement).toBe(sla);
     expect(sla.getAttribute("aria-invalid")).toBeNull();
     // Not document.body: Astryx keeps the last announcement in a live region appended to it.
     expect(container.textContent).not.toContain(message);
+
+    await blur(sla);
+    expect(sla.value).toBe(corrected);
+    expect(sla.getAttribute("aria-invalid")).toBeNull();
   });
 
   it("envia 1 minuto e o campo opcional vazio sem erro local", async () => {

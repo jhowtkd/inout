@@ -165,6 +165,8 @@ export function ClientFormDialog({
           label="Meta de SLA"
           description="Tempo de resposta combinado com o cliente, em minutos. Mínimo de 1 minuto."
           value={slaTargetMinutes}
+          // onChange only fires on blur: clearing the error there alone would move the save button mid-click.
+          onInput={() => setFieldErrors((errors) => withoutError(errors, "slaTargetMinutes"))}
           onChange={(value) => {
             setSlaTargetMinutes(Number.isFinite(value) ? value : null);
             setFieldErrors((errors) => withoutError(errors, "slaTargetMinutes"));

@@ -92,11 +92,11 @@ No máximo 2 rodando, somando AdScale, Inout e Winefolio. Quem for abrir uma thr
 
 Regra do Jhonatan, de 20/12/2026 ("vira regra"): o worktree sai assim que o PR entra na `main`. Quem remove é a thread dona dele, a que trabalhou ali, e mais ninguém.
 
-- **Ao entregar o PR, continue observando:** se `watch_pull_request` ainda não estiver ligado, ligue com `until: "checks"`, e não chame `unwatch_pull_request`. É essa observação que acorda a thread no merge.
-- **Não remova** worktree de PR aberto, fechado sem merge ou com trabalho em andamento, nem de tentativa que parou sem PR.
+- **Ao entregar o PR, continue observando:** se `watch_pull_request` ainda não estiver ligado, ligue com `until: "checks"`, e não chame `unwatch_pull_request`. É essa observação que acorda a thread no merge: o `until` só diz até quando a thread aparece como trabalhando, e o aviso de merge chega mesmo depois do CI.
+- **Não remova** worktree de PR aberto, fechado sem merge ou com trabalho em andamento, nem de tentativa que parou sem PR. Se o PR fechar sem merge, não rode o script nem avise: o worktree só fica.
 - **No merge**, rode o script abaixo como última ação do turno, porque a pasta da thread deixa de existir. Ele só remove se tudo conferir. O `git worktree remove` sozinho não basta: testado em 20/12/2026, ele apaga sem avisar arquivo ignorado, commit não enviado e worktree em uso.
 - **Se sair `NÃO REMOVIDO`**, ou se o script falhar, deixe tudo como está e comente no #1063 do AdScale, no formato do aviso de fim, com o PR, o motivo e "Precisa do Jhonatan: sim". De arquivo ignorado, como um `.env`, diga só o nome, nunca o conteúdo. Nunca use `--force`, não apague o arquivo nem encerre o processo para o script passar.
-- Se removeu, não precisa de aviso. O branch fica.
+- Se sair `REMOVIDO` ou `JÁ REMOVIDO`, não precisa de aviso. O branch fica.
 
 ```bash
 cd "<checkout principal do repo>"
@@ -104,30 +104,36 @@ bash -s -- "<caminho do worktree>" "<número do PR>" <<'SH'
 set -Eeuo pipefail
 trap 'echo "NÃO REMOVIDO: uma conferência falhou"' ERR
 para() { echo "NÃO REMOVIDO: $1"; exit 1; }
-W=$(realpath -- "$1"); PR=$2
+W=$(realpath -m -- "$1"); PR=$2
+[ -d "$W" ] || { echo "JÁ REMOVIDO: $W"; exit 0; }
 principal=$(dirname "$(git -C "$W" rev-parse --path-format=absolute --git-common-dir)")
 cd "$principal"
 [ "$W" != "$principal" ] || para "é o checkout principal"
 branch=$(git -C "$W" branch --show-current)
-estado=$(gh pr view "$PR" --json state,baseRefName,headRefName --jq '"\(.state) \(.baseRefName) \(.headRefName)"')
+pr=$(gh pr view "$PR" --json headRefOid,state,baseRefName,headRefName --jq '"\(.headRefOid) \(.state) \(.baseRefName) \(.headRefName)"')
+read -r enviado estado <<<"$pr"
 [ "$estado" = "MERGED main $branch" ] || para "PR $PR está em '$estado' e o worktree em '$branch'"
 mudancas=$(git -C "$W" status --porcelain)
 [ -z "$mudancas" ] || para "há alteração sem commit"
 git fetch -q origin main
 topo=$(git -C "$W" rev-parse HEAD)
-git merge-base --is-ancestor "$topo" origin/main || para "há commit que não está na main"
+# O topo enviado ao PR basta: em squash ou rebase ele não aparece na main.
+[ "$topo" = "$enviado" ] || git merge-base --is-ancestor "$topo" origin/main || para "há commit que não está na main"
 # Só o que se gera de novo pode sair junto; qualquer outro ignorado para a remoção.
 ignorados=$(git -C "$W" status --porcelain --ignored=matching | sed 's/^!! //')
-relevantes=$(grep -vE '(^|/)(node_modules|\.next|dist|build|coverage|test-results|playwright-report|\.verification-672|tests/e2e/\.evidence)/$|(^|/)next-env\.d\.ts$|\.tsbuildinfo$' <<<"$ignorados" || true)
+relevantes=$(grep -vE '(^|/)(node_modules|\.next|dist|build|coverage|test-results|playwright-report|output|graphify-out|\.verification-672|tests/e2e/\.evidence)/$|(^|/)next-env\.d\.ts$|\.tsbuildinfo$|\.log$|(^|/)\.DS_Store$' <<<"$ignorados" || true)
 [ -z "$relevantes" ] || para "há arquivo ignorado: $(tr '\n' ' ' <<<"$relevantes")"
 # A própria thread roda dentro do worktree: os processos acima deste script não contam.
 meus=" "; p=$$
 while [ "$p" -gt 1 ]; do meus+="$p "; p=$(awk '/^PPid:/{print $2}' "/proc/$p/status"); done
 for d in /proc/[0-9]*; do
-  n=${d#/proc/}; pasta=$(readlink "$d/cwd" 2>/dev/null) || continue
-  [[ "$pasta/" != "$W/"* || "$meus" == *" $n "* ]] || para "o processo $n está usando o worktree"
+  n=${d#/proc/}; [[ "$meus" != *" $n "* ]] || continue
+  # pasta atual, arquivos abertos e linha de comando
+  usos=$({ readlink "$d/cwd" "$d"/fd/* || true; tr '\0' '\n' < "$d/cmdline" || true; } 2>/dev/null)
+  [[ "$usos " != *"$W"[/:[:space:]]* ]] || para "o processo $n está usando o worktree"
 done
 git worktree remove "$W"
+git worktree prune
 echo "REMOVIDO: $W"
 SH
 ```

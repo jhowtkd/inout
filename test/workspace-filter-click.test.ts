@@ -83,7 +83,7 @@ function clinicAlert(): AgentAlertListItem {
     id: "alerta-clinica",
     agent: "meta_ads",
     clientId: CLINICA.id,
-    adAccountId: "conta-clinica",
+    adAccountId: null,
     kind: "overspend_month",
     severity: "critical",
     state: "open",
@@ -99,7 +99,7 @@ function clinicAlert(): AgentAlertListItem {
     updatedAt: new Date("2027-01-10T12:00:00.000Z"),
     clientName: CLINICA.name,
     clientSlug: CLINICA.slug,
-    accountName: "Clínica · Meta Principal",
+    accountName: null,
   };
 }
 
@@ -337,7 +337,7 @@ describe("Workspace filter click (real path)", () => {
       });
 
 await act(async () => {
-        buttonByLabel(container, "Abrir conta").dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+        buttonByLabel(container, "Abrir cliente").dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
       });
       await act(async () => {});
 
@@ -422,7 +422,7 @@ await act(async () => {
       const table = container.querySelector("table") as HTMLElement | null;
       if (!table) throw new Error("alerts table not found");
       await act(async () => {
-        buttonByLabel(table, "Abrir conta").dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+        buttonByLabel(table, "Abrir cliente").dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
       });
       await act(async () => {});
 

@@ -23,6 +23,7 @@ import { normalizeSearch, VIEW_PARAM, workspaceFilterQuery, type WorkspaceFilter
 import type { AuthUser } from "@/auth/users";
 import type {
   ActivityType,
+  AdAccount,
   AdAccountWithBudgets,
   AgentAlertListItem,
   AgentAlertSeverity,
@@ -316,6 +317,14 @@ export function Workspace({
   const [accounts, setAccounts] = useState<AdAccountWithBudgets[]>([]);
   const [accountsLoading, setAccountsLoading] = useState(false);
   const [accountsError, setAccountsError] = useState(false);
+  // The account an alert pointed to, and what had the focus when the dialog opened, to give it back.
+  const [focusedAccountId, setFocusedAccountId] = useState<string | null>(null);
+  const accountsOpenerRef = useRef<HTMLElement | null>(null);
+  // Client of the dialog on screen: a change confirmed late, after another client was opened, must not
+  // load its accounts into that other dialog.
+  const accountsClientIdRef = useRef<string | null>(null);
+  // What else reloads when an account changes: the alerts list that asked for the dialog.
+  const [accountsOnChanged, setAccountsOnChanged] = useState<{ run: (account: AdAccount) => void } | null>(null);
   const [isCompanionSheetOpen, setIsCompanionSheetOpen] = useState(false);
   const [isDesktopCompanionOpen, setDesktopCompanionOpen] = useDesktopCompanionOpen();
   const [quota, setQuota] = useState<AssistantQuota | null>(initialQuota);
@@ -346,7 +355,15 @@ export function Workspace({
     }
   };
 
-  const openAccounts = (client: ClientSummary) => {
+  const openAccounts = (
+    client: ClientSummary,
+    accountId: string | null = null,
+    onChanged?: (account: AdAccount) => void,
+  ) => {
+    accountsClientIdRef.current = client.id;
+    setAccountsOnChanged(onChanged ? { run: onChanged } : null);
+    accountsOpenerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setFocusedAccountId(accountId);
     setAccounts([]);
     setAccountsError(false);
     setAccountsClient(client);
@@ -354,15 +371,37 @@ export function Workspace({
   };
 
   const reloadAccounts = () => {
-    if (accountsClient) void loadAccounts(accountsClient.id);
+    if (accountsClient && accountsClientIdRef.current === accountsClient.id) void loadAccounts(accountsClient.id);
+  };
+
+  // Deactivating an account resolves its alerts, so whoever opened the dialog hears about the change too.
+  const handleAccountsChanged = (account: AdAccount) => {
+    reloadAccounts();
+    accountsOnChanged?.run(account);
   };
 
   const closeAccounts = () => {
     accountsRequest.current += 1;
-    setAccountsClient(null);
-    setAccounts([]);
-    setAccountsError(false);
-    setAccountsLoading(false);
+    accountsClientIdRef.current = null;
+    // Flushed so the dialog is gone before the focus returns: under a modal the page is inert.
+    flushSync(() => {
+      setAccountsClient(null);
+      setAccounts([]);
+      setAccountsError(false);
+      setAccountsLoading(false);
+    });
+    accountsOpenerRef.current?.focus();
+  };
+
+  // "Abrir conta" of an alert: the accounts of its client, over the alerts view, so the filter stays. The
+  // account is found by id; the name in the alert is only text.
+  const openAlertAccount = (alert: AgentAlertListItem, onChanged: (account: AdAccount) => void) => {
+    const client = clients.find((candidate) => candidate.id === alert.clientId);
+    if (!client) {
+      showToast({ body: "O cliente deste aviso está arquivado ou não existe mais." });
+      return;
+    }
+    openAccounts(client, alert.adAccountId, onChanged);
   };
 
   // Search text is typed locally and reaches the URL after a short pause; only a URL change from outside
@@ -866,7 +905,7 @@ export function Workspace({
                 director={director}
                 alerts={openAlerts}
                 onBack={() => showView("tasks")}
-                onManageAccounts={openAccounts}
+                onManageAccounts={(client) => openAccounts(client)}
               />
             ) : navView === "alerts" ? (
               <AgentAlertsView
@@ -878,6 +917,7 @@ export function Workspace({
                 focusAlert={focusedAlert}
                 onBack={() => showView("tasks")}
                 onOpenClient={openClient}
+                onOpenAccount={openAlertAccount}
                 onOpenTask={openTaskPanel}
                 onRunFinished={() => router.refresh()}
               />
@@ -956,10 +996,11 @@ export function Workspace({
         <AdAccountsDialog
           client={accountsClient}
           accounts={accounts}
+          focusAccountId={focusedAccountId}
           isLoading={accountsLoading}
           loadError={accountsError}
           onRetry={reloadAccounts}
-          onChanged={reloadAccounts}
+          onChanged={handleAccountsChanged}
           onClose={closeAccounts}
         />
       ) : null}

@@ -527,6 +527,7 @@ describe("other action feedback", () => {
         createdTaskId: null, acknowledgedBy: null, createdAt: new Date(), updatedAt: new Date(),
       },
       onOpenClient: vi.fn(),
+      onOpenAccount: vi.fn(),
     }));
     await retry(actions.createCorrectiveTaskAction, "Criar tarefa corretiva");
     await retry(actions.acknowledgeAlertAction, "Marcar como visto");

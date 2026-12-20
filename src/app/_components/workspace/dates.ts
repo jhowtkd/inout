@@ -108,6 +108,13 @@ export function formatTime(date: Date): string {
   return timeFormat.format(date);
 }
 
+const weekdayFormat = new Intl.DateTimeFormat("pt-BR", { timeZone: APP_TIME_ZONE, weekday: "short" });
+
+/** "sex": the short weekday, without the trailing dot. */
+export function formatWeekday(date: Date): string {
+  return weekdayFormat.format(date).replace(".", "");
+}
+
 export type DueState = "overdue" | "today" | "tomorrow" | "later";
 
 export function dueState(dueAt: Date | null, today: string): DueState | null {

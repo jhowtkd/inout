@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { toolOutput } from "@/assistant/tools";
 import { getDb } from "@/db/client";
@@ -88,6 +89,79 @@ it("uses the local day, filters children too, and caps without losing the total"
   const all = await call("search_tasks", { client: "ALFA" });
   expect(all.total).toBe(55);
   expect(all.items).toHaveLength(50);
+});
+
+it("orders by deadline: latest miss first for past lists, earliest first otherwise", async () => {
+  const late = await call("search_tasks", { overdue: true });
+  expect(late.order).toBe("due_desc");
+  const dues = late.items.map((t: { due: string }) => t.due);
+  expect(dues).toEqual([...dues].sort().reverse());
+  expect((await call("search_tasks", { to: "2026-06-07" })).order).toBe("due_desc");
+
+  // Imported work from an older year, to prove the order is by date and not by day and month.
+  const { db } = getDb();
+  const [{ id: clientId }] = await db.insert(clients).values({ name: "Gama", slug: "gama" }).returning();
+  await db.insert(tasks).values([
+    { clientId, title: "Sem prazo" },
+    { clientId, title: "Novembro de 2025", dueAt: new Date("2025-11-21T12:00:00Z") },
+    { clientId, title: "Janeiro de 2026", dueAt: new Date("2026-01-21T12:00:00Z") },
+    { clientId, title: "Próxima", dueAt: new Date("2026-06-10T12:00:00Z") },
+  ]);
+  const titles = (result: { items: { title: string }[] }) => result.items.map(t => t.title);
+  try {
+    expect(titles(await call("search_tasks", { client: "gama", overdue: true })))
+      .toEqual(["Janeiro de 2026", "Novembro de 2025"]);
+    const every = await call("search_tasks", { client: "gama" });
+    expect(every).toMatchObject({ total: 4, order: "due_asc" });
+    expect(titles(every)).toEqual(["Novembro de 2025", "Janeiro de 2026", "Próxima", "Sem prazo"]);
+    expect((await call("client_summary", { client: "gama" })).overdue.items.map((t: { title: string }) => t.title))
+      .toEqual(["Janeiro de 2026", "Novembro de 2025"]);
+  } finally {
+    await db.delete(tasks).where(eq(tasks.clientId, clientId));
+    await db.delete(clients).where(eq(clients.id, clientId));
+  }
+});
+
+it("keeps open work inside the cap when years of finished tasks have earlier deadlines", async () => {
+  const { db } = getDb();
+  const [{ id: clientId }] = await db.insert(clients).values({ name: "Delta", slug: "delta" }).returning();
+  await db.insert(tasks).values([
+    ...Array.from({ length: 50 }, (_, i) => ({
+      clientId, title: "Feita " + i, status: "done" as const, dueAt: new Date("2025-03-01T12:00:00Z"),
+    })),
+    { clientId, title: "Sem prazo" },
+    { clientId, title: "Próxima", dueAt: new Date("2026-06-10T12:00:00Z") },
+  ]);
+  try {
+    const every = await call("search_tasks", { client: "delta" });
+    expect(every).toMatchObject({ total: 52, order: "due_asc" });
+    expect(every.items.slice(0, 3).map((t: { title: string }) => t.title.split(" ")[0]))
+      .toEqual(["Próxima", "Sem", "Feita"]);
+    expect(await call("client_summary", { client: "delta" }))
+      .toMatchObject({ overdue: { order: "due_desc" }, nextSevenDays: { order: "due_asc", total: 1 } });
+  } finally {
+    await db.delete(tasks).where(eq(tasks.clientId, clientId));
+    await db.delete(clients).where(eq(clients.id, clientId));
+  }
+});
+
+it("cuts an overdue list only after sorting it, so the latest misses survive the cap", async () => {
+  const { db } = getDb();
+  const [{ id: clientId }] = await db.insert(clients).values({ name: "Épsilon", slug: "epsilon" }).returning();
+  // Same status, deadlines ascending in the database order: the latest miss comes back last.
+  await db.insert(tasks).values(Array.from({ length: 51 }, (_, i) => ({
+    clientId, title: "Dia " + i, position: i, dueAt: new Date(Date.UTC(2026, 0, 1 + i, 12)),
+  })));
+  try {
+    const late = await call("search_tasks", { client: "epsilon", overdue: true });
+    expect(late.total).toBe(51);
+    expect(late.items).toHaveLength(50);
+    expect(late.items[0].title).toBe("Dia 50");
+    expect(late.items.map((t: { title: string }) => t.title)).not.toContain("Dia 0");
+  } finally {
+    await db.delete(tasks).where(eq(tasks.clientId, clientId));
+    await db.delete(clients).where(eq(clients.id, clientId));
+  }
 });
 
 it.each([

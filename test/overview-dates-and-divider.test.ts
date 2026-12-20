@@ -20,7 +20,7 @@ import { formatDayKeyBR, formatDayKeyShort } from "@/app/_components/workspace/d
 import { CompanionPanel } from "@/app/_components/workspace/CompanionPanel";
 import { useAssistant } from "@/app/_components/workspace/useAssistant";
 import type { useOverview } from "@/app/_components/workspace/useOverview";
-import { summaryInstructions } from "@/assistant/loop";
+import { instructions, summaryInstructions } from "@/assistant/loop";
 import { simpleOverview, type OverviewPacket } from "@/assistant/overview-packet";
 import type { CompanionSummary } from "@/data/types";
 
@@ -83,13 +83,52 @@ describe("Daily summary date anchoring and chat divider", () => {
     const text = simpleOverview(packet);
     expect(text).toContain("17/12/2026");
     expect(text).toContain("America/Sao_Paulo");
-    expect(text).toContain("2026-12-14");
+    expect(text).toContain("- 14/12 · Cliente Aurora");
+    expect(text).not.toContain("2026-12-14");
     expect(text).not.toMatch(/Hoje,\s*14\/12/);
 
     expect(summaryInstructions).toContain('"today"');
     expect(summaryInstructions).toContain("America/Sao_Paulo");
     expect(summaryInstructions).toContain("DD/MM");
     expect(summaryInstructions).toContain('Nunca chame outra data de "Hoje"');
+  });
+
+  it("writes the year of dates outside the current one and says how a list was cut", () => {
+    const empty = { total: 0, items: [] };
+    const late = (due: string, code: string) => ({ client: "Cliente Aurora", code, title: "Revisar campanha", due });
+    const text = simpleOverview({
+      today: "2027-01-21",
+      sunday: "2027-01-24",
+      overdue: { total: 9, items: [late("2027-01-20", "IN-2"), late("2026-11-21", "IN-1")] },
+      thisWeek: empty,
+      alerts: empty,
+      month: "2027-01",
+      through: "2027-01-20",
+      currency: "BRL",
+      spending: empty,
+      attention: empty,
+    });
+    expect(text).toContain("# Atrasadas (9; as 2 mais recentes)");
+    // Saved by the previous version, oldest first: it must not be called the latest misses.
+    const saved = simpleOverview({
+      today: "2027-01-21",
+      sunday: "2027-01-24",
+      overdue: { total: 9, items: [late("2026-11-21", "IN-1"), late("2027-01-20", "IN-2")] },
+      thisWeek: empty,
+      alerts: empty,
+      month: "2027-01",
+      through: "2027-01-20",
+      currency: "BRL",
+      spending: empty,
+      attention: empty,
+    });
+    expect(saved).toContain("# Atrasadas (2 de 9)");
+    expect(text).toContain("- 20/01 · Cliente Aurora");
+    expect(text).toContain("- 21/11/26 · Cliente Aurora");
+    expect(summaryInstructions).toContain("DD/MM/AA");
+    expect(instructions).toContain("DD/MM/AA");
+    expect(instructions).toContain("no máximo 5 itens por lista");
+    expect(instructions).toContain("contagem total");
   });
 
   it("renders Conversa divider between overview and chat, and hides it when notices open or chat is off", async () => {

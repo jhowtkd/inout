@@ -1,5 +1,5 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
-import { addDaysKey, monthKeyOf, previousDayKey } from "@/agent/calendar";
+import { addDaysKey, formatDayKeyCompact, monthKeyOf, previousDayKey } from "@/agent/calendar";
 import { dailyTotals, isOpenStatus, listAdAccounts, listAgentAlerts, listTasksForSearch } from "@/data";
 import type { DbTransaction } from "@/db/client";
 import { clients, tasks as assignments } from "@/db/schema";
@@ -47,7 +47,10 @@ export async function collectOverview(
     if (!owner) return [];
     if (due < today) owner.overdue++;
     return [{ client: owner.client, code: short(t.code, 32), title: short(t.title, 120), due }];
-  }).sort((a, b) => a.due.localeCompare(b.due) || a.code.localeCompare(b.code));
+  });
+  // The latest misses come first, so the cut keeps the ones that can still be caught up.
+  const late = deadlines.filter(t => t.due < today)
+    .sort((a, b) => b.due.localeCompare(a.due) || a.code.localeCompare(b.code));
 
   const alerts = empty ? [] : (await listAgentAlerts({ state: "open" }, {}, db)).flatMap(a => {
     const owner = a.clientId ? byClient.get(a.clientId) : undefined;
@@ -78,8 +81,9 @@ export async function collectOverview(
   })).filter(c => c.score > 0).sort((a, b) => b.score - a.score || a.client.localeCompare(b.client, "pt-BR"));
 
   return {
-    today, sunday, overdue: page(deadlines.filter(t => t.due < today), 10),
-    thisWeek: page(deadlines.filter(t => t.due >= today), 10),
+    today, sunday, overdue: page(late, 10),
+    thisWeek: page(deadlines.filter(t => t.due >= today)
+      .sort((a, b) => a.due.localeCompare(b.due) || a.code.localeCompare(b.code)), 10),
     alerts: page(alerts, 10), month, through, currency: "BRL", spending: page(spending, 20),
     attention: page(attention, 10),
   };
@@ -89,23 +93,29 @@ export type OverviewPacket = Awaited<ReturnType<typeof collectOverview>>;
 
 const money = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 
-function section<T>(title: string, { items, total }: { items: T[]; total: number }, line: (item: T) => string) {
-  const count = total > items.length ? `${items.length} de ${total}` : total;
+function section<T>(
+  title: string, { items, total }: { items: T[]; total: number }, line: (item: T) => string, cut?: string,
+) {
+  const count = total <= items.length ? total
+    : cut ? `${total}; as ${items.length} ${cut}` : `${items.length} de ${total}`;
   return [`# ${title} (${count})`, ...items.map(item => "- " + line(item).replace(/[\\`*_{}[\]()<>#!|~]/g, "\\$&"))].join("\n");
 }
 
 export function simpleOverview(p: OverviewPacket) {
-  const task = (t: OverviewPacket["overdue"]["items"][number]) => `${t.due} · ${t.client}: ${t.title} (${t.code})`;
+  const day = (key: string) => formatDayKeyCompact(key, p.today);
+  const task = (t: OverviewPacket["overdue"]["items"][number]) => `${day(t.due)} · ${t.client}: ${t.title} (${t.code})`;
   const severity = { critical: "Crítico", warning: "Atenção", info: "Informação" };
   return [
     `Referente a ${p.today.slice(8, 10)}/${p.today.slice(5, 7)}/${p.today.slice(0, 4)} (fuso America/Sao_Paulo).`,
-    section("Atrasadas", p.overdue, task),
-    section("Até domingo", p.thisWeek, task),
+    // A packet saved before the latest misses came first holds the oldest ones: claim nothing about those.
+    section("Atrasadas", p.overdue, task,
+      p.overdue.items.every((t, i, all) => i === 0 || all[i - 1].due >= t.due) ? "mais recentes" : undefined),
+    section("Até domingo", p.thisWeek, task, "de prazo mais próximo"),
     section("Alertas abertos", p.alerts, a =>
       [severity[a.severity], a.client, a.account, a.title].filter(Boolean).join(" · ")),
     section("Gasto do mês", p.spending, a =>
       `${a.client} · ${a.account} (${a.platform}): ` +
-      (a.spend === null ? "sem dados" : `${money.format(a.spend)} até ${a.asOf}`) +
+      (a.spend === null ? "sem dados" : `${money.format(a.spend)} até ${a.asOf ? day(a.asOf) : "?"}`) +
       (a.budget === null ? "" : ` · verba ${money.format(a.budget)}`)),
     section("Clientes que precisam de atenção", p.attention, c =>
       `${c.client} · atrasadas: ${c.overdue}, alertas críticos: ${c.critical}, demais alertas: ${c.otherAlerts}`),

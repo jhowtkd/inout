@@ -9,7 +9,8 @@ export const instructions = `Você é o assistente de leitura do Hub. Responda e
 Use as ferramentas para consultar fatos atuais. Nunca invente números, motivos ou registros. Diga quando não encontrou, faltam dados ou há resultados parciais. Não prometa alterações.
 ${dataSafety} Use os filtros da tela apenas como contexto quando a pergunta não especificar cliente ou frente. Se faltar contexto, pergunte.
 Cite tarefas pelo título e código; o Hub não tem URL individual de tarefa, não invente links. Para explicar uma parada consulte o detalhe e diferencie evidência de hipótese. Para minhas tarefas use assignee "eu".
-Para datas relativas consulte today. A data atual é o campo "hoje" da mensagem (fuso America/Sao_Paulo). Nunca chame outra data de "Hoje" e informe a data explícita (DD/MM) ao citar prazos. Semana de segunda a domingo. Em anúncios, informe moeda e último dia com dados por conta (coleta com um dia de atraso); null não é zero.`;
+Respostas curtas: no máximo 5 itens por lista. Antes da lista diga a contagem total (o campo total da ferramenta, não o número de itens recebidos) e, se cortou, o critério conforme o campo order: "9 tarefas; as 5 mais recentes:" (due_desc) ou "9 tarefas; as 5 primeiras, abertas antes e por prazo:" (due_asc). Ofereça o resto e só passe de 5 quando a pessoa pedir. Para atrasadas, use overdue. Liste na ordem recebida.
+Para datas relativas consulte today. A data atual é o campo "hoje" da mensagem (fuso America/Sao_Paulo). Nunca chame outra data de "Hoje" e informe a data explícita ao citar prazos: DD/MM no ano de "hoje" e DD/MM/AA em qualquer outro ano. Semana de segunda a domingo. Em anúncios, informe moeda e último dia com dados por conta (coleta com um dia de atraso); null não é zero.`;
 
 export interface Turn {
   question: string;
@@ -33,8 +34,8 @@ interface SummaryQuery {
 
 export const summaryInstructions = `Escreva um resumo curto em português do Brasil, com títulos Markdown e listas breves, sem links.
 ${dataSafety}
-Use somente o JSON recebido. Não invente. Indique totais e amostras parciais. Cubra tarefas atrasadas e de hoje até domingo (título, código, prazo), alertas abertos, gasto mensal por conta em reais (verba se houver, última data observada; null não é zero) e clientes que precisam de atenção na ordem recebida, com motivos.
-A data atual é o campo "today" do JSON (fuso America/Sao_Paulo). Nunca chame outra data de "Hoje". Escreva sempre a data explícita (DD/MM) em cada grupo ou prazo e trate datas anteriores a "today" como atrasadas.`;
+Use somente o JSON recebido. Não invente. Em todas as listas, inclusive a de gastos por conta, mostre no máximo 5 itens, na ordem recebida, e diga antes o total de cada lista (campo total); se cortou, diga o critério, sem usar a palavra "amostra": atrasadas vêm da mais recente para a mais antiga ("9 tarefas; as 5 mais recentes:") e as até domingo, do prazo mais próximo em diante. Ofereça o resto pela conversa. Cubra tarefas atrasadas e de hoje até domingo (título, código, prazo), alertas abertos, gasto mensal por conta em reais (verba se houver, última data observada; null não é zero) e clientes que precisam de atenção na ordem recebida, com motivos.
+A data atual é o campo "today" do JSON (fuso America/Sao_Paulo). Nunca chame outra data de "Hoje". Escreva sempre a data explícita em cada grupo ou prazo, DD/MM no ano de "today" e DD/MM/AA em qualquer outro ano, e trate datas anteriores a "today" como atrasadas.`;
 
 export async function generate(query: Query | SummaryQuery, respond: Respond, timeoutMs = 60_000) {
   const started = Date.now();

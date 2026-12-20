@@ -15,6 +15,8 @@ import { Section } from "@astryxdesign/core/Section";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { Text } from "@astryxdesign/core/Text";
 import { Token } from "@astryxdesign/core/Token";
+import { formatDayKeyCompact, isBusinessDay, previousDayKey, toAgentDayKey } from "@/agent/calendar";
+import { lastSlotBefore } from "@/agent/schedule";
 import { listDeadlineWarningsAction } from "@/app/actions";
 import {
   DEADLINE_WARNINGS_PAGE_SIZE,
@@ -29,7 +31,7 @@ import {
 import { AlertActions } from "./AlertActions";
 import { presentAlert } from "./alertCopy";
 import { AlertTechnicalDetails } from "./AlertDetails";
-import { dueLabel, formatDateTime, formatDayKeyBR, formatDayKeyShort, toDayKey } from "./dates";
+import { dueLabel, formatDateTime, formatDayKeyBR, formatDayKeyShort, formatTime, formatWeekday, toDayKey } from "./dates";
 import { COLLECTION_FAILED_DESCRIPTION, COLLECTION_FAILED_TITLE, plural, timeAgo, formatCount } from "./labels";
 import { priorityTone, priorityToneLabel, priorityWhy } from "./priorityCopy";
 import { quietState } from "./quietState";
@@ -39,19 +41,26 @@ import type { useAssistant } from "./useAssistant";
 import { useIsPhone } from "./useViewport";
 
 const MAX_DEADLINE_BANNERS = 3;
+/** The quota only takes room in the panel when it is close to running out. */
+const QUOTA_WARNING_AT = 5;
+const QUOTA_RETURN = "Cada uma volta 1 h depois de usada.";
 const STARTER_QUESTIONS = [
   "O que vence esta semana?",
   "Quais tarefas minhas estão atrasadas?",
   "Tem algum alerta aberto?",
 ] as const;
 
-/** "Perguntas liberadas de novo em 12 min", never promising an instant the server did not give. */
+function remainingLabel({ remaining, limit }: { remaining: number; limit: number }): string {
+  return `${remaining === 1 ? "Resta" : "Restam"} ${remaining} de ${limit} perguntas nesta hora. ${QUOTA_RETURN}`;
+}
+
+/** "Próxima pergunta liberada em 12 min", never promising an instant the server did not give. */
 function releaseLabel(resetAt: string | null, now: Date): string {
-  if (!resetAt) return "Perguntas liberadas de novo em até 1 hora";
+  if (!resetAt) return "Próxima pergunta liberada em até 1 hora";
   const remaining = new Date(resetAt).getTime() - now.getTime();
-  if (!Number.isFinite(remaining)) return "Perguntas liberadas de novo em até 1 hora";
+  if (!Number.isFinite(remaining)) return "Próxima pergunta liberada em até 1 hora";
   const minutes = Math.max(1, Math.ceil(remaining / 60000));
-  return `Perguntas liberadas de novo em ${minutes} min`;
+  return `Próxima pergunta liberada em ${minutes} min`;
 }
 
 function dayKeyOf(value?: Date | string): string | null {
@@ -70,8 +79,8 @@ const ALERT_BANNER_STATUS = { critical: "error", warning: "warning", info: "info
 
 /**
  * Right panel: agent header, the queue of preventive banners (open agent alerts first, then the
- * deadline warnings) and the chat. The status mirrors the latest round — online with its age, a
- * collection failure, or never ran — independently of the chat.
+ * deadline warnings) and the chat. The status mirrors the latest recorded round — when it ran, a
+ * failure, or never ran — independently of the chat. It says nothing about the worker being up.
  */
 export function CompanionPanel({
   overview,
@@ -79,6 +88,7 @@ export function CompanionPanel({
   summary,
   alerts,
   lastRun,
+  lastRunReadAt,
   today,
   priorities = [],
   showFocus = false,
@@ -96,6 +106,8 @@ export function CompanionPanel({
   summary: CompanionSummary;
   alerts: AgentAlertListItem[];
   lastRun: AgentRun | null;
+  /** When `lastRun` was read from the database; lateness is judged against it, not the browser clock. */
+  lastRunReadAt?: Date;
   today: string;
   /** "Comece por aqui" items, shown while the person is away from the task view. */
   priorities?: PriorityItem[];
@@ -138,7 +150,7 @@ export function CompanionPanel({
   const totalWarnings = loadedWarnings !== null ? loadedTotal : summary.warningCount;
   const hasMoreWarnings = loadedWarnings !== null ? loadedHasMore : summary.warningCount > initialShown.length;
   const remainingWarnings = Math.max(0, totalWarnings - displayedWarnings.length);
-  const noticeBreakdown = `${plural(alerts.length, "alerta de mídia", "alertas de mídia")} e ${plural(summary.warningCount, "prazo apertado", "prazos apertados")}`;
+  const noticeBreakdown = `${plural(alerts.length, "alerta de mídia", "alertas de mídia")} + ${plural(summary.warningCount, "tarefa atrasada ou urgente de hoje", "tarefas atrasadas ou urgentes de hoje")}`;
   // Like useToday: each side renders with its own clock (they agree except at a minute boundary).
   const now = new Date();
   const quota = assistant?.quota ?? null;
@@ -216,11 +228,11 @@ export function CompanionPanel({
           <HStack hAlign="between" vAlign="center" gap={2} wrap="wrap">
             <Text type="supporting" color="secondary">
               {summary.openRootTaskCount !== undefined && summary.openRootTaskCount !== summary.openTaskCount
-                ? `${plural(summary.openRootTaskCount, "tarefa principal em aberto", "tarefas principais em aberto")} (${formatCount(summary.openTaskCount)} com filhas)`
+                ? `${plural(summary.openRootTaskCount, "tarefa principal em aberto", "tarefas principais em aberto")} (${formatCount(summary.openTaskCount)} contando subtarefas)`
                 : plural(summary.openTaskCount, "tarefa em aberto", "tarefas em aberto")}
             </Text>
-            <HStack gap={1.5} vAlign="center" style={{ whiteSpace: "nowrap", flexShrink: 0 }}>
-              <AgentStatus lastRun={lastRun} now={now} isActive={assistantWorking} />
+            <HStack gap={1.5} vAlign="center" wrap="wrap">
+              <AgentStatus lastRun={lastRun} now={now} readAt={lastRunReadAt ?? now} isActive={assistantWorking} />
             </HStack>
           </HStack>
         </VStack>
@@ -228,15 +240,19 @@ export function CompanionPanel({
 
       {assistant || overview ? (
         <Section paddingInline={5} paddingBlock={2} dividers={["bottom"]}>
-          <HStack hAlign="between" vAlign="center" gap={2}>
-            <Button
-              size={isPhone ? "lg" : "sm"}
-              label={showNotices ? (assistant ? "Voltar ao chat" : "Voltar ao resumo") : `Avisos (${formatCount(noticeCount)})`}
-              tooltip={!showNotices && noticeCount > 0 ? noticeBreakdown : undefined}
-              onClick={() => setShowNotices(open => !open)}
-            />
-            {assistant && !showNotices && <Button size={isPhone ? "lg" : "sm"} label="Nova conversa" onClick={assistant.reset} isDisabled={assistant.busy} />}
-          </HStack>
+          <VStack gap={1}>
+            <HStack hAlign="between" vAlign="center" gap={2}>
+              <Button
+                size={isPhone ? "lg" : "sm"}
+                label={showNotices ? (assistant ? "Voltar ao chat" : "Voltar ao resumo") : `Avisos (${formatCount(noticeCount)})`}
+                onClick={() => setShowNotices(open => !open)}
+              />
+              {assistant && !showNotices && <Button size={isPhone ? "lg" : "sm"} label="Nova conversa" onClick={assistant.reset} isDisabled={assistant.busy} />}
+            </HStack>
+            {!showNotices && noticeCount > 0 ? (
+              <Text type="supporting" color="secondary">{`Avisos: ${noticeBreakdown}`}</Text>
+            ) : null}
+          </VStack>
         </Section>
       ) : null}
       {(() => {
@@ -284,7 +300,7 @@ export function CompanionPanel({
         ) : null;
         // On the phone sheet the summary and the focus queue scroll together, keeping the chat below usable
         return isPhone ? (
-          <VStack isScrollable gap={0} style={{ maxHeight: "46%", minHeight: 0, flexShrink: 1 }}>
+          <VStack isScrollable gap={0} style={{ maxHeight: assistant ? "30%" : "46%", minHeight: 0, flexShrink: 1 }}>
             {summary}
             {focus}
           </VStack>
@@ -300,7 +316,7 @@ export function CompanionPanel({
         <VStack isScrollable style={{ minHeight: 0, flex: 1 }} paddingInline={5} paddingBlock={3} gap={3}>
           {noticeCount > 0 ? (
             <Text type="supporting" color="secondary">
-              {`${plural(alerts.length, "alerta de mídia", "alertas de mídia")} · ${plural(summary.warningCount, "prazo apertado", "prazos apertados")}`}
+              {noticeBreakdown}
             </Text>
           ) : null}
           {alerts.map((alert) => {
@@ -390,7 +406,7 @@ export function CompanionPanel({
               <Button size={isPhone ? "lg" : "sm"} variant="ghost" label="Mostrar menos" onClick={() => setLoadedWarnings(null)} />
             </HStack>
           ) : null}
-          {alerts.length === 0 && summary.warningCount === 0 ? <QuietBanner lastRun={lastRun} now={now} /> : null}
+          {alerts.length === 0 && summary.warningCount === 0 ? <QuietBanner lastRun={lastRun} readAt={lastRunReadAt ?? now} /> : null}
         </VStack>
       )}
       {!assistant ? (
@@ -413,7 +429,7 @@ export function CompanionPanel({
               <Text weight="semibold">Cota da hora esgotada</Text>
             </HStack>
             <Text type="supporting" color="secondary">
-              {`${quota.remaining} de ${quota.limit} perguntas nesta hora. O resumo e os avisos seguem funcionando.`}
+              {`${remainingLabel(quota)} O resumo salvo e os avisos seguem funcionando.`}
             </Text>
             <QuotaRelease resetAt={quota.resetAt} />
           </VStack>
@@ -441,9 +457,9 @@ export function CompanionPanel({
                   isDisabled={assistant.busy}
                   status={assistant.error ? { type: "error", message: assistant.error } : undefined}
                 />
-                {quota ? (
+                {quota && quota.remaining <= QUOTA_WARNING_AT ? (
                   <Text type="supporting" color="secondary">
-                    {`${quota.remaining} de ${quota.limit} perguntas nesta hora`}
+                    {remainingLabel(quota)}
                   </Text>
                 ) : null}
               </VStack>
@@ -482,7 +498,7 @@ function DailySummary({ state, hasChat, today }: { state: ReturnType<typeof useO
   const { snapshot, busy, error, refresh, retry } = state;
   const generatedDay = snapshot ? toDayKey(snapshot.generatedAt) : null;
   return (
-    <VStack paddingInline={5} paddingBlock={3} gap={2} style={{ maxHeight: hasChat && !isPhone ? "40%" : undefined, minHeight: 0, flexShrink: 0, overflowWrap: "anywhere" }}>
+    <VStack paddingInline={5} paddingBlock={3} gap={2} style={{ maxHeight: hasChat && !isPhone ? "30%" : undefined, minHeight: 0, flexShrink: 0, overflowWrap: "anywhere" }}>
       <HStack hAlign="between" vAlign="center" gap={2}>
         <VStack gap={0.5}>
           <Heading level={3}>Resumo do dia</Heading>
@@ -498,23 +514,27 @@ function DailySummary({ state, hasChat, today }: { state: ReturnType<typeof useO
         <Button size={isPhone ? "lg" : "sm"} label={busy ? "Gerando…" : "Atualizar"} isDisabled={busy}
           onClick={() => { setCollapsed(false); void refresh(); }} />
       </HStack>
-      {error && (
-        <VStack gap={2} hAlign="start">
-          <Text type="supporting">{error}</Text>
-          <Button
-            size={isPhone ? "lg" : "sm"}
-            variant="secondary"
-            label="Tentar de novo"
-            onClick={() => {
-              setCollapsed(false);
-              void retry();
-            }}
-          />
-        </VStack>
-      )}
-      {snapshot && !collapsed && (
-        <VStack isScrollable style={{ minHeight: 0, minWidth: 0 }}>
-          <RevealingMarkdown key={snapshot.generatedAt.getTime()} text={snapshot.answer} reveal />
+      <Text type="supporting" color="secondary">Atualizar usa 1 das 30 perguntas por hora.</Text>
+      {/* The error scrolls with the text: outside, it takes the whole height the saved summary reads in. */}
+      {(error || (snapshot && !collapsed)) && (
+        <VStack isScrollable gap={2} style={{ minHeight: 0, minWidth: 0 }}>
+          {error && (
+            <VStack gap={2} hAlign="start">
+              <Text type="supporting">{error}</Text>
+              <Button
+                size={isPhone ? "lg" : "sm"}
+                variant="secondary"
+                label="Tentar de novo"
+                onClick={() => {
+                  setCollapsed(false);
+                  void retry();
+                }}
+              />
+            </VStack>
+          )}
+          {snapshot && !collapsed && (
+            <RevealingMarkdown key={snapshot.generatedAt.getTime()} text={snapshot.answer} reveal />
+          )}
         </VStack>
       )}
     </VStack>
@@ -568,7 +588,7 @@ function QuotaRelease({ resetAt }: { resetAt: string | null }) {
   );
 }
 
-function AgentStatus({ lastRun, now, isActive }: { lastRun: AgentRun | null; now: Date; isActive: boolean }) {
+function AgentStatus({ lastRun, now, readAt, isActive }: { lastRun: AgentRun | null; now: Date; readAt: Date; isActive: boolean }) {
   if (!lastRun) {
     return (
       <>
@@ -582,9 +602,9 @@ function AgentStatus({ lastRun, now, isActive }: { lastRun: AgentRun | null; now
   if (lastRun.status === "failed") {
     return (
       <>
-        <StatusDot variant="error" label="Falha na coleta" />
+        <StatusDot variant="error" label="Última rodada falhou" />
         <Text type="supporting" weight="medium">
-          Falha na coleta
+          Última rodada falhou
         </Text>
       </>
     );
@@ -600,18 +620,39 @@ function AgentStatus({ lastRun, now, isActive }: { lastRun: AgentRun | null; now
     );
   }
   const when = lastRun.finishedAt ?? lastRun.startedAt;
+  const today = toAgentDayKey(now);
+  // A tab left open past the next slot must not call late a round it simply has not read yet.
+  const late = quietState(lastRun, readAt) === "stale";
+  const readDay = toAgentDayKey(readAt);
+  // On a weekend, or on Monday before the slot, the gap is the schedule and not a problem.
+  const offDays = !isBusinessDay(readDay) || toAgentDayKey(lastSlotBefore(readAt)) < previousDayKey(readDay);
   return (
     <>
-      <StatusDot variant="success" label="Agente online" isPulsing={isActive} />
+      <StatusDot
+        variant={late ? "warning" : "success"}
+        label={late ? "Rodada atrasada" : "Última rodada concluída"}
+        isPulsing={isActive}
+      />
       <Text type="supporting" weight="medium">
-        {`Online · rodada ${timeAgo(when, now)}`}
+        {`Última rodada: ${formatWeekday(when)} ${formatDayKeyCompact(toAgentDayKey(when), today)}, ${formatTime(when)}${late ? " · atrasada" : ""}`}
       </Text>
+      {offDays ? (
+        <Text type="supporting" color="secondary">
+          Agendada para dias úteis às 8h30
+        </Text>
+      ) : null}
     </>
   );
 }
 
-function QuietBanner({ lastRun, now }: { lastRun: AgentRun | null; now: Date }) {
-  switch (quietState(lastRun, now)) {
+function QuietBanner({ lastRun, readAt }: { lastRun: AgentRun | null; readAt: Date }) {
+  // Lateness is judged when the run was read; the age of the round keeps counting on screen.
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+  switch (quietState(lastRun, readAt)) {
     case "never":
       return (
         <Banner

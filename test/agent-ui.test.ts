@@ -467,7 +467,7 @@ describe("CompanionPanel", () => {
     expect(host!.textContent).toContain("O que vence esta semana?");
   });
 
-  it("shows open alerts with one row of actions each, and the online round age", async () => {
+  it("shows open alerts with one row of actions each, and when the last round ran", async () => {
     await act(async () => {
       root!.render(
         createElement(CompanionPanel, {
@@ -483,7 +483,7 @@ describe("CompanionPanel", () => {
     expect(text).toContain("Gasto de dezembro acima da verba");
     expect(text).toContain("Conta ativa sem gasto recente");
     expect(text).toContain("Fonte: Meta Ads, dados até 9 de dez.");
-    expect(text).toContain("Online · rodada há");
+    expect(text).toMatch(/Última rodada: [a-zá]{3} \d{2}\/\d{2}(\/\d{2})?, \d{2}:\d{2}/);
     expect(text).toContain("Assistente não configurado");
     expect(text).not.toContain("Desconectado");
     expect(text).not.toContain("Conecte Meta Ads no próximo passo");
@@ -553,7 +553,7 @@ describe("CompanionPanel", () => {
       );
     });
     expect(host!.textContent).toContain("Agente IA");
-    expect(host!.textContent).toContain("Online · rodada há");
+    expect(host!.textContent).toMatch(/Última rodada: [a-zá]{3} \d{2}\/\d{2}(\/\d{2})?, \d{2}:\d{2}/);
 
     const closeButton = host!.querySelector<HTMLButtonElement>('button[aria-label="Fechar agente"]');
     expect(closeButton, 'botão "Fechar agente"').not.toBeNull();

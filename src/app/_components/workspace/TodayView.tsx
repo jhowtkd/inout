@@ -11,6 +11,7 @@ import { List, ListItem } from "@astryxdesign/core/List";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { Table, TableBody, TableCell, TableFooter, TableHeader, TableHeaderCell, TableRow } from "@astryxdesign/core/Table";
 import { Text } from "@astryxdesign/core/Text";
+import { VisuallyHidden } from "@astryxdesign/core/VisuallyHidden";
 import { formatDayKeyCompact, toAgentDayKey } from "@/agent/calendar";
 import type { AgentRun, OverdueSlice, TodayCounts, TodayOverview } from "@/data/types";
 import { AgentStatus } from "./AgentStatus";
@@ -115,11 +116,13 @@ export function TodayView({
       ) : null}
 
       <HStack gap={3} vAlign="center" wrap="wrap">
-        <Text type="display-1" hasTabularNumbers>
-          {formatCount(totals.overdue)}
-        </Text>
         <VStack gap={0}>
-          <Heading level={2}>{totals.overdue === 1 ? "tarefa atrasada" : "tarefas atrasadas"}</Heading>
+          <Heading level={2}>
+            <Text type="display-1" hasTabularNumbers>
+              {formatCount(totals.overdue)}
+            </Text>
+            {totals.overdue === 1 ? " tarefa atrasada" : " tarefas atrasadas"}
+          </Heading>
           <Text type="supporting" color="secondary">
             {`${overview.isAgencyWide ? "na agência toda" : "atribuídas a você"}, contando subtarefas`}
           </Text>
@@ -134,11 +137,12 @@ export function TodayView({
           <ClickableCard
             key={age.key}
             padding={3}
-            label={`${formatCount(totals[age.key])} ${age.label}: abrir a lista`}
+            label={`${formatCount(totals[age.key])} ${age.label}: abrir a lista de atrasadas`}
             isDisabled={totals[age.key] === 0}
             onClick={() => onOpenOverdue({ slice: age.slice })}
           >
-            <VStack gap={0.5}>
+            {/* The card's button already says the number with its metric; read alone, the number says nothing. */}
+            <VStack gap={0.5} aria-hidden="true">
               <Text type="large" weight="semibold" hasTabularNumbers>
                 {formatCount(totals[age.key])}
               </Text>
@@ -165,12 +169,14 @@ export function TodayView({
                   label={row.name}
                   description={
                     <Text type="supporting" color="secondary">
+                      {/* The visible number is outside the row's button; the button has to say it too. */}
+                      <VisuallyHidden>{`${plural(row.counts.overdue, "atrasada", "atrasadas")} · `}</VisuallyHidden>
                       {phoneDetail(row.counts)}
                     </Text>
                   }
                   endContent={
                     <HStack gap={2} vAlign="center">
-                      <Text weight="semibold" hasTabularNumbers>
+                      <Text weight="semibold" hasTabularNumbers aria-hidden="true">
                         {formatCount(row.counts.overdue)}
                       </Text>
                       {row.open ? <Icon icon="chevronRight" color="secondary" /> : null}

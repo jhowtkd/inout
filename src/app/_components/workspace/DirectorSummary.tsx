@@ -9,6 +9,7 @@ import { Grid } from "@astryxdesign/core/Grid";
 import { Heading } from "@astryxdesign/core/Heading";
 import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { List, ListItem } from "@astryxdesign/core/List";
+import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
 import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { Table, TableBody, TableCell, TableFooter, TableHeader, TableHeaderCell, TableRow } from "@astryxdesign/core/Table";
@@ -88,12 +89,13 @@ function budgetLabel(cents: number | null): string {
 function Metric({ label, value }: { label: string; value: string }) {
   return (
     <Card padding={5}>
-      <VStack gap={1}>
-        <Text type="supporting" color="secondary">
-          {label}
-        </Text>
-        <Heading level={2}>{value}</Heading>
-      </VStack>
+      <MetadataList label={{ position: "top" }}>
+        <MetadataListItem label={label}>
+          <Text type="large" size="xl">
+            {value}
+          </Text>
+        </MetadataListItem>
+      </MetadataList>
     </Card>
   );
 }
@@ -147,10 +149,7 @@ export function DirectorSummary({
 
   return (
     <VStack gap={5} paddingBlockEnd={6}>
-      <HStack hAlign="between" vAlign="center" wrap="wrap" gap={2}>
-        <Text type="body" color="secondary">
-          Consolidado por cliente · inclui tarefas principais, entregas e etapas.
-        </Text>
+      <HStack>
         <Button size="sm" variant="secondary" label="Voltar às tarefas" onClick={onBack} />
       </HStack>
 

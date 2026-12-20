@@ -282,7 +282,8 @@ describe("F-13 and F-14 UI rendering", () => {
         onBack: () => {},
       }),
     );
-    expect(directorHtml).toContain("Consolidado por cliente · inclui tarefas principais, entregas e etapas.");
+    // The scope sentence lives in the page header only (#123); "never leaks" above keeps its wording.
+    expect(directorHtml).not.toContain("Consolidado por cliente");
     expect(directorHtml).toContain("Tarefas em aberto (com filhas)");
     expect(directorHtml).toContain("Concluídas (com filhas)");
     expect(directorHtml).toContain("1.250");

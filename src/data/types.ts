@@ -164,6 +164,8 @@ export type TaskEditorOnlyField =
 export interface TaskListItem extends Omit<TaskWithDetails, TaskEditorOnlyField | "children" | "events"> {
   children: TaskListItem[];
   detailsLoaded: false;
+  /** With a list search on: this task itself matches, and not only something below it. */
+  isSearchMatch?: boolean;
 }
 
 /** Task accepted by the workspace list: lean rows from the page, or full TaskWithDetails (e.g. in tests). */

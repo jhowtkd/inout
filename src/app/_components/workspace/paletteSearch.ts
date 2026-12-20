@@ -1,5 +1,6 @@
 import type { SearchSource, SearchableItem } from "@astryxdesign/core/Typeahead";
 import type { ColorMode } from "@/app/theme-mode";
+import { foldForSearch } from "@/search-text";
 import type { TaskSearchHit } from "@/data/types";
 
 /** How long the palette waits after the last keystroke before asking the server for tasks. */
@@ -38,10 +39,6 @@ export function paletteActions(mode: ColorMode): { id: string; label: string }[]
     { id: PALETTE_ACTION_IDS.theme, label: mode === "light" ? "Usar tema escuro" : "Usar tema claro" },
     { id: PALETTE_ACTION_IDS.newTask, label: "Nova tarefa" },
   ];
-}
-
-function normalize(value: string): string {
-  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 }
 
 function taskItem(hit: TaskSearchHit): PaletteItem {
@@ -101,12 +98,12 @@ export function createPaletteSearchSource({
 
   const local = (query: string) => {
     const context = read();
-    const needle = normalize(query);
+    const needle = foldForSearch(query);
     const clients = context.clients
-      .filter((client) => !needle || normalize(client.name).includes(needle))
+      .filter((client) => !needle || foldForSearch(client.name).includes(needle))
       .map(clientItem);
     const actions = paletteActions(context.mode)
-      .filter((action) => !needle || normalize(action.label).includes(needle))
+      .filter((action) => !needle || foldForSearch(action.label).includes(needle))
       .map(actionItem);
     return { clients, actions };
   };

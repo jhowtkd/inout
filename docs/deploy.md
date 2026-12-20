@@ -142,6 +142,10 @@ git clone <URL-do-repositório> hub && cd hub &&
 git switch main        # ou a tag/commit que você vai publicar
 ```
 
+Os comandos deste roteiro usam `~/hub`, a pasta que o `git clone` acima cria numa instalação nova. **Na VPS que está em
+produção hoje o checkout é `~/hub-prod`** (o projeto do Compose continua `hub`): lá, troque `cd ~/hub` por
+`cd ~/hub-prod`. Em dúvida, `docker compose ls` mostra a pasta que está no ar, na coluna `CONFIG FILES`.
+
 ### 3.2 Criar o `.env`
 
 ```bash
@@ -521,6 +525,8 @@ A migração do banco roda sozinha pelo job `migrate`, **antes** de web e worker
 `migrate` falha dentro de um `docker compose up`, o Compose já recriou a web e o worker e **não os inicia**: o site fica
 fora do ar (502) até você corrigir e rodar o `up` de novo. Por isso a atualização roda a migração **à parte**, antes de
 recriar qualquer coisa: se ela falhar, a versão no ar nem foi tocada.
+
+Na VPS em produção hoje a pasta é `~/hub-prod`, e não `~/hub` (seção 3.1): troque a primeira linha do bloco.
 
 ```bash
 cd ~/hub &&

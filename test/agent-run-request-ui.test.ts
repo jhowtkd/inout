@@ -93,7 +93,7 @@ function request(overrides: Partial<AgentRunRequestWithRun> = {}): AgentRunReque
   };
 }
 
-const PROPS = { alerts: [], lastRun: null, onBack: () => undefined, onOpenClient: () => undefined };
+const PROPS = { alerts: [], lastRun: null, onBack: () => undefined, onOpenClient: () => undefined, onOpenAccount: () => undefined };
 
 async function render(props: Record<string, unknown>) {
   await act(async () => {

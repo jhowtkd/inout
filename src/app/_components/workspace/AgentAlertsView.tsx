@@ -14,7 +14,13 @@ import { Table, proportional, useTableStickyColumns, type TableColumn } from "@a
 import { Text } from "@astryxdesign/core/Text";
 import { formatSyncStamp } from "@/agent/format";
 import { listAgentAlertsAction } from "@/app/actions";
-import type { AgentAlertListItem, AgentAlertState, AgentRun, AgentRunRequestWithRun } from "@/data/types";
+import type {
+  AdAccount,
+  AgentAlertListItem,
+  AgentAlertState,
+  AgentRun,
+  AgentRunRequestWithRun,
+} from "@/data/types";
 import { AlertActions } from "./AlertActions";
 import { AgentRunRequestButton } from "./AgentRunRequestButton";
 import { presentAlert } from "./alertCopy";
@@ -103,6 +109,7 @@ export function AgentAlertsView({
   focusAlert = null,
   onBack,
   onOpenClient,
+  onOpenAccount,
   onOpenTask,
   onRunFinished,
 }: {
@@ -118,6 +125,8 @@ export function AgentAlertsView({
   focusAlert?: AgentAlertListItem | null;
   onBack: () => void;
   onOpenClient: (slug: string) => void;
+  /** Shows the ad account linked to an alert, over this view; onChanged receives each saved account. */
+  onOpenAccount: (alert: AgentAlertListItem, onChanged: (account: AdAccount) => void) => void;
   /** Opens the corrective task already linked to an alert in the detail panel. */
   onOpenTask?: (taskCode: string) => void;
   /** Called when the requested round finishes, so the page reloads alerts and the latest run. */
@@ -130,8 +139,11 @@ export function AgentAlertsView({
   const initialFilter: AgentAlertState | typeof ALL_STATES = focusAlert?.state ?? "open";
   const [stateFilter, setStateFilter] = useState<AgentAlertState | typeof ALL_STATES>(initialFilter);
   const [fetched, setFetched] = useState<AgentAlertListItem[]>([]);
-  const [fetchedOffset, setFetchedOffset] = useState(0);
   const [hasMore, setHasMore] = useState(false);
+  // A page of this filter has arrived: from then on a reload keeps what is on screen.
+  const [hasPage, setHasPage] = useState(false);
+  // The pinned copy of the focused alert, once a deactivation made it out of date.
+  const [staleFocus, setStaleFocus] = useState<AgentAlertListItem | null>(null);
   const [isLoading, setIsLoading] = useState(initialFilter !== "open");
   const [loadError, setLoadError] = useState(false);
   const requestId = useRef(0);
@@ -140,6 +152,9 @@ export function AgentAlertsView({
   // The filter on screen right now: an action finishing after a filter switch must reload this
   // one, not the filter captured when the action was clicked.
   const stateFilterRef = useRef<AgentAlertState | typeof ALL_STATES>(initialFilter);
+  // How many rows are loaded and which alert is focused, for the same late callbacks.
+  const fetchedCountRef = useRef(0);
+  const focusAlertRef = useRef(focusAlert);
 
   // Back from the task badge: the alert may no longer be open, so switch to its state instead of
   // leaving it hidden behind the default open filter. Adjusting during render avoids a flash of the
@@ -150,8 +165,8 @@ export function AgentAlertsView({
       const next = focusAlert.state;
       setStateFilter(next);
       setFetched([]);
-      setFetchedOffset(0);
       setHasMore(false);
+      setHasPage(false);
       setLoadError(false);
       setIsLoading(next !== "open");
     }
@@ -159,53 +174,89 @@ export function AgentAlertsView({
 
   const showingOpen = stateFilter === "open";
 
-  // Keeps the ref used after actions in step with the filter on screen (refs are updated outside render).
+  // Keeps the refs used after actions in step with the screen (refs are updated outside render).
   useEffect(() => {
     stateFilterRef.current = stateFilter;
-  }, [stateFilter]);
+    fetchedCountRef.current = fetched.length;
+    focusAlertRef.current = focusAlert;
+  }, [stateFilter, fetched, focusAlert]);
 
-  // The request part of a page load: sets state only after the server answers, so effects can start
-  // it without synchronously setting state. loadPage below adds the loading flags for event handlers.
-  const fetchPage = useCallback(
-    async (
-      filter: Exclude<AgentAlertState | typeof ALL_STATES, "open">,
-      offset: number,
-      append: boolean,
-    ): Promise<void> => {
-      const id = ++requestId.current;
-      let result: Awaited<ReturnType<typeof listAgentAlertsAction>>;
-      try {
-        result = await listAgentAlertsAction({ state: filter, limit: ALERTS_PAGE_LIMIT, offset });
-      } catch {
-        if (requestId.current !== id) return;
-        setIsLoading(false);
-        setLoadError(true);
-        return;
-      }
-      if (requestId.current !== id) return;
-      setIsLoading(false);
-      if (!result.ok) {
-        setLoadError(true);
-        return;
-      }
-      setFetched((previous) => (append ? [...previous, ...result.data] : result.data));
-      setFetchedOffset(offset + result.data.length);
-      setHasMore(result.data.length === ALERTS_PAGE_LIMIT);
+  // Leaving the view discards the reply on its way, so a reload of several pages stops asking for them.
+  useEffect(
+    () => () => {
+      requestId.current += 1;
     },
     [],
   );
 
-  const loadPage = useCallback(
+  // The request part of a page load: sets state only after the server answers, so effects can start
+  // it without synchronously setting state. loadRows below adds the loading flags for event handlers.
+  const fetchRows = useCallback(
+    async (
+      filter: Exclude<AgentAlertState | typeof ALL_STATES, "open">,
+      /** Rows to have at the end, read page by page: a reload asks for as many as were on screen. */
+      count: number,
+      /** Rows already on screen to continue from; none reads the list from its start. */
+      known: AgentAlertListItem[] = [],
+    ): Promise<void> => {
+      const id = ++requestId.current;
+      const fail = (): void => {
+        setIsLoading(false);
+        setLoadError(true);
+      };
+      let loaded = known;
+      let hasRestarted = false;
+      let isFullPage = true;
+      while (isFullPage && loaded.length < count) {
+        // Pages are cut by position, so an alert that enters or leaves between two queries would repeat
+        // or hide another one. Each page starts at the last row already read: if that row is not there
+        // anymore, or a row comes twice, the list moved and is read again from its start, once.
+        const last = loaded.at(-1);
+        const overlap = last ? 1 : 0;
+        let result: Awaited<ReturnType<typeof listAgentAlertsAction>>;
+        try {
+          result = await listAgentAlertsAction({
+            state: filter,
+            limit: ALERTS_PAGE_LIMIT + overlap,
+            offset: loaded.length - overlap,
+          });
+        } catch {
+          if (requestId.current === id) fail();
+          return;
+        }
+        if (requestId.current !== id) return;
+        if (!result.ok) return fail();
+        const page = result.data.slice(overlap);
+        const loadedIds = new Set(loaded.map((alert) => alert.id));
+        if (last && (result.data[0]?.id !== last.id || page.some((alert) => loadedIds.has(alert.id)))) {
+          if (hasRestarted) return fail();
+          hasRestarted = true;
+          loaded = [];
+          continue;
+        }
+        loaded = [...loaded, ...page];
+        isFullPage = page.length === ALERTS_PAGE_LIMIT;
+      }
+      setIsLoading(false);
+      setFetched(loaded);
+      setHasMore(isFullPage);
+      setHasPage(true);
+    },
+    [],
+  );
+
+  const loadRows = useCallback(
     (
       filter: Exclude<AgentAlertState | typeof ALL_STATES, "open">,
-      offset: number,
-      append: boolean,
+      count: number = ALERTS_PAGE_LIMIT,
+      known?: AgentAlertListItem[],
     ): void => {
       setIsLoading(true);
       setLoadError(false);
-      void fetchPage(filter, offset, append);
+      // An empty list still asks for its first page.
+      void fetchRows(filter, Math.max(count, ALERTS_PAGE_LIMIT), known);
     },
-    [fetchPage],
+    [fetchRows],
   );
 
   const changeFilter = useCallback(
@@ -214,16 +265,16 @@ export function AgentAlertsView({
       const next = isAlertState(value) ? value : ALL_STATES;
       setStateFilter(next);
       setFetched([]);
-      setFetchedOffset(0);
       setHasMore(false);
+      setHasPage(false);
       setLoadError(false);
       if (next === "open") {
         setIsLoading(false);
       } else {
-        loadPage(next, 0, false);
+        loadRows(next);
       }
     },
-    [loadPage],
+    [loadRows],
   );
 
   // Starts the page of the focused alert's state when the view lands with it (or switches to it).
@@ -231,29 +282,43 @@ export function AgentAlertsView({
     if (!focusAlert || focusAlert.state === "open") return;
     const state = focusAlert.state;
     const timer = setTimeout(() => {
-      void fetchPage(state, 0, false);
+      void fetchRows(state, ALERTS_PAGE_LIMIT);
     }, 0);
     return () => clearTimeout(timer);
-  }, [focusAlert, fetchPage]);
+  }, [focusAlert, fetchRows]);
 
   function loadMore(): void {
     if (showingOpen || isLoading) return;
-    loadPage(stateFilter, fetchedOffset, true);
+    loadRows(stateFilter, fetched.length + ALERTS_PAGE_LIMIT, fetched);
   }
 
   function retry(): void {
     if (showingOpen) return;
-    loadPage(stateFilter, 0, false);
+    loadRows(stateFilter, fetched.length);
   }
 
-  // After the table's own actions, reload the first page of the current filter so the row shows
-  // the result (seen, task filed). loadPage takes a fresh request id, discarding older replies.
+  // After the table's own actions, reload what is loaded of the current filter so the row shows
+  // the result (seen, task filed). loadRows takes a fresh request id, discarding older replies.
   // The open list ships with the page and refreshes through the server action already.
   const reloadAfterAction = useCallback((): void => {
     const current = stateFilterRef.current;
     if (current === "open") return;
-    loadPage(current, 0, false);
-  }, [loadPage]);
+    loadRows(current, fetchedCountRef.current);
+  }, [loadRows]);
+
+  // Deactivating an account resolves its alerts, so the pinned copy of one of them no longer holds.
+  const handleAccountChanged = useCallback(
+    (account: AdAccount): void => {
+      const focused = focusAlertRef.current;
+      if (focused && !account.active && focused.adAccountId === account.id && focused.state !== "resolved") {
+        setStaleFocus(focused);
+      }
+      reloadAfterAction();
+    },
+    [reloadAfterAction],
+  );
+
+  const openAccount = (alert: AgentAlertListItem): void => onOpenAccount(alert, handleAccountChanged);
 
   const handleRunFinished = useCallback((): void => {
     onRunFinished?.();
@@ -265,9 +330,10 @@ export function AgentAlertsView({
   // state, it is still shown at the top so the way back from the task never lands on nothing.
   const focusedOutsidePage =
     focusAlert &&
+    focusAlert !== staleFocus &&
     !showingOpen &&
     stateFilter === focusAlert.state &&
-    !isLoading &&
+    (!isLoading || hasPage) &&
     !loadError &&
     !visible.some((alert) => alert.id === focusAlert.id)
       ? focusAlert
@@ -341,6 +407,7 @@ export function AgentAlertsView({
         <AlertActions
           alert={alert}
           onOpenClient={onOpenClient}
+          onOpenAccount={openAccount}
           onOpenTask={onOpenTask}
           onActionDone={reloadAfterAction}
         />
@@ -454,6 +521,7 @@ export function AgentAlertsView({
                         <AlertActions
                           alert={alert}
                           onOpenClient={onOpenClient}
+                          onOpenAccount={openAccount}
                           onOpenTask={onOpenTask}
                           onActionDone={reloadAfterAction}
                         />

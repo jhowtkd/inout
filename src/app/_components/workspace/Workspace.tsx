@@ -514,8 +514,7 @@ export function Workspace({
     if (view === "today" || navView === "today") {
       if (panelCode) setPanelOverride({ closed: true });
       // The client of an overdue list was picked by the number clicked, so it does not survive the way back.
-      const next =
-        view === "today" ? { ...withoutOverdue(base), ...(base.overdue ? { clientSlug: null } : {}) } : base;
+      const next = { ...withoutOverdue(base), ...(view === "today" && base.overdue ? { clientSlug: null } : {}) };
       navigatePanel({ ...next, taskCode: null }, view);
     } else if (view === "tasks" && base.overdue) {
       if (panelCode) setPanelOverride({ closed: true });
@@ -616,8 +615,12 @@ export function Workspace({
     openAlertCount: openAlerts.length,
     isAgencyWide,
   });
+  // The address may name a client that is gone: the empty list is not "nothing late anywhere".
+  const isMissingClient = isOverdueList && pageClientSlug !== null && !selectedClient;
   const headerSubtitle = isOpeningOverdue
     ? "Carregando tarefas…"
+    : isMissingClient
+      ? "Cliente não encontrado ou arquivado"
     : isOverdueList && filter.overdue
       ? overdueSubtitle(overdueList!.length, filter.overdue, isAgencyWide)
       : listSubtitle;

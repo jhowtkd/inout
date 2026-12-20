@@ -453,6 +453,21 @@ describe("Workspace task panel navigation", () => {
     expect(lastUrl()).toBe("/?visao=hoje");
   });
 
+  it("says the client is gone instead of counting zero late tasks", async () => {
+    await act(async () => {
+      root.render(
+        createElement(Workspace, {
+          ...base,
+          filter: { ...EMPTY, overdue: "todas" },
+          pageClientSlug: "cliente-que-sumiu",
+          overdueList: [],
+        }),
+      );
+    });
+    expect(host.textContent).toContain("Cliente não encontrado ou arquivado");
+    expect(host.textContent).not.toContain("0 tarefas atrasadas");
+  });
+
   it("does not show the plain task list while the overdue one is on its way", async () => {
     const todayOverview = {
       today: "2026-12-18",

@@ -10,6 +10,7 @@ import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { List } from "@astryxdesign/core/List";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { Text } from "@astryxdesign/core/Text";
+import { VisuallyHidden } from "@astryxdesign/core/VisuallyHidden";
 import { listTaskDueGroupAction } from "@/app/actions";
 import type { WorkspaceFilter } from "@/app/workspace-filter";
 import {
@@ -28,6 +29,7 @@ import { DUE_GROUP_DOT_VARIANT, DUE_GROUP_LABELS, DUE_GROUP_ORDER } from "./labe
 import { TaskGroupRow } from "./TaskGroups";
 import type { DraftOrigin } from "./taskEditorState";
 import { useListExpansion, type ListExpansion } from "./useListExpansion";
+import { useLoadMoreFocus } from "./useLoadMoreFocus";
 import {
   pinLingering,
   useAgentEntryIds,
@@ -119,11 +121,16 @@ export function TaskDueGroups({
   const [loadingByGroup, setLoadingByGroup] = useState<Partial<Record<TaskDueGroup, boolean>>>({});
   const [errorByGroup, setErrorByGroup] = useState<Partial<Record<TaskDueGroup, boolean>>>({});
 
+  const { announcement, afterBatchLoaded, afterBatchFailed, retryRefFor, clearLoadMoreFocus } =
+    useLoadMoreFocus<TaskDueGroup>();
+  const tasksRef = useRef(tasks);
+
   if (filterKey !== syncedFilterKey) {
     setSyncedFilterKey(filterKey);
     setExtraPages({});
     setLoadingByGroup({});
     setErrorByGroup({});
+    clearLoadMoreFocus();
   }
 
   const activeFilterKeyRef = useRef(filterKey);
@@ -153,7 +160,8 @@ export function TaskDueGroups({
 
   useEffect(() => {
     extraPagesRef.current = extraPages;
-  }, [extraPages]);
+    tasksRef.current = tasks;
+  }, [extraPages, tasks]);
 
   useEffect(() => {
     isDoneOpenRef.current = isDoneOpen;
@@ -200,6 +208,7 @@ export function TaskDueGroups({
         }
         setLoadingByGroup((prev) => ({ ...prev, [group]: false }));
         setErrorByGroup((prev) => ({ ...prev, [group]: true }));
+        if (append) afterBatchFailed(group);
         return;
       }
       if (
@@ -212,9 +221,18 @@ export function TaskDueGroups({
       setLoadingByGroup((prev) => ({ ...prev, [group]: false }));
       if (!result.ok) {
         setErrorByGroup((prev) => ({ ...prev, [group]: true }));
+        if (append) afterBatchFailed(group);
         return;
       }
       setErrorByGroup((prev) => ({ ...prev, [group]: false }));
+      if (append) {
+        const known = new Set([
+          ...(extraPagesRef.current[group]?.items ?? []),
+          ...tasksRef.current,
+        ].map((task) => task.id));
+        const added = result.data.tasks.filter((task) => !known.has(task.id));
+        afterBatchLoaded(added[0]?.id ?? null, added.length);
+      }
       setExtraPages((prev) => {
         const previous = append ? (prev[group]?.items ?? []) : [];
         const seen = new Set(previous.map((item) => item.id));
@@ -235,7 +253,7 @@ export function TaskDueGroups({
         };
       });
     },
-    [selectedClientId, filter?.workstreamId, filter?.search, filter?.status],
+    [selectedClientId, filter?.workstreamId, filter?.search, filter?.status, afterBatchLoaded, afterBatchFailed],
   );
 
   const loadGroupPage = (
@@ -307,6 +325,11 @@ export function TaskDueGroups({
 
   return (
     <VStack gap={5}>
+      <VisuallyHidden as="div">
+        <HStack role="status" aria-live="polite" aria-atomic="true">
+          <Text>{announcement}</Text>
+        </HStack>
+      </VisuallyHidden>
       {DUE_GROUP_ORDER.map((group) => {
         const baseGroup = tasks.filter(
           (task) => dueGroupForTask(task, today) === group && !lingeringIds.has(task.id),
@@ -419,6 +442,7 @@ export function TaskDueGroups({
                       size="sm"
                       variant="secondary"
                       label="Tentar de novo"
+                      ref={retryRefFor(group)}
                       onClick={() => loadGroupPage(group, nextOffset, true)}
                     />
                   </HStack>

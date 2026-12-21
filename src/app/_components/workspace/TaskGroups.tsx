@@ -10,6 +10,7 @@ import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { List } from "@astryxdesign/core/List";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { Text } from "@astryxdesign/core/Text";
+import { VisuallyHidden } from "@astryxdesign/core/VisuallyHidden";
 import { listTaskGroupAction } from "@/app/actions";
 import type { WorkspaceFilter } from "@/app/workspace-filter";
 import {
@@ -27,6 +28,7 @@ import { STATUS_DOT_VARIANT, STATUS_GROUP_ORDER, STATUS_LABELS } from "./labels"
 import { TaskItem } from "./TaskItem";
 import type { DraftOrigin } from "./taskEditorState";
 import { useListExpansion, type ListExpansion } from "./useListExpansion";
+import { useLoadMoreFocus } from "./useLoadMoreFocus";
 import {
   pinLingering,
   useAgentEntryIds,
@@ -198,11 +200,16 @@ export function TaskGroups({
   const [loadingByStatus, setLoadingByStatus] = useState<Partial<Record<TaskStatus, boolean>>>({});
   const [errorByStatus, setErrorByStatus] = useState<Partial<Record<TaskStatus, boolean>>>({});
 
+  const { announcement, afterBatchLoaded, afterBatchFailed, retryRefFor, clearLoadMoreFocus } =
+    useLoadMoreFocus<TaskStatus>();
+  const tasksRef = useRef(tasks);
+
   if (filterKey !== syncedFilterKey) {
     setSyncedFilterKey(filterKey);
     setExtraPages({});
     setLoadingByStatus({});
     setErrorByStatus({});
+    clearLoadMoreFocus();
   }
 
   const activeFilterKeyRef = useRef(filterKey);
@@ -232,7 +239,8 @@ export function TaskGroups({
 
   useEffect(() => {
     extraPagesRef.current = extraPages;
-  }, [extraPages]);
+    tasksRef.current = tasks;
+  }, [extraPages, tasks]);
 
   useEffect(() => {
     isDoneOpenRef.current = isDoneOpen;
@@ -278,6 +286,7 @@ export function TaskGroups({
         }
         setLoadingByStatus((prev) => ({ ...prev, [status]: false }));
         setErrorByStatus((prev) => ({ ...prev, [status]: true }));
+        if (append) afterBatchFailed(status);
         return;
       }
       if (
@@ -290,9 +299,18 @@ export function TaskGroups({
       setLoadingByStatus((prev) => ({ ...prev, [status]: false }));
       if (!result.ok) {
         setErrorByStatus((prev) => ({ ...prev, [status]: true }));
+        if (append) afterBatchFailed(status);
         return;
       }
       setErrorByStatus((prev) => ({ ...prev, [status]: false }));
+      if (append) {
+        const known = new Set([
+          ...(extraPagesRef.current[status]?.items ?? []),
+          ...tasksRef.current,
+        ].map((task) => task.id));
+        const added = result.data.tasks.filter((task) => !known.has(task.id));
+        afterBatchLoaded(added[0]?.id ?? null, added.length);
+      }
       setExtraPages((prev) => {
         const previous = append ? (prev[status]?.items ?? []) : [];
         const seen = new Set(previous.map((item) => item.id));
@@ -313,7 +331,7 @@ export function TaskGroups({
         };
       });
     },
-    [selectedClientId, filter?.workstreamId, filter?.search],
+    [selectedClientId, filter?.workstreamId, filter?.search, afterBatchLoaded, afterBatchFailed],
   );
 
   const loadGroupPage = (
@@ -385,6 +403,11 @@ export function TaskGroups({
 
   return (
     <VStack gap={5}>
+      <VisuallyHidden as="div">
+        <HStack role="status" aria-live="polite" aria-atomic="true">
+          <Text>{announcement}</Text>
+        </HStack>
+      </VisuallyHidden>
       {STATUS_GROUP_ORDER.map((status) => {
         const baseGroup = tasks.filter(
           (task) => (task.derivedStatus ?? task.status) === status && !lingeringIds.has(task.id),
@@ -497,6 +520,7 @@ export function TaskGroups({
                       size="sm"
                       variant="secondary"
                       label="Tentar de novo"
+                      ref={retryRefFor(status)}
                       onClick={() => loadGroupPage(status, nextOffset, true)}
                     />
                   </HStack>

@@ -18,6 +18,19 @@ import type { TaskWithDetails } from "@/data/types";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+// Pin the viewport as non-phone so ResponsiveDialog takes the Dialog branch deterministically
+// (happy-dom default matchMedia can match the phone query and render a BottomSheet instead).
+window.matchMedia = ((query: string) => ({
+  matches: false,
+  media: query,
+  onchange: null,
+  addEventListener: () => undefined,
+  removeEventListener: () => undefined,
+  addListener: () => undefined,
+  removeListener: () => undefined,
+  dispatchEvent: () => false,
+})) as typeof window.matchMedia;
+
 // Fictional long description: real line breaks between paragraphs and one unbroken long word.
 const DESCRIPTION = [
   "Primeiro parágrafo fictício com texto suficiente para ocupar várias linhas em uma tela estreita qualquer.",
@@ -136,13 +149,16 @@ describe("leitura ampliada da descrição (UX-25)", () => {
         (element) => element.children.length === 0 && element.textContent === literal,
       );
       if (!reading) throw new Error("leitura ampliada não exibiu o texto literal intacto");
-      expect(container.querySelector("textarea")?.value).toBe(literal);
+      // The node must live inside the opened dialog and carry the literal text untouched.
+      expect(reading.closest("dialog")).not.toBeNull();
+      expect(reading.textContent).toBe(literal);
 
       const close = buttonByLabel("Fechar");
       if (!close) throw new Error("botão Fechar da leitura ampliada não encontrado");
       await act(async () => {
         close.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
       });
+      expect(document.querySelector("dialog")?.open ?? false).toBe(false);
       expect(container.querySelector("textarea")?.value).toBe(literal);
     } finally {
       await act(async () => root.unmount());

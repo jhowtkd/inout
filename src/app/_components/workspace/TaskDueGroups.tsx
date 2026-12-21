@@ -41,6 +41,8 @@ interface ExtraGroupPage {
   items: WorkspaceTask[];
   nextOffset: number;
   hasMore: boolean;
+  /** The fetch that produced this page; only that fetch may consume a pending "Carregar mais". */
+  requestId?: number;
 }
 
 const MAX_REFRESH_LIMIT = 100;
@@ -138,7 +140,7 @@ export function TaskDueGroups({
   const extraPagesRef = useRef(extraPages);
   // A click on "Carregar mais" waits here for the committed batch it asked for: the effect
   // below derives the new rows by comparing committed extra pages, never a speculative write.
-  const pendingAppendRef = useRef<Partial<Record<TaskDueGroup, ExtraGroupPage | null>>>({});
+  const pendingAppendRef = useRef<Partial<Record<TaskDueGroup, number>>>({});
   const committedExtraRef = useRef<Partial<Record<TaskDueGroup, ExtraGroupPage>>>({});
   const isDoneOpen = expansion.isGroupOpen("due:done", filter?.status === "done");
   const isDoneOpenRef = useRef(isDoneOpen);
@@ -167,11 +169,19 @@ export function TaskDueGroups({
 
   useEffect(() => {
     for (const group of TASK_DUE_GROUPS) {
-      if (!(group in pendingAppendRef.current)) continue;
-      if (extraPages[group] === pendingAppendRef.current[group]) continue;
+      const pendingId = pendingAppendRef.current[group];
+      if (pendingId === undefined) continue;
+      const page = extraPages[group];
+      // A refresh page (its own, newer request) supersedes the click's fetch, which the requestId
+      // guard then discards: drop the pending without announcing somebody else's rows.
+      if (!page || (page.requestId !== undefined && page.requestId > pendingId)) {
+        delete pendingAppendRef.current[group];
+        continue;
+      }
+      if (page.requestId !== pendingId) continue;
       delete pendingAppendRef.current[group];
       const known = new Set([...(committedExtraRef.current[group]?.items ?? []), ...tasks].map((task) => task.id));
-      const added = (extraPages[group]?.items ?? []).filter((task) => {
+      const added = page.items.filter((task) => {
         if (known.has(task.id)) return false;
         known.add(task.id);
         return true;
@@ -206,6 +216,7 @@ export function TaskDueGroups({
     ): Promise<void> => {
       const id = (requestIdsRef.current[group] ?? 0) + 1;
       requestIdsRef.current[group] = id;
+      if (append) pendingAppendRef.current[group] = id;
       let result: Awaited<ReturnType<typeof listTaskDueGroupAction>>;
       try {
         result = await listTaskDueGroupAction({
@@ -266,6 +277,7 @@ export function TaskDueGroups({
             items: merged,
             nextOffset: offset + result.data.tasks.length,
             hasMore: result.data.hasMore,
+            requestId: id,
           },
         };
       });
@@ -280,7 +292,6 @@ export function TaskDueGroups({
     limit = TASK_GROUP_PAGE_SIZE,
   ) => {
     activeFilterKeyRef.current = filterKey;
-    if (append) pendingAppendRef.current[group] = extraPages[group] ?? null;
     setLoadingByGroup((prev) => ({ ...prev, [group]: true }));
     setErrorByGroup((prev) => ({ ...prev, [group]: false }));
     void fetchGroupPage(group, offset, append, limit, filterKey);

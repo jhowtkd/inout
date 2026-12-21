@@ -402,6 +402,57 @@ describe("CompanionPanel assistant states (Etapa 9)", () => {
     expect(hasText("Não consegui conectar. Atualize a página e tente de novo.")).toBe(true);
   });
 
+  it("keeps the waiting text through a four-second wait until the first chunk (N-06)", async () => {
+    vi.useFakeTimers();
+    const waiting = Promise.withResolvers<Awaited<ReturnType<typeof askAction>>>();
+    hoisted.askAction.mockReturnValueOnce(waiting.promise);
+    await render(createElement(ChatPanel, {}));
+    await click(container!, "O que vence esta semana?");
+    await tick(4000);
+    expect(hasText("Preparando resposta…")).toBe(true);
+
+    await act(async () => {
+      waiting.resolve({
+        id: "chat-1",
+        answer: "Resposta depois de quatro segundos",
+        error: null,
+        quota: { limit: 30, remaining: 25, resetAt: null },
+      });
+    });
+    expect(hasText("Preparando resposta…")).toBe(false);
+    expect(liveRegion()?.textContent).toContain("Resposta depois de quatro segundos");
+  });
+
+  it("waits again on a retry after a failed question (N-06)", async () => {
+    vi.useFakeTimers();
+    const waiting = Promise.withResolvers<Awaited<ReturnType<typeof askAction>>>();
+    hoisted.askAction.mockReturnValueOnce(waiting.promise);
+    await render(createElement(ChatPanel, {}));
+    await click(container!, "Tem algum alerta aberto?");
+    await act(async () => {
+      waiting.reject(new Error("sem rede"));
+    });
+    expect(hasText("Preparando resposta…")).toBe(false);
+    expect(hasText("Não consegui conectar. Atualize a página e tente de novo.")).toBe(true);
+
+    const retry = Promise.withResolvers<Awaited<ReturnType<typeof askAction>>>();
+    hoisted.askAction.mockReturnValueOnce(retry.promise);
+    await click(container!, "Tem algum alerta aberto?");
+    expect(hoisted.askAction).toHaveBeenCalledTimes(2);
+    expect(hasText("Preparando resposta…")).toBe(true);
+
+    await act(async () => {
+      retry.resolve({
+        id: "chat-1",
+        answer: "Segunda tentativa respondeu",
+        error: null,
+        quota: { limit: 30, remaining: 24, resetAt: null },
+      });
+    });
+    expect(hasText("Preparando resposta…")).toBe(false);
+    expect(liveRegion()?.textContent).toContain("Segunda tentativa respondeu");
+  });
+
   it("pulses the status dot while a question is pending", async () => {
     reducedMotion = true;
     // Away from the 08:30 slot, where a round from ten minutes ago would count as late.

@@ -227,6 +227,46 @@ describe("task row states", () => {
     expect(strikeClasses.some((name) => title!.classList.contains(name))).toBe(true);
   });
 
+  it("never squeezes the child row actions: Editar and the children counter keep their full label (UX-06)", async () => {
+    const child: WorkspaceTask = {
+      ...task,
+      id: "child-1",
+      code: "IN-101",
+      title: "Filha com título longo para apertar a linha",
+      parentId: task.id,
+      children: [],
+    };
+    await renderTask(
+      createElement(TaskItem, {
+        task: taskWith({ title: "Mãe da filha", children: [child] }),
+        clientChannel: "meta_ads",
+        today: "2026-12-09",
+        isExpanded: false,
+        onExpandedChange: vi.fn(),
+        isChildrenExpanded: true,
+        onChildrenExpandedChange: vi.fn(),
+        activityTypes: [],
+        workstreams: [],
+        clients: [client],
+        depth: 0,
+      }),
+    );
+
+    const editChild = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+      (button) => button.getAttribute("aria-label")?.startsWith("Editar subtarefa IN-101") ?? false,
+    );
+    expect(editChild).toBeDefined();
+    expect(editChild!.textContent?.trim()).toBe("Editar");
+    expect(editChild!.style.flexShrink).toBe("0");
+
+    const toggleChildren = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+      (button) => button.getAttribute("aria-label")?.startsWith("Ocultar filha de") ?? false,
+    );
+    expect(toggleChildren).toBeDefined();
+    expect(toggleChildren!.getAttribute("aria-label")).toContain("(0 de 1)");
+    expect(toggleChildren!.style.flexShrink).toBe("0");
+  });
+
   it("shows Não salvou with Tentar de novo when the advance fails, and clears it on retry", async () => {
     actions.setTaskStatusAction.mockResolvedValueOnce({ ok: false, error: "Falha ao salvar", fieldErrors: {} });
     const item = taskWith({ title: "Atualizar KV da coleção de verão", status: "todo" });

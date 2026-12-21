@@ -35,7 +35,7 @@ import { QuickCreateHarness } from "./quick-create-harness";
 
 function stubMatchMedia(isPhone: boolean) {
   window.matchMedia = ((query: string) => ({
-    matches: isPhone && query.includes("767"),
+    matches: isPhone && (query.includes("767") || query.includes("1279")),
     media: query,
     onchange: null,
     addEventListener: () => undefined,

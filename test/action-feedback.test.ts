@@ -19,6 +19,18 @@ import { QuickCreateHarness } from "./quick-create-harness";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+// Desktop viewport: happy-dom's own matchMedia would count its default width as compact.
+window.matchMedia = ((query: string) => ({
+  matches: false,
+  media: query,
+  onchange: null,
+  addEventListener: () => undefined,
+  removeEventListener: () => undefined,
+  addListener: () => undefined,
+  removeListener: () => undefined,
+  dispatchEvent: () => false,
+})) as typeof window.matchMedia;
+
 const actions = vi.hoisted(() => ({
   deleteTaskAction: vi.fn(),
   deleteClientAction: vi.fn(),

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { readFile } from "node:fs/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -124,9 +125,9 @@ const priority: PriorityTaskItem = {
 
 const EMPTY = { clientSlug: null, status: null, workstreamId: null, search: "", taskCode: null };
 
-function stubViewport(phone: boolean) {
+function stubViewport(phone: boolean, compact: boolean = phone) {
   window.matchMedia = ((query: string) => ({
-    matches: phone && (query.includes("767") || query.includes("1023")),
+    matches: (phone && query.includes("767")) || (compact && query.includes("1279")),
     media: query,
     onchange: null,
     addEventListener: () => undefined,
@@ -330,6 +331,92 @@ describe("Phone layout (etapa 11)", () => {
     expect(back.compareDocumentPosition(host!.querySelector("dl")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await act(async () => back.click());
     expect(host!.querySelector("h1")?.textContent).toBe("Minhas Tarefas");
+  });
+
+  it("opens the agent on demand at intermediate widths, with quick create folded and the desktop preference kept (UX-31)", async () => {
+    stubViewport(false, true);
+    setDesktopCompanionOpen(true);
+    await act(async () => {
+      root!.render(workspaceElement());
+    });
+
+    // No docked panel at this width: no composer outside the (closed) sheet
+    expect(host!.querySelector('input[placeholder="Perguntar ao seu agente..."], textarea[placeholder="Perguntar ao seu agente..."]')).toBeNull();
+    const assistente = buttons(host!).find(
+      (button) => button.hasAttribute("aria-expanded") && (button.textContent ?? "").includes("Assistente"),
+    )!;
+    expect(assistente).toBeDefined();
+
+    // Quick create starts folded, so the first priority stays whole above the fold
+    const newTask = buttonWithText("Nova tarefa", host!)!;
+    expect(newTask.getAttribute("aria-expanded")).toBe("false");
+    expect(host!.querySelector('input[placeholder="Nova tarefa"]')).toBeNull();
+    const region = host!.querySelector('[role="region"]');
+    expect(region!.querySelector('[aria-label="Abrir: IN-310 — Revisar criativos"]')).not.toBeNull();
+
+    // Opening the sheet does not touch the stored desktop preference
+    await act(async () => assistente.click());
+    const sheet = document.querySelector<HTMLDialogElement>("dialog");
+    expect(sheet).not.toBeNull();
+    expect(sheet!.querySelector("h2")?.textContent).toBe("Seu agente");
+    expect(window.localStorage.getItem("inout:desktop-companion-open")).toBe("1");
+
+    const close = buttons(sheet!).find((button) => button.getAttribute("aria-label") === "Fechar agente")!;
+    await act(async () => close.click());
+    expect(sheet!.open).toBe(false);
+    expect(document.activeElement).toBe(assistente);
+    expect(window.localStorage.getItem("inout:desktop-companion-open")).toBe("1");
+  });
+
+  it("returns focus to the Agente tab when the sheet closes, even with storage blocked (F-01)", async () => {
+    const getItem = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    try {
+      await act(async () => {
+        root!.render(workspaceElement());
+      });
+      const nav = host!.querySelector('[aria-label="Seções"]')!;
+      const agentTab = tab("Agente", nav)!;
+      await act(async () => agentTab.click());
+      const sheet = document.querySelector<HTMLDialogElement>("dialog");
+      expect(sheet).not.toBeNull();
+
+      const close = buttons(sheet!).find((button) => button.getAttribute("aria-label") === "Fechar agente")!;
+      await act(async () => close.click());
+      expect(sheet!.open).toBe(false);
+      expect(document.activeElement).toBe(agentTab);
+    } finally {
+      getItem.mockRestore();
+      setItem.mockRestore();
+    }
+  });
+
+  it("reserves the bottom bar in the scroll area and folds the filters on short screens (UX-07)", async () => {
+    await act(async () => {
+      root!.render(workspaceElement());
+    });
+
+    expect(host!.querySelector(".inout-phone-scroll")).not.toBeNull();
+    expect(host!.querySelector(".inout-phone-filters")).not.toBeNull();
+
+    // With a narrowing filter active the filters stay on screen, so it can be cleared (UX-07)
+    await act(async () => {
+      root!.render(createElement(Workspace, { ...workspaceElement().props, filter: { ...EMPTY, search: "revisar" } }));
+    });
+    expect(host!.querySelector(".inout-phone-filters")).toBeNull();
+    expect(host!.querySelector('input[placeholder="Buscar tarefa..."]')).not.toBeNull();
+
+    const css = await readFile("src/app/globals.css", "utf8");
+    expect(css).toContain(".inout-phone-scroll");
+    expect(css).toContain("scroll-padding-bottom");
+    expect(css).toContain("env(safe-area-inset-bottom");
+    expect(css).toContain("@media (max-height: 480px)");
+    expect(css).toContain(".inout-phone-filters");
+    expect(css).toContain("display: none");
   });
 
   it("keeps the desktop layout untouched: inline quick create, header button and no bottom bar", async () => {

@@ -1,3 +1,17 @@
 @import "@astryxdesign/core/reset.css";
 @import "@astryxdesign/core/astryx.css";
 @import "./motion.css";
+
+/* Phone: a focused or scrolled-to row must clear the bottom tab bar (plus the safe area). */
+@media (max-width: 767px) {
+  .inout-phone-scroll {
+    scroll-padding-bottom: calc(4rem + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* Short screens (landscape phones): fold the header filters away so the list keeps the height. */
+@media (max-height: 480px) {
+  .inout-phone-filters {
+    display: none;
+  }
+}

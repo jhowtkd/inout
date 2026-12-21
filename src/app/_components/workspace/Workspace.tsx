@@ -823,7 +823,14 @@ export function Workspace({
                   />
                 ) : null}
                 {navView === "tasks" && !isOverdueList && !isOpeningOverdue ? (
-                  <>
+                  // Short screens fold the filters away (globals.css) only while no filter is active, so an
+                  // active narrowing (status, front or search) always stays visible enough to clear.
+                  <HStack
+                    gap={2}
+                    vAlign="center"
+                    wrap="wrap"
+                    className={hasNarrowingFilter ? undefined : "inout-phone-filters"}
+                  >
                     <Selector
                       label="Filtrar por status"
                       isLabelHidden
@@ -870,7 +877,7 @@ export function Workspace({
                         <SegmentedControlItem value="due" label="Prazo" />
                       </SegmentedControl>
                     </HStack>
-                  </>
+                  </HStack>
                 ) : null}
                 <CommandPalette
                   clients={clients}
@@ -899,7 +906,7 @@ export function Workspace({
           </LayoutHeader>
         }
         content={
-          <LayoutContent ref={contentRef} padding={6} isScrollable>
+          <LayoutContent ref={contentRef} padding={6} isScrollable className="inout-phone-scroll">
             {navView === "today" ? (
               todayOverview ? (
                 <TodayView

@@ -396,6 +396,9 @@ describe("Inline TaskEditor footer and QuickCreateBar improvements (F-15, F-20)"
     );
     expect(editorFocusables[0]?.getAttribute("role")).toBe("combobox");
     expect(document.activeElement).toBe(editorFocusables[0]);
+    // The nested-root guards compare `closest("[data-task-editor-root]")`: lock that the attribute
+    // actually reaches the DOM through the VStack instead of dying silently as an unknown prop.
+    expect(host!.querySelector("[data-task-editor-root]")).not.toBeNull();
     expect(host!.contains(document.activeElement)).toBe(true);
 
     const saveBtn = [...host!.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Salvar")!;

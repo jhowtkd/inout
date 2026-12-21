@@ -12,6 +12,9 @@ import { serializeColorModeCookie, type ColorMode } from "./theme-mode";
 
 export type { ColorMode };
 
+// Astryx's Portuguese catalogue has no text for the hint on a field's X, which would show in English.
+const messages = { "pt-BR": { ...ptBR, "@astryx.inputClearButton.tooltip": "Limpar" } };
+
 interface ThemeModeContextValue {
   mode: ColorMode;
   toggleMode: () => void;
@@ -45,7 +48,7 @@ export function Providers({
   return (
     <ThemeModeContext.Provider value={{ mode, toggleMode }}>
       {/* Astryx's own strings (Optional, Select a date, calendar months...) in Portuguese, like the rest of the interface */}
-      <InternationalizationProvider locale="pt-BR" messages={{ "pt-BR": ptBR }}>
+      <InternationalizationProvider locale="pt-BR" messages={messages}>
         <Theme theme={appTheme} mode={mode}>
           <LinkProvider component={Link}>{children}</LinkProvider>
         </Theme>

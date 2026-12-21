@@ -45,11 +45,13 @@ function activityType(override: Partial<ActivityType> = {}): ActivityType {
 
 function fieldsElement(status: TaskStatus, types: ActivityType[], selectedTypeId: string | null = null) {
   return createElement(TaskEditorFields, {
+    today: "2026-12-18",
     taskId: "task-id",
     status,
     savedStatus: status,
     priority: "normal",
     dueDay: undefined,
+    dueInputRef: { current: null },
     title: "",
     description: "",
     activityTypeId: selectedTypeId,
@@ -219,6 +221,7 @@ describe("editor links and activity (real path)", () => {
   it("shows the saved links opening in a new tab", async () => {
     const { container, cleanup } = await mounted(
       createElement(TaskEditor, {
+        today: "2026-12-18",
         task: taskWithLinksAndActivity(),
         activityTypes: [activityType()],
         workstreams: [],
@@ -243,6 +246,7 @@ describe("editor links and activity (real path)", () => {
     listTaskEventsAction.mockResolvedValueOnce({ ok: true, data: { events: taskWithLinksAndActivity().events } });
     const { container, cleanup } = await mounted(
       createElement(TaskEditor, {
+        today: "2026-12-18",
         task: taskWithLinksAndActivity(),
         activityTypes: [activityType()],
         workstreams: [],

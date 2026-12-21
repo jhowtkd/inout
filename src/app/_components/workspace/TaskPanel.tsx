@@ -61,6 +61,7 @@ function nextStep(task: TaskWithDetails): TaskStatus | null {
 
 function TaskPanelDetails({
   task,
+  today,
   sourceAlert,
   activityTypes,
   workstreams,
@@ -69,6 +70,7 @@ function TaskPanelDetails({
   onOpenAlert,
 }: {
   task: TaskWithDetails;
+  today: string;
   sourceAlert?: AgentAlertListItem;
   activityTypes: ActivityType[];
   workstreams: Workstream[];
@@ -147,6 +149,7 @@ function TaskPanelDetails({
       </VStack>
       <TaskEditor
         task={task}
+        today={today}
         activityTypes={activityTypes}
         workstreams={workstreams}
         clients={clients}
@@ -167,6 +170,7 @@ function TaskPanelDetails({
 export function TaskPanel({
   isOpen,
   panel,
+  today,
   activityTypes,
   workstreams,
   clients,
@@ -177,6 +181,8 @@ export function TaskPanel({
   isOpen: boolean;
   /** Current panel: the requested code, the loaded task (or null when missing) and whether it is loading. */
   panel: TaskPanelView | null;
+  /** The page's São Paulo day, forwarded to the editor's activity history. */
+  today: string;
   activityTypes: ActivityType[];
   workstreams: Workstream[];
   clients: ClientSummary[];
@@ -237,6 +243,7 @@ export function TaskPanel({
     <TaskPanelDetails
       key={`${task.id}:${session}`}
       task={task}
+      today={today}
       sourceAlert={view.sourceAlert}
       activityTypes={activityTypes}
       workstreams={workstreams}

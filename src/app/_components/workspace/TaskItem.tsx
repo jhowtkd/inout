@@ -90,6 +90,7 @@ function descendantSaves(task: TaskListItem): string[] {
 
 function LeanTaskEditorLoader({
   task,
+  today,
   draftOrigin,
   childEditors,
   activityTypes,
@@ -99,6 +100,7 @@ function LeanTaskEditorLoader({
   onClose,
 }: {
   task: TaskListItem;
+  today: string;
   draftOrigin?: DraftOrigin;
   childEditors?: ChildEditors;
   activityTypes: ActivityType[];
@@ -164,6 +166,7 @@ function LeanTaskEditorLoader({
         )}
         <TaskEditor
           task={loaded}
+          today={today}
           draftOrigin={draftOrigin}
           childEditors={childEditors}
           activityTypes={activityTypes}
@@ -209,6 +212,7 @@ function LeanTaskEditorLoader({
 
 function LazyTaskEditor({
   task,
+  today,
   draftOrigin,
   childEditors,
   activityTypes,
@@ -218,6 +222,7 @@ function LazyTaskEditor({
   onClose,
 }: {
   task: WorkspaceTask;
+  today: string;
   draftOrigin?: DraftOrigin;
   childEditors?: ChildEditors;
   activityTypes: ActivityType[];
@@ -230,6 +235,7 @@ function LazyTaskEditor({
     return (
       <TaskEditor
         task={task}
+        today={today}
         draftOrigin={draftOrigin}
         childEditors={childEditors}
         activityTypes={activityTypes}
@@ -244,6 +250,7 @@ function LazyTaskEditor({
     <LeanTaskEditorLoader
       key={task.id}
       task={task}
+      today={today}
       draftOrigin={draftOrigin}
       childEditors={childEditors}
       activityTypes={activityTypes}
@@ -467,6 +474,7 @@ export function TaskItem({
                 editor={(child, origin, onClose) => (
                   <LazyTaskEditor
                     task={child}
+                    today={today}
                     draftOrigin={origin}
                     childEditors={rowChildren}
                     activityTypes={activityTypes}
@@ -482,6 +490,7 @@ export function TaskItem({
             {isExpanded ? (
               <LazyTaskEditor
                 task={task}
+                today={today}
                 childEditors={editorChildren}
                 activityTypes={activityTypes}
                 workstreams={workstreams}

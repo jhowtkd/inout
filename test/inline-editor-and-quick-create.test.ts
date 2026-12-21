@@ -182,6 +182,7 @@ describe("Inline TaskEditor footer and QuickCreateBar improvements (F-15, F-20)"
     await act(async () => {
       root!.render(
         createElement(TaskEditor, {
+          today: "2026-12-18",
           task: sampleTask,
           activityTypes: [],
           workstreams: [],

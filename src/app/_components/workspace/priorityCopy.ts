@@ -14,11 +14,13 @@ const REASON_LABELS: Record<Exclude<PriorityReason, "overdue" | "alert_without_t
 };
 
 /** The reasons of an item as short phrases, in the order the data layer listed them. */
-export function priorityReasonLabels(item: PriorityItem): string[] {
+export function priorityReasonLabels(item: PriorityItem, today: string): string[] {
   return item.reasons.map((reason) => {
     // The server decided it is late (São Paulo day); the date only says since when
     if (reason === "overdue") {
-      return item.kind === "task" && item.task.dueAt ? `Atrasada desde ${formatDay(item.task.dueAt)}` : "Atrasada";
+      return item.kind === "task" && item.task.dueAt
+        ? `Atrasada desde ${formatDay(item.task.dueAt, today)}`
+        : "Atrasada";
     }
     if (reason === "alert_without_task") {
       return item.kind === "alert" && item.alert.severity === "critical"
@@ -30,29 +32,29 @@ export function priorityReasonLabels(item: PriorityItem): string[] {
 }
 
 /** The reasons alone, as one line: "Atrasada desde 17 de dez. · Urgente". */
-export function priorityReasons(item: PriorityItem): string {
-  return priorityReasonLabels(item).join(" · ");
+export function priorityReasons(item: PriorityItem, today: string): string {
+  return priorityReasonLabels(item, today).join(" · ");
 }
 
 /** Where the item belongs and why it is in the queue: "Cliente · motivo · motivo". */
-export function priorityWhy(item: PriorityItem): string {
+export function priorityWhy(item: PriorityItem, today: string): string {
   const owner = item.kind === "task" ? item.task.clientName : (item.alert.clientName ?? "Agente");
   // A child is found in the list under its top-level task
   const under = item.kind === "task" && item.task.rootCode ? `em ${item.task.rootCode}` : null;
-  return [owner, under, ...priorityReasonLabels(item)].filter(Boolean).join(" · ");
+  return [owner, under, ...priorityReasonLabels(item, today)].filter(Boolean).join(" · ");
 }
 
 /**
  * The highlighted first item's context line: client, code (and the task it sits under, when it is a
  * child) and deadline. An alert shows its owner and that it came from the agent.
  */
-export function priorityContext(item: PriorityItem): string {
+export function priorityContext(item: PriorityItem, today: string): string {
   if (item.kind === "alert") {
     return [item.alert.clientName ?? "Agente", "Aviso do agente"].join(" · ");
   }
   const task = item.task;
   const code = task.rootCode ? `${task.code} em ${task.rootCode}` : task.code;
-  const due = task.dueAt ? `Prazo ${formatDay(task.dueAt)}` : "Sem prazo";
+  const due = task.dueAt ? `Prazo ${formatDay(task.dueAt, today)}` : "Sem prazo";
   return [task.clientName, code, due].join(" · ");
 }
 

@@ -3,7 +3,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
-import { DateInput } from "@astryxdesign/core/DateInput";
 import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { Selector } from "@astryxdesign/core/Selector";
 import { Text } from "@astryxdesign/core/Text";
@@ -11,7 +10,8 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { createTaskAction } from "@/app/actions";
 import type { ClientSummary, Workstream } from "@/data/types";
 import { PRIORITY_OPTIONS, isTaskPriority } from "./labels";
-import { dayKeyToDueAt, formatDay } from "./dates";
+import { dayKeyToDueAt } from "./dates";
+import { DueDateInput } from "./DueDateInput";
 import { errorStatus } from "./fieldErrors";
 import {
   hiddenClientErrorNotice,
@@ -31,12 +31,15 @@ import { useIsPhone } from "./useViewport";
  */
 export function QuickCreateBar({
   clients,
+  today,
   workstreams,
   focusSignal = 0,
   onFocusHandled,
   quickCreate,
 }: {
   clients: ClientSummary[];
+  /** The page's São Paulo day, forwarded to the due date field. */
+  today: string;
   workstreams: Workstream[];
   /** Increments when the command palette "Nova tarefa" action asks for the title field. */
   focusSignal?: number;
@@ -48,6 +51,7 @@ export function QuickCreateBar({
   const runAction = useActionFeedback();
   const isPhone = useIsPhone();
   const titleRef = useRef<HTMLInputElement | null>(null);
+  const dueRef = useRef<HTMLInputElement | null>(null);
   const [isExpanded, setIsExpanded] = useState(false);
   // A new command-palette request expands the phone bar while rendering, so the focus effect below finds the field
   // Starts at zero so a bar that mounts with a pending request (coming from "Hoje") expands too.
@@ -68,7 +72,7 @@ export function QuickCreateBar({
 
   const clientId = quickCreateDestinationId(state);
   const draftKey = quickCreateDraftKey(state);
-  const { title, priority: chosenPriority, workstreamId, dueDay } = quickCreateDraft(state);
+  const { title, priority: chosenPriority, workstreamId, dueDay, rejectedDue } = quickCreateDraft(state);
   const priority = chosenPriority ?? "normal";
   const fieldErrors = state.errors[draftKey] ?? {};
   const isSaving = state.sending !== null;
@@ -97,6 +101,10 @@ export function QuickCreateBar({
         type: "submitBlocked",
         message: clients.length === 0 ? "Cadastre um cliente primeiro." : "Escolha um cliente.",
       });
+      return;
+    }
+    if (rejectedDue !== undefined) {
+      dueRef.current?.focus();
       return;
     }
     dispatch({ type: "submitStarted" });
@@ -201,21 +209,21 @@ export function QuickCreateBar({
             }}
             width={130}
           />
-          <DateInput
+          <DueDateInput
             // The field keeps unfinished text of its own: a new one per draft, so it never changes client.
             key={draftKey}
-            label="Prazo"
+            today={today}
             isLabelHidden
             size={isPhone ? "lg" : "md"}
             value={dueDay}
-            onChange={(value) => {
-              dispatch({ type: "draftChanged", patch: { dueDay: value } });
+            rejected={rejectedDue}
+            onChange={(day, rejected) => {
+              dispatch({ type: "draftChanged", patch: { dueDay: day, rejectedDue: rejected } });
             }}
-            hasClear
-            format={(value) => formatDay(new Date(dayKeyToDueAt(value)))}
-            placeholder="Sem prazo"
-            width={150}
-            status={errorStatus(fieldErrors.dueAt)}
+            inputRef={dueRef}
+            // DateInput never gets narrower than 180: less than that and it covers the next control.
+            width={200}
+            error={fieldErrors.dueAt}
           />
           <StackItem size="static">
             <Button

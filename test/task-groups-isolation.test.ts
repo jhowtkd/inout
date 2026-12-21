@@ -217,6 +217,7 @@ describe("TaskEditor draft cleanup on delete (#41)", () => {
     const onClose = vi.fn();
     const { container, cleanup } = await mounted(
       createElement(TaskEditor, {
+        today: "2026-12-18",
         task: target,
         draftOrigin: "row",
         activityTypes: [],

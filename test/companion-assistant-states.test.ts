@@ -27,6 +27,7 @@ vi.mock("@/app/actions", () => ({
   listDeadlineWarningsAction: hoisted.listDeadlineWarningsAction,
 }));
 
+import { Button } from "@astryxdesign/core/Button";
 import { CompanionPanel } from "@/app/_components/workspace/CompanionPanel";
 import { WORD_REVEAL_MS } from "@/app/_components/workspace/RevealingMarkdown";
 import { useAssistant } from "@/app/_components/workspace/useAssistant";
@@ -328,6 +329,23 @@ describe("CompanionPanel assistant states (Etapa 9)", () => {
     await render(createElement(ChatPanel, { key: "talking", turns: [{ question: "Oi", answer: "Olá", error: null }] }));
     expect(hasText("O agente só lê")).toBe(false);
     expect(hasText("Nova conversa")).toBe(true);
+  });
+
+  it("suggested questions are sm Buttons on desktop, not a Token with a 20px inner button (F-18)", async () => {
+    const refHost = document.createElement("div");
+    document.body.appendChild(refHost);
+    const refRoot = createRoot(refHost);
+    await act(async () => {
+      refRoot.render(createElement(Button, { size: "sm", variant: "secondary", label: "Ref" }));
+    });
+    const smClass = refHost.querySelector("button")?.className;
+    await act(async () => refRoot.unmount());
+    refHost.remove();
+
+    await render(createElement(ChatPanel, {}));
+    for (const question of ["O que vence esta semana?", "Quais tarefas minhas estão atrasadas?", "Tem algum alerta aberto?"]) {
+      expect(button(container!, question).className).toBe(smClass);
+    }
   });
 
   it("pulses the status dot while a question is pending", async () => {

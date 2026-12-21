@@ -2,6 +2,12 @@
 @import "@astryxdesign/core/astryx.css";
 @import "./motion.css";
 
+/* F-18: the DateInput calendar toggle is a bare 16px icon button; give the button a 24px target, icon unchanged. */
+button:has(> .astryx-date-input-toggle-icon) {
+  min-width: 1.5rem;
+  min-height: 1.5rem;
+}
+
 /* Phone: a focused or scrolled-to row must clear the bottom tab bar (plus the safe area). */
 @media (max-width: 767px) {
   .inout-phone-scroll {

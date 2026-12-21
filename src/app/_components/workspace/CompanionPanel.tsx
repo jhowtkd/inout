@@ -11,7 +11,6 @@ import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { Section } from "@astryxdesign/core/Section";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { Text } from "@astryxdesign/core/Text";
-import { Token } from "@astryxdesign/core/Token";
 import type { AgentRun } from "@/data/types";
 import { AgentStatus } from "./AgentStatus";
 import { formatDayKeyBR, formatDayKeyShort, toDayKey } from "./dates";
@@ -147,12 +146,8 @@ export function CompanionPanel({
                     </Text>
                     <HStack gap={1} wrap="wrap">
                       {STARTER_QUESTIONS.map(q => (
-                        // The large Token is 36 px with a 20 px button inside: on the phone the target is a Button.
-                        isPhone ? (
-                          <Button key={q} size="lg" variant="secondary" label={q} isDisabled={assistant.busy} onClick={() => assistant.submit(q)} />
-                        ) : (
-                          <Token key={q} color="purple" size="sm" label={q} isDisabled={assistant.busy} onClick={() => assistant.submit(q)} />
-                        )
+                        // F-18: a real Button (sm 32px, lg 44px on phone), not a Token whose inner button is 20px.
+                        <Button key={q} size={isPhone ? "lg" : "sm"} variant="secondary" label={q} isDisabled={assistant.busy} onClick={() => assistant.submit(q)} />
                       ))}
                     </HStack>
                   </VStack>

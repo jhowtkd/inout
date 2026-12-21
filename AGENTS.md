@@ -257,6 +257,10 @@ Em telas de até 767 px (mesmo corte de `useIsPhone`), a área de trabalho ganha
 - **Toque e navegação**: os controles novos no telefone usam `size="lg"` (44 px no tema): botão "Nova tarefa", campos e botões da criação rápida, botões das prioridades, "Ver todas" da visão Hoje e os controles da folha (fechar, nova conversa, perguntas sugeridas). A aba selecionada mantém `aria-current`, a aba Agente fica selecionada enquanto a folha está aberta e trocar para Tarefas preserva cliente e filtros (não chama `showAllTasks`).
 - Testes: `test/phone-nav.test.ts` (barra, folha, aba Hoje e desktop intacto), `test/priority-block.test.ts` (cartões no telefone), `test/inline-editor-and-quick-create.test.ts` (recolher/expandir e foco), `test/dates.test.ts` (`formatTime`).
 
+## Alvos de toque (F-18)
+
+Todo controle clicável tem alvo de pelo menos 24 × 24 px (WCAG 2.5.8), em qualquer largura; abaixo de 44 px não é falha por si só. Os tamanhos do tema já dão o piso: `sm` 32 px, `md` 36 px e `lg` 44 px (`--size-element-*` em `conteudoMartechTheme.ts`), e o checkbox padrão (`md`) é 24 × 24 px. Os fragmentos internos do Astryx abaixo de 24 px têm crescimento próprio para o mínimo — o botão de limpar dos campos (`InputClearButton`, 20 px com faixa de toque até 24 px) é a exceção por espaçamento. O que não tinha crescimento era o botão de abrir o calendário do `DateInput` (16 × 16 px): `src/app/globals.css` dá a ele `min-width`/`min-height` de 1,5 rem pelo componente, sem mudar o ícone. As perguntas sugeridas do agente são `Button` de verdade (`sm` no desktop, `lg` no telefone), nunca `Token` com botão interno de 20 px. Teste em `test/accessible-labels-and-touch-targets.test.ts`.
+
 ## Acabamento
 
 Estados que faltavam de `docs/prototipo/Estados.dc.html`, os cinco estados de botões e campos e o prazo opcional na criação rápida (D9). O modo compacto da D8 continua adiado: a recomendação era adiar, então não há tokens nem escolha de densidade.

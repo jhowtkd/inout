@@ -58,14 +58,20 @@ export function useLoadMoreFocus<K extends string>() {
     [queueFocus],
   );
 
-  const retryRefFor = useCallback(
-    (group: K): Ref<HTMLButtonElement> =>
-      (element) => {
+  // Stable callback per group: a fresh closure per render would make React clear and reset the ref
+  // entry at every commit, and an interleaved render could leave the retry button unfocused.
+  const retryRefCallbacks = useRef(new Map<K, (element: HTMLButtonElement | null) => void>());
+  const retryRefFor = useCallback((group: K): Ref<HTMLButtonElement> => {
+    let callback = retryRefCallbacks.current.get(group);
+    if (!callback) {
+      callback = (element) => {
         if (element) retryRefs.current.set(group, element);
         else retryRefs.current.delete(group);
-      },
-    [],
-  );
+      };
+      retryRefCallbacks.current.set(group, callback);
+    }
+    return callback;
+  }, []);
 
   const clearLoadMoreFocus = useCallback(() => {
     setAnnouncement("");

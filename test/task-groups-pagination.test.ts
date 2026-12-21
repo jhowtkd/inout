@@ -312,7 +312,7 @@ describe("TaskGroups pagination and lazy loading", () => {
     );
 
     try {
-      hoisted.listTaskGroupAction.mockResolvedValueOnce({ ok: true, data: { tasks: [new1, new2], hasMore: true } });
+      hoisted.listTaskGroupAction.mockResolvedValueOnce({ ok: true, data: { tasks: [new1, new2, new1], hasMore: true } });
       const loadMore = buttonWithExactText(container, "Carregar mais");
       loadMore.focus();
       await click(loadMore);

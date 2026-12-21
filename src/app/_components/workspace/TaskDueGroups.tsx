@@ -226,11 +226,23 @@ export function TaskDueGroups({
       }
       setErrorByGroup((prev) => ({ ...prev, [group]: false }));
       if (append) {
-        const known = new Set([
-          ...(extraPagesRef.current[group]?.items ?? []),
-          ...tasksRef.current,
-        ].map((task) => task.id));
-        const added = result.data.tasks.filter((task) => !known.has(task.id));
+        // Derive the batch against the ref and advance it now: the effect that syncs it from state
+        // lags a commit, so a second batch landing in between would recount rows already on screen.
+        const previous = extraPagesRef.current[group]?.items ?? [];
+        const known = new Set([...previous, ...tasksRef.current].map((task) => task.id));
+        const added = result.data.tasks.filter((task) => {
+          if (known.has(task.id)) return false;
+          known.add(task.id);
+          return true;
+        });
+        extraPagesRef.current = {
+          ...extraPagesRef.current,
+          [group]: {
+            items: [...previous, ...added],
+            nextOffset: offset + result.data.tasks.length,
+            hasMore: result.data.hasMore,
+          },
+        };
         afterBatchLoaded(added[0]?.id ?? null, added.length);
       }
       setExtraPages((prev) => {

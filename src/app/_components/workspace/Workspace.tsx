@@ -316,6 +316,13 @@ export function Workspace({
   const [isNavigating, startNavigation] = useTransition();
   const today = useToday();
   const [navView, setNavView] = useState<NavView>(initialView);
+  // The address is the source of truth on Back/Forward: when the landed view differs from the last one
+  // synced, the screen follows it instead of keeping the optimistic local view.
+  const [syncedView, setSyncedView] = useState<NavView>(initialView);
+  if (initialView !== syncedView) {
+    setSyncedView(initialView);
+    setNavView(initialView);
+  }
   const [newTaskSignal, setNewTaskSignal] = useState(0);
   const [handledTaskSignal, setHandledTaskSignal] = useState(0);
   const [clientDialog, setClientDialog] = useState<ClientDialog>(null);
@@ -427,9 +434,17 @@ export function Workspace({
     setFilterSync(resolveFilterLanding(filterSync, filter));
   }
 
-  const navigate = (next: WorkspaceFilter) => {
+  // Important destinations (view switches, the overdue list) push a history entry so Back/Forward walk
+  // between them; filters, search typing and the panel replace the current entry instead of flooding it.
+  // shortcut: router doubles in older tests may omit push; the real router always has it, then replace.
+  const go = (url: string, mode: "push" | "replace") => {
+    if (mode === "push" && typeof router.push === "function") router.push(url, { scroll: false });
+    else router.replace(url, { scroll: false });
+  };
+
+  const navigate = (next: WorkspaceFilter, mode: "push" | "replace" = "replace") => {
     setFilterSync((state) => markFilterRequested(state, next));
-    startNavigation(() => router.replace(`/${workspaceFilterQuery(next)}`, { scroll: false }));
+    startNavigation(() => go(`/${workspaceFilterQuery(next)}`, mode));
   };
 
   // The detail panel (?tarefa=) opens at once from a click, before the server sends the task, so a
@@ -465,9 +480,9 @@ export function Workspace({
 
   // Panel navigations do not fade the list: it stays usable while the drawer is open. The view behind
   // the panel travels in the address so a reload keeps it and closing returns focus to the opener.
-  const navigatePanel = (next: WorkspaceFilter, view: NavView = navView) => {
+  const navigatePanel = (next: WorkspaceFilter, view: NavView = navView, mode: "push" | "replace" = "replace") => {
     setFilterSync((state) => markFilterRequested(state, next));
-    router.replace(panelAddress(next, view), { scroll: false });
+    go(panelAddress(next, view), mode);
   };
 
   // A filter click carries the current search text, so the click never drops what was typed, and submits it
@@ -503,7 +518,7 @@ export function Workspace({
     ? Object.values(statusCounts).some((count) => (count ?? 0) > 0)
     : tasks.length > 0;
 
-  const showAllTasks = () => {
+  const showAllTasks = (mode: "push" | "replace" = "replace") => {
     setFocusedAlert(null);
     setNavView("tasks");
     if (panelCode) setPanelOverride({ closed: true });
@@ -517,7 +532,7 @@ export function Workspace({
       search: "",
       taskCode: null,
       ...(groupBy === "due" ? { groupBy: "due" as const } : {}),
-    });
+    }, mode);
   };
 
   // A front belongs to one client: switching clients drops a front of the previous one
@@ -572,10 +587,10 @@ export function Workspace({
       // that is gone does not survive the way out at all.
       const keepsClient = view !== "today" && clients.some((client) => client.slug === base.clientSlug);
       const next = { ...withoutOverdue(base), ...(keepsClient ? {} : { clientSlug: null }), taskCode: null };
-      if (view === "tasks") navigate(next);
-      else navigatePanel(next, view);
+      if (view === "tasks") navigate(next, "push");
+      else navigatePanel(next, view, "push");
     } else if (view !== navView || panelCode) {
-      navigatePanel({ ...base, taskCode: null }, view);
+      navigatePanel({ ...base, taskCode: null }, view, "push");
     }
     setNavView(view);
   };
@@ -591,7 +606,9 @@ export function Workspace({
   const goToView = (view: NavView) => {
     if (view === "tasks") {
       setFocusedAlert(null);
-      showAllTasks();
+      const alreadyHere =
+        navView === "tasks" && !panelCode && !navigationBase(filterSync, filter).overdue;
+      showAllTasks(alreadyHere ? "replace" : "push");
       return;
     }
     showView(view);
@@ -612,7 +629,7 @@ export function Workspace({
       taskCode: null,
       overdue: slice,
       ...(otherClients ? { otherClients: true } : {}),
-    });
+    }, "push");
   };
   const isOverdueList = navView === "tasks" && Boolean(filter.overdue) && overdueList !== null;
   const isOpeningOverdue =
@@ -630,15 +647,21 @@ export function Workspace({
     router.refresh();
   }, [showsDayCounts, dataDay, today, router]);
 
-  // The front filter lists the selected client's fronts, or every client's grouped, when none is selected
+  // The front filter lists the selected client's fronts, or every client's grouped, when none is selected.
+  // The label carries the client too: fronts can share a name across clients, and the closed selector
+  // must still say which client's front is filtering.
+  const frontLabel = (candidate: Workstream) => {
+    const owner = clients.find((client) => client.id === candidate.clientId);
+    return owner ? `${candidate.name} · ${owner.name}` : candidate.name;
+  };
   const frontOptions: ComponentProps<typeof Selector>["options"] = selectedClient
     ? activeWorkstreams
         .filter((front) => front.clientId === selectedClient.id)
-        .map((front) => ({ value: front.id, label: front.name }))
+        .map((front) => ({ value: front.id, label: frontLabel(front) }))
     : clients.flatMap((client) => {
         const fronts = activeWorkstreams
           .filter((front) => front.clientId === client.id)
-          .map((front) => ({ value: front.id, label: front.name }));
+          .map((front) => ({ value: front.id, label: frontLabel(front) }));
         return fronts.length === 0 ? [] : [{ type: "section" as const, title: client.name, options: fronts }];
       });
 
@@ -835,7 +858,7 @@ export function Workspace({
                     />
                     {frontOptions.length > 0 ? (
                       <Selector
-                        label="Filtrar por frente"
+                        label={front ? `Filtrar por frente: ${frontLabel(front)}` : "Filtrar por frente"}
                         isLabelHidden
                         size="md"
                         options={[{ value: ALL_OPTION, label: "Todas as frentes" }, ...frontOptions]}

@@ -1,0 +1,45 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("next/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/server")>()),
+  connection: async () => undefined,
+}));
+vi.mock("next/navigation", () => ({
+  redirect: (url: string): never => {
+    throw new Error(`redirected to ${url}`);
+  },
+}));
+vi.mock("@/auth/session", () => ({ getCurrentSession: async () => null }));
+vi.mock("@/data", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/data")>()),
+  listClients: async () => [
+    { id: "client-a", name: "Loja Vento Sul", slug: "loja-vento-sul" },
+  ],
+}));
+
+import { generateMetadata } from "@/app/page";
+
+type Params = Record<string, string | string[] | undefined>;
+
+async function titleFor(searchParams: Params) {
+  const metadata = await generateMetadata({ searchParams: Promise.resolve(searchParams) });
+  return metadata.title;
+}
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+describe("home page tab title from the address (#116 UX-22)", () => {
+  it("names the view from ?visao=, so a reload or a new tab does not open as Minhas Tarefas", async () => {
+    expect(await titleFor({})).toBe("Minhas Tarefas · Inout");
+    expect(await titleFor({ visao: "alertas" })).toBe("Alertas Preventivos do Agente · Inout");
+    expect(await titleFor({ visao: "diretoria" })).toBe("Resumo Executivo · Diretoria · Inout");
+    expect(await titleFor({ atraso: "todas" })).toBe("Atrasadas · Inout");
+    expect(String(await titleFor({ visao: "hoje" }))).toMatch(/^Hoje, .* · Inout$/);
+  });
+
+  it("names the client from ?cliente= when there is no other view", async () => {
+    expect(await titleFor({ cliente: "loja-vento-sul" })).toBe("Loja Vento Sul · Inout");
+  });
+});

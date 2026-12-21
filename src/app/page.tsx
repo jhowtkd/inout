@@ -1,19 +1,54 @@
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
+import type { Metadata } from "next";
 import { getCurrentSession } from "@/auth/session";
 import { assistantQuota, currentChat } from "@/assistant/history";
 import { assistantEnabled } from "@/assistant/openai";
+import { listClients } from "@/data";
+import { parseWorkspaceFilter, parseWorkspaceView } from "./workspace-filter";
+import { formatTodayTitle, todayKey } from "./_components/workspace/dates";
 import { Workspace } from "./_components/workspace/Workspace";
 import { getWorkspaceProps } from "./workspace-props";
 
-export const metadata = {
-  title: "Minhas Tarefas · Inout",
-};
+type SearchParams = Promise<Record<string, string | string[] | undefined>>;
+
+/**
+ * Tab title from the address (#116): the view (or overdue list, or client) the URL names, so a reload,
+ * a new tab or a landed navigation never shows "Minhas Tarefas" over another screen. The client lookup
+ * is best-effort: without a name the workspace title effect still sets it after mount.
+ */
+export async function generateMetadata({ searchParams }: { searchParams: SearchParams }): Promise<Metadata> {
+  const params = await searchParams;
+  const filter = parseWorkspaceFilter(params);
+  const view = parseWorkspaceView(params);
+  let ownerName: string | null = null;
+  if (filter.clientSlug) {
+    try {
+      ownerName = (await listClients()).find((client) => client.slug === filter.clientSlug)?.name ?? null;
+    } catch {
+      // No name available: keep the generic title; the client effect replaces it on mount.
+    }
+  }
+  let base = "Minhas Tarefas";
+  if (filter.overdue) {
+    const scope = ownerName ?? (filter.otherClients ? "outros clientes" : null);
+    base = scope ? `Atrasadas · ${scope}` : "Atrasadas";
+  } else if (view === "today") {
+    base = formatTodayTitle(todayKey());
+  } else if (view === "alerts") {
+    base = "Alertas Preventivos do Agente";
+  } else if (view === "director") {
+    base = "Resumo Executivo · Diretoria";
+  } else if (ownerName) {
+    base = ownerName;
+  }
+  return { title: `${base} · Inout` };
+}
 
 export default async function Home({
   searchParams,
 }: {
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
+  searchParams: SearchParams;
 }) {
   // Always rendered per request: the page reads the database
   await connection();

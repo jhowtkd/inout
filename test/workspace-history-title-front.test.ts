@@ -1,0 +1,227 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+
+const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }));
+const showToast = vi.hoisted(() => vi.fn());
+
+vi.mock("next/cache", () => ({ refresh: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
+vi.mock("@astryxdesign/core/Toast", () => ({ useToast: () => showToast }));
+vi.mock("@/app/assistant-actions", () => ({ askAction: vi.fn(), newChatAction: vi.fn() }));
+vi.mock("@/app/actions", () => ({
+  createTaskAction: vi.fn(async () => ({ ok: true as const, data: null })),
+  createClientAction: vi.fn(async () => ({ ok: true as const, data: null })),
+  updateClientAction: vi.fn(async () => ({ ok: true as const, data: null })),
+  deleteClientAction: vi.fn(async () => ({ ok: true as const, data: null })),
+  setClientArchivedAction: vi.fn(async () => ({ ok: true as const, data: null })),
+  logoutAction: vi.fn(async () => ({ ok: true as const, data: null })),
+  createSubtaskAction: vi.fn(async () => ({ ok: true as const, data: null })),
+  updateSubtaskAction: vi.fn(async () => ({ ok: true as const, data: null })),
+  deleteSubtaskAction: vi.fn(async () => ({ ok: true as const, data: null })),
+  deleteTaskAction: vi.fn(async () => ({ ok: true as const, data: null })),
+  updateTaskAction: vi.fn(async () => ({ ok: true as const, data: null })),
+  setTaskStatusAction: vi.fn(async () => ({ ok: true as const, data: null })),
+  acknowledgeAlertAction: vi.fn(async () => ({ ok: true as const, data: null })),
+  createCorrectiveTaskAction: vi.fn(async () => ({ ok: true as const, data: { alert: null, task: { code: "IN-101" } } })),
+  listAdAccountsAction: vi.fn(async () => ({ ok: true as const, data: [] })),
+  listAgentAlertsAction: vi.fn(async () => ({ ok: true as const, data: [] })),
+  listTaskEventsAction: vi.fn(async () => ({ ok: true as const, data: { events: [] } })),
+  listTaskGroupAction: vi.fn(async () => ({ ok: true as const, data: { tasks: [], hasMore: false } })),
+  listDeadlineWarningsAction: vi.fn(async () => ({ ok: true as const, data: { warnings: [], total: 0, hasMore: false } })),
+  getTaskAction: vi.fn(async () => ({ ok: false as const, error: "not mocked", fieldErrors: {} })),
+}));
+
+import { Workspace } from "@/app/_components/workspace/Workspace";
+import type { AuthUser } from "@/auth/users";
+import type { ClientSummary, CompanionSummary, TodayCounts, TodayOverview, Workstream } from "@/data/types";
+import type { WorkspaceFilter } from "@/app/workspace-filter";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const user: AuthUser = {
+  id: "user-1",
+  email: "equipe@agencia.example.test",
+  name: "Pessoa Teste",
+  avatarUrl: null,
+  role: "admin",
+};
+
+function fictionalClient(id: string, name: string, slug: string): ClientSummary {
+  return {
+    id,
+    name,
+    slug,
+    channel: "other",
+    healthStatus: "ok",
+    slaTargetMinutes: null,
+    archivedAt: null,
+    createdAt: new Date("2027-01-10T12:00:00.000Z"),
+    updatedAt: new Date("2027-01-10T12:00:00.000Z"),
+    openTaskCount: 0,
+    openRootTaskCount: 0,
+    totalTaskCount: 0,
+    connectedAdAccountCount: 0,
+  };
+}
+
+const CLIENT_A = fictionalClient("client-a-id", "Loja Vento Sul", "loja-vento-sul");
+const CLIENT_B = fictionalClient("client-b-id", "Clínica Horizonte", "clinica-horizonte");
+
+// Homonymous fronts on two clients: the closed filter must say which client the front belongs to.
+function front(id: string, clientId: string): Workstream {
+  return {
+    id,
+    clientId,
+    name: "Conteúdo",
+    position: 0,
+    archivedAt: null,
+    createdAt: new Date("2027-01-10T12:00:00.000Z"),
+    updatedAt: new Date("2027-01-10T12:00:00.000Z"),
+  };
+}
+const FRONT_A_ID = "123e4567-e89b-12d3-a456-426614174001";
+const FRONT_B_ID = "123e4567-e89b-12d3-a456-426614174002";
+const FRONTS = [front(FRONT_A_ID, CLIENT_A.id), front(FRONT_B_ID, CLIENT_B.id)];
+
+const summary: CompanionSummary = { openTaskCount: 0, warnings: [], warningCount: 0 };
+
+function counts(values: Partial<TodayCounts> = {}): TodayCounts {
+  return { upToWeek: 0, upToMonth: 0, older: 0, overdue: 0, dueByWeekEnd: 0, alerts: 0, criticalAlerts: 0, ...values };
+}
+const OVERVIEW: TodayOverview = {
+  today: "2027-01-10",
+  isAgencyWide: true,
+  totals: counts({ upToWeek: 2, overdue: 5 }),
+  clients: [],
+  others: { ...counts(), clientCount: 0 },
+  withoutClient: counts(),
+  recent: [],
+};
+
+const baseFilter: WorkspaceFilter = { clientSlug: null, status: null, workstreamId: null, search: "", taskCode: null };
+
+function stubMatchMedia() {
+  window.matchMedia = ((query: string) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    addListener: () => undefined,
+    removeListener: () => undefined,
+    dispatchEvent: () => false,
+  })) as typeof window.matchMedia;
+}
+
+describe("Workspace history, tab title and front filter context (#116)", () => {
+  let host: HTMLElement;
+  let root: Root;
+
+  beforeEach(() => {
+    router.push.mockReset();
+    router.replace.mockReset();
+    router.refresh.mockReset();
+    showToast.mockReset();
+    document.title = "Inout";
+    stubMatchMedia();
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ overview: null })));
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+  });
+
+  afterEach(async () => {
+    vi.unstubAllGlobals();
+    await act(async () => root.unmount());
+    host.remove();
+  });
+
+  async function renderWorkspace(props: {
+    filter?: WorkspaceFilter;
+    initialView?: "tasks" | "today" | "alerts" | "director";
+    todayOverview?: TodayOverview | null;
+    overdueList?: [] | null;
+  }) {
+    await act(async () => {
+      root.render(
+        createElement(Workspace, {
+          user,
+          clients: [CLIENT_A, CLIENT_B],
+          tasks: [],
+          summary,
+          activityTypes: [],
+          workstreams: FRONTS,
+          filter: props.filter ?? baseFilter,
+          pageClientSlug: props.filter?.clientSlug ?? null,
+          initialView: props.initialView ?? "tasks",
+          todayOverview: props.todayOverview ?? null,
+          overdueList: props.overdueList ?? null,
+        }),
+      );
+    });
+  }
+
+  const navButton = (label: string) =>
+    [...host.querySelectorAll<HTMLElement>("button")].find((element) => element.textContent?.trim() === label);
+
+  it("pushes a history entry when switching views and opening the overdue list, so Back/Forward work", async () => {
+    await renderWorkspace({});
+
+    await act(async () => navButton("Hoje")!.click());
+    expect(router.push).toHaveBeenLastCalledWith("/?visao=hoje", { scroll: false });
+
+    // The pushed address lands: the server answers with the Hoje view and its numbers.
+    await renderWorkspace({ initialView: "today", todayOverview: OVERVIEW });
+    router.push.mockClear();
+
+    const verTodas = [...host.querySelectorAll<HTMLElement>("button")].find(
+      (element) => element.textContent?.trim() === "Ver todas",
+    );
+    expect(verTodas, "Ver todas").toBeDefined();
+    await act(async () => verTodas!.click());
+    expect(router.push).toHaveBeenLastCalledWith("/?atraso=todas", { scroll: false });
+  });
+
+  it("follows the address on Back/Forward: view, heading and tab title track the landed URL", async () => {
+    await renderWorkspace({ initialView: "today", todayOverview: OVERVIEW });
+    expect(host.querySelector("h1")?.textContent?.trim()).toBe("Hoje, domingo 10/01");
+    expect(document.title).toBe("Hoje, domingo 10/01 · Inout");
+
+    // Voltar para a lista de atrasadas (?atraso=todas, sem ?visao=).
+    await renderWorkspace({
+      filter: { ...baseFilter, overdue: "todas" },
+      overdueList: [],
+    });
+    expect(host.querySelector("h1")?.textContent?.trim()).toBe("Atrasadas");
+    expect(document.title).toBe("Atrasadas · Inout");
+
+    // Voltar para Hoje.
+    await renderWorkspace({ initialView: "today", todayOverview: OVERVIEW });
+    expect(host.querySelector("h1")?.textContent?.trim()).toBe("Hoje, domingo 10/01");
+    expect(document.title).toBe("Hoje, domingo 10/01 · Inout");
+
+    // Avançar volta à faixa de atrasadas.
+    await renderWorkspace({
+      filter: { ...baseFilter, overdue: "mais30" },
+      overdueList: [],
+    });
+    expect(document.title).toBe("Atrasadas · Inout");
+  });
+
+  it("keeps the front's client in the closed filter and in its accessible name, for homonymous fronts", async () => {
+    await renderWorkspace({ filter: { ...baseFilter, workstreamId: FRONT_B_ID } });
+
+    const boxes = [...host.querySelectorAll('[role="combobox"]')];
+    const frontBox = boxes.find((box) =>
+      box.closest(".astryx-field")?.querySelector("label")?.textContent.includes("Filtrar por frente"),
+    );
+    expect(frontBox, "seletor de frente").toBeDefined();
+    // Valor fechado: diz a frente e o cliente, não só "Conteúdo".
+    expect(frontBox!.textContent).toContain(`Conteúdo · ${CLIENT_B.name}`);
+    // Nome acessível do campo mantém o contexto do cliente.
+    const label = frontBox!.closest(".astryx-field")?.querySelector("label")?.textContent ?? "";
+    expect(label).toContain(CLIENT_B.name);
+  });
+});

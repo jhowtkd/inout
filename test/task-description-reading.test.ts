@@ -121,6 +121,35 @@ describe("leitura ampliada da descrição (UX-25)", () => {
     }
   });
 
+  it("exibe código com \\n literal e barras invertidas sem converter nem alterar", async () => {
+    // Intentional technical text: a literal \n inside code and a Windows-style path, both fictional.
+    const literal = 'Rode: const pausa = "a\\nb";\nAbra C:\\pasta\\arquivo.txt quando o passo 2 terminar.';
+    const { container, root } = await renderEditor(literal);
+    try {
+      const open = buttonByLabel("Ampliar leitura");
+      if (!open) throw new Error("botão Ampliar leitura não encontrado");
+      await act(async () => {
+        open.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+      });
+
+      const reading = [...document.querySelectorAll("p, span, div")].find(
+        (element) => element.children.length === 0 && element.textContent === literal,
+      );
+      if (!reading) throw new Error("leitura ampliada não exibiu o texto literal intacto");
+      expect(container.querySelector("textarea")?.value).toBe(literal);
+
+      const close = buttonByLabel("Fechar");
+      if (!close) throw new Error("botão Fechar da leitura ampliada não encontrado");
+      await act(async () => {
+        close.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+      });
+      expect(container.querySelector("textarea")?.value).toBe(literal);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
   it("não oferece leitura ampliada quando a descrição está vazia", async () => {
     const { container, root } = await renderEditor(null);
     try {

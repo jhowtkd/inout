@@ -8,6 +8,16 @@ button:has(> .astryx-date-input-toggle-icon) {
   min-height: 1.5rem;
 }
 
+/* F-18: inside every field the text input (and the Selector's combobox button) is a 20px line box, even
+   though the control around it is 32-44px and receives the click. Give the inner element the 24px floor too. */
+.astryx-field input:not([type="checkbox"]):not([type="hidden"]) {
+  min-height: 1.5rem;
+}
+
+.astryx-selector [role="combobox"] {
+  min-height: 1.5rem;
+}
+
 /* Phone: a focused or scrolled-to row must clear the bottom tab bar (plus the safe area). */
 @media (max-width: 767px) {
   .inout-phone-scroll {

@@ -269,14 +269,19 @@ describe("Responsive tables on desktop and phone", () => {
       expect(text).toContain("R$ 21.000,00");
       expect(text).toContain("R$ 3.239,87 acima");
       expect(text).toContain("Sem dados");
-      expect(text).toContain("Verba a definir");
+      expect(text).not.toMatch(/Sem verba|Verba a definir/);
+      const rows = [...table!.querySelectorAll("tbody tr")].map((tr) =>
+        [...tr.querySelectorAll("td, th")].map((cell) => plain(cell.textContent ?? "")),
+      );
+      expect(rows[0]![1]).toBe("R$ 14.756,00Último registro: 17/12");
+      expect(rows[1]!.slice(1, 3)).toEqual(["Sem dadosNenhum registro até 17/12", "Orçamento não informado"]);
       const footer = table!.querySelector("tfoot");
       expect(footer).not.toBeNull();
       const total = plain(footer!.textContent ?? "");
       expect(total).toContain("Total");
       expect(total).toContain("R$ 14.756,00");
       expect(total).toContain("R$ 21.000,00");
-      expect(total).toContain("70% da verba, 55% do mês");
+      expect(total).toContain("70% da verba, 55% do mês · 1 conta com orçamento não informado");
       expect(plain(host.textContent ?? "")).toContain(
         "Dados até ontem. O dia de hoje chega parcial e nunca entra na avaliação.",
       );
@@ -292,10 +297,59 @@ describe("Responsive tables on desktop and phone", () => {
       expect(text).toContain("R$ 3.239,87 acima");
       expect(text).toContain("Cliente Brisa");
       expect(text).toContain("Sem dados");
-      expect(text).toContain("Verba a definir");
+      expect(text).toContain("Gasto R$ 14.756,00 · Verba R$ 21.000,00Último registro: 17/12");
+      expect(text).toContain("Gasto Sem dados · Orçamento não informadoNenhum registro até 17/12");
+      expect(text).not.toMatch(/Sem verba|Verba a definir/);
       expect(text).toContain("Total");
-      expect(text).toContain("70% da verba, 55% do mês");
+      expect(text).toContain("70% da verba, 55% do mês · 1 conta com orçamento não informado");
       expect(text).toContain("Dados até ontem. O dia de hoje chega parcial e nunca entra na avaliação.");
+    });
+  });
+
+  describe("DirectorSummary: signals of different days (UX-13, UX-14)", () => {
+    const account = {
+      accountId: "conta-1",
+      accountName: "Conta principal",
+      clientId: "cliente-1",
+      clientName: "Cliente Aurora",
+      clientSlug: "cliente-aurora",
+      platform: "meta" as const,
+      expectedCents: null,
+      paceTolerancePct: 10,
+      paceMinDiffCents: 20_000,
+    };
+    const view = createElement(DirectorSummary, {
+      clients: [createClient()],
+      director: {
+        month: "2026-12",
+        through: "2026-12-19",
+        elapsedDays: 19,
+        monthDays: 31,
+        accounts: [
+          { ...account, spendCents: null, asOf: null, budgetCents: null },
+          { ...account, accountId: "conta-2", spendCents: 0, asOf: "2026-12-12", budgetCents: null },
+        ],
+      },
+      alerts: [
+        createAlert({
+          kind: "no_spend_active",
+          severity: "info",
+          metrics: { daysWithoutSpend: 17 },
+          dataAsOf: "2026-12-17",
+          createdAt: new Date("2026-12-18T12:00:00.000Z"),
+        }),
+        createAlert({ id: "alerta-2", adAccountId: "conta-2", state: "resolved" }),
+      ],
+      onBack: vi.fn(),
+    });
+
+    it.each([false, true])("tells no data, observed zero and the dated alert apart (phone: %s)", async (isPhone) => {
+      const text = (await mount(view, isPhone)).textContent!.replaceAll("\u00a0", " ");
+      expect(text).toContain("Nenhum registro até 19/12");
+      expect(text).toMatch(/Sem gasto há 17 dias.*Aviso aberto em 18\/12 · dados até 17\/12/);
+      expect(text).toMatch(/R\$ 0,00.*Último registro: 12\/12/);
+      expect(text.match(/Aviso aberto em/g)).toHaveLength(1);
+      expect(text).toContain("2 contas com orçamento não informado");
     });
   });
 

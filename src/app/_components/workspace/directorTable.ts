@@ -1,12 +1,17 @@
 import { formatCentsBRL } from "@/agent/format";
 import type { AgentAlertListItem, DirectorAccountRow, DirectorSummaryData } from "@/data/types";
+import { formatDayKeyShort, toDayKey } from "./dates";
 import { plural } from "./labels";
+
+export const BUDGET_NOT_INFORMED = "Orçamento não informado";
 
 export type DirectorSituationVariant = "error" | "warning" | "accent" | "success" | "neutral";
 
 export interface DirectorSituation {
   label: string;
   variant: DirectorSituationVariant;
+  /** When the alert behind the reading was raised and the last day its data covers; absent without an alert. */
+  note?: string;
 }
 
 const SEVERITY_RANK = { critical: 0, warning: 1, info: 2 } as const;
@@ -27,6 +32,11 @@ export function worstAccountAlert(accountId: string, alerts: readonly AgentAlert
 
 function numberOrNull(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function alertNote(alert: AgentAlertListItem): string {
+  const opened = `Aviso aberto em ${formatDayKeyShort(toDayKey(alert.createdAt))}`;
+  return alert.dataAsOf ? `${opened} · dados até ${formatDayKeyShort(alert.dataAsOf)}` : opened;
 }
 
 function alertSituation(alert: AgentAlertListItem, row: DirectorAccountRow): DirectorSituation {
@@ -93,8 +103,8 @@ function alertSituation(alert: AgentAlertListItem, row: DirectorAccountRow): Dir
 
 /**
  * Situation of one account row: an open alert of the account wins over the plain pace reading;
- * without one, the row mirrors the agent's budget rules (overspend first, then pace past both the
- * tolerance and the absolute floor). A row without stored spend is "Sem dados", never zero.
+ * without one, the row mirrors the agent's budget rules (overspend first, then the budget spent to the
+ * cent, then pace past both the tolerance and the absolute floor). A row without stored spend is "Sem dados", never zero.
  */
 export function directorAccountSituation(
   row: DirectorAccountRow,
@@ -102,15 +112,17 @@ export function directorAccountSituation(
   timing: Pick<DirectorSummaryData, "elapsedDays" | "monthDays">,
 ): DirectorSituation {
   const open = worstAccountAlert(row.accountId, alerts);
-  if (open) return alertSituation(open, row);
+  if (open) return { ...alertSituation(open, row), note: alertNote(open) };
   if (row.spendCents === null) return { label: "Sem dados", variant: "neutral" };
-  if (row.budgetCents === null) return { label: "Sem verba", variant: "neutral" };
+  if (row.budgetCents === null) return { label: BUDGET_NOT_INFORMED, variant: "neutral" };
   if (row.expectedCents === null || timing.elapsedDays < 1 || timing.monthDays < 1) {
     return { label: "Sem dados", variant: "neutral" };
   }
   const spend = row.spendCents;
   const budget = row.budgetCents;
   if (spend > budget) return { label: `${formatCentsBRL(spend - budget)} acima`, variant: "error" };
+  if (budget === 0) return { label: "Orçamento zero", variant: "neutral" };
+  if (spend === budget) return { label: "Limite atingido", variant: "warning" };
   const expectedExact = (budget * timing.elapsedDays) / timing.monthDays;
   const diffExact = spend - expectedExact;
   const toleranceExact = (expectedExact * row.paceTolerancePct) / 100;
@@ -147,13 +159,17 @@ export function directorTotals(
   const monthSharePct = data.monthDays > 0 ? Math.round((data.elapsedDays / data.monthDays) * 100) : 0;
   const spendSharePct =
     spendCents !== null && budgetCents !== null && budgetCents > 0 ? Math.round((spendCents / budgetCents) * 100) : null;
-  const label =
-    spendCents === null
-      ? "Sem dados"
-      : budgetCents === null
-        ? "Sem verba"
-        : spendSharePct !== null
-          ? `${spendSharePct}% da verba, ${monthSharePct}% do mês`
-          : "Sem verba";
+  const withoutBudget = data.accounts.filter((account) => account.budgetCents === null).length;
+  const parts: string[] = [];
+  if (spendCents === null) parts.push("Sem dados");
+  else if (budgetCents !== null && spendSharePct === null) parts.push("Orçamento zero");
+  else if (budgetCents !== null) {
+    // The spend of an account without a budget is in the sum, so it cannot say where the limit stands.
+    const over = withoutBudget === 0 ? spendCents - budgetCents : -1;
+    const limit = over > 0 ? ` (${formatCentsBRL(over)} acima)` : over === 0 ? " (limite atingido)" : "";
+    parts.push(`${spendSharePct}% da verba${limit}, ${monthSharePct}% do mês`);
+  }
+  if (withoutBudget > 0) parts.push(`${plural(withoutBudget, "conta", "contas")} com orçamento não informado`);
+  const label = parts.join(" · ");
   return { spendCents, budgetCents, expectedCents, spendSharePct, monthSharePct, label };
 }

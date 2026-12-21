@@ -2,7 +2,7 @@
 // server render and the browser agree (no hydration mismatch) whatever the machine's own zone is.
 // The team works in Brazil; when users get their own zone (PR 3), this becomes a user setting.
 import { addDaysKey, toAgentDayKey } from "@/agent/calendar";
-<import { isOpenStatus } from "@/data/transitions";
+import { isOpenStatus } from "@/data/transitions";
 import { foldForSearch } from "@/search-text";
 import type { TaskDueGroup, WorkspaceTask } from "@/data/types";
 
@@ -226,7 +226,7 @@ export function dueState(dueAt: Date | null, today: string): DueState | null {
   return "later";
 }
 
-<type DueTreeNode = Pick<WorkspaceTask, "status" | "derivedStatus" | "dueAt"> & {
+type DueTreeNode = Pick<WorkspaceTask, "status" | "derivedStatus" | "dueAt"> & {
   children: readonly DueTreeNode[];
 };
 

@@ -2,6 +2,7 @@
 // server render and the browser agree (no hydration mismatch) whatever the machine's own zone is.
 // The team works in Brazil; when users get their own zone (PR 3), this becomes a user setting.
 import { addDaysKey, toAgentDayKey } from "@/agent/calendar";
+import { isOpenStatus } from "@/data/transitions";
 import type { TaskDueGroup, WorkspaceTask } from "@/data/types";
 
 export const APP_TIME_ZONE = "America/Sao_Paulo";
@@ -132,6 +133,25 @@ export function dueState(dueAt: Date | null, today: string): DueState | null {
   if (day === today) return "today";
   if (day === addDays(today, 1)) return "tomorrow";
   return "later";
+}
+
+type DueTreeNode = Pick<WorkspaceTask, "status" | "derivedStatus" | "dueAt"> & {
+  children: readonly DueTreeNode[];
+};
+
+/**
+ * Open descendants past their deadline, at any depth below the given task (the task itself never counts):
+ * a root without a deadline still warns about the overdue delivery hiding under it.
+ */
+export function overdueDescendantCount(task: DueTreeNode, today: string): number {
+  let count = 0;
+  for (const child of task.children) {
+    if (isOpenStatus(child.derivedStatus ?? child.status) && child.dueAt && toDayKey(child.dueAt) < today) {
+      count += 1;
+    }
+    count += overdueDescendantCount(child, today);
+  }
+  return count;
 }
 
 /** Due date as the task row shows it: "Hoje", "Amanhã", "Atrasada · 3 de dez.", "10 de dez." or "Sem prazo". */

@@ -242,6 +242,42 @@ async function ancestorIds(db: Queryable, taskId: string): Promise<string[]> {
   return result.rows.map((row) => row.id);
 }
 
+/** The topmost ancestor of a task (the task itself when it is top-level), in one recursive read. */
+async function rootAncestorRef(
+  db: Queryable, taskId: string,
+): Promise<{ id: string; code: string; title: string } | null> {
+  const result = await db.execute<{ id: string; code: string; title: string }>(sql`
+    with recursive chain(id, parent_id, code, title, depth) as (
+      select ${tasks.id}, ${tasks.parentId}, ${tasks.code}, ${tasks.title}, 0 from ${tasks} where ${tasks.id} = ${taskId}
+      union all
+      select ${tasks.id}, ${tasks.parentId}, ${tasks.code}, ${tasks.title}, chain.depth + 1
+      from ${tasks} join chain on ${tasks.id} = chain.parent_id
+    ) select id, code, title from chain order by depth desc limit 1`);
+  const row = result.rows[0];
+  return row ? { id: row.id, code: row.code, title: row.title } : null;
+}
+
+/**
+ * attachChildren points every descendant at the loaded root; when the loaded task is itself a subtask, that
+ * root is not the principal. Re-point the whole tree at the topmost ancestor so the panel can link back to it.
+ */
+async function resolveRootTask(task: TaskWithDetails): Promise<TaskWithDetails> {
+  if (!task.parentId) return task;
+  const ref = await rootAncestorRef(getDb().db, task.id);
+  const rootRef = ref && ref.id !== task.id ? ref : null;
+  task.rootTask = rootRef;
+  if (rootRef) {
+    const walk = (node: TaskWithDetails) => {
+      for (const child of node.children) {
+        child.rootTask = rootRef;
+        walk(child);
+      }
+    };
+    walk(task);
+  }
+  return task;
+}
+
 /**
  * What a childless umbrella displays. Provisional product decision (to confirm): "Não iniciado" until the
  * first child exists, whatever is stored. Kept in one function so the decision is easy to swap later.
@@ -426,8 +462,9 @@ const GROUP_ORDER = [...CHILD_ORDER, asc(tasks.id)] as const;
 
 const ROOT_ORDER = [asc(tasks.status), ...CHILD_ORDER] as const;
 
-type TreeFields = Pick<Task, "id" | "parentId" | "status"> & {
+type TreeFields = Pick<Task, "id" | "parentId" | "status" | "code" | "title"> & {
   activityType: Pick<ActivityType, "isUmbrella"> | null;
+  rootTask?: { id: string; code: string; title: string } | null;
 };
 type TaskTree<T> = T & { children: TaskTree<T>[]; derivedStatus: TaskStatus | null };
 
@@ -452,7 +489,20 @@ async function attachChildren<T extends TreeFields>(
       : null;
     return { ...task, children, derivedStatus };
   }
-  return roots.map(build);
+  const trees = roots.map(build);
+  // Each descendant points back at the root of its tree, so a subtask opened on its own can name its principal.
+  for (const tree of trees) {
+    const ref = { id: tree.id, code: tree.code, title: tree.title };
+    tree.rootTask = null;
+    const walk = (node: TaskTree<T>) => {
+      for (const child of node.children) {
+        child.rootTask = ref;
+        walk(child);
+      }
+    };
+    walk(tree);
+  }
+  return trees;
 }
 
 function detailFields(row: JoinedTaskRow) {
@@ -476,6 +526,7 @@ function detailFields(row: JoinedTaskRow) {
     workstream: row.workstream ? { id: row.workstream.id, name: row.workstream.name } : null,
     // The editor loads events on demand (listTaskEvents, paginated).
     events: [],
+    rootTask: null,
   };
 }
 
@@ -536,6 +587,7 @@ type LeanJoinedRow = Awaited<ReturnType<typeof leanJoinedTaskQuery>>[number];
 function leanFields(row: LeanJoinedRow, matched?: ReadonlySet<string>) {
   return {
     ...row,
+    rootTask: null,
     ...(matched?.has(row.id) ? { isSearchMatch: true } : {}),
     activityType: row.activityType?.id ? row.activityType : null,
     workstream: row.workstream?.id ? row.workstream : null,
@@ -988,7 +1040,7 @@ export async function getTask(id: unknown): Promise<TaskWithDetails> {
   const rows = await joinedTaskQuery(db).where(eq(tasks.id, taskId));
   if (rows.length === 0) throw new DataError("not_found", "Tarefa não encontrada.");
   const [task] = await attachDetails(rows);
-  return task;
+  return resolveRootTask(task);
 }
 
 const TASK_CODE_PATTERN = /^IN-\d{1,9}$/i;
@@ -1006,7 +1058,7 @@ export async function getTaskByCode(code: unknown): Promise<TaskWithDetails> {
   const rows = await joinedTaskQuery(db).where(eq(tasks.code, normalized));
   if (rows.length === 0) throw new DataError("not_found", "Tarefa não encontrada.");
   const [task] = await attachDetails(rows);
-  return task;
+  return resolveRootTask(task);
 }
 
 // ---- Writers (every change writes its events in the same transaction) ----

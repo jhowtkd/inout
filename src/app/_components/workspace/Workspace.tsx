@@ -979,6 +979,7 @@ export function Workspace({
         returnFocusRef={panelOpenerRef}
         onClose={closeTaskPanel}
         onOpenAlert={openAlertFromTask}
+        onOpenTask={openTaskPanel}
       />
 
       {clientDialog ? (

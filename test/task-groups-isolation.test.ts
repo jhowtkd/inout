@@ -202,6 +202,78 @@ describe("TaskGroups per-campaign isolation (#41)", () => {
   });
 });
 
+describe("overdue subtasks on the collapsed root (#115)", () => {
+  it("warns about an open overdue child before expanding and shows the child deadline expanded", async () => {
+    const doneOverdue = fullTask({
+      title: "Filha concluída vencida",
+      status: "done",
+      dueAt: new Date("2027-01-05T12:00:00.000Z"),
+    });
+    const overdueChild = fullTask({
+      title: "Filha vencida aberta",
+      dueAt: new Date("2027-01-05T12:00:00.000Z"),
+    });
+    const root = fullTask({ title: "Principal sem prazo", children: [doneOverdue, overdueChild] });
+
+    const { container, cleanup } = await mounted(
+      createElement(TaskGroups, {
+        tasks: [root],
+        clients: [CLIENT],
+        today: "2027-01-10",
+        activityTypes: [],
+        workstreams: [],
+      }),
+    );
+
+    try {
+      // Before expanding: the collapsed root (itself without a deadline) warns about the open overdue child.
+      expect(container.textContent).toContain("Sem prazo");
+      expect(container.textContent).toContain("1 subtarefa vencida");
+      expect(container.textContent).not.toContain("Atrasada · 5 de jan.");
+
+      const show = [...container.querySelectorAll("button")].find((button) =>
+        /^Mostrar filhas? \(/.test(button.textContent ?? ""),
+      );
+      expect(show).toBeDefined();
+      await click(show!);
+
+      // Expanded: the child row carries its own deadline; the done overdue child does not count as overdue.
+      expect(container.textContent).toContain("Atrasada · 5 de jan.");
+      expect(container.textContent).not.toContain("1 subtarefa vencida");
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it("counts an overdue grandchild below its child", async () => {
+    const grandchild = fullTask({ title: "Neta vencida", dueAt: new Date("2027-01-02T12:00:00.000Z") });
+    const child = fullTask({ title: "Filha sem prazo", children: [grandchild] });
+    const root = fullTask({ title: "Principal com neta vencida", children: [child] });
+
+    const { container, cleanup } = await mounted(
+      createElement(TaskGroups, {
+        tasks: [root],
+        clients: [CLIENT],
+        today: "2027-01-10",
+        activityTypes: [],
+        workstreams: [],
+      }),
+    );
+
+    try {
+      expect(container.textContent).toContain("1 subtarefa vencida");
+      const show = [...container.querySelectorAll("button")].find((button) =>
+        /^Mostrar filhas? \(/.test(button.textContent ?? ""),
+      );
+      await click(show!);
+      // The child row names the overdue step below it even before the child's editor opens.
+      expect(container.textContent).toContain("1 subtarefa vencida abaixo");
+    } finally {
+      await cleanup();
+    }
+  });
+});
+
 describe("TaskEditor draft cleanup on delete (#41)", () => {
   it("clears standalone, row and editor draft slots when deleting a task from the row", async () => {
     const target = fullTask({ title: "Entrega alvo" });

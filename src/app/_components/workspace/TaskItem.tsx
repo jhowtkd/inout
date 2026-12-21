@@ -25,7 +25,7 @@ import {
 } from "@/data/types";
 import { taskEditorVersion } from "@/task-editor-version";
 import { ChildTaskList, type ChildEditors } from "./ChildTaskList";
-import { dueLabel, dueState } from "./dates";
+import { dueLabel, dueState, overdueDescendantCount } from "./dates";
 import {
   CHANNEL_LABELS,
   HEALTH_DOT_VARIANT,
@@ -379,6 +379,7 @@ export function TaskItem({
   };
 
   const isOverdue = !isDone && dueState(task.dueAt, today) === "overdue";
+  const overdueBelow = overdueDescendantCount(task, today);
   const dueText = dueLabel(task.dueAt, today, { isDone });
   const rowClassName = [
     isCompleting ? "inout-task-completing" : "",
@@ -438,6 +439,11 @@ export function TaskItem({
                 </Text>
                 {task.activityType ? ` · ${task.activityType.name}` : null}
               </Text>
+              {overdueBelow > 0 && !childrenExpanded ? (
+                <Text type="supporting" color="error" weight="semibold">
+                  {overdueBelow === 1 ? "1 subtarefa vencida" : `${overdueBelow} subtarefas vencidas`}
+                </Text>
+              ) : null}
             </HStack>
             {saveFailed ? (
               <HStack gap={2} vAlign="center" wrap="wrap">
@@ -464,6 +470,7 @@ export function TaskItem({
                 childTasks={task.children}
                 editors={rowChildren}
                 origin="row"
+                today={today}
                 editor={(child, origin, onClose) => (
                   <LazyTaskEditor
                     task={child}

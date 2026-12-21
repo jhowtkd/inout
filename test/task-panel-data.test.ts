@@ -3,7 +3,15 @@ import { inArray, like } from "drizzle-orm";
 import { getWorkspaceProps } from "@/app/workspace-props";
 import { closeSharedDb, getDb } from "@/db/client";
 import { agentAlerts, clients } from "@/db/schema";
-import { createClient, createTask, getAgentAlertForTask, getTaskByCode, listAgentAlerts } from "@/data";
+import {
+  createClient,
+  createTask,
+  getAgentAlertForTask,
+  getTask,
+  getTaskByCode,
+  listAgentAlerts,
+  listWorkspaceTaskGroups,
+} from "@/data";
 import { createFixtures, insertTaskRow } from "./fixtures";
 
 const fx = createFixtures();
@@ -56,6 +64,27 @@ describe("getTaskByCode", () => {
     for (const invalid of [null, "", "IN-", "AB-123", "IN-12x", 42]) {
       await expect(getTaskByCode(invalid)).rejects.toMatchObject({ code: "invalid_input" });
     }
+  });
+
+  it("resolves the top-level task a child or grandchild sits under, and null for the top-level task itself", async () => {
+    const client = await createClient({ name: fx.name(), slug: fx.slug() });
+    const root = await createTask({ clientId: client.id, title: "Principal da cadeia" });
+    const child = await createTask({ parentId: root.id, title: "Filha da cadeia" });
+    const grandchild = await createTask({ parentId: child.id, title: "Neta da cadeia" });
+
+    const rootRef = { id: root.id, code: root.code, title: "Principal da cadeia" };
+    expect((await getTaskByCode(root.code)).rootTask ?? null).toBeNull();
+    expect((await getTaskByCode(child.code)).rootTask).toEqual(rootRef);
+    expect((await getTaskByCode(grandchild.code)).rootTask).toEqual(rootRef);
+    expect((await getTask(child.id)).rootTask).toEqual(rootRef);
+
+    // The list projection carries the same reference on the nested rows.
+    const groups = await listWorkspaceTaskGroups({ clientId: client.id });
+    const listedRoot = groups.tasks.find((task) => task.id === root.id);
+    expect(listedRoot?.rootTask ?? null).toBeNull();
+    const listedChild = listedRoot?.children.find((task) => task.id === child.id);
+    expect(listedChild?.rootTask).toEqual(rootRef);
+    expect(listedChild?.children[0]?.rootTask).toEqual(rootRef);
   });
 
   it("reports a valid code without a task as not found", async () => {

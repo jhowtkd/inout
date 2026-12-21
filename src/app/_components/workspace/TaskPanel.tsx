@@ -67,6 +67,7 @@ function TaskPanelDetails({
   clients,
   onClose,
   onOpenAlert,
+  onOpenTask,
 }: {
   task: TaskWithDetails;
   sourceAlert?: AgentAlertListItem;
@@ -75,6 +76,8 @@ function TaskPanelDetails({
   clients: ClientSummary[];
   onClose: () => void;
   onOpenAlert?: (alert: AgentAlertListItem) => void;
+  /** Opens another task in this same panel (the top-level task a subtask sits under). */
+  onOpenTask?: (code: string) => void;
 }) {
   const isPhone = useIsPhone();
   const controlSize = isPhone ? "md" : "sm";
@@ -98,6 +101,17 @@ function TaskPanelDetails({
 
   return (
     <VStack gap={4}>
+      {task.rootTask && onOpenTask ? (
+        <HStack gap={2} hAlign="start">
+          <Button
+            size={controlSize}
+            variant="ghost"
+            label={`Principal ${task.rootTask.code} — ${task.rootTask.title}`}
+            tooltip="Abrir a tarefa principal no painel"
+            onClick={() => onOpenTask(task.rootTask!.code)}
+          />
+        </HStack>
+      ) : null}
       {task.source === "agent" ? (
         sourceAlert && onOpenAlert ? (
           <HStack gap={2} hAlign="start">
@@ -173,6 +187,7 @@ export function TaskPanel({
   returnFocusRef,
   onClose,
   onOpenAlert,
+  onOpenTask,
 }: {
   isOpen: boolean;
   /** Current panel: the requested code, the loaded task (or null when missing) and whether it is loading. */
@@ -186,6 +201,8 @@ export function TaskPanel({
   onClose: () => void;
   /** Returns to the alert that created the task: closes the panel and focuses the alert in the alerts view. */
   onOpenAlert?: (alert: AgentAlertListItem) => void;
+  /** Opens another task in this panel, keeping the list and filters behind it (the subtask's principal). */
+  onOpenTask?: (code: string) => void;
 }) {
   const isPhone = useIsPhone();
   // Keep the last content while the panel slides out, so the exit never flashes an empty sheet.
@@ -243,6 +260,7 @@ export function TaskPanel({
       clients={clients}
       onClose={onClose}
       onOpenAlert={onOpenAlert}
+      onOpenTask={onOpenTask}
     />
   ) : (
     <EmptyState

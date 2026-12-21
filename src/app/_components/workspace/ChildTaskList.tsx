@@ -9,6 +9,7 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { createTaskAction } from "@/app/actions";
 import { isOpenStatus } from "@/data/transitions";
 import type { WorkspaceTask } from "@/data/types";
+import { dueLabel, dueState, overdueDescendantCount, todayKey } from "./dates";
 import { errorStatus, withoutError } from "./fieldErrors";
 import { STATUS_DOT_VARIANT, STATUS_LABELS } from "./labels";
 import { clearEditorDraft, editorDraftKey, type DraftOrigin } from "./taskEditorState";
@@ -60,17 +61,23 @@ export function ChildTaskRow<T extends WorkspaceTask>({
   editors,
   origin,
   editor,
+  today,
 }: {
   child: T;
   origin: DraftOrigin;
   editors: ChildEditors;
   /** The child's own editor, rendered by the parent so this list stays free of import cycles. */
   editor: ChildEditor<T>;
+  /** São Paulo day key the deadline is judged against; the editor path falls back to the current day. */
+  today?: string;
 }) {
   const controlSize = useIsPhone() ? "md" : "sm";
   const isExpanded = editors.openIds.has(child.id);
   const status = shownStatus(child);
   const isDone = !isOpenStatus(status);
+  const day = today ?? todayKey();
+  const isOverdue = !isDone && dueState(child.dueAt, day) === "overdue";
+  const overdueBelow = overdueDescendantCount(child, day);
   const matches = useContext(SearchMatchContext);
   // Steps only show inside the editor, so a search opens the matching ones right under their delivery.
   const matchingSteps =
@@ -90,6 +97,14 @@ export function ChildTaskRow<T extends WorkspaceTask>({
           {child.activityType ? (
             <Text type="supporting" color="secondary">
               {child.activityType.name}
+            </Text>
+          ) : null}
+          <Text type="supporting" color={isOverdue ? "error" : "secondary"} weight={isOverdue ? "semibold" : undefined}>
+            {dueLabel(child.dueAt, day, { isDone })}
+          </Text>
+          {overdueBelow > 0 ? (
+            <Text type="supporting" color="error" weight="semibold">
+              {overdueBelow === 1 ? "1 subtarefa vencida abaixo" : `${overdueBelow} subtarefas vencidas abaixo`}
             </Text>
           ) : null}
           {matches.get(child.id) === child.updatedAt.getTime() ? (
@@ -112,7 +127,7 @@ export function ChildTaskRow<T extends WorkspaceTask>({
       </HStack>
       {isExpanded ? editor(child, origin, () => editors.setExpanded(child, origin, false)) : null}
       {matchingSteps.length > 0 ? (
-        <ChildTaskList childTasks={matchingSteps} editors={editors} origin={origin} editor={editor} />
+        <ChildTaskList childTasks={matchingSteps} editors={editors} origin={origin} editor={editor} today={day} />
       ) : null}
     </VStack>
   );
@@ -124,11 +139,13 @@ export function ChildTaskList<T extends WorkspaceTask>({
   editors,
   origin,
   editor,
+  today,
 }: {
   childTasks: readonly T[];
   origin: DraftOrigin;
   editors?: ChildEditors;
   editor: ChildEditor<T>;
+  today?: string;
 }) {
   const localEditors = useChildEditors();
   if (childTasks.length === 0) return null;
@@ -141,6 +158,7 @@ export function ChildTaskList<T extends WorkspaceTask>({
           origin={origin}
           editors={editors ?? localEditors}
           editor={editor}
+          today={today}
         />
       ))}
     </VStack>

@@ -777,6 +777,7 @@ export function Workspace({
       lastRun={agentRun}
       lastRunReadAt={agentRunReadAt}
       today={today}
+      onOpenTask={openTaskPanel}
       onClose={isCompact ? () => setIsCompanionSheetOpen(false) : collapseDesktopCompanion}
       closeButtonRef={companionCollapseRef}
       closeLabel={isCompact ? "Fechar agente" : "Recolher painel do agente"}

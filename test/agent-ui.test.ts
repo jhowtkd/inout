@@ -412,12 +412,11 @@ describe("CompanionPanel", () => {
     const question = "Tem algum alerta aberto?";
     await act(async () => click(question));
     expect(askAction).toHaveBeenCalledWith({ question, screen, id: null });
-    const thinking = host!.querySelector('[role="img"][aria-label="Três pontos pulsando"]');
-    expect(thinking).not.toBeNull();
-    expect(thinking!.querySelectorAll(".inout-thinking-dots-dot")).toHaveLength(3);
+    expect(host!.querySelectorAll(".inout-thinking-dots-dot")).toHaveLength(3);
+    expect(host!.textContent).toContain("Preparando resposta…");
     expect(host!.textContent).not.toContain("Pensando…");
     await act(async () => waiting.resolve({ id: "chat", answer: "Não encontrei alertas.", error: null }));
-    expect(host!.querySelector('[role="img"][aria-label="Três pontos pulsando"]')).toBeNull();
+    expect(host!.textContent).not.toContain("Preparando resposta…");
     expect(host!.textContent).toContain("Não encontrei alertas.");
     await act(async () => click("Nova conversa"));
     expect(host!.textContent).not.toContain("Não encontrei alertas.");

@@ -92,7 +92,7 @@ No máximo 2 rodando, somando AdScale, Inout e Winefolio. Quem for abrir uma thr
 
 Regra do Jhonatan, de 20/12/2026 ("vira regra"): o worktree sai assim que o PR entra na `main`. Quem remove é a thread dona dele, a que trabalhou ali, e mais ninguém.
 
-- **Ao entregar o PR, continue observando:** se `watch_pull_request` ainda não estiver ligado, ligue com `until: "checks"`, e não chame `unwatch_pull_request`. É essa observação que acorda a thread no merge: o `until` só diz até quando a thread aparece como trabalhando, e o aviso de merge chega mesmo depois do CI.
+- **Ao entregar o PR, continue observando:** se `watch_pull_request` ainda não estiver ligado, ligue, sem `until`, e não chame `unwatch_pull_request`. Ela continua depois do CI e é o que acorda a thread no merge.
 - **Não remova** worktree de PR aberto, fechado sem merge ou com trabalho em andamento, nem de tentativa que parou sem PR. Se o PR fechar sem merge, não rode o script nem avise: o worktree só fica.
 - **No merge**, rode o script abaixo como última ação do turno, porque a pasta da thread deixa de existir. Ele só remove se tudo conferir. O `git worktree remove` sozinho não basta: testado em 20/12/2026, ele apaga sem avisar arquivo ignorado, commit não enviado e worktree em uso.
 - **Se sair `NÃO REMOVIDO`**, ou se o script falhar, deixe tudo como está e comente no #1063 do AdScale, no formato do aviso de fim, com o PR, o motivo e "Precisa do Jhonatan: sim". De arquivo ignorado, como um `.env`, diga só o nome, nunca o conteúdo. Nunca use `--force`, não apague o arquivo nem encerre o processo para o script passar.
@@ -105,13 +105,19 @@ set -Eeuo pipefail
 trap 'echo "NÃO REMOVIDO: uma conferência falhou"' ERR
 para() { echo "NÃO REMOVIDO: $1"; exit 1; }
 W=$(realpath -m -- "$1"); PR=$2
-[ -d "$W" ] || { echo "JÁ REMOVIDO: $W"; exit 0; }
+pr=$(gh pr view "$PR" --json headRefOid,state,baseRefName,headRefName --jq '"\(.headRefOid) \(.state) \(.baseRefName) \(.headRefName)"')
+read -r enviado estado <<<"$pr"
+if [ ! -d "$W" ]; then
+  # Sem a pasta, isto só limpa o registro deste worktree, se tiver sobrado.
+  git worktree remove "$W" 2>/dev/null || true
+  lista=$(git worktree list --porcelain)
+  ! grep -qxF "branch refs/heads/${estado##* }" <<<"$lista" || para "a pasta não existe, mas o branch do PR ainda tem worktree: confira o caminho"
+  echo "JÁ REMOVIDO: $W"; exit 0
+fi
 principal=$(dirname "$(git -C "$W" rev-parse --path-format=absolute --git-common-dir)")
 cd "$principal"
 [ "$W" != "$principal" ] || para "é o checkout principal"
 branch=$(git -C "$W" branch --show-current)
-pr=$(gh pr view "$PR" --json headRefOid,state,baseRefName,headRefName --jq '"\(.headRefOid) \(.state) \(.baseRefName) \(.headRefName)"')
-read -r enviado estado <<<"$pr"
 [ "$estado" = "MERGED main $branch" ] || para "PR $PR está em '$estado' e o worktree em '$branch'"
 mudancas=$(git -C "$W" status --porcelain)
 [ -z "$mudancas" ] || para "há alteração sem commit"
@@ -133,7 +139,6 @@ for d in /proc/[0-9]*; do
   [[ "$usos " != *"$W"[/:[:space:]]* ]] || para "o processo $n está usando o worktree"
 done
 git worktree remove "$W"
-git worktree prune
 echo "REMOVIDO: $W"
 SH
 ```

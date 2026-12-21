@@ -123,7 +123,6 @@ export function TaskDueGroups({
 
   const { announcement, afterBatchLoaded, afterBatchFailed, retryRefFor, clearLoadMoreFocus } =
     useLoadMoreFocus<TaskDueGroup>();
-  const tasksRef = useRef(tasks);
 
   if (filterKey !== syncedFilterKey) {
     setSyncedFilterKey(filterKey);
@@ -137,6 +136,10 @@ export function TaskDueGroups({
   const requestIdsRef = useRef<Partial<Record<TaskDueGroup, number>>>({});
   const isMountedRef = useRef(true);
   const extraPagesRef = useRef(extraPages);
+  // A click on "Carregar mais" waits here for the committed batch it asked for: the effect
+  // below derives the new rows by comparing committed extra pages, never a speculative write.
+  const pendingAppendRef = useRef<Partial<Record<TaskDueGroup, ExtraGroupPage | null>>>({});
+  const committedExtraRef = useRef<Partial<Record<TaskDueGroup, ExtraGroupPage>>>({});
   const isDoneOpen = expansion.isGroupOpen("due:done", filter?.status === "done");
   const isDoneOpenRef = useRef(isDoneOpen);
   const previousRefreshRef = useRef<{ filterKey: string; tasks: WorkspaceTask[] }>({ filterKey, tasks });
@@ -160,8 +163,23 @@ export function TaskDueGroups({
 
   useEffect(() => {
     extraPagesRef.current = extraPages;
-    tasksRef.current = tasks;
-  }, [extraPages, tasks]);
+  }, [extraPages]);
+
+  useEffect(() => {
+    for (const group of TASK_DUE_GROUPS) {
+      if (!(group in pendingAppendRef.current)) continue;
+      if (extraPages[group] === pendingAppendRef.current[group]) continue;
+      delete pendingAppendRef.current[group];
+      const known = new Set([...(committedExtraRef.current[group]?.items ?? []), ...tasks].map((task) => task.id));
+      const added = (extraPages[group]?.items ?? []).filter((task) => {
+        if (known.has(task.id)) return false;
+        known.add(task.id);
+        return true;
+      });
+      afterBatchLoaded(added[0]?.id ?? null, added.length);
+    }
+    committedExtraRef.current = extraPages;
+  }, [extraPages, tasks, afterBatchLoaded]);
 
   useEffect(() => {
     isDoneOpenRef.current = isDoneOpen;
@@ -171,6 +189,7 @@ export function TaskDueGroups({
     if (activeFilterKeyRef.current !== filterKey) {
       activeFilterKeyRef.current = filterKey;
       requestedDoneRef.current = null;
+      pendingAppendRef.current = {};
       for (const group of TASK_DUE_GROUPS) {
         requestIdsRef.current[group] = (requestIdsRef.current[group] ?? 0) + 1;
       }
@@ -208,7 +227,10 @@ export function TaskDueGroups({
         }
         setLoadingByGroup((prev) => ({ ...prev, [group]: false }));
         setErrorByGroup((prev) => ({ ...prev, [group]: true }));
-        if (append) afterBatchFailed(group);
+        if (append) {
+          delete pendingAppendRef.current[group];
+          afterBatchFailed(group);
+        }
         return;
       }
       if (
@@ -221,30 +243,13 @@ export function TaskDueGroups({
       setLoadingByGroup((prev) => ({ ...prev, [group]: false }));
       if (!result.ok) {
         setErrorByGroup((prev) => ({ ...prev, [group]: true }));
-        if (append) afterBatchFailed(group);
+        if (append) {
+          delete pendingAppendRef.current[group];
+          afterBatchFailed(group);
+        }
         return;
       }
       setErrorByGroup((prev) => ({ ...prev, [group]: false }));
-      if (append) {
-        // Derive the batch against the ref and advance it now: the effect that syncs it from state
-        // lags a commit, so a second batch landing in between would recount rows already on screen.
-        const previous = extraPagesRef.current[group]?.items ?? [];
-        const known = new Set([...previous, ...tasksRef.current].map((task) => task.id));
-        const added = result.data.tasks.filter((task) => {
-          if (known.has(task.id)) return false;
-          known.add(task.id);
-          return true;
-        });
-        extraPagesRef.current = {
-          ...extraPagesRef.current,
-          [group]: {
-            items: [...previous, ...added],
-            nextOffset: offset + result.data.tasks.length,
-            hasMore: result.data.hasMore,
-          },
-        };
-        afterBatchLoaded(added[0]?.id ?? null, added.length);
-      }
       setExtraPages((prev) => {
         const previous = append ? (prev[group]?.items ?? []) : [];
         const seen = new Set(previous.map((item) => item.id));
@@ -265,7 +270,7 @@ export function TaskDueGroups({
         };
       });
     },
-    [selectedClientId, filter?.workstreamId, filter?.search, filter?.status, afterBatchLoaded, afterBatchFailed],
+    [selectedClientId, filter?.workstreamId, filter?.search, filter?.status, afterBatchFailed],
   );
 
   const loadGroupPage = (
@@ -275,6 +280,7 @@ export function TaskDueGroups({
     limit = TASK_GROUP_PAGE_SIZE,
   ) => {
     activeFilterKeyRef.current = filterKey;
+    if (append) pendingAppendRef.current[group] = extraPages[group] ?? null;
     setLoadingByGroup((prev) => ({ ...prev, [group]: true }));
     setErrorByGroup((prev) => ({ ...prev, [group]: false }));
     void fetchGroupPage(group, offset, append, limit, filterKey);

@@ -436,8 +436,9 @@ export function TaskEditor({
   // Every editor except the panel root (the Drawer/BottomSheet already manages its focus): take focus
   // to the first field on open so Tab walks the fields in reading order instead of starting from the
   // row button the editor was inserted before, and give it back to that button on unmount. The opener
-  // comes from the click handler (`opener`); without it, only trust `activeElement` when it is the
-  // button that opened us, never whatever happens to be focused after the async detail load.
+  // comes from the click handler (`opener`); without it, the fallback only trusts a focused BUTTON
+  // (best effort: any button focused during the async detail load qualifies, so real callers pass
+  // `opener`). The deps are stable while mounted, so the cleanup below runs on unmount, not mid-edit.
   useEffect(() => {
     if (draftOrigin === "panel" && depth === 0) return;
     const root = rootRef.current;

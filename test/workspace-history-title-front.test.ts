@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
-const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }));
+const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), back: vi.fn() }));
 const showToast = vi.hoisted(() => vi.fn());
 
 vi.mock("next/cache", () => ({ refresh: vi.fn() }));
@@ -123,6 +123,7 @@ describe("Workspace history, tab title and front filter context (#116)", () => {
     router.push.mockReset();
     router.replace.mockReset();
     router.refresh.mockReset();
+    router.back.mockReset();
     showToast.mockReset();
     document.title = "Inout";
     stubMatchMedia();
@@ -208,6 +209,29 @@ describe("Workspace history, tab title and front filter context (#116)", () => {
       overdueList: [],
     });
     expect(document.title).toBe("Atrasadas · Inout");
+  });
+
+  it("walks the history back from the overdue list opened in-app, instead of duplicating the Hoje entry", async () => {
+    await renderWorkspace({ initialView: "today", todayOverview: OVERVIEW });
+    const verTodas = [...host.querySelectorAll<HTMLElement>("button")].find(
+      (element) => element.textContent?.trim() === "Ver todas",
+    );
+    await act(async () => verTodas!.click());
+    expect(router.push).toHaveBeenLastCalledWith("/?atraso=todas", { scroll: false });
+
+    // The pushed address lands on the overdue list.
+    await renderWorkspace({ filter: { ...baseFilter, overdue: "todas" }, overdueList: [] });
+    router.push.mockClear();
+    router.replace.mockClear();
+
+    const back = [...host.querySelectorAll<HTMLElement>("button")].find(
+      (element) => element.textContent?.trim() === "Voltar para Hoje",
+    );
+    expect(back, "Voltar para Hoje").toBeDefined();
+    await act(async () => back!.click());
+    expect(router.back).toHaveBeenCalledTimes(1);
+    expect(router.push).not.toHaveBeenCalled();
+    expect(router.replace).not.toHaveBeenCalled();
   });
 
   it("replaces instead of pushing when an in-app back button leaves a view", async () => {

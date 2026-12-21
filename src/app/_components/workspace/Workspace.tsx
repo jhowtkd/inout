@@ -319,6 +319,9 @@ export function Workspace({
   // The address is the source of truth on Back/Forward: when the landed view differs from the last one
   // synced, the screen follows it instead of keeping the optimistic local view.
   const [syncedView, setSyncedView] = useState<NavView>(initialView);
+  // Whether the overdue list on screen was pushed in-app (from "Hoje"): only then can its in-app back
+  // walk the history instead of replacing the entry — a direct link has no "Hoje" entry behind it.
+  const pushedOverdueRef = useRef(false);
   if (initialView !== syncedView) {
     setSyncedView(initialView);
     setNavView(initialView);
@@ -585,6 +588,7 @@ export function Workspace({
     const base = navigationBase(filterSync, filter);
     if (panelCode) setPanelOverride({ closed: true });
     if (base.overdue) {
+      pushedOverdueRef.current = false;
       // Its client was picked by the number clicked, so it does not survive the way back to "Hoje"; a client
       // that is gone does not survive the way out at all.
       const keepsClient = view !== "today" && clients.some((client) => client.slug === base.clientSlug);
@@ -621,6 +625,7 @@ export function Workspace({
     setFocusedAlert(null);
     // A task still loading would otherwise keep the panel waiting for an answer that never comes.
     if (panelCode) setPanelOverride({ closed: true });
+    pushedOverdueRef.current = true;
     setNavView("tasks");
     setSearchText("");
     navigate({
@@ -632,6 +637,20 @@ export function Workspace({
       overdue: slice,
       ...(otherClients ? { otherClients: true } : {}),
     }, "push");
+  };
+
+  // "Voltar para Hoje" of the overdue list: opened in-app, the previous entry is "Hoje" itself, so walk
+  // back to it (Forward still restores the slice) instead of replacing this entry with a duplicate of
+  // it. On a direct link there is no such entry behind: replace is the fallback.
+  // shortcut: router doubles in tests may omit back; the real router always has it, then replace.
+  const backFromOverdue = () => {
+    if (pushedOverdueRef.current && typeof router.back === "function") {
+      if (panelCode) setPanelOverride({ closed: true });
+      pushedOverdueRef.current = false;
+      router.back();
+      return;
+    }
+    showView("today", "replace");
   };
   const isOverdueList = navView === "tasks" && Boolean(filter.overdue) && overdueList !== null;
   const isOpeningOverdue =
@@ -958,7 +977,7 @@ export function Workspace({
                 onRunFinished={() => router.refresh()}
               />
             ) : isOverdueList ? (
-              <OverdueList tasks={overdueList!} today={today} onOpenTask={openTaskPanel} onBack={() => showView("today", "replace")} />
+              <OverdueList tasks={overdueList!} today={today} onOpenTask={openTaskPanel} onBack={backFromOverdue} />
             ) : isOpeningOverdue ? (
               <Spinner size="sm" aria-label="Carregando atrasadas" />
             ) : (

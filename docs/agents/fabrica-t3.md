@@ -63,6 +63,7 @@ Segurança e operação (da seção "Sempre `ready-for-human`"):
 - `.env.example`
 - `.env.production.example`
 - `docker-compose.yml`
+- `Dockerfile` (imagem de build e de execução)
 - `src/import` (importação do ClickUp)
 - `src/assistant/tools.ts` (o que o assistente pode ler)
 - `src/assistant/overview-packet.ts` (o que sai para a OpenAI)

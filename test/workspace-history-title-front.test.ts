@@ -35,7 +35,7 @@ vi.mock("@/app/actions", () => ({
 
 import { Workspace } from "@/app/_components/workspace/Workspace";
 import type { AuthUser } from "@/auth/users";
-import type { ClientSummary, CompanionSummary, TodayCounts, TodayOverview, Workstream } from "@/data/types";
+import type { ClientSummary, CompanionSummary, OverdueTask, TodayCounts, TodayOverview, Workstream } from "@/data/types";
 import type { WorkspaceFilter } from "@/app/workspace-filter";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -143,7 +143,7 @@ describe("Workspace history, tab title and front filter context (#116)", () => {
     filter?: WorkspaceFilter;
     initialView?: "tasks" | "today" | "alerts" | "director";
     todayOverview?: TodayOverview | null;
-    overdueList?: [] | null;
+    overdueList?: OverdueTask[] | null;
   }) {
     await act(async () => {
       root.render(
@@ -257,6 +257,73 @@ describe("Workspace history, tab title and front filter context (#116)", () => {
     await act(async () => back!.click());
     expect(router.back).toHaveBeenCalledTimes(1);
     expect(router.push).not.toHaveBeenCalled();
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it("does not walk back to the overdue slice when the button names the tasks", async () => {
+    await renderWorkspace({ initialView: "today", todayOverview: OVERVIEW });
+    const verTodas = [...host.querySelectorAll<HTMLElement>("button")].find(
+      (element) => element.textContent?.trim() === "Ver todas",
+    );
+    await act(async () => verTodas!.click());
+    await renderWorkspace({ filter: { ...baseFilter, overdue: "todas" }, overdueList: [], todayOverview: OVERVIEW });
+
+    // From the overdue slice (which shares the "tasks" view) into Alerts, then "Voltar às tarefas":
+    // the entry behind is the slice, not the task list — replace, never router.back().
+    const alerts = [...host.querySelectorAll<HTMLElement>("button")].find(
+      (element) => element.textContent?.includes("Alertas do Agente"),
+    );
+    await act(async () => alerts!.click());
+    await renderWorkspace({ initialView: "alerts", todayOverview: OVERVIEW });
+    router.push.mockClear();
+    router.replace.mockClear();
+    router.back.mockClear();
+
+    const back = [...host.querySelectorAll<HTMLElement>("button")].find(
+      (element) => element.textContent?.trim() === "Voltar às tarefas",
+    );
+    expect(back, "Voltar às tarefas").toBeDefined();
+    await act(async () => back!.click());
+    expect(router.back).not.toHaveBeenCalled();
+    expect(router.replace).toHaveBeenLastCalledWith("/", { scroll: false });
+  });
+
+  it("keeps the walked-back origin after opening a task panel over the overdue list", async () => {
+    const overdueTask: OverdueTask = {
+      id: "task-1",
+      code: "IN-2041",
+      title: "Enviar relatório",
+      status: "not_started",
+      clientName: CLIENT_A.name,
+      dueAt: new Date("2027-01-09T15:00:00Z"),
+      parentTitle: null,
+    };
+    await renderWorkspace({ initialView: "today", todayOverview: OVERVIEW });
+    const verTodas = [...host.querySelectorAll<HTMLElement>("button")].find(
+      (element) => element.textContent?.trim() === "Ver todas",
+    );
+    await act(async () => verTodas!.click());
+    await renderWorkspace({
+      filter: { ...baseFilter, overdue: "todas" },
+      overdueList: [overdueTask],
+      todayOverview: OVERVIEW,
+    });
+
+    // Opening the detail panel replaces the address (?tarefa=) without leaving the view, so the
+    // origin behind this entry is still "Hoje".
+    const row = [...host.querySelectorAll<HTMLElement>("button, li")].find(
+      (element) => element.textContent?.includes("Enviar relatório"),
+    );
+    expect(row, "linha da tarefa atrasada").toBeDefined();
+    await act(async () => row!.click());
+    router.back.mockClear();
+    router.replace.mockClear();
+
+    const back = [...host.querySelectorAll<HTMLElement>("button")].find(
+      (element) => element.textContent?.trim() === "Voltar para Hoje",
+    );
+    await act(async () => back!.click());
+    expect(router.back).toHaveBeenCalledTimes(1);
     expect(router.replace).not.toHaveBeenCalled();
   });
 

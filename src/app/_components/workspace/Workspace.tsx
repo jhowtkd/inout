@@ -319,9 +319,13 @@ export function Workspace({
   // The address is the source of truth on Back/Forward: when the landed view differs from the last one
   // synced, the screen follows it instead of keeping the optimistic local view.
   const [syncedView, setSyncedView] = useState<NavView>(initialView);
-  // The view the last in-app push left behind: an in-app back button may walk the history only when the
-  // entry behind is exactly the screen it names; otherwise (sibling view, direct link) it replaces.
-  const historyOriginRef = useRef<NavView | null>(null);
+  // The screen the last in-app push left behind: an in-app back button may walk the history only when
+  // the entry behind is exactly the screen it names; otherwise (sibling view, direct link) it replaces.
+  // The overdue slice rides in the "tasks" view, so it needs its own key beside the views.
+  type HistoryOrigin = NavView | "overdue";
+  const historyOriginRef = useRef<HistoryOrigin | null>(null);
+  const screenKey = (view: NavView, from: WorkspaceFilter): HistoryOrigin =>
+    view === "tasks" && from.overdue ? "overdue" : view;
   if (initialView !== syncedView) {
     setSyncedView(initialView);
     setNavView(initialView);
@@ -442,10 +446,7 @@ export function Workspace({
   // shortcut: router doubles in older tests may omit push; the real router always has it, then replace.
   const go = (url: string, mode: "push" | "replace") => {
     if (mode === "push" && typeof router.push === "function") router.push(url, { scroll: false });
-    else {
-      historyOriginRef.current = null;
-      router.replace(url, { scroll: false });
-    }
+    else router.replace(url, { scroll: false });
   };
 
   const navigate = (next: WorkspaceFilter, mode: "push" | "replace" = "replace") => {
@@ -525,7 +526,7 @@ export function Workspace({
     : tasks.length > 0;
 
   const showAllTasks = (mode: "push" | "replace" = "replace") => {
-    if (mode === "push") historyOriginRef.current = navView;
+    if (mode === "push") historyOriginRef.current = screenKey(navView, navigationBase(filterSync, filter));
     setFocusedAlert(null);
     setNavView("tasks");
     if (panelCode) setPanelOverride({ closed: true });
@@ -592,7 +593,7 @@ export function Workspace({
     const base = navigationBase(filterSync, filter);
     if (panelCode) setPanelOverride({ closed: true });
     if (base.overdue) {
-      if (mode === "push") historyOriginRef.current = navView;
+      historyOriginRef.current = mode === "push" ? screenKey(navView, base) : null;
       // Its client was picked by the number clicked, so it does not survive the way back to "Hoje"; a client
       // that is gone does not survive the way out at all.
       const keepsClient = view !== "today" && clients.some((client) => client.slug === base.clientSlug);
@@ -600,7 +601,7 @@ export function Workspace({
       if (view === "tasks") navigate(next, mode);
       else navigatePanel(next, view, mode);
     } else if (view !== navView || panelCode) {
-      if (mode === "push") historyOriginRef.current = navView;
+      historyOriginRef.current = mode === "push" ? screenKey(navView, base) : null;
       navigatePanel({ ...base, taskCode: null }, view, mode);
     }
     setNavView(view);

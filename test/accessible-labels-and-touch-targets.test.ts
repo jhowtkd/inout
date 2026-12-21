@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import { readFile } from "node:fs/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, createElement } from "react";
+import { act, createElement, createRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { Button } from "@astryxdesign/core/Button";
+import { Selector } from "@astryxdesign/core/Selector";
 
 const router = vi.hoisted(() => ({ replace: vi.fn(), refresh: vi.fn() }));
 const showToast = vi.hoisted(() => vi.fn());
@@ -29,6 +30,7 @@ vi.mock("@/app/actions", () => ({
 }));
 
 import { AdAccountsDialog } from "@/app/_components/workspace/AdAccountsDialog";
+import { DueDateInput } from "@/app/_components/workspace/DueDateInput";
 import { ChildTaskList } from "@/app/_components/workspace/ChildTaskList";
 import { TaskItem } from "@/app/_components/workspace/TaskItem";
 import { WorkstreamDialog } from "@/app/_components/workspace/WorkstreamDialog";
@@ -340,6 +342,66 @@ describe("Contextual accessible labels and phone touch target scaling (F-17, F-1
     });
     expect(host!.querySelector('button[aria-label="Editar Briefing"]')?.className).toBe(mdClass);
     expect(host!.querySelector('button[aria-label="Desarquivar Relatório Legado"]')?.className).toBe(mdClass);
+  });
+
+  it("gives the DateInput calendar toggle a 24px target while keeping the 16px icon (F-18)", async () => {
+    await act(async () => {
+      root!.render(
+        createElement(DueDateInput, {
+          today: "2026-12-20",
+          value: undefined,
+          rejected: undefined,
+          onChange: vi.fn(),
+          inputRef: createRef<HTMLInputElement>(),
+          error: undefined,
+        }),
+      );
+    });
+    const toggle = [...host!.querySelectorAll("button")].find((el) =>
+      el.querySelector(".astryx-date-input-toggle-icon"),
+    );
+    expect(toggle).toBeDefined();
+
+    const css = await readFile("src/app/globals.css", "utf8");
+    expect(css).toMatch(
+      /button:has\(>\s*\.astryx-date-input-toggle-icon\)\s*\{[^}]*min-width:\s*1\.5rem[^}]*min-height:\s*1\.5rem/,
+    );
+  });
+
+  it("gives field inner inputs and the selector combobox a 24px height (F-18)", async () => {
+    await act(async () => {
+      root!.render(
+        createElement(
+          "div",
+          null,
+          createElement(DueDateInput, {
+            today: "2026-12-20",
+            value: undefined,
+            rejected: undefined,
+            onChange: vi.fn(),
+            inputRef: createRef<HTMLInputElement>(),
+            error: undefined,
+          }),
+          createElement(Selector, {
+            label: "Prioridade",
+            options: [{ value: "normal", label: "Normal" }],
+            value: "normal",
+            onChange: vi.fn(),
+          }),
+        ),
+      );
+    });
+    const input = host!.querySelector('input[role="combobox"]');
+    expect(input?.closest(".astryx-field")).not.toBeNull();
+    const combo = host!.querySelector('button[role="combobox"]');
+    expect(combo).not.toBeNull();
+    expect(combo?.closest(".astryx-selector")).not.toBeNull();
+
+    const css = await readFile("src/app/globals.css", "utf8");
+    expect(css).toMatch(
+      /\.astryx-field input:not\(\[type="checkbox"\]\):not\(\[type="hidden"\]\)\s*\{[^}]*min-height:\s*1\.5rem/,
+    );
+    expect(css).toMatch(/\.astryx-selector \[role="combobox"\]\s*\{[^}]*min-height:\s*1\.5rem/);
   });
 
   it("ships Astryx coarse-pointer 44px touch hit area tokens in @astryxdesign/core", async () => {

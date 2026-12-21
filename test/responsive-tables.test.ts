@@ -90,6 +90,18 @@ describe("Responsive tables on desktop and phone", () => {
   const originalMatchMedia = window.matchMedia;
   let container: HTMLElement | null = null;
   let root: Root | null = null;
+  // Inner width of the area the panels leave to the content (audit #78): with the agent open
+  // at 768 px the alerts table had 458 px, and the director table 443 px at 768 / 597 px at 1280.
+  let containerWidth: number | null = null;
+
+  class FakeResizeObserver {
+    constructor(private callback: ResizeObserverCallback) {}
+    observe() {
+      if (containerWidth !== null) this.callback([{ contentRect: { width: containerWidth } } as ResizeObserverEntry], this as unknown as ResizeObserver);
+    }
+    unobserve() {}
+    disconnect() {}
+  }
 
   function setViewport(isPhone: boolean) {
     window.matchMedia = ((query: string) => ({
@@ -136,6 +148,8 @@ describe("Responsive tables on desktop and phone", () => {
 
   beforeEach(() => {
     setViewport(false);
+    containerWidth = null;
+    globalThis.ResizeObserver = FakeResizeObserver as unknown as typeof ResizeObserver;
     vi.clearAllMocks();
   });
 
@@ -143,6 +157,7 @@ describe("Responsive tables on desktop and phone", () => {
     await unmount();
     document.body.innerHTML = "";
     window.matchMedia = originalMatchMedia;
+    delete (globalThis as { ResizeObserver?: unknown }).ResizeObserver;
   });
 
   describe("AgentAlertsView", () => {
@@ -184,6 +199,24 @@ describe("Responsive tables on desktop and phone", () => {
           expect(allocated).toBeGreaterThanOrEqual(164 + 2 * 12);
         }
       }
+    });
+
+    it("switches to the list when the container leaves less than the table minimum (458 px at 768 px viewport)", async () => {
+      containerWidth = 458;
+      const host = await mount(view, false);
+      expect(host.querySelector("table")).toBeNull();
+      const text = host.textContent ?? "";
+      expect(text).toContain("Cliente Aurora");
+      expect(text).toContain("Aurora · Meta Principal");
+      expect(text).toContain("Aberto");
+      expect(text).toContain("Criar tarefa corretiva");
+      expect(text).toContain("Abrir conta");
+    });
+
+    it("keeps the table when the container fits it", async () => {
+      containerWidth = 900;
+      const host = await mount(view, false);
+      expect(host.querySelector("table")).not.toBeNull();
     });
 
     it("renders a vertical list without table on phone while preserving alert info and actions", async () => {
@@ -287,6 +320,23 @@ describe("Responsive tables on desktop and phone", () => {
       );
     });
 
+    it("switches to the list and total card when the container leaves less than the table minimum (597 px at 1280 px with the agent)", async () => {
+      containerWidth = 597;
+      const host = await mount(summaryView, false);
+      expect(host.querySelector("table")).toBeNull();
+      const text = plain(host.textContent ?? "");
+      expect(text).toContain("Cliente Aurora");
+      expect(text).toContain("R$ 3.239,87 acima");
+      expect(text).toContain("Gasto R$ 14.756,00 · Verba R$ 21.000,00");
+      expect(text).toContain("70% da verba, 55% do mês · 1 conta com orçamento não informado");
+    });
+
+    it("keeps the table when the container fits it", async () => {
+      containerWidth = 1000;
+      const host = await mount(summaryView, false);
+      expect(host.querySelector("table")).not.toBeNull();
+    });
+
     it("renders a vertical list and the total block on phone without a table", async () => {
       const host = await mount(summaryView, true);
       expect(host.querySelector("table")).toBeNull();
@@ -383,6 +433,25 @@ describe("Responsive tables on desktop and phone", () => {
       expect(table).not.toBeNull();
       expect(table!.querySelector("th:first-child")?.textContent?.trim()).toBe("Nome");
       expect(table!.querySelector("th:last-child")?.textContent?.trim()).toBe("Ações");
+    });
+
+    it("gives Subir and Descer their full width on the wide table", async () => {
+      containerWidth = 1200;
+      const host = await mount(managerView, false);
+      const table = host.querySelector("table")!;
+      const orderHeader = [...table.querySelectorAll("th")].find((th) => th.textContent?.trim() === "Ordem");
+      expect(orderHeader).toBeDefined();
+      expect(parseFloat(orderHeader!.style.width)).toBeGreaterThanOrEqual(200);
+    });
+
+    it("switches to the list when the container leaves less than the catalogue minimum", async () => {
+      containerWidth = 764;
+      const host = await mount(managerView, false);
+      expect(host.querySelector("table")).toBeNull();
+      const text = host.textContent ?? "";
+      expect(text).toContain("Planejamento de Mídia");
+      expect(text).toContain("Subir");
+      expect(text).toContain("Descer");
     });
 
     it("renders a vertical list on phone with reorder and edit interactions working", async () => {

@@ -22,7 +22,7 @@ import { errorStatus, withoutError } from "@/app/_components/workspace/fieldErro
 import { AREA_LABELS, AREA_OPTIONS, isActivityArea } from "@/app/_components/workspace/labels";
 import { ResponsiveDialog } from "@/app/_components/workspace/ResponsiveDialog";
 import { useActionFeedback } from "@/app/_components/workspace/useActionFeedback";
-import { useIsPhone } from "@/app/_components/workspace/useViewport";
+import { useElementWidth, useIsPhone } from "@/app/_components/workspace/useViewport";
 
 interface TypeRow extends Record<string, unknown> {
   id: string;
@@ -31,6 +31,10 @@ interface TypeRow extends Record<string, unknown> {
 
 const ACTIVITY_STICKY_START = ["name"];
 const ACTIVITY_STICKY_END = ["actions"];
+// Column minimums sum 866 px; with this page's padding the table needs 920 px of container
+// (audit #78). Below that the sticky columns squeeze the middle ones and Subir/Descer are
+// clipped, so the phone list — where both buttons keep their full label — takes over.
+const ACTIVITY_TABLE_MIN_WIDTH = 920;
 
 function TypeFormFields({
   nameRef,
@@ -112,6 +116,8 @@ export function ActivityTypesManager({
   showHeader?: boolean;
 }) {
   const isPhone = useIsPhone();
+  const [containerRef, containerWidth] = useElementWidth<HTMLDivElement>();
+  const useList = isPhone || (containerWidth !== null && containerWidth < ACTIVITY_TABLE_MIN_WIDTH);
   const controlSize = isPhone ? "md" : "sm";
   const stickyColumns = useTableStickyColumns<TypeRow>({
     startKeys: ACTIVITY_STICKY_START,
@@ -229,7 +235,8 @@ export function ActivityTypesManager({
     {
       key: "order",
       header: "Ordem",
-      width: pixel(176),
+      // Subir + Descer + gap + cell padding measured in Chrome; 176 px clipped both labels (#78).
+      width: pixel(200),
       renderCell: ({ type }) => (
         <HStack gap={1.5}>
           <StackItem size="static">
@@ -284,6 +291,7 @@ export function ActivityTypesManager({
   ];
 
   return (
+    <div ref={containerRef}>
     <VStack gap={5} padding={showHeader ? 6 : 0} paddingBlockEnd={6}>
       {showHeader ? (
         <HStack hAlign="between" vAlign="center" gap={3} wrap="wrap">
@@ -334,7 +342,7 @@ export function ActivityTypesManager({
         </HStack>
         {ordered.length > 0 ? (
           <Card padding={0}>
-            {isPhone ? (
+            {useList ? (
               <List hasDividers edge="bleed" density="balanced">
                 {ordered.map((type) => (
                   <ListItem
@@ -423,6 +431,7 @@ export function ActivityTypesManager({
         <EditTypeDialog type={editing} onClose={() => setEditing(null)} />
       ) : null}
     </VStack>
+    </div>
   );
 }
 

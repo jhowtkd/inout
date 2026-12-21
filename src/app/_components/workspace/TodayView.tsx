@@ -16,7 +16,12 @@ import { formatDayKeyCompact, toAgentDayKey } from "@/agent/calendar";
 import type { AgentRun, OverdueSlice, TodayCounts, TodayOverview } from "@/data/types";
 import { AgentStatus } from "./AgentStatus";
 import { formatCount, plural } from "./labels";
-import { useIsPhone } from "./useViewport";
+import { useElementWidth, useIsPhone } from "./useViewport";
+
+// The by-client table measures 612 px (audit #78, N-01); with both side panels open at
+// 1280x720 the content gets 597 px and the Alertas column falls out of the first view.
+// Below this width the phone list, which carries the same numbers and destinations, takes over.
+const TODAY_TABLE_MIN_WIDTH = 640;
 
 const AGES = [
   { key: "upToWeek", slice: "ate7", label: "há até 7 dias", column: "até 7 d" },
@@ -83,6 +88,8 @@ export function TodayView({
   onOpenTask: (code: string) => void;
 }) {
   const isPhone = useIsPhone();
+  const [containerRef, containerWidth] = useElementWidth<HTMLDivElement>();
+  const useList = isPhone || (containerWidth !== null && containerWidth < TODAY_TABLE_MIN_WIDTH);
   const { totals, others, withoutClient, recent } = overview;
   const dueDay = (date: Date) => formatDayKeyCompact(toAgentDayKey(new Date(date)), overview.today);
 
@@ -108,6 +115,7 @@ export function TodayView({
   ];
 
   return (
+    <div ref={containerRef}>
     <VStack gap={isPhone ? 4 : 5} paddingBlockEnd={6}>
       {isPhone ? (
         <HStack gap={1.5} vAlign="center" wrap="wrap">
@@ -155,12 +163,12 @@ export function TodayView({
       </Grid>
 
       <VStack gap={2}>
-        <Heading level={2}>{isPhone ? "Atrasadas por cliente" : "Por cliente"}</Heading>
+        <Heading level={2}>{useList ? "Atrasadas por cliente" : "Por cliente"}</Heading>
         {rows.length === 0 ? (
           <Card padding={4}>
             <Text color="secondary">Nada atrasado, nada vencendo até domingo e nenhum alerta aberto.</Text>
           </Card>
-        ) : isPhone ? (
+        ) : useList ? (
           <Card padding={0}>
             <List hasDividers edge="bleed" density="balanced">
               {rows.map((row) => (
@@ -290,5 +298,6 @@ export function TodayView({
         </VStack>
       </Card>
     </VStack>
+    </div>
   );
 }

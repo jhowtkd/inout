@@ -28,6 +28,49 @@ Princípios do dono: segurança de ponta a ponta; os dados que o agente pessoal 
 
 Se no meio da implementação a mudança passar a tocar um desses pontos, pare antes do PR e relate.
 
+## Merge sempre humano
+
+PR que toque um destes caminhos não é mesclado pela regra "Merge quando está limpo" do `fabrica`: o merge é do Jhonatan, mesmo com CI e Kody limpos. Lido pelo `rodadas-kody.py pode-mesclar`; um item de lista por caminho (arquivo ou pasta, relativo à raiz do repo). O Inout não vende nada (sem Stripe nem plano): "cobrança" aqui é o gasto pago com a OpenAI. Além de gasto, auth e banco, entram os pontos de segurança que a seção anterior já trata como sempre humanos (conectores, permissões do agente, deploy e backup). O que ficar fora da lista continua sensível: na dúvida, a thread deixa o merge para o Jhonatan.
+
+Gasto pago (OpenAI do assistente):
+
+- `src/assistant/openai.ts` (a chamada paga e o uso de tokens)
+- `src/assistant/loop.ts` (o laço do assistente e o limite de saída)
+- `src/assistant/overview.ts` (o resumo diário e o interruptor `ASSISTANT_DAILY_OVERVIEW`)
+- `src/assistant/history.ts` (cota `assistantQuota` do assistente)
+- `src/app/api/assistant/overview/route.ts` (rota que dispara a chamada paga do resumo)
+
+Auth (login com Google, sessão, papéis):
+
+- `src/auth` (config, Google, sessão, papéis, revogação)
+- `src/app/api/auth` (retorno do Google e início do login)
+- `src/app/login`
+
+Banco e migração:
+
+- `drizzle` (migrações SQL e `meta`)
+- `drizzle.config.ts`
+- `src/db/schema.ts`
+- `src/db/migrate.ts`
+- `src/db/client.ts`
+- `scripts/backup` (backup e restauração do banco)
+
+Segurança e operação (da seção "Sempre `ready-for-human`"):
+
+- `src/ads` (conectores Nekt e Meta Ads)
+- `src/agent` (agente de Meta Ads: o que lê e quando roda)
+- `src/worker` (rodadas do agente e leitura do Nekt)
+- `.env.example`
+- `.env.production.example`
+- `docker-compose.yml`
+- `Dockerfile` (imagem de build e de execução)
+- `src/import` (importação do ClickUp)
+- `src/assistant/tools.ts` (o que o assistente pode ler)
+- `src/assistant/overview-packet.ts` (o que sai para a OpenAI)
+- `deploy` (Caddy)
+- `docker-compose.prod.yml`
+- `.github/workflows` (CI e publicação)
+
 ## Contexto do produto
 
 `AGENTS.md` (o guia do produto vivo: arquitetura, regras do assistente e do agente, convenções) e os documentos de `docs/` da área (`deploy.md`, `importacao-clickup.md`). Planos e protótipos (`docs/plano-experiencia.md`, `docs/prototipo/`) não são o produto vivo. Código: `src/app`, `src/data`, `src/assistant`, `src/agent`, `src/ads`, `src/auth`, `src/db`, `test/`.

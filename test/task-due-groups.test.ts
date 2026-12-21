@@ -320,6 +320,62 @@ describe("TaskDueGroups", () => {
     }
   });
 
+  it("announces each loaded batch and moves focus to its first new row; on failure it focuses retry", async () => {
+    const past = new Date("2026-12-17T15:00:00Z");
+    const first = leanTask({ title: "Atrasada inicial", dueAt: past });
+    const new1 = leanTask({ title: "Lote um A", dueAt: past });
+    const new2 = leanTask({ title: "Lote um B", dueAt: past });
+    const new3 = leanTask({ title: "Lote final", dueAt: past });
+    const dueCounts: TaskDueCounts = { ...EMPTY_DUE_COUNTS, late: 4 };
+    const live = (container: HTMLElement) =>
+      [...container.querySelectorAll('[role="status"][aria-live="polite"]')].find((el) =>
+        /carregad|Não foi possível carregar mais/.test(el.textContent ?? ""),
+      );
+    const focusedRowId = () =>
+      (document.activeElement as HTMLElement | null)?.closest("[data-task-row-id]")?.getAttribute("data-task-row-id");
+
+    const { container, cleanup } = await mounted(
+      createElement(TaskDueGroups, {
+        tasks: [first],
+        clients: [CLIENT],
+        today: "2026-12-18",
+        activityTypes: [],
+        workstreams: [],
+        dueCounts,
+        filter: EMPTY_FILTER,
+        selectedClientId: null,
+      }),
+    );
+
+    try {
+      hoisted.listTaskDueGroupAction.mockResolvedValueOnce({ ok: true, data: { tasks: [new1, new2, new1], hasMore: true } });
+      const loadMore = buttonWithExactText(container, "Carregar mais");
+      loadMore.focus();
+      await click(loadMore);
+
+      expect(container.textContent).toContain("Lote um A");
+      expect(live(container)?.textContent).toBe("2 tarefas carregadas");
+      expect(focusedRowId()).toBe(new1.id);
+
+      hoisted.listTaskDueGroupAction.mockResolvedValueOnce({ ok: false, error: "Falha", fieldErrors: {} });
+      const loadMoreAgain = buttonWithExactText(container, "Carregar mais");
+      loadMoreAgain.focus();
+      await click(loadMoreAgain);
+
+      expect(live(container)?.textContent).toContain("Não foi possível carregar mais tarefas.");
+      expect(document.activeElement?.textContent).toBe("Tentar de novo");
+
+      hoisted.listTaskDueGroupAction.mockResolvedValueOnce({ ok: true, data: { tasks: [new3], hasMore: false } });
+      await click(buttonWithExactText(container, "Tentar de novo"));
+
+      expect(live(container)?.textContent).toBe("1 tarefa carregada");
+      expect(focusedRowId()).toBe(new3.id);
+      expect([...container.querySelectorAll("button")].some((b) => b.textContent === "Carregar mais")).toBe(false);
+    } finally {
+      await cleanup();
+    }
+  });
+
   it("starts Concluídas expanded with preloaded tasks when the status=done filter is active", async () => {
     const done = leanTask({ title: "Concluída filtrada", status: "done", dueAt: null });
     const dueCounts: TaskDueCounts = { ...EMPTY_DUE_COUNTS, done: 1 };

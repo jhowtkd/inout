@@ -39,7 +39,7 @@ import {
   timeAgo,
 } from "./labels";
 import { quietState } from "./quietState";
-import { useIsPhone } from "./useViewport";
+import { useElementWidth, useIsPhone } from "./useViewport";
 
 interface AlertRow extends Record<string, unknown> {
   id: string;
@@ -48,6 +48,10 @@ interface AlertRow extends Record<string, unknown> {
 
 const ALL_STATES = "all";
 const ALERT_STICKY_END = ["actions"];
+// Below this the table's column minimums (200 + 140 + 190, measured at 530 px in audit #78)
+// no longer fit, and the sticky actions column covers the client/account name at the end of
+// the horizontal scroll — so the view falls back to the phone list, which wraps the names.
+const ALERT_TABLE_MIN_WIDTH = 560;
 const FOCUSED_ALERT_LABEL = "Aviso vinculado à tarefa";
 
 /** History page size for the non-open states (the open alerts ship with the page). */
@@ -133,6 +137,8 @@ export function AgentAlertsView({
   onRunFinished?: () => void;
 }) {
   const isPhone = useIsPhone();
+  const [containerRef, containerWidth] = useElementWidth<HTMLDivElement>();
+  const useList = isPhone || (containerWidth !== null && containerWidth < ALERT_TABLE_MIN_WIDTH);
   const stickyColumns = useTableStickyColumns<AlertRow>({ endKeys: ALERT_STICKY_END });
   const tablePlugins = useMemo(() => ({ stickyColumns }), [stickyColumns]);
 
@@ -426,6 +432,7 @@ export function AgentAlertsView({
   const isEmptyOpen = showingOpen && rows.length === 0;
 
   return (
+    <div ref={containerRef}>
     <VStack gap={5} paddingBlockEnd={6}>
       <HStack hAlign="between" vAlign="center" wrap="wrap" gap={2}>
         <HStack gap={2} vAlign="center" wrap="wrap">
@@ -490,7 +497,7 @@ export function AgentAlertsView({
         )
       ) : (
         <Card padding={0}>
-          {isPhone ? (
+          {useList ? (
             <List hasDividers edge="bleed" density="balanced">
               {rows.map((alert) => {
                 const presented = presentAlert(alert);
@@ -562,5 +569,6 @@ export function AgentAlertsView({
         </HStack>
       ) : null}
     </VStack>
+    </div>
   );
 }

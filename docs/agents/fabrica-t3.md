@@ -116,10 +116,17 @@ W=$(realpath -m -- "$1"); PR=$2
 pr=$(gh pr view "$PR" --json headRefOid,state,baseRefName,headRefName --jq '"\(.headRefOid) \(.state) \(.baseRefName) \(.headRefName)"')
 read -r enviado estado <<<"$pr"
 if [ ! -d "$W" ]; then
-  # Sem a pasta, isto só limpa o registro deste worktree, se tiver sobrado.
-  git worktree remove "$W" 2>/dev/null || true
+  ramo="refs/heads/${estado##* }"
   lista=$(git worktree list --porcelain)
-  ! grep -qxF "branch refs/heads/${estado##* }" <<<"$lista" || para "a pasta não existe, mas o branch do PR ainda tem worktree: confira o caminho"
+  # Sem a pasta, só limpa o registro que sobrou deste caminho, e só se for do branch do PR.
+  dono=$(awk -v RS= -v w="worktree $W" '{n = split($0, l, "\n"); if (l[1] != w) next; b = "sem branch"; for (i = 2; i <= n; i++) if (l[i] ~ /^branch /) b = substr(l[i], 8); print b}' <<<"$lista")
+  if [ -n "$dono" ]; then
+    [ "$dono" = "$ramo" ] || para "o caminho é de outro worktree ($dono)"
+    [ "${estado% *}" = "MERGED main" ] || para "PR $PR está em '$estado'"
+    git worktree remove "$W"
+    lista=$(git worktree list --porcelain)
+  fi
+  ! grep -qxF "branch $ramo" <<<"$lista" || para "a pasta não existe, mas o branch do PR ainda tem worktree: confira o caminho"
   echo "JÁ REMOVIDO: $W"; exit 0
 fi
 principal=$(dirname "$(git -C "$W" rev-parse --path-format=absolute --git-common-dir)")

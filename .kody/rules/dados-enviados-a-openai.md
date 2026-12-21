@@ -11,7 +11,7 @@ enabled: true
 Os dados do agente ficam na ferramenta e são anônimos. Comente se uma chamada à OpenAI (Responses) criada ou alterada no PR:
 
 - não usa `store: false`;
-- envia mais do que está documentado em `AGENTS.md`: no chat, a pergunta, o cliente ou a frente em tela, até 10 mensagens anteriores e os resultados das ferramentas; no resumo diário, só o pacote de `overview-packet.ts`, sem descrições, com termos contendo `@` ocultados antes dos cortes;
+- envia mais do que está documentado em `AGENTS.md`: no chat, a pergunta, o cliente ou a frente em tela, as mensagens anteriores e os resultados das ferramentas (o código de `src/assistant/history.ts` limita as mensagens anteriores, hoje a 5; aumentar esse limite sem atualizar o `AGENTS.md` é violação); no resumo diário, só o pacote de `overview-packet.ts`, sem descrições, com termos contendo `@` ocultados antes dos cortes;
 - inclui segredo, token, e-mail de pessoa, cookie ou variável de ambiente no texto enviado;
 - tira um limite documentado (2.000 caracteres por pergunta, 30 perguntas por pessoa por hora, 60 s para o laço, 6 rodadas de ferramentas, teto de 48.000 caracteres por resultado) sem atualizar `AGENTS.md` no mesmo PR;
 - registra em log o texto enviado, a resposta ou a chave;

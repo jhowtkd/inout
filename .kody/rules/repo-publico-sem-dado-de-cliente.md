@@ -20,7 +20,8 @@ Dados de exemplo precisam ser claramente falsos (`Cliente Exemplo`, `act_0000000
 ### Bad example
 
 ```ts
-const accounts = [{ id: "act_4417209831", name: "Padaria Bom Dia - Meta Ads", spend: 18234.55 }];
+// ID e nome de uma conta real de cliente, copiados de produção
+const accounts = [{ id: "act_<id real da conta>", name: "<nome real do cliente>", spend: 18234.55 }];
 ```
 
 ### Good example

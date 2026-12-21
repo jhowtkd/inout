@@ -9,7 +9,7 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { createTaskAction } from "@/app/actions";
 import { isOpenStatus } from "@/data/transitions";
 import type { WorkspaceTask } from "@/data/types";
-import { dueLabel, dueState, overdueDescendantCount } from "./dates";
+import { dueLabel, dueState, overdueDescendantCount, overdueDescendantsText } from "./dates";
 import { errorStatus, withoutError } from "./fieldErrors";
 import { STATUS_DOT_VARIANT, STATUS_LABELS } from "./labels";
 import { clearEditorDraft, editorDraftKey, type DraftOrigin } from "./taskEditorState";
@@ -104,7 +104,7 @@ export function ChildTaskRow<T extends WorkspaceTask>({
           </Text>
           {overdueBelow > 0 && !isExpanded ? (
             <Text type="supporting" color="error" weight="semibold">
-              {overdueBelow === 1 ? "1 subtarefa vencida abaixo" : `${overdueBelow} subtarefas vencidas abaixo`}
+              {`${overdueDescendantsText(overdueBelow)} abaixo`}
             </Text>
           ) : null}
           {matches.get(child.id) === child.updatedAt.getTime() ? (

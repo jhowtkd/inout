@@ -245,6 +245,11 @@ export function overdueDescendantCount(task: DueTreeNode, today: string): number
   return count;
 }
 
+/** "1 subtarefa vencida" / "3 subtarefas vencidas": the collapsed-row warning label. */
+export function overdueDescendantsText(count: number): string {
+  return count === 1 ? "1 subtarefa vencida" : `${count} subtarefas vencidas`;
+}
+
 /** Due date as the task row shows it: "Hoje", "Amanhã", "Atrasada · 3 de dez.", "10 de dez." or "Sem prazo"; other years show. */
 export function dueLabel(dueAt: Date | null, today: string, options?: { isDone?: boolean }): string {
   if (!dueAt) return "Sem prazo";

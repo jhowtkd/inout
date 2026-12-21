@@ -25,7 +25,7 @@ import {
 } from "@/data/types";
 import { taskEditorVersion } from "@/task-editor-version";
 import { ChildTaskList, type ChildEditors } from "./ChildTaskList";
-import { dueLabel, dueState, overdueDescendantCount } from "./dates";
+import { dueLabel, dueState, overdueDescendantCount, overdueDescendantsText } from "./dates";
 import {
   CHANNEL_LABELS,
   HEALTH_DOT_VARIANT,
@@ -116,6 +116,14 @@ function LeanTaskEditorLoader({
   const [attempt, setAttempt] = useState(0);
 
   const refreshKey = taskEditorVersion(task.updatedAt, task.activityType, false, descendantSaves(task));
+  // While the details are not on screen the steps below are invisible too, so the lean projection's own
+  // overdue count keeps warning instead of vanishing with the collapsed row summary.
+  const overdueBelow = overdueDescendantCount(task, today);
+  const overdueNotice = overdueBelow > 0 ? (
+    <Text type="supporting" color="error" weight="semibold">
+      {`${overdueDescendantsText(overdueBelow)} abaixo`}
+    </Text>
+  ) : null;
 
   useEffect(() => {
     let cancelled = false;
@@ -185,6 +193,7 @@ function LeanTaskEditorLoader({
         <Text type="supporting" color="secondary">
           Carregando detalhes…
         </Text>
+        {overdueNotice}
       </VStack>
     );
   }
@@ -206,6 +215,7 @@ function LeanTaskEditorLoader({
           }}
         />
       </HStack>
+      {overdueNotice}
     </VStack>
   );
 }
@@ -448,7 +458,7 @@ export function TaskItem({
               </Text>
               {overdueBelow > 0 && !childrenExpanded ? (
                 <Text type="supporting" color="error" weight="semibold">
-                  {overdueBelow === 1 ? "1 subtarefa vencida" : `${overdueBelow} subtarefas vencidas`}
+                  {overdueDescendantsText(overdueBelow)}
                 </Text>
               ) : null}
             </HStack>

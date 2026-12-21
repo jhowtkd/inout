@@ -280,6 +280,43 @@ describe("overdue subtasks on the collapsed root (#115)", () => {
       await cleanup();
     }
   });
+
+  it("keeps the overdue warning while a lean child's details fail to load", async () => {
+    const grandchild = fullTask({ title: "Neta vencida enxuta", dueAt: new Date("2027-01-02T12:00:00.000Z") });
+    const child = { ...fullTask({ title: "Filha enxuta", children: [grandchild] }), detailsLoaded: false as const };
+    const root = fullTask({ title: "Principal da filha enxuta", children: [child] });
+
+    const { container, cleanup } = await mounted(
+      createElement(TaskGroups, {
+        tasks: [root],
+        clients: [CLIENT],
+        today: "2027-01-10",
+        activityTypes: [],
+        workstreams: [],
+      }),
+    );
+
+    try {
+      const show = [...container.querySelectorAll("button")].find((button) =>
+        /^Mostrar filhas? \(/.test(button.textContent ?? ""),
+      );
+      await click(show!);
+      expect(container.textContent).toContain("1 subtarefa vencida abaixo");
+
+      // Opening the lean child only reaches the loader (its steps stay off screen), and with the mocked
+      // getTaskAction failing, the warning must survive in the failure notice instead of vanishing.
+      const childEdit = [...container.querySelectorAll("button")].find((button) =>
+        (button.getAttribute("aria-label") ?? "").includes("Filha enxuta"),
+      );
+      expect(childEdit).toBeDefined();
+      await click(childEdit!);
+      await act(async () => {});
+      expect(container.textContent).toContain("not mocked");
+      expect(container.textContent).toContain("1 subtarefa vencida abaixo");
+    } finally {
+      await cleanup();
+    }
+  });
 });
 
 describe("TaskEditor draft cleanup on delete (#41)", () => {

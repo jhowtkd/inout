@@ -234,14 +234,58 @@ describe("Workspace history, tab title and front filter context (#116)", () => {
     expect(router.replace).not.toHaveBeenCalled();
   });
 
-  it("replaces instead of pushing when an in-app back button leaves a view", async () => {
+  it("walks the history back from a view pushed over the tasks, instead of duplicating the tasks entry", async () => {
+    await renderWorkspace({});
+    const director = [...host.querySelectorAll<HTMLElement>("button")].find(
+      (element) => element.textContent?.includes("Resumo Diretoria"),
+    );
+    await act(async () => director!.click());
+    expect(router.push).toHaveBeenLastCalledWith("/?visao=diretoria", { scroll: false });
+
     await renderWorkspace({ initialView: "director" });
+    router.push.mockClear();
+    router.replace.mockClear();
+
     const back = [...host.querySelectorAll<HTMLElement>("button")].find(
       (element) => element.textContent?.trim() === "Voltar às tarefas",
     );
     expect(back, "Voltar às tarefas").toBeDefined();
     await act(async () => back!.click());
+    expect(router.back).toHaveBeenCalledTimes(1);
     expect(router.push).not.toHaveBeenCalled();
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it("replaces when the view behind is a sibling, and on a direct link, instead of pushing", async () => {
+    // Sibling origin: Alertas was pushed over "Hoje", so Back would land on "Hoje", not on the tasks
+    // the button names — replace wins over the history.
+    await renderWorkspace({ initialView: "today", todayOverview: OVERVIEW });
+    const alerts = [...host.querySelectorAll<HTMLElement>("button")].find(
+      (element) => element.textContent?.includes("Alertas do Agente"),
+    );
+    await act(async () => alerts!.click());
+    await renderWorkspace({ initialView: "alerts" });
+    router.push.mockClear();
+    router.replace.mockClear();
+    router.back.mockClear();
+
+    let back = [...host.querySelectorAll<HTMLElement>("button")].find(
+      (element) => element.textContent?.trim() === "Voltar às tarefas",
+    );
+    expect(back, "Voltar às tarefas").toBeDefined();
+    await act(async () => back!.click());
+    expect(router.back).not.toHaveBeenCalled();
+    expect(router.push).not.toHaveBeenCalled();
+    expect(router.replace).toHaveBeenLastCalledWith("/", { scroll: false });
+
+    // Direct link: no in-app entry behind the director view.
+    await renderWorkspace({ initialView: "director" });
+    router.replace.mockClear();
+    back = [...host.querySelectorAll<HTMLElement>("button")].find(
+      (element) => element.textContent?.trim() === "Voltar às tarefas",
+    );
+    await act(async () => back!.click());
+    expect(router.back).not.toHaveBeenCalled();
     expect(router.replace).toHaveBeenLastCalledWith("/", { scroll: false });
   });
 

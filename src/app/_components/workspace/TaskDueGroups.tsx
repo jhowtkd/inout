@@ -10,6 +10,7 @@ import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { List } from "@astryxdesign/core/List";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { Text } from "@astryxdesign/core/Text";
+import { VisuallyHidden } from "@astryxdesign/core/VisuallyHidden";
 import { listTaskDueGroupAction } from "@/app/actions";
 import type { WorkspaceFilter } from "@/app/workspace-filter";
 import {
@@ -28,6 +29,7 @@ import { DUE_GROUP_DOT_VARIANT, DUE_GROUP_LABELS, DUE_GROUP_ORDER } from "./labe
 import { TaskGroupRow } from "./TaskGroups";
 import type { DraftOrigin } from "./taskEditorState";
 import { useListExpansion, type ListExpansion } from "./useListExpansion";
+import { useLoadMoreFocus } from "./useLoadMoreFocus";
 import {
   pinLingering,
   useAgentEntryIds,
@@ -39,6 +41,8 @@ interface ExtraGroupPage {
   items: WorkspaceTask[];
   nextOffset: number;
   hasMore: boolean;
+  /** The fetch that produced this page; only that fetch may consume a pending "Carregar mais". */
+  requestId?: number;
 }
 
 const MAX_REFRESH_LIMIT = 100;
@@ -119,17 +123,25 @@ export function TaskDueGroups({
   const [loadingByGroup, setLoadingByGroup] = useState<Partial<Record<TaskDueGroup, boolean>>>({});
   const [errorByGroup, setErrorByGroup] = useState<Partial<Record<TaskDueGroup, boolean>>>({});
 
+  const { announcement, afterBatchLoaded, afterBatchFailed, retryRefFor, clearLoadMoreFocus } =
+    useLoadMoreFocus<TaskDueGroup>();
+
   if (filterKey !== syncedFilterKey) {
     setSyncedFilterKey(filterKey);
     setExtraPages({});
     setLoadingByGroup({});
     setErrorByGroup({});
+    clearLoadMoreFocus();
   }
 
   const activeFilterKeyRef = useRef(filterKey);
   const requestIdsRef = useRef<Partial<Record<TaskDueGroup, number>>>({});
   const isMountedRef = useRef(true);
   const extraPagesRef = useRef(extraPages);
+  // A click on "Carregar mais" waits here for the committed batch it asked for: the effect
+  // below derives the new rows by comparing committed extra pages, never a speculative write.
+  const pendingAppendRef = useRef<Partial<Record<TaskDueGroup, number>>>({});
+  const committedExtraRef = useRef<Partial<Record<TaskDueGroup, ExtraGroupPage>>>({});
   const isDoneOpen = expansion.isGroupOpen("due:done", filter?.status === "done");
   const isDoneOpenRef = useRef(isDoneOpen);
   const previousRefreshRef = useRef<{ filterKey: string; tasks: WorkspaceTask[] }>({ filterKey, tasks });
@@ -156,6 +168,30 @@ export function TaskDueGroups({
   }, [extraPages]);
 
   useEffect(() => {
+    for (const group of TASK_DUE_GROUPS) {
+      const pendingId = pendingAppendRef.current[group];
+      if (pendingId === undefined) continue;
+      const page = extraPages[group];
+      // A refresh page (its own, newer request) supersedes the click's fetch, which the requestId
+      // guard then discards: drop the pending without announcing somebody else's rows.
+      if (!page || (page.requestId !== undefined && page.requestId > pendingId)) {
+        delete pendingAppendRef.current[group];
+        continue;
+      }
+      if (page.requestId !== pendingId) continue;
+      delete pendingAppendRef.current[group];
+      const known = new Set([...(committedExtraRef.current[group]?.items ?? []), ...tasks].map((task) => task.id));
+      const added = page.items.filter((task) => {
+        if (known.has(task.id)) return false;
+        known.add(task.id);
+        return true;
+      });
+      afterBatchLoaded(added[0]?.id ?? null, added.length);
+    }
+    committedExtraRef.current = extraPages;
+  }, [extraPages, tasks, afterBatchLoaded]);
+
+  useEffect(() => {
     isDoneOpenRef.current = isDoneOpen;
   }, [isDoneOpen]);
 
@@ -163,6 +199,7 @@ export function TaskDueGroups({
     if (activeFilterKeyRef.current !== filterKey) {
       activeFilterKeyRef.current = filterKey;
       requestedDoneRef.current = null;
+      pendingAppendRef.current = {};
       for (const group of TASK_DUE_GROUPS) {
         requestIdsRef.current[group] = (requestIdsRef.current[group] ?? 0) + 1;
       }
@@ -179,6 +216,7 @@ export function TaskDueGroups({
     ): Promise<void> => {
       const id = (requestIdsRef.current[group] ?? 0) + 1;
       requestIdsRef.current[group] = id;
+      if (append) pendingAppendRef.current[group] = id;
       let result: Awaited<ReturnType<typeof listTaskDueGroupAction>>;
       try {
         result = await listTaskDueGroupAction({
@@ -200,6 +238,10 @@ export function TaskDueGroups({
         }
         setLoadingByGroup((prev) => ({ ...prev, [group]: false }));
         setErrorByGroup((prev) => ({ ...prev, [group]: true }));
+        if (append) {
+          delete pendingAppendRef.current[group];
+          afterBatchFailed(group);
+        }
         return;
       }
       if (
@@ -212,6 +254,10 @@ export function TaskDueGroups({
       setLoadingByGroup((prev) => ({ ...prev, [group]: false }));
       if (!result.ok) {
         setErrorByGroup((prev) => ({ ...prev, [group]: true }));
+        if (append) {
+          delete pendingAppendRef.current[group];
+          afterBatchFailed(group);
+        }
         return;
       }
       setErrorByGroup((prev) => ({ ...prev, [group]: false }));
@@ -231,11 +277,12 @@ export function TaskDueGroups({
             items: merged,
             nextOffset: offset + result.data.tasks.length,
             hasMore: result.data.hasMore,
+            requestId: id,
           },
         };
       });
     },
-    [selectedClientId, filter?.workstreamId, filter?.search, filter?.status],
+    [selectedClientId, filter?.workstreamId, filter?.search, filter?.status, afterBatchFailed],
   );
 
   const loadGroupPage = (
@@ -307,6 +354,11 @@ export function TaskDueGroups({
 
   return (
     <VStack gap={5}>
+      <VisuallyHidden as="div">
+        <HStack role="status" aria-live="polite" aria-atomic="true">
+          <Text>{announcement}</Text>
+        </HStack>
+      </VisuallyHidden>
       {DUE_GROUP_ORDER.map((group) => {
         const baseGroup = tasks.filter(
           (task) => dueGroupForTask(task, today) === group && !lingeringIds.has(task.id),
@@ -419,6 +471,7 @@ export function TaskDueGroups({
                       size="sm"
                       variant="secondary"
                       label="Tentar de novo"
+                      ref={retryRefFor(group)}
                       onClick={() => loadGroupPage(group, nextOffset, true)}
                     />
                   </HStack>

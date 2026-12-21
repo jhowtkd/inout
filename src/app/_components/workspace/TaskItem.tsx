@@ -439,6 +439,7 @@ export function TaskItem({
     <SearchMatchContext value={searchMatches}>
       <ListItem
         itemKey={task.id}
+        data-task-row-id={task.id}
         className={rowClassName || undefined}
         align="start"
         isSelected={isExpanded}

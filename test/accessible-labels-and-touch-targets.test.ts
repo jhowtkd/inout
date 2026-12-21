@@ -395,6 +395,7 @@ describe("Contextual accessible labels and phone touch target scaling (F-17, F-1
     expect(input?.closest(".astryx-field")).not.toBeNull();
     const combo = host!.querySelector('button[role="combobox"]');
     expect(combo).not.toBeNull();
+    expect(combo?.closest(".astryx-selector")).not.toBeNull();
 
     const css = await readFile("src/app/globals.css", "utf8");
     expect(css).toMatch(

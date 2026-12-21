@@ -185,6 +185,7 @@ describe("TaskPanel", () => {
       root.render(
         createElement(TaskPanel, {
           isOpen: options.isOpen ?? true,
+          today: "2026-12-18",
           panel,
           activityTypes: [standardType, fastType, umbrellaType],
           workstreams: [],

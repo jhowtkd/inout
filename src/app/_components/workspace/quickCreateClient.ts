@@ -14,12 +14,8 @@
 //
 // The home pick is remembered across pages while that client's draft has a title or a due date.
 
-import type { ComponentProps } from "react";
-import type { DateInput } from "@astryxdesign/core/DateInput";
 import type { TaskPriority } from "@/data/types";
-
-// The day format DateInput works with (YYYY-MM-DD), as in TaskEditor.
-export type IsoDay = NonNullable<ComponentProps<typeof DateInput>["value"]>;
+import type { IsoDay } from "./DueDateInput";
 
 export interface QuickCreateDraft {
   title: string;
@@ -27,6 +23,8 @@ export interface QuickCreateDraft {
   priority: TaskPriority | null;
   workstreamId: string | null;
   dueDay: IsoDay | undefined;
+  /** Text in the due date field that is not a date: there is no day, and the draft is not sent. */
+  rejectedDue?: string;
 }
 
 type DraftField = keyof QuickCreateDraft;
@@ -83,7 +81,7 @@ function sameIds(a: readonly string[], b: readonly string[]): boolean {
 
 /** Whether the draft holds something written for one task; priority and front stick between tasks. */
 function hasText(draft: QuickCreateDraft | undefined): boolean {
-  return draft !== undefined && (draft.title !== "" || draft.dueDay !== undefined);
+  return draft !== undefined && (draft.title !== "" || draft.dueDay !== undefined || draft.rejectedDue !== undefined);
 }
 
 /** Whether there is anything to carry along; an emptied field is nothing. */

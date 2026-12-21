@@ -192,6 +192,7 @@ describe("finding 4: the delivery editor lists its steps", () => {
     const delivery = task({ id: "delivery-id", title: "Entrega", parentId: "top-id", children: [step] });
     const { container, cleanup } = await mounted(
       createElement(TaskEditor, {
+        today: "2026-12-18",
         task: delivery,
         activityTypes: [activityType()],
         workstreams: [],
@@ -229,6 +230,7 @@ describe("finding 7: top-level editor offers every client fronts", () => {
     ];
     const { container, cleanup } = await mounted(
       createElement(TaskEditor, {
+        today: "2026-12-18",
         task: top,
         activityTypes: [],
         workstreams: fronts,
@@ -251,11 +253,13 @@ describe("finding 7: top-level editor offers every client fronts", () => {
 describe("finding 8: status options come from the saved status", () => {
   function fieldsElement(savedStatus: TaskStatus, draftStatus: TaskStatus, selectedTypeId: string | null = null) {
     return createElement(TaskEditorFields, {
+      today: "2026-12-18",
       taskId: "task-id",
       status: draftStatus,
       savedStatus,
       priority: "normal",
       dueDay: undefined,
+      dueInputRef: { current: null },
       title: "",
       description: "",
       activityTypeId: selectedTypeId,
@@ -308,11 +312,13 @@ describe("finding 8: status options come from the saved status", () => {
 
   it("shows the status error next to the selector", async () => {
     const element = createElement(TaskEditorFields, {
+      today: "2026-12-18",
       taskId: "task-id",
       status: "todo",
       savedStatus: "todo",
       priority: "normal",
       dueDay: undefined,
+      dueInputRef: { current: null },
       title: "",
       description: "",
       activityTypeId: null,
@@ -383,6 +389,7 @@ describe("finding 12: the editor loads the activity per task", () => {
     });
     const { container, cleanup } = await mounted(
       createElement(TaskEditor, {
+        today: "2026-12-18",
         task: task({ id: "task-id", events: [] }),
         activityTypes: [activityType()],
         workstreams: [],
@@ -461,6 +468,7 @@ describe("finding 14: removing a link another person just saved", () => {
   it("enables saving after the externally saved link is cleared", async () => {
     const { container, root, cleanup } = await mounted(
       createElement(TaskEditor, {
+        today: "2026-12-18",
         task: task({ id: "link-task-id", copyUrl: null }),
         activityTypes: [],
         workstreams: [],
@@ -475,6 +483,7 @@ describe("finding 14: removing a link another person just saved", () => {
       await act(async () => {
         root.render(
           createElement(TaskEditor, {
+            today: "2026-12-18",
             task: task({ id: "link-task-id", copyUrl: "https://exemplo.test/copy" }),
             activityTypes: [],
             workstreams: [],

@@ -373,6 +373,9 @@ export function AgentAlertsView({
               <Text type="supporting" color="secondary">
                 {presented.summary}
               </Text>
+              <Text type="supporting" color="secondary">
+                {presented.dates}
+              </Text>
               <AlertPaceBar alert={alert} />
               {presented.action ? <Text type="supporting">{presented.action}</Text> : null}
               <AlertTechnicalDetails lines={presented.technical} />
@@ -515,6 +518,9 @@ export function AgentAlertsView({
                         {isFocused ? <Badge variant="purple" label={FOCUSED_ALERT_LABEL} /> : null}
                         <Text type="supporting" color="secondary">
                           {presented.summary}
+                        </Text>
+                        <Text type="supporting" color="secondary">
+                          {presented.dates}
                         </Text>
                         <AlertPaceBar alert={alert} />
                         {presented.action ? <Text type="supporting">{presented.action}</Text> : null}

@@ -16,6 +16,7 @@ vi.mock("@/app/actions", () => ({
   listDeadlineWarningsAction: vi.fn(async () => ({ ok: true as const, data: { warnings: [], total: 0, hasMore: false } })),
 }));
 
+import { listAgentAlertsAction } from "@/app/actions";
 import { AgentAlertsView } from "@/app/_components/workspace/AgentAlertsView";
 import { presentAlert } from "@/app/_components/workspace/alertCopy";
 import type { AgentAlertKind, AgentAlertListItem } from "@/data/types";
@@ -203,6 +204,148 @@ describe("Plain-language alerts and collapsible technical details (F-11)", () =>
     expect(presented.action).toBe("Confira as campanhas antes de aumentar a verba.");
     expect(`${presented.summary} ${presented.action ?? ""}`).not.toMatch(/Nekt|adaccounts|Moeda presumida|Fonte:/);
     expect(presented.technical.join("\n")).toContain("Moeda presumida: BRL");
+  });
+
+  // The shapes written by src/agent/run.ts, with fictional data.
+  const failedCollection: Partial<AgentAlertListItem> = {
+    kind: "collection_failed",
+    severity: "warning",
+    title: "Falha na coleta — Aurora",
+    detail:
+      "Não foi possível ler a conta Aurora pela Nekt na rodada de 14 de dez. (tempo esgotado). " +
+      "Os avisos dela podem estar desatualizados — nada foi concluído sobre o mês. " +
+      "Fonte: tentativa de coleta de 14 de dez.. " +
+      "Confira se a fonte da conta segue acessível na Nekt e avise o responsável se a falha repetir.",
+    metrics: { currencyAssumed: false },
+    dataAsOf: null,
+    dedupeKey: "conta-1:collection_failed:2026-12",
+    createdAt: new Date("2026-12-14T11:30:00.000Z"),
+    updatedAt: new Date("2026-12-18T11:30:00.000Z"),
+  };
+
+  it("names the source once and drops the doubled period (UX-15)", () => {
+    const presented = presentAlert(makeAlert(failedCollection));
+    const all = presented.technical.join("\n");
+    expect(presented.technical[0]).toBe("Fonte: tentativa de coleta de 14 de dez.");
+    expect(all.match(/Fonte:/g)).toHaveLength(1);
+    expect(all).not.toContain("..");
+    expect(all).toContain("tempo esgotado");
+
+    const synced = presentAlert(makeAlert()).technical.join("\n");
+    expect(synced.match(/sincronizado em/g)).toHaveLength(1);
+    expect(synced.match(/Moeda presumida/g)).toHaveLength(1);
+  });
+
+  it("reads a resolved alert in the past, dated and with nothing left to do (UX-15)", () => {
+    expect(presentAlert(makeAlert(failedCollection))).toMatchObject({
+      summary: "Não foi possível ler os dados desta conta na última rodada; os avisos podem estar desatualizados.",
+      dates: "Aberto em 14/12/2026",
+    });
+    const resolved = presentAlert(makeAlert({ ...failedCollection, state: "resolved" }));
+    expect(resolved).toMatchObject({
+      summary: "Não foi possível ler os dados desta conta; até a resolução, os avisos podiam estar desatualizados.",
+      action: null,
+      dates: "Aberto em 14/12/2026 · Resolvido em 18/12/2026",
+    });
+    expect(resolved.technical[0]).toBe("Registro da época do aviso, sem atualização depois dele:");
+    expect(resolved.technical[2]).toMatch(/^Não foi possível ler a conta Aurora/);
+  });
+
+  it.each<[AgentAlertKind, Partial<AgentAlertListItem>]>([
+    ["no_spend_active", {}],
+    ["low_balance", { title: "Saldo pode não cobrir o mês", metrics: { balanceCents: 100, neededCents: 400, remainingDays: 5 } }],
+    ["source_stale", {}],
+    ["source_failed", {}],
+    ["collection_failed", { dedupeKey: "conta-1:collection_failed:source_missing" }],
+    ["balance_unknown", {}],
+    ["unsupported_currency", { metrics: { currency: "USD" } }],
+    ["run_missed", {}],
+  ])("never describes a resolved %s as happening now", (kind, overrides) => {
+    const open = presentAlert(makeAlert({ kind, ...overrides }));
+    const resolved = presentAlert(makeAlert({ kind, ...overrides, state: "resolved" }));
+    expect(open.action).not.toBeNull();
+    expect(resolved.action).toBeNull();
+    expect(resolved.summary).not.toBe(open.summary);
+    expect(`${resolved.title} ${resolved.summary}`).not.toMatch(
+      /última rodada|nesta rodada|último horário|ainda não chegaram|atual |(?<!\S)(?:há|pode|podem|usa|está|seguem|tem)(?!\S)/,
+    );
+  });
+
+  it("marks the source lines of a resolved alert as a record of its time (UX-15)", () => {
+    const detail =
+      "A sincronização da fonte da conta Aurora na Nekt ainda não tinha terminado. " +
+      "Fonte: Nekt, sem sincronização de hoje. " +
+      "Observação: a última sincronização da Nekt foi parcial, então os números podem estar incompletos.";
+    const stale = { kind: "source_stale" as const, title: "Dados atrasados — Aurora", detail, metrics: {}, dataAsOf: null };
+    const open = presentAlert(makeAlert(stale)).technical;
+    expect(presentAlert(makeAlert({ ...stale, state: "resolved" })).technical).toEqual([
+      "Registro da época do aviso, sem atualização depois dele:",
+      ...open,
+    ]);
+  });
+
+  it("does not state as fact what a resolved alert only read at its time", () => {
+    const past = (overrides: Partial<AgentAlertListItem>) => presentAlert(makeAlert({ ...overrides, state: "resolved" }));
+    // A later sync may have filled in the spend of those days.
+    expect(past({})).toMatchObject({
+      title: "Aviso de 12 dias sem registro de gasto",
+      summary: "Na época do aviso, não havia registro de gasto por 12 dias (até 16 de dez.).",
+    });
+    // The same alert covers a round that never started, one that read nothing and one that only ran late.
+    const missed = past({ kind: "run_missed", title: "A rotina do agente não rodou" });
+    expect(missed).toMatchObject({
+      title: "Atraso ou falha na rodada",
+      summary:
+        "Na época do aviso, não havia confirmação de uma rodada válida no horário previsto; o painel podia estar desatualizado.",
+    });
+    expect(`${missed.title} ${missed.summary}`).not.toMatch(/não rodou|dados novos/);
+    expect(
+      past({ kind: "pace_above", metrics: { monthTotalCents: 80000, expectedCents: 50000, diffCents: 30000 } }).summary,
+    ).toMatch(/^Na época do aviso, o gasto registrado somava R\$/);
+    // Without metrics the stored text is quoted, not rewritten.
+    expect(
+      past({ kind: "low_balance", title: "Saldo pode não cobrir o mês", metrics: {}, detail: "O saldo da conta é baixo. Confira o saldo." }),
+    ).toMatchObject({
+      title: "Saldo podia não cobrir o mês",
+      summary: "Na época do aviso: O saldo da conta é baixo.",
+      action: null,
+    });
+  });
+
+  it.each(["open", "resolved"] as const)("does not blame one account for a missing Nekt key (%s)", (state) => {
+    const { summary, action } = presentAlert(
+      makeAlert({ ...failedCollection, state, clientId: null, adAccountId: null, dedupeKey: "config:collection_failed" }),
+    );
+    expect(summary).toContain("Não foi possível ler os dados das contas");
+    expect(`${summary} ${action ?? ""}`).not.toMatch(/d(?:a|esta) conta/);
+  });
+
+  it.each([false, true])("keeps an old failure in the past under \"Mostrar todos\" after a newer sync (phone: %s)", async (isPhone) => {
+    vi.mocked(listAgentAlertsAction).mockResolvedValueOnce({
+      ok: true,
+      data: [makeAlert({ id: "novo" }), makeAlert({ ...failedCollection, id: "antigo", state: "resolved" })],
+    });
+    await mountFresh(isPhone);
+    await act(async () => {
+      root!.render(
+        createElement(AgentAlertsView, {
+          alerts: [],
+          lastRun: null,
+          syncedAt: new Date("2026-12-19T09:05:00.000Z"),
+          onBack: vi.fn(),
+          onOpenClient: vi.fn(),
+          onOpenAccount: vi.fn(),
+        }),
+      );
+    });
+    await act(async () => {
+      [...container!.querySelectorAll("button")].find((button) => button.textContent === "Mostrar todos")!.click();
+    });
+    const text = container!.textContent ?? "";
+    expect(text).toContain("Fonte: Nekt, sincronizado em 19/12 às 06:05");
+    expect(text).toContain("Aberto em 17/12/2026");
+    expect(text).toContain("Aberto em 14/12/2026 · Resolvido em 18/12/2026");
+    expect(text).not.toContain("na última rodada");
   });
 
   it("renders collapsed technical details after guidance on desktop and after action buttons on phone", async () => {

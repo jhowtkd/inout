@@ -247,14 +247,17 @@ function statusName(value: unknown): string {
   return typeof value === "string" && isTaskStatus(value) ? STATUS_LABELS[value] : String(value);
 }
 
-function dueName(value: unknown): string {
+function dueName(value: unknown, today: string): string {
   if (value === null || value === undefined) return "sem prazo";
   const date = new Date(String(value));
-  return Number.isNaN(date.getTime()) ? String(value) : formatDay(date);
+  return Number.isNaN(date.getTime()) ? String(value) : formatDay(date, today);
 }
 
 /** What happened, in one line: the event kind plus its from/to. Unknown payloads fall back to plain text. */
-export function eventDescription(event: Pick<TaskEventWithAuthor, "kind" | "from" | "to">): string {
+export function eventDescription(
+  event: Pick<TaskEventWithAuthor, "kind" | "from" | "to">,
+  today: string,
+): string {
   switch (event.kind) {
     case "created":
       return "Tarefa criada";
@@ -265,7 +268,7 @@ export function eventDescription(event: Pick<TaskEventWithAuthor, "kind" | "from
     case "assignee_changed":
       return "Responsável alterado";
     case "due_changed":
-      return `Prazo: ${dueName(event.from)} → ${dueName(event.to)}`;
+      return `Prazo: ${dueName(event.from, today)} → ${dueName(event.to, today)}`;
     case "moved": {
       const from = (event.from ?? {}) as Record<string, unknown>;
       const to = (event.to ?? {}) as Record<string, unknown>;

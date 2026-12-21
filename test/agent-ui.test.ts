@@ -268,7 +268,7 @@ describe("DirectorSummary", () => {
       "R$ 3.240,00 acima",
       "Escola Nautilus",
       "Sem dados",
-      "Verba a definir",
+      "Orçamento não informado",
       "Esperado até 17/12: R$ 11.516,13",
       "Total",
       note,
@@ -483,7 +483,7 @@ describe("AgentAlertsView", () => {
     expect(text).toContain("Gasto de dezembro acima da verba");
     expect(text).toContain("Padaria Aurora");
     expect(text).toContain("Aurora · Meta Principal");
-    expect(text).toContain("Meta Ads · 9 de dez.");
+    expect(text).toContain("Fonte: Meta Ads, dados até 9 de dez.");
     expect(text).toContain("Criar tarefa corretiva");
     expect(text).toContain("Marcar como visto");
     expect(text).toContain("Abrir conta");
@@ -516,7 +516,7 @@ describe("AgentAlertsView", () => {
       root!.render(createElement(AgentAlertsView, { ...props, alerts: [synced, stale, failed] }));
     });
     const text = host!.textContent ?? "";
-    expect(text).toContain("Nekt, sincronizado em 11/12 às 06:05 · dados até 9 de dez.");
+    expect(text.match(/Nekt, sincronizado em 11\/12 às 06:05; dados do Meta Ads até 9 de dez\./g)).toHaveLength(1);
     expect(text).toContain("Nekt, sincronizado em 10/12 às 06:04");
     expect(text).toContain("Nekt · sem dados");
     expect(text).toContain("Dados atrasados — Aurora · Meta Principal");

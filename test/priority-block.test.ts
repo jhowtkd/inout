@@ -70,34 +70,47 @@ function alertItem(overrides: Partial<PriorityAlertItem["alert"]> = {}) {
   } satisfies PriorityAlertItem;
 }
 
+// The copy names the year of a deadline in another year, so "today" stays in the year of these fixtures.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-18T12:00:00-03:00"));
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe("priority copy", () => {
   it("says where the item belongs and why, in the order the data layer gave", () => {
-    expect(priorityWhy(taskItem())).toBe("Loja Aurora · Atrasada desde 17 de dez. · Urgente");
+    expect(priorityWhy(taskItem(), "2026-12-18")).toBe("Loja Aurora · Atrasada desde 17 de dez. · Urgente");
     expect(
       priorityWhy(
         taskItem({ rootCode: "IN-300", rootTitle: "Campanha" }, ["due_today", "high", "client_warning_alert", "from_agent"]),
+        "2026-12-18",
       ),
     ).toBe("Loja Aurora · em IN-300 · Vence hoje · Prioridade alta · Cliente com alerta de atenção · Criada pelo agente");
-    expect(priorityWhy(taskItem({}, ["urgent", "client_critical_alert", "awaiting_client"]))).toBe(
+    expect(priorityWhy(taskItem({}, ["urgent", "client_critical_alert", "awaiting_client"]), "2026-12-18")).toBe(
       "Loja Aurora · Urgente · Cliente com alerta crítico · Aguardando o cliente",
     );
-    expect(priorityWhy(alertItem())).toBe("Clínica Boreal · Alerta crítico ainda sem tarefa");
-    expect(priorityWhy(alertItem({ severity: "warning", clientId: null, clientName: null, clientSlug: null }))).toBe(
+    expect(priorityWhy(alertItem(), "2026-12-18")).toBe("Clínica Boreal · Alerta crítico ainda sem tarefa");
+    expect(priorityWhy(alertItem({ severity: "warning", clientId: null, clientName: null, clientSlug: null }), "2026-12-18")).toBe(
       "Agente · Alerta ainda sem tarefa",
     );
   });
 
   it("builds the highlighted item's context line and the reasons line", () => {
-    expect(priorityContext(taskItem())).toBe("Loja Aurora · IN-310 · Prazo 17 de dez.");
-    expect(priorityContext(taskItem({ code: "IN-350", rootCode: "IN-300" }))).toBe(
+    expect(priorityContext(taskItem(), "2026-12-18")).toBe("Loja Aurora · IN-310 · Prazo 17 de dez.");
+    expect(priorityContext(taskItem({ code: "IN-350", rootCode: "IN-300" }), "2026-12-18")).toBe(
       "Loja Aurora · IN-350 em IN-300 · Prazo 17 de dez.",
     );
-    expect(priorityContext(taskItem({ dueAt: null }))).toBe("Loja Aurora · IN-310 · Sem prazo");
-    expect(priorityContext(alertItem())).toBe("Clínica Boreal · Aviso do agente");
-    expect(priorityContext(alertItem({ clientId: null, clientName: null, clientSlug: null }))).toBe(
+    const lastYear = taskItem({ dueAt: new Date("2025-12-17T15:00:00Z") });
+    expect(priorityContext(lastYear, "2026-12-18")).toBe("Loja Aurora · IN-310 · Prazo 17 de dez. de 2025");
+    expect(priorityReasons(lastYear, "2026-12-18")).toBe("Atrasada desde 17 de dez. de 2025 · Urgente");
+    expect(priorityContext(taskItem({ dueAt: null }), "2026-12-18")).toBe("Loja Aurora · IN-310 · Sem prazo");
+    expect(priorityContext(alertItem(), "2026-12-18")).toBe("Clínica Boreal · Aviso do agente");
+    expect(priorityContext(alertItem({ clientId: null, clientName: null, clientSlug: null }), "2026-12-18")).toBe(
       "Agente · Aviso do agente",
     );
-    expect(priorityReasons(taskItem())).toBe("Atrasada desde 17 de dez. · Urgente");
+    expect(priorityReasons(taskItem(), "2026-12-18")).toBe("Atrasada desde 17 de dez. · Urgente");
   });
 
   it("is red for what already fails and amber for the rest", () => {
@@ -133,7 +146,7 @@ describe("PriorityBlock", () => {
     const onOpenTask = vi.fn(handlers.onOpenTask);
     const onOpenAlerts = vi.fn(handlers.onOpenAlerts);
     await act(async () => {
-      root!.render(createElement(PriorityBlock, { items, onOpenTask, onOpenAlerts }));
+      root!.render(createElement(PriorityBlock, { items, today: "2026-12-18", onOpenTask, onOpenAlerts }));
     });
     return { onOpenTask, onOpenAlerts };
   }
@@ -233,6 +246,7 @@ describe("PriorityBlock on the phone", () => {
     await act(async () => {
       root!.render(
         createElement(PriorityBlock, {
+          today: "2026-12-18",
           items: [
             first,
             alertItem(),
@@ -288,6 +302,7 @@ describe("PriorityBlock on the phone", () => {
     await act(async () => {
       root!.render(
         createElement(PriorityBlock, {
+          today: "2026-12-18",
           items: [alertItem({ clientId: null, clientName: null, clientSlug: null })],
           onOpenTask: vi.fn(),
           onOpenAlerts,

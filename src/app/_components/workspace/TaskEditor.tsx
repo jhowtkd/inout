@@ -381,6 +381,7 @@ export function TaskEditor({
   today,
   childEditors,
   draftOrigin,
+  opener,
   onClose,
 }: {
   task: TaskWithDetails;
@@ -394,6 +395,8 @@ export function TaskEditor({
   depth: number;
   childEditors?: ChildEditors;
   draftOrigin?: DraftOrigin;
+  /** The row's "Editar" button, captured on click by the caller: focus returns to it on close. */
+  opener?: HTMLElement | null;
   onClose: () => void;
 }) {
   const runAction = useActionFeedback();
@@ -430,29 +433,39 @@ export function TaskEditor({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [isSaving, setIsSaving] = useState(false);
   const rootRef = useRef<HTMLElement | null>(null);
-  // Inline only (the panel already manages focus): take focus to the first field on open so Tab walks
-  // the fields in reading order instead of starting from the row button the editor was inserted before,
-  // and give it back to that button ("Editar" again) when the editor unmounts.
+  // Every editor except the panel root (the Drawer/BottomSheet already manages its focus): take focus
+  // to the first field on open so Tab walks the fields in reading order instead of starting from the
+  // row button the editor was inserted before, and give it back to that button on unmount. The opener
+  // comes from the click handler (`opener`); without it, only trust `activeElement` when it is the
+  // button that opened us, never whatever happens to be focused after the async detail load.
   useEffect(() => {
-    if (draftOrigin === "panel") return;
+    if (draftOrigin === "panel" && depth === 0) return;
     const root = rootRef.current;
-    const opener = document.activeElement;
-    if (!root || !(opener instanceof HTMLElement) || root.contains(opener) || !opener.isConnected) return;
-    let first: HTMLElement | null = null;
-    for (const candidate of root.querySelectorAll<HTMLElement>(
-      'button, input, textarea, select, [tabindex]:not([tabindex="-1"])',
-    )) {
-      if ((candidate as HTMLButtonElement).disabled || candidate.getAttribute("aria-disabled") === "true") continue;
-      first = candidate;
-      break;
+    const fromProp = opener ?? null;
+    const openerElement = fromProp ?? document.activeElement;
+    if (!root || !(openerElement instanceof HTMLElement) || !openerElement.isConnected) return;
+    if (!fromProp && openerElement.tagName !== "BUTTON") return;
+    // Inside our own fields: already editing (remount) — leave focus alone. Inside a nested editor:
+    // that editor mounted first and owns the focus, but we still register the way back.
+    const nearest = openerElement.closest<HTMLElement>("[data-task-editor-root]");
+    if (nearest === root) return;
+    const nestedOwnsFocus = nearest !== null && root.contains(nearest);
+    if (!nestedOwnsFocus) {
+      let first: HTMLElement | null = null;
+      for (const candidate of root.querySelectorAll<HTMLElement>(
+        'button, input, textarea, select, [tabindex]:not([tabindex="-1"])',
+      )) {
+        if ((candidate as HTMLButtonElement).disabled || candidate.getAttribute("aria-disabled") === "true") continue;
+        first = candidate;
+        break;
+      }
+      first?.focus();
+      first?.scrollIntoView?.({ block: "nearest" });
     }
-    if (!first) return;
-    first.focus();
-    first.scrollIntoView?.({ block: "nearest" });
     return () => {
-      if (opener.isConnected) opener.focus();
+      if (openerElement.isConnected) openerElement.focus();
     };
-  }, [draftOrigin]);
+  }, [draftOrigin, depth, opener]);
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const skipDraftSaveRef = useRef(false);
@@ -618,7 +631,7 @@ export function TaskEditor({
   }, [router, version]);
 
   return (
-    <VStack ref={rootRef} gap={3} paddingBlockStart={3}>
+    <VStack ref={rootRef} data-task-editor-root="" gap={3} paddingBlockStart={3}>
       <Divider />
       <TaskEditorFields
         taskId={task.id}
@@ -707,10 +720,11 @@ export function TaskEditor({
           childTasks={task.children}
           editors={childEditors}
           origin={draftOrigin ?? "editor"}
-          editor={(child, origin, onCloseChild) => (
+          editor={(child, origin, onCloseChild, childOpener) => (
             <TaskEditor
               task={child}
               draftOrigin={origin}
+              opener={childOpener}
               childEditors={childEditors}
               activityTypes={activityTypes}
               workstreams={workstreams}
@@ -722,9 +736,16 @@ export function TaskEditor({
           )}
         />
       ) : null}
-      {/* In flow, not sticky: a sticky footer floats over whichever field is under it in the scroll
-          container (UX-05), covering its centre at 320/390 px while tabbing or typing. */}
-      <Section variant="section" paddingBlock={2} paddingInline={0} dividers={["top"]}>
+      {/* Inline: in flow, not sticky — a sticky footer floats over whichever field is under it in the
+          page scroll (UX-05), covering its centre at 320/390 px. Panel: sticky, its scroll container
+          is the panel body and Salvar must stay reachable through the long form. */}
+      <Section
+        variant="section"
+        paddingBlock={2}
+        paddingInline={0}
+        dividers={["top"]}
+        style={draftOrigin === "panel" ? { position: "sticky", bottom: 0, zIndex: 1 } : undefined}
+      >
         <HStack gap={2} hAlign="between" vAlign="center" wrap="wrap">
           <StackItem size="static">
             <MoreMenu

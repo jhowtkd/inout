@@ -413,6 +413,31 @@ describe("Inline TaskEditor footer and QuickCreateBar improvements (F-15, F-20)"
     expect(document.activeElement).toBe(opener);
   });
 
+  it("keeps the sticky footer only in the panel editor, where the panel body is the scroll container", async () => {
+    await act(async () => {
+      root!.render(
+        createElement(TaskEditor, {
+          today: "2026-12-18",
+          task: sampleTask,
+          activityTypes: [],
+          workstreams: [],
+          clients: [sampleClient],
+          depth: 0,
+          draftOrigin: "panel",
+          onClose: () => undefined,
+        }),
+      );
+    });
+    const saveBtn = [...host!.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Salvar")!;
+    let styled: HTMLElement | null = saveBtn;
+    let footerIsSticky = false;
+    while (styled && host!.contains(styled)) {
+      if (styled.style?.position === "sticky") footerIsSticky = true;
+      styled = styled.parentElement;
+    }
+    expect(footerIsSticky).toBe(true);
+  });
+
   it("creates the quick task without dueAt when the optional date stays empty (D9)", async () => {
     const createMock = vi.mocked(createTaskAction);
     createMock.mockClear();

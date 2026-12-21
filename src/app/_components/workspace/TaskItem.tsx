@@ -97,6 +97,7 @@ function LeanTaskEditorLoader({
   workstreams,
   clients,
   depth,
+  opener,
   onClose,
 }: {
   task: TaskListItem;
@@ -107,6 +108,7 @@ function LeanTaskEditorLoader({
   workstreams: Workstream[];
   clients: ClientSummary[];
   depth: number;
+  opener?: HTMLElement | null;
   onClose: () => void;
 }) {
   const controlSize = useIsPhone() ? "md" : "sm";
@@ -168,6 +170,7 @@ function LeanTaskEditorLoader({
           task={loaded}
           today={today}
           draftOrigin={draftOrigin}
+          opener={opener}
           childEditors={childEditors}
           activityTypes={activityTypes}
           workstreams={workstreams}
@@ -219,6 +222,7 @@ function LazyTaskEditor({
   workstreams,
   clients,
   depth,
+  opener,
   onClose,
 }: {
   task: WorkspaceTask;
@@ -229,6 +233,7 @@ function LazyTaskEditor({
   workstreams: Workstream[];
   clients: ClientSummary[];
   depth: number;
+  opener?: HTMLElement | null;
   onClose: () => void;
 }) {
   if (hasTaskDetails(task)) {
@@ -237,6 +242,7 @@ function LazyTaskEditor({
         task={task}
         today={today}
         draftOrigin={draftOrigin}
+        opener={opener}
         childEditors={childEditors}
         activityTypes={activityTypes}
         workstreams={workstreams}
@@ -257,6 +263,7 @@ function LazyTaskEditor({
       workstreams={workstreams}
       clients={clients}
       depth={depth}
+      opener={opener}
       onClose={onClose}
     />
   );
@@ -379,7 +386,11 @@ export function TaskItem({
     });
   };
 
-  const toggleExpanded = () => {
+  const [opener, setOpener] = useState<HTMLElement | null>(null);
+  const toggleExpanded = (clicked: HTMLElement) => {
+    // Capture the row button on click: the editor mounts only after the detail load, when
+    // `activeElement` may already point elsewhere. Closing returns focus to this button.
+    if (!isExpanded) setOpener(clicked);
     // An explicit close drops the draft; a remount (group move) keeps it.
     if (isExpanded) clearEditorDraft(task.id);
     onExpandedChange(!isExpanded);
@@ -471,11 +482,12 @@ export function TaskItem({
                 childTasks={task.children}
                 editors={rowChildren}
                 origin="row"
-                editor={(child, origin, onClose) => (
+                editor={(child, origin, onClose, childOpener) => (
                   <LazyTaskEditor
                     task={child}
                     today={today}
                     draftOrigin={origin}
+                    opener={childOpener}
                     childEditors={rowChildren}
                     activityTypes={activityTypes}
                     workstreams={workstreams}
@@ -491,6 +503,7 @@ export function TaskItem({
               <LazyTaskEditor
                 task={task}
                 today={today}
+                opener={opener}
                 childEditors={editorChildren}
                 activityTypes={activityTypes}
                 workstreams={workstreams}
@@ -507,7 +520,7 @@ export function TaskItem({
             variant="ghost"
             label={isExpanded ? "Fechar" : "Editar"}
             aria-label={`${isExpanded ? "Fechar" : "Editar"} tarefa ${task.code} — ${task.title}`}
-            onClick={toggleExpanded}
+            onClick={(event) => toggleExpanded(event.currentTarget)}
           />
         }
       />

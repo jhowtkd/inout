@@ -7,4 +7,4 @@ description: Implementa uma issue do jhowtkd/inout, aberta pelo jhowtkd e marcad
 
 A skill vive no repo privado `jhowtkd/fabrica`. Faça `git -C /home/ubuntu/.t3/projects/fabrica fetch -q origin`, leia `git -C /home/ubuntu/.t3/projects/fabrica show origin/main:skills/fabrica-implementacao/SKILL.md` e siga-a, junto com o `GUIA.md` e o `fabrica.config` do mesmo repo. Nada é lido da árvore de trabalho do clone, só de `origin/main`.
 
-As regras próprias do Inout (autor das issues, pontos de segurança sempre `ready-for-human`, contexto, validação) estão em `docs/agents/fabrica-t3.md` deste repo. A fábrica do Inout está pausada. Se o clone não existir ou o `fetch` falhar, pare e relate: não use uma cópia antiga destas regras.
+As regras próprias do Inout (autor das issues, pontos de segurança sempre `ready-for-human`, contexto, validação) estão em `docs/agents/fabrica-t3.md` deste repo. Se o clone não existir ou o `fetch` falhar, pare e relate: não use uma cópia antiga destas regras.

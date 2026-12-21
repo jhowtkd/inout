@@ -823,8 +823,14 @@ export function Workspace({
                   />
                 ) : null}
                 {navView === "tasks" && !isOverdueList && !isOpeningOverdue ? (
-                  // Short screens fold the filters away (globals.css), leaving the priorities reachable.
-                  <HStack gap={2} vAlign="center" wrap="wrap" className="inout-phone-filters">
+                  // Short screens fold the filters away (globals.css) only while no filter is active, so an
+                  // active narrowing (status, front or search) always stays visible enough to clear.
+                  <HStack
+                    gap={2}
+                    vAlign="center"
+                    wrap="wrap"
+                    className={hasNarrowingFilter ? undefined : "inout-phone-filters"}
+                  >
                     <Selector
                       label="Filtrar por status"
                       isLabelHidden

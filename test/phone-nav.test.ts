@@ -403,6 +403,13 @@ describe("Phone layout (etapa 11)", () => {
     expect(host!.querySelector(".inout-phone-scroll")).not.toBeNull();
     expect(host!.querySelector(".inout-phone-filters")).not.toBeNull();
 
+    // With a narrowing filter active the filters stay on screen, so it can be cleared (UX-07)
+    await act(async () => {
+      root!.render(createElement(Workspace, { ...workspaceElement().props, filter: { ...EMPTY, search: "revisar" } }));
+    });
+    expect(host!.querySelector(".inout-phone-filters")).toBeNull();
+    expect(host!.querySelector('input[placeholder="Buscar tarefa..."]')).not.toBeNull();
+
     const css = await readFile("src/app/globals.css", "utf8");
     expect(css).toContain(".inout-phone-scroll");
     expect(css).toContain("scroll-padding-bottom");

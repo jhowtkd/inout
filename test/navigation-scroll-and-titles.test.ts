@@ -45,7 +45,7 @@ import type { ClientSummary, CompanionSummary } from "@/data/types";
 
 function stubMatchMedia(isCompact = false) {
   window.matchMedia = ((query: string) => ({
-    matches: isCompact && (query.includes("1023") || query.includes("767")),
+    matches: isCompact && (query.includes("1279") || query.includes("767")),
     media: query,
     onchange: null,
     addEventListener: () => undefined,

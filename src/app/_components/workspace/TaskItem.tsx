@@ -486,6 +486,7 @@ export function TaskItem({
                 <Button
                   size={controlSize}
                   variant="ghost"
+                  style={{ flexShrink: 0 }}
                   label={`${childrenExpanded ? "Ocultar" : "Mostrar"} ${totalChildren === 1 ? "filha" : "filhas"} (${doneChildren}/${totalChildren})`}
                   aria-label={`${childrenExpanded ? "Ocultar" : "Mostrar"} ${totalChildren === 1 ? "filha" : "filhas"} de ${task.code} — ${task.title} (${doneChildren} de ${totalChildren})`}
                   aria-expanded={childrenExpanded}

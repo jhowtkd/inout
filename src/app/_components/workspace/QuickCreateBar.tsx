@@ -22,7 +22,7 @@ import {
 } from "./quickCreateClient";
 import { useActionFeedback } from "./useActionFeedback";
 import type { QuickCreate } from "./useQuickCreate";
-import { useIsPhone } from "./useViewport";
+import { useIsCompact, useIsPhone } from "./useViewport";
 
 /**
  * One-line task creation (prototype): title, client (only when no client is selected), front (optional, of
@@ -50,6 +50,8 @@ export function QuickCreateBar({
 }) {
   const runAction = useActionFeedback();
   const isPhone = useIsPhone();
+  // Intermediate widths fold the form too, so the first priority stays whole above the fold.
+  const isCompact = useIsCompact();
   const titleRef = useRef<HTMLInputElement | null>(null);
   const dueRef = useRef<HTMLInputElement | null>(null);
   const [isExpanded, setIsExpanded] = useState(false);
@@ -58,16 +60,16 @@ export function QuickCreateBar({
   const [seenFocusSignal, setSeenFocusSignal] = useState(0);
   if (focusSignal !== seenFocusSignal) {
     setSeenFocusSignal(focusSignal);
-    if (isPhone && focusSignal > 0 && !isExpanded) setIsExpanded(true);
+    if (isCompact && focusSignal > 0 && !isExpanded) setIsExpanded(true);
   }
   const focusedSignalRef = useRef(0);
   useEffect(() => {
     if (focusSignal <= 0 || focusSignal === focusedSignalRef.current) return;
-    if (isPhone && !isExpanded) return;
+    if (isCompact && !isExpanded) return;
     focusedSignalRef.current = focusSignal;
     titleRef.current?.focus();
     onFocusHandled?.();
-  }, [focusSignal, isPhone, isExpanded, onFocusHandled]);
+  }, [focusSignal, isCompact, isExpanded, onFocusHandled]);
   const { state, dispatch, latestRef, shownRef } = quickCreate;
 
   const clientId = quickCreateDestinationId(state);
@@ -83,7 +85,7 @@ export function QuickCreateBar({
     : null;
   const destinationFronts = clientId ? workstreams.filter((candidate) => candidate.clientId === clientId) : [];
 
-  const isFormShown = !isPhone || isExpanded;
+  const isFormShown = !isCompact || isExpanded;
   const frontId = front?.id ?? null;
   useLayoutEffect(() => {
     shownRef.current = isFormShown
@@ -134,10 +136,10 @@ export function QuickCreateBar({
     dispatch(result.ok ? { type: "submitSucceeded" } : { type: "submitFailed", fieldErrors: result.fieldErrors });
   };
 
-  const trigger = isPhone ? (
+  const trigger = isCompact ? (
     <Button
       variant="secondary"
-      size="lg"
+      size={isPhone ? "lg" : "md"}
       width="100%"
       label="Nova tarefa"
       aria-expanded={isExpanded}
@@ -251,7 +253,7 @@ export function QuickCreateBar({
     </Card>
   );
 
-  if (isPhone) {
+  if (isCompact) {
     return (
       <VStack gap={2}>
         {trigger}

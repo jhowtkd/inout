@@ -93,6 +93,8 @@ export function ChildTaskRow<T extends WorkspaceTask>({
   return (
     <VStack gap={1}>
       <HStack gap={2} vAlign="center" hAlign="between">
+        {/* The content takes the slack (and wraps); the action below never shrinks under it. */}
+        <StackItem size="fill">
         <HStack gap={2} vAlign="center" wrap="wrap">
           <StatusDot variant={STATUS_DOT_VARIANT[status]} label={STATUS_LABELS[status]} />
           <Text type="code" color="secondary">
@@ -120,9 +122,11 @@ export function ChildTaskRow<T extends WorkspaceTask>({
             </Text>
           ) : null}
         </HStack>
+        </StackItem>
         <Button
           size={controlSize}
           variant="ghost"
+          style={{ flexShrink: 0 }}
           label={isExpanded ? "Fechar" : "Editar"}
           aria-label={`${isExpanded ? "Fechar" : "Editar"} subtarefa ${child.code} — ${child.title}`}
           onClick={(event) => {

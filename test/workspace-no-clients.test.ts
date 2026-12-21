@@ -34,7 +34,8 @@ import type { AuthUser } from "@/auth/users";
 import type { ClientSummary, CompanionSummary } from "@/data/types";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-if (!window.matchMedia) {
+{
+  // Desktop viewport: happy-dom's own matchMedia would count its default width as compact.
   window.matchMedia = ((query: string) => ({
     matches: false,
     media: query,

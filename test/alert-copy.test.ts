@@ -65,7 +65,7 @@ describe("Plain-language alerts and collapsible technical details (F-11)", () =>
 
   function setViewport(isPhone: boolean) {
     window.matchMedia = ((query: string) => ({
-      matches: query === "(max-width: 767px)" || query === "(max-width: 1023px)" ? isPhone : false,
+      matches: query === "(max-width: 767px)" || query === "(max-width: 1279px)" ? isPhone : false,
       media: query,
       onchange: null,
       addEventListener: () => {},

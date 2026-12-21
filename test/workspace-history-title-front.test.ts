@@ -210,6 +210,17 @@ describe("Workspace history, tab title and front filter context (#116)", () => {
     expect(document.title).toBe("Atrasadas · Inout");
   });
 
+  it("replaces instead of pushing when an in-app back button leaves a view", async () => {
+    await renderWorkspace({ initialView: "director" });
+    const back = [...host.querySelectorAll<HTMLElement>("button")].find(
+      (element) => element.textContent?.trim() === "Voltar às tarefas",
+    );
+    expect(back, "Voltar às tarefas").toBeDefined();
+    await act(async () => back!.click());
+    expect(router.push).not.toHaveBeenCalled();
+    expect(router.replace).toHaveBeenLastCalledWith("/", { scroll: false });
+  });
+
   it("keeps the front's client in the closed filter and in its accessible name, for homonymous fronts", async () => {
     await renderWorkspace({ filter: { ...baseFilter, workstreamId: FRONT_B_ID } });
 

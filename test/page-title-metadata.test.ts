@@ -12,7 +12,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/auth/session", () => ({ getCurrentSession: async () => null }));
 vi.mock("@/data", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/data")>()),
-  listClients: async () => [
+  listActiveClientRefs: async () => [
     { id: "client-a", name: "Loja Vento Sul", slug: "loja-vento-sul" },
   ],
 }));

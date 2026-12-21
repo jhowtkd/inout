@@ -577,8 +577,10 @@ export function Workspace({
   };
 
   // The view lives in the address, so every switch writes it: a reload opens what was on screen. Leaving the
-  // overdue list, which is only reached through a number of "Hoje", drops its slice.
-  const showView = (view: NavView) => {
+  // overdue list, which is only reached through a number of "Hoje", drops its slice. Forward switches push
+  // a history entry; an in-app back affordance replaces it, so browser Back does not return to the screen
+  // the person just left in-app.
+  const showView = (view: NavView, mode: "push" | "replace" = "push") => {
     setFocusedAlert(null);
     const base = navigationBase(filterSync, filter);
     if (panelCode) setPanelOverride({ closed: true });
@@ -587,10 +589,10 @@ export function Workspace({
       // that is gone does not survive the way out at all.
       const keepsClient = view !== "today" && clients.some((client) => client.slug === base.clientSlug);
       const next = { ...withoutOverdue(base), ...(keepsClient ? {} : { clientSlug: null }), taskCode: null };
-      if (view === "tasks") navigate(next, "push");
-      else navigatePanel(next, view, "push");
+      if (view === "tasks") navigate(next, mode);
+      else navigatePanel(next, view, mode);
     } else if (view !== navView || panelCode) {
-      navigatePanel({ ...base, taskCode: null }, view, "push");
+      navigatePanel({ ...base, taskCode: null }, view, mode);
     }
     setNavView(view);
   };
@@ -938,7 +940,7 @@ export function Workspace({
                 clients={clients}
                 director={director}
                 alerts={openAlerts}
-                onBack={() => showView("tasks")}
+                onBack={() => showView("tasks", "replace")}
                 onManageAccounts={(client) => openAccounts(client)}
               />
             ) : navView === "alerts" ? (
@@ -949,14 +951,14 @@ export function Workspace({
                 isAdmin={user.role === "admin"}
                 syncedAt={agentSyncedAt}
                 focusAlert={focusedAlert}
-                onBack={() => showView("tasks")}
+                onBack={() => showView("tasks", "replace")}
                 onOpenClient={openClient}
                 onOpenAccount={openAlertAccount}
                 onOpenTask={openTaskPanel}
                 onRunFinished={() => router.refresh()}
               />
             ) : isOverdueList ? (
-              <OverdueList tasks={overdueList!} today={today} onOpenTask={openTaskPanel} onBack={() => showView("today")} />
+              <OverdueList tasks={overdueList!} today={today} onOpenTask={openTaskPanel} onBack={() => showView("today", "replace")} />
             ) : isOpeningOverdue ? (
               <Spinner size="sm" aria-label="Carregando atrasadas" />
             ) : (

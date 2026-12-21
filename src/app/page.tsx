@@ -4,7 +4,7 @@ import type { Metadata } from "next";
 import { getCurrentSession } from "@/auth/session";
 import { assistantQuota, currentChat } from "@/assistant/history";
 import { assistantEnabled } from "@/assistant/openai";
-import { listClients } from "@/data";
+import { listActiveClientRefs } from "@/data";
 import { parseWorkspaceFilter, parseWorkspaceView } from "./workspace-filter";
 import { formatTodayTitle, todayKey } from "./_components/workspace/dates";
 import { Workspace } from "./_components/workspace/Workspace";
@@ -24,7 +24,7 @@ export async function generateMetadata({ searchParams }: { searchParams: SearchP
   let ownerName: string | null = null;
   if (filter.clientSlug) {
     try {
-      ownerName = (await listClients()).find((client) => client.slug === filter.clientSlug)?.name ?? null;
+      ownerName = (await listActiveClientRefs()).find((client) => client.slug === filter.clientSlug)?.name ?? null;
     } catch {
       // No name available: keep the generic title; the client effect replaces it on mount.
     }

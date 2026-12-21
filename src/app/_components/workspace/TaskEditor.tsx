@@ -52,6 +52,7 @@ import {
   type TaskEditorField,
 } from "./taskEditorState";
 import { AddChildInput, ChildTaskList, type ChildEditors } from "./ChildTaskList";
+import { ResponsiveDialog } from "./ResponsiveDialog";
 import { useActionFeedback } from "./useActionFeedback";
 import { useIsPhone } from "./useViewport";
 
@@ -242,6 +243,7 @@ export function TaskEditorFields({
   onSave: () => void;
 }) {
   const controlSize = useIsPhone() ? "md" : "sm";
+  const [isReadingOpen, setIsReadingOpen] = useState(false);
   const selectedType = typeForStatus(activityTypeId, activityTypes, savedActivityType);
   const isUmbrella = selectedType?.isUmbrella ?? false;
   const offered = isUmbrella
@@ -341,6 +343,46 @@ export function TaskEditorFields({
         status={errorStatus(fieldErrors.description)}
         isDisabled={isDisabled}
       />
+      {description.trim() ? (
+        <HStack gap={2} wrap="wrap">
+          <Button
+            size={controlSize}
+            variant="ghost"
+            label="Ampliar leitura"
+            aria-label="Ampliar leitura da descrição"
+            onClick={() => setIsReadingOpen(true)}
+          />
+        </HStack>
+      ) : null}
+      {/* Mounted only while open: a closed dialog would leave stray buttons in the editor. */}
+      {isReadingOpen ? (
+        <ResponsiveDialog
+        isOpen={isReadingOpen}
+        onOpenChange={setIsReadingOpen}
+        title="Descrição"
+        footer={
+          <HStack gap={2} wrap="wrap">
+            <Button
+              size={controlSize}
+              variant="secondary"
+              label="Fechar"
+              onClick={() => setIsReadingOpen(false)}
+            />
+          </HStack>
+        }
+      >
+        {/* Reading only: the text is shown as typed, with its real breaks, and never rewritten. */}
+        <Text
+          as="p"
+          type="large"
+          size="xl"
+          display="block"
+          style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
+        >
+          {description}
+          </Text>
+        </ResponsiveDialog>
+      ) : null}
       {LINK_FIELDS.map((field) => (
         <HStack key={field.key} gap={2} vAlign="center" wrap="wrap">
           <TextInput

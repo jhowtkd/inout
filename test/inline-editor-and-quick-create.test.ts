@@ -19,6 +19,7 @@ vi.mock("@/app/actions", () => ({
   listTaskEventsAction: vi.fn(async () => ({ ok: true as const, data: { events: [] } })),
 }));
 
+import { useState } from "react";
 import { createTaskAction } from "@/app/actions";
 import { AddChildInput } from "@/app/_components/workspace/ChildTaskList";
 import { TaskEditor } from "@/app/_components/workspace/TaskEditor";
@@ -114,6 +115,26 @@ const sampleTask: TaskWithDetails = {
   derivedStatus: null,
   events: [],
 };
+
+function EditorHarness() {
+  const [open, setOpen] = useState(false);
+  return createElement(
+    "div",
+    null,
+    createElement("button", { type: "button", onClick: () => setOpen(true) }, "Editar tarefa IN-42"),
+    open
+      ? createElement(TaskEditor, {
+          today: "2026-12-18",
+          task: sampleTask,
+          activityTypes: [],
+          workstreams: [],
+          clients: [sampleClient],
+          depth: 0,
+          onClose: () => setOpen(false),
+        })
+      : null,
+  );
+}
 
 describe("Inline TaskEditor footer and QuickCreateBar improvements (F-15, F-20)", () => {
   let host: HTMLElement | null = null;
@@ -359,6 +380,37 @@ describe("Inline TaskEditor footer and QuickCreateBar improvements (F-15, F-20)"
     expect(createMock.mock.calls.at(-1)?.[0]).not.toHaveProperty("status");
     expect(host!.querySelector<HTMLInputElement>('input[placeholder="Sem prazo"]')?.value).toBe("");
     expect(host!.querySelector<HTMLInputElement>('input[placeholder="Nova tarefa"]')?.value).toBe("");
+  });
+
+  it("focuses the first editor field on open, restores the opener on close and keeps the footer out of the scroll flow overlay (UX-05, UX-08)", async () => {
+    await act(async () => {
+      root!.render(createElement(EditorHarness));
+    });
+    const opener = [...host!.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Editar tarefa IN-42")!;
+    opener.focus();
+    await act(async () => opener.click());
+
+    // The opener is first in the harness; the editor's first field is the next focusable (Status).
+    const editorFocusables = [...host!.querySelectorAll<HTMLElement>("button, input, textarea, select")].filter(
+      (el) => el !== opener && !(el as HTMLButtonElement).disabled,
+    );
+    expect(editorFocusables[0]?.getAttribute("role")).toBe("combobox");
+    expect(document.activeElement).toBe(editorFocusables[0]);
+    expect(host!.contains(document.activeElement)).toBe(true);
+
+    const saveBtn = [...host!.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Salvar")!;
+    let styled: HTMLElement | null = saveBtn;
+    let footerIsSticky = false;
+    while (styled && host!.contains(styled)) {
+      if (styled.style?.position === "sticky") footerIsSticky = true;
+      styled = styled.parentElement;
+    }
+    expect(footerIsSticky).toBe(false);
+
+    const closeBtn = [...host!.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Fechar edição")!;
+    await act(async () => closeBtn.click());
+    expect([...host!.querySelectorAll("button")].some((b) => b.textContent?.trim() === "Fechar edição")).toBe(false);
+    expect(document.activeElement).toBe(opener);
   });
 
   it("creates the quick task without dueAt when the optional date stays empty (D9)", async () => {

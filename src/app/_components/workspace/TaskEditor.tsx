@@ -429,6 +429,30 @@ export function TaskEditor({
   const [original, setOriginal] = useState(session.fresh);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [isSaving, setIsSaving] = useState(false);
+  const rootRef = useRef<HTMLElement | null>(null);
+  // Inline only (the panel already manages focus): take focus to the first field on open so Tab walks
+  // the fields in reading order instead of starting from the row button the editor was inserted before,
+  // and give it back to that button ("Editar" again) when the editor unmounts.
+  useEffect(() => {
+    if (draftOrigin === "panel") return;
+    const root = rootRef.current;
+    const opener = document.activeElement;
+    if (!root || !(opener instanceof HTMLElement) || root.contains(opener) || !opener.isConnected) return;
+    let first: HTMLElement | null = null;
+    for (const candidate of root.querySelectorAll<HTMLElement>(
+      'button, input, textarea, select, [tabindex]:not([tabindex="-1"])',
+    )) {
+      if ((candidate as HTMLButtonElement).disabled || candidate.getAttribute("aria-disabled") === "true") continue;
+      first = candidate;
+      break;
+    }
+    if (!first) return;
+    first.focus();
+    first.scrollIntoView?.({ block: "nearest" });
+    return () => {
+      if (opener.isConnected) opener.focus();
+    };
+  }, [draftOrigin]);
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const skipDraftSaveRef = useRef(false);
@@ -594,7 +618,7 @@ export function TaskEditor({
   }, [router, version]);
 
   return (
-    <VStack gap={3} paddingBlockStart={3}>
+    <VStack ref={rootRef} gap={3} paddingBlockStart={3}>
       <Divider />
       <TaskEditorFields
         taskId={task.id}
@@ -698,13 +722,9 @@ export function TaskEditor({
           )}
         />
       ) : null}
-      <Section
-        variant="section"
-        paddingBlock={2}
-        paddingInline={0}
-        dividers={["top"]}
-        style={{ position: "sticky", bottom: 0, zIndex: 1 }}
-      >
+      {/* In flow, not sticky: a sticky footer floats over whichever field is under it in the scroll
+          container (UX-05), covering its centre at 320/390 px while tabbing or typing. */}
+      <Section variant="section" paddingBlock={2} paddingInline={0} dividers={["top"]}>
         <HStack gap={2} hAlign="between" vAlign="center" wrap="wrap">
           <StackItem size="static">
             <MoreMenu

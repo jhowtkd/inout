@@ -311,11 +311,14 @@ describe("Workspace history, tab title and front filter context (#116)", () => {
 
     // Opening the detail panel replaces the address (?tarefa=) without leaving the view, so the
     // origin behind this entry is still "Hoje".
-    const row = [...host.querySelectorAll<HTMLElement>("button, li")].find(
+    const openTask = [...host.querySelectorAll<HTMLButtonElement>("button")].find(
       (element) => element.textContent?.includes("Enviar relatório"),
     );
-    expect(row, "linha da tarefa atrasada").toBeDefined();
-    await act(async () => row!.click());
+    expect(openTask, "botão da tarefa atrasada").toBeDefined();
+    await act(async () => openTask!.click());
+    // The panel really opened (its replace navigation landed in the address) before mocks reset:
+    // without this, the click below could pass on a <li> that never challenged the origin.
+    expect(router.replace.mock.calls.some(([target]) => String(target).includes("tarefa=IN-2041"))).toBe(true);
     router.back.mockClear();
     router.replace.mockClear();
 

@@ -128,6 +128,8 @@ describe("TaskEditor due date", () => {
   it.each([
     ["28/02/27", "2027-02-28"],
     ["24/12/2027", "2027-12-24"],
+    ["5 DE MAIO DE 2027", "2027-05-05"],
+    ["31/12/99", "1999-12-31"],
   ])("sends the day when the text is corrected to %s", async (text, day) => {
     await typeDue("31/02/2027");
     await typeDue(text);

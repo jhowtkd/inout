@@ -417,6 +417,13 @@ describe("quick create draft per client", { timeout: 20_000 }, () => {
     // The same day number in another month is not that day.
     ["20 de fev", "2026-02-20"],
     ["20 de fev. de 2027", "2027-02-20"],
+    ["5 DE MAIO DE 2027", "2027-05-05"],
+    ["2027 / 05 / 05", "2027-05-05"],
+    ["2027 05 05", "2027-05-05"],
+    ["may 5 2027", "2027-05-05"],
+    ["5mai2027", "2027-05-05"],
+    ["5 de maio, 2027", "2027-05-05"],
+    ["31/12/99", "1999-12-31"],
     ["2027-02-20", "2027-02-20"],
     ["20.02.2027", "2027-02-20"],
   ])("a date that is not one corrected to %s sends that day", async (text, day) => {

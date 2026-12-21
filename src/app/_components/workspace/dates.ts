@@ -100,23 +100,66 @@ const MONTH_NAMES = [
   "dezembro",
 ].map(foldForSearch);
 
+const ENGLISH_MONTH_NAMES = [
+  "january",
+  "february",
+  "march",
+  "april",
+  "may",
+  "june",
+  "july",
+  "august",
+  "september",
+  "october",
+  "november",
+  "december",
+].map(foldForSearch);
+
+// On folded text, so [a-z] is every letter a month name can have. The separator before the year is optional
+// only because "5mai2027" joins month and year with nothing between them.
 const DAY_FIRST =
-  /^(\d{1,2})\s*[\s/.-]\s*(?:de\s+)?(\d{1,2}|\p{L}{3,}\.?)(?:\s*[\s/.-]\s*(?:de\s+)?(\d{4}|\d{2}))?$/u;
-const YEAR_FIRST = /^(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})$/;
+  /^(\d{1,2})(?:\s*[\s/.,-]\s*(?:de\s+)?|(?=[a-z]{3,}))(\d{1,2}|[a-z]{3,}\.?)(?:\s*[\s/.,-]?\s*(?:de\s+)?(\d{4}|\d{2}))?$/;
+const MONTH_FIRST = /^([a-z]{3,}\.?)\s+(\d{1,2})(?:,?\s+(\d{4}|\d{2}))?$/;
+const YEAR_FIRST = /^(\d{4})\s*[\s/.,-]\s*(\d{1,2})\s*[\s/.,-]\s*(\d{1,2})$/;
 
 /**
  * The day a typed text names, as "YYYY-MM-DD", or null. It never guesses: the whole text has to be a date
- * that exists, day first or year first. With no year it is the year of `today`.
+ * that exists, day first, month first or year first. With no year it is the year of `today`; a two-digit
+ * year takes the century that puts it at most 80 years before and 19 after `today` (the window DateInput
+ * itself used, so a date typed before this check meant the same day).
  */
 export function parseDayKey(text: string, today: string = todayKey()): string | null {
-  const typed = text.trim();
+  // Folding the whole text first makes case and accents (composed or decomposed) not count, and collapsing
+  // runs of spaces keeps the patterns below from stalling on pasted text full of spaces.
+  const typed = foldForSearch(text).replace(/\s+/g, " ").trim();
   const yearFirst = YEAR_FIRST.exec(typed);
+  const monthFirst = MONTH_FIRST.exec(typed);
   const dayFirst = DAY_FIRST.exec(typed);
-  const [day, month, year] = yearFirst ? yearFirst.slice(1).reverse() : (dayFirst?.slice(1) ?? []);
+  const [day, month, year] = yearFirst
+    ? yearFirst.slice(1).reverse()
+    : monthFirst
+      ? [monthFirst[2], monthFirst[1], monthFirst[3]]
+      : (dayFirst?.slice(1) ?? []);
   if (!day || !month) return null;
-  const name = foldForSearch(month.replace(".", ""));
-  const monthNumber = /\d/.test(month) ? Number(month) : MONTH_NAMES.findIndex((full) => full.startsWith(name)) + 1;
-  const fullYear = year ? year.padStart(4, "20") : today.slice(0, 4);
+  const name = month.replace(".", "");
+  const portuguese = MONTH_NAMES.findIndex((full) => full.startsWith(name));
+  const monthNumber = /\d/.test(month)
+    ? Number(month)
+    : portuguese >= 0
+      ? portuguese + 1
+      : ENGLISH_MONTH_NAMES.findIndex((full) => full.startsWith(name)) + 1;
+  const currentYear = Number(today.slice(0, 4));
+  let fullYear = String(currentYear);
+  if (year) {
+    if (year.length === 2) {
+      let expanded = currentYear - (currentYear % 100) + Number(year);
+      if (expanded > currentYear + 19) expanded -= 100;
+      else if (expanded < currentYear - 80) expanded += 100;
+      fullYear = String(expanded);
+    } else {
+      fullYear = year;
+    }
+  }
   // Date.UTC rolls a day that does not exist over to another one, which the comparison catches.
   const key = `${fullYear}-${String(monthNumber).padStart(2, "0")}-${day.padStart(2, "0")}`;
   const real = new Date(Date.UTC(Number(fullYear), monthNumber - 1, Number(day))).toISOString().slice(0, 10);

@@ -37,6 +37,8 @@ Gasto pago (OpenAI do assistente):
 - `src/assistant/openai.ts` (a chamada paga e o uso de tokens)
 - `src/assistant/loop.ts` (o laço do assistente e o limite de saída)
 - `src/assistant/overview.ts` (o resumo diário e o interruptor `ASSISTANT_DAILY_OVERVIEW`)
+- `src/assistant/history.ts` (cota `assistantQuota` do assistente)
+- `src/app/api/assistant/overview/route.ts` (rota que dispara a chamada paga do resumo)
 
 Auth (login com Google, sessão, papéis):
 
@@ -56,6 +58,11 @@ Banco e migração:
 Segurança e operação (da seção "Sempre `ready-for-human`"):
 
 - `src/ads` (conectores Nekt e Meta Ads)
+- `src/agent` (agente de Meta Ads: o que lê e quando roda)
+- `src/worker` (rodadas do agente e leitura do Nekt)
+- `.env.example`
+- `.env.production.example`
+- `docker-compose.yml`
 - `src/import` (importação do ClickUp)
 - `src/assistant/tools.ts` (o que o assistente pode ler)
 - `src/assistant/overview-packet.ts` (o que sai para a OpenAI)

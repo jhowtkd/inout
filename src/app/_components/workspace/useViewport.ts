@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { useMediaQuery } from "@astryxdesign/core/hooks";
 
 // Responsive contract of the work area:
@@ -16,4 +17,26 @@ export function useIsCompact(): boolean {
 
 export function useIsPhone(): boolean {
   return useMediaQuery("(max-width: 767px)");
+}
+
+/**
+ * Live width of the element the ref is attached to, or null before the first measure
+ * (server, first render, environments without ResizeObserver): callers treat null as
+ * "wide", so the desktop rendering stays the default and matches the server markup.
+ * Panels can squeeze the content far below the viewport width, so tables that only
+ * switch on the phone breakpoint overflow there; the container width is what matters.
+ */
+export function useElementWidth<T extends HTMLElement>(): [RefObject<T | null>, number | null] {
+  const ref = useRef<T | null>(null);
+  const [width, setWidth] = useState<number | null>(null);
+  useEffect(() => {
+    const element = ref.current;
+    if (!element || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) setWidth(entry.contentRect.width);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  return [ref, width];
 }

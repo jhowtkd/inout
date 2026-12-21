@@ -19,9 +19,13 @@ import { formatDayKeyShort, toDayKey } from "./dates";
 import { BUDGET_NOT_INFORMED, directorAccountSituation, directorTotals, type DirectorSituation } from "./directorTable";
 import { CHANNEL_LABELS, formatCount } from "./labels";
 import { ResponsiveDialog } from "./ResponsiveDialog";
-import { useIsPhone } from "./useViewport";
+import { useElementWidth, useIsPhone } from "./useViewport";
 
 type PaceVariant = "error" | "warning" | "accent";
+// The accounts table measures 615 px (audit #78); with the agent panel open the content
+// gets 443 px at a 768 px viewport and 597 px at 1280 px, pushing Situação out of the
+// first view. Below this width the phone cards, which already carry every column, take over.
+const DIRECTOR_TABLE_MIN_WIDTH = 640;
 
 function paceVariant(situation: DirectorSituation): PaceVariant {
   if (situation.variant === "error") return "error";
@@ -151,6 +155,8 @@ export function DirectorSummary({
   onManageAccounts?: (client: ClientSummary) => void;
 }) {
   const isPhone = useIsPhone();
+  const [containerRef, containerWidth] = useElementWidth<HTMLDivElement>();
+  const useList = isPhone || (containerWidth !== null && containerWidth < DIRECTOR_TABLE_MIN_WIDTH);
   const [isPickingClient, setIsPickingClient] = useState(false);
   const total = clients.reduce((sum, client) => sum + client.totalTaskCount, 0);
   const open = clients.reduce((sum, client) => sum + client.openTaskCount, 0);
@@ -171,6 +177,7 @@ export function DirectorSummary({
       : "accent";
 
   return (
+    <div ref={containerRef}>
     <VStack gap={5} paddingBlockEnd={6}>
       <HStack>
         <Button size="sm" variant="secondary" label="Voltar às tarefas" onClick={onBack} />
@@ -249,7 +256,7 @@ export function DirectorSummary({
           <Card padding={4}>
             <Text color="secondary">Nenhuma conta de anúncio ativa para acompanhar neste mês.</Text>
           </Card>
-        ) : isPhone ? (
+        ) : useList ? (
           <>
             <Card padding={0}>
               <List hasDividers edge="bleed" density="balanced">
@@ -388,5 +395,6 @@ export function DirectorSummary({
         </Text>
       </VStack>
     </VStack>
+    </div>
   );
 }

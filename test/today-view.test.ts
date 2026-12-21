@@ -33,6 +33,17 @@ describe("TodayView", () => {
   const originalMatchMedia = window.matchMedia;
   let host: HTMLElement;
   let root: Root;
+  // Inner width left by both side panels at 1280x720 in audit #78 (N-01).
+  let containerWidth: number | null = null;
+
+  class FakeResizeObserver {
+    constructor(private callback: ResizeObserverCallback) {}
+    observe() {
+      if (containerWidth !== null) this.callback([{ contentRect: { width: containerWidth } } as ResizeObserverEntry], this as unknown as ResizeObserver);
+    }
+    unobserve() {}
+    disconnect() {}
+  }
   const handlers = { onOpenOverdue: vi.fn(), onOpenTask: vi.fn() };
 
   function viewport(phone: boolean) {
@@ -62,6 +73,8 @@ describe("TodayView", () => {
   };
 
   beforeEach(() => {
+    containerWidth = null;
+    globalThis.ResizeObserver = FakeResizeObserver as unknown as typeof ResizeObserver;
     host = document.createElement("div");
     document.body.appendChild(host);
     root = createRoot(host);
@@ -71,6 +84,7 @@ describe("TodayView", () => {
     await act(async () => root.unmount());
     host.remove();
     window.matchMedia = originalMatchMedia;
+    delete (globalThis as { ResizeObserver?: unknown }).ResizeObserver;
     vi.clearAllMocks();
   });
 
@@ -115,6 +129,27 @@ describe("TodayView", () => {
     expect(text).toContain("Cliente A · venceu 17/12 · IN-2041");
     await click("IN-2041");
     expect(handlers.onOpenTask).toHaveBeenCalledWith("IN-2041");
+  });
+
+  it("lists the clients instead of the table when both panels squeeze the container to 597 px", async () => {
+    containerWidth = 597;
+    await render(OVERVIEW);
+    expect(host.querySelector("table")).toBeNull();
+    const text = host.textContent ?? "";
+    expect(text).toContain("128 tarefas atrasadas");
+    expect(text).toContain("Cliente A");
+    expect(text).toContain("41 atrasadas");
+    expect(text).toContain("2 alertas");
+    expect(text).toContain("Outros 9 clientes");
+    expect(text).toContain("Sem cliente");
+    await click("Cliente A");
+    expect(handlers.onOpenOverdue).toHaveBeenCalledWith({ slice: "todas", clientSlug: "cliente-a" });
+  });
+
+  it("keeps the table when the container fits it", async () => {
+    containerWidth = 900;
+    await render(OVERVIEW);
+    expect(host.querySelector("table")).not.toBeNull();
   });
 
   it("lists the clients instead of the table on the phone", async () => {

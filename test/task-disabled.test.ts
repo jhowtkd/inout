@@ -254,10 +254,36 @@ describe("TaskItem disabled reason (UX-26)", () => {
       ...testTask(),
       activityTypeId: "type-id",
       activityType: { id: "type-id", name: "Campanha", area: "creative", skipsInternalReview: false, isUmbrella: true },
+      children: [{ ...testTask(), id: "child-id", parentId: "task-id", number: 102, code: "IN-102" }],
     });
     expect(rowCheckbox(html)).toContain(DISABLED);
     expect(html).toContain("Tarefa guarda-chuva");
     expect(html).toContain("Avance pelas filhas");
+  });
+
+  it("guides a childless umbrella to add a child instead of advancing through none", () => {
+    const html = taskItemHtml({
+      ...testTask(),
+      activityTypeId: "type-id",
+      activityType: { id: "type-id", name: "Campanha", area: "creative", skipsInternalReview: false, isUmbrella: true },
+    });
+    expect(rowCheckbox(html)).toContain(DISABLED);
+    expect(html).toContain("guarda-chuva sem filhas");
+    expect(html).toContain("adicione uma filha");
+    expect(html).not.toContain("Avance pelas filhas");
+  });
+
+  it("reports a finished umbrella as done, not as advance-through-children", () => {
+    const html = taskItemHtml({
+      ...testTask(),
+      derivedStatus: "done",
+      activityTypeId: "type-id",
+      activityType: { id: "type-id", name: "Campanha", area: "creative", skipsInternalReview: false, isUmbrella: true },
+      children: [{ ...testTask(), id: "child-id", parentId: "task-id", number: 102, code: "IN-102", status: "done" }],
+    });
+    expect(rowCheckbox(html)).toContain(DISABLED);
+    expect(html).toContain("já concluída");
+    expect(html).not.toContain("Avance pelas filhas");
   });
 
   it("explains a task that is already done", () => {

@@ -361,14 +361,16 @@ export function TaskItem({
     nextStatus !== null &&
     statusOptionsFor(shown, skips, task.activityTypeId !== null).some((option) => option.value === nextStatus);
   // UX-26: name the lock's cause and the next allowed step, in the same priority the disabled rule applies.
-  const toggleDisabledMessage = isUmbrella
-    ? "Tarefa guarda-chuva: o status dela é calculado das filhas. Avance pelas filhas."
-    : isDone
-      ? "Tarefa já concluída: não há próximo passo."
+  const toggleDisabledMessage = isDone
+    ? "Tarefa já concluída: não há próximo passo."
+    : isUmbrella
+      ? totalChildren === 0
+        ? "Tarefa guarda-chuva sem filhas: abra o editor e adicione uma filha para calcular o status."
+        : "Tarefa guarda-chuva: o status dela é calculado das filhas. Avance pelas filhas."
       : !canAdvance
-        ? shown === "briefing"
+        ? shown === "briefing" && task.activityTypeId === null
           ? `Briefing sem tipo de atividade não avança para ${STATUS_LABELS.todo}. Defina o tipo no editor.`
-          : `Não avança para ${nextStatus ? STATUS_LABELS[nextStatus] : ""} a partir de ${STATUS_LABELS[shown]}.`
+          : undefined
         : isExpanded
           ? "Editor aberto: feche ou salve para avançar pela caixa."
           : undefined;

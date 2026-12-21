@@ -56,6 +56,7 @@ Se no meio da implementação a mudança passar a tocar um desses pontos, pare a
 
 - Nunca faça merge, nunca marque o PR como pronto para revisão, nunca force-push em branch que não é sua.
 - Responder comentário de revisão no próprio PR e publicar o aviso de fim é permitido. Não comente na issue nem mude rótulo ou responsável, a não ser que a rotina tenha essa etapa ligada pelo Jhonatan.
+- Nunca mexa em módulo congelado, nem com `frozen-exception:`. Se a issue ou a correção exigir isso, pare e avise no #1063 do AdScale, como manda "Módulos congelados", de `docs/agents/fabrica-t3.md`.
 - Não desligue, pule ou isole teste para passar.
 - Não exponha segredo, token, variável de ambiente, dado de cliente ou log com credencial. O repositório e o PR são públicos.
 - Não implemente issue aberta por outra conta que não `jhowtkd`, nem issue que toque os princípios de segurança.

@@ -24,6 +24,8 @@ Os rótulos de estado ainda não existem no repositório; a lista do que criar e
 
 Na dúvida entre dois estados, escolha o mais cauteloso. Toda issue triada também leva um rótulo de categoria: `bug` ou `enhancement`.
 
+**Módulo congelado:** issue que toque um vai para `ready-for-human`, nunca para `ready-for-agent`, mesmo que seja pequena ou urgente, e o comentário diz qual é o módulo. A lista e a regra estão em "Módulos congelados", de `docs/agents/fabrica-t3.md`.
+
 ### Princípios de segurança do produto (sempre `ready-for-human`)
 
 Regras do dono para o Inout: segurança de ponta a ponta; os dados que o agente pessoal processa ficam na ferramenta e são anônimos; o agente do produto só lê e nunca escreve nas ferramentas conectadas. Toda issue que toque qualquer um destes pontos vai para `ready-for-human`, nunca para `ready-for-agent`, por menor que pareça:

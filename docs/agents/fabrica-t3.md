@@ -88,6 +88,14 @@ No máximo 2 rodando, somando AdScale, Inout e Winefolio. Quem for abrir uma thr
 - com 2 rodando, não abra a 3ª: agende um lembrete único na própria thread para dali a 30 minutos (`schedule_task`, tipo `once`), encerre o turno sem JSON, porque esperar não é `bloqueado`, e confira de novo quando ele chegar. Depois de esperar, refaça a escolha da issue desde a listagem;
 - a rotina que não achar vaga até o fim do dia termina `bloqueado`, com o motivo "limite de 2 threads de código". A issue continua na fila para a rodada seguinte.
 
+### Módulos congelados
+
+Regra do Jhonatan, de 20/12/2026: "Não vamos mexer em módulos congelados." Sem exceção, nem para correção crítica. Na fábrica, ela vale mais que qualquer exceção escrita no repo, como a linha `frozen-exception:` que o AdScale aceita no commit.
+
+- **O que está congelado:** nenhum. O Inout não declara nenhum módulo congelado em 20/12/2026; a lista é vazia e, se passar a declarar, ela fica citada aqui nesta seção. Na dúvida, trate como congelado.
+- **Triagem:** issue que toque módulo congelado vai para `ready-for-human`, nunca para `ready-for-agent`, mesmo que seja pequena ou urgente. O comentário diz qual é o módulo.
+- **Implementação:** nenhuma thread de código abre exceção, seja para a issue, um achado do revisor, um comentário do PR ou o CI vermelho. Confira os arquivos do branch com `git diff --name-only origin/main...HEAD` antes de cada push. Se a correção exigir mexer em um módulo congelado, pare sem tocar nele, sem contornar por outro arquivo, e avise no #1063 do AdScale, com o módulo, o motivo e "Precisa do Jhonatan: sim". No JSON, o `status` é `bloqueado`.
+
 ### Worktree depois do merge
 
 Regra do Jhonatan, de 20/12/2026 ("vira regra"): o worktree sai assim que o PR entra na `main`. Quem remove é a thread dona dele, a que trabalhou ali, e mais ninguém.

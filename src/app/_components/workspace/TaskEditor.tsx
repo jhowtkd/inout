@@ -720,6 +720,7 @@ export function TaskEditor({
           childTasks={task.children}
           editors={childEditors}
           origin={draftOrigin ?? "editor"}
+          today={today}
           editor={(child, origin, onCloseChild, childOpener) => (
             <TaskEditor
               task={child}

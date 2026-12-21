@@ -148,6 +148,11 @@ export interface TaskWithDetails extends Task {
    */
   derivedStatus: TaskStatus | null;
   events: TaskEventWithAuthor[];
+  /**
+   * The top-level task this one sits under (itself excluded): set by the read projections so a subtask
+   * opened on its own can link back to its principal. Null or absent on a top-level task.
+   */
+  rootTask?: { id: string; code: string; title: string } | null;
 }
 
 /** Editor-only fields omitted from the workspace list projection and loaded on demand via getTask. */

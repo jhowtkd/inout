@@ -25,7 +25,7 @@ import {
 } from "@/data/types";
 import { taskEditorVersion } from "@/task-editor-version";
 import { ChildTaskList, type ChildEditors } from "./ChildTaskList";
-import { dueLabel, dueState } from "./dates";
+import { dueLabel, dueState, overdueDescendantCount, overdueDescendantsText } from "./dates";
 import {
   CHANNEL_LABELS,
   HEALTH_DOT_VARIANT,
@@ -118,6 +118,14 @@ function LeanTaskEditorLoader({
   const [attempt, setAttempt] = useState(0);
 
   const refreshKey = taskEditorVersion(task.updatedAt, task.activityType, false, descendantSaves(task));
+  // While the details are not on screen the steps below are invisible too, so the lean projection's own
+  // overdue count keeps warning instead of vanishing with the collapsed row summary.
+  const overdueBelow = overdueDescendantCount(task, today);
+  const overdueNotice = overdueBelow > 0 ? (
+    <Text type="supporting" color="error" weight="semibold">
+      {`${overdueDescendantsText(overdueBelow)} abaixo`}
+    </Text>
+  ) : null;
 
   useEffect(() => {
     let cancelled = false;
@@ -188,6 +196,7 @@ function LeanTaskEditorLoader({
         <Text type="supporting" color="secondary">
           Carregando detalhes…
         </Text>
+        {overdueNotice}
       </VStack>
     );
   }
@@ -209,6 +218,7 @@ function LeanTaskEditorLoader({
           }}
         />
       </HStack>
+      {overdueNotice}
     </VStack>
   );
 }
@@ -397,6 +407,7 @@ export function TaskItem({
   };
 
   const isOverdue = !isDone && dueState(task.dueAt, today) === "overdue";
+  const overdueBelow = overdueDescendantCount(task, today);
   const dueText = dueLabel(task.dueAt, today, { isDone });
   const rowClassName = [
     isCompleting ? "inout-task-completing" : "",
@@ -456,6 +467,11 @@ export function TaskItem({
                 </Text>
                 {task.activityType ? ` · ${task.activityType.name}` : null}
               </Text>
+              {overdueBelow > 0 && !childrenExpanded ? (
+                <Text type="supporting" color="error" weight="semibold">
+                  {overdueDescendantsText(overdueBelow)}
+                </Text>
+              ) : null}
             </HStack>
             {saveFailed ? (
               <HStack gap={2} vAlign="center" wrap="wrap">
@@ -482,6 +498,7 @@ export function TaskItem({
                 childTasks={task.children}
                 editors={rowChildren}
                 origin="row"
+                today={today}
                 editor={(child, origin, onClose, childOpener) => (
                   <LazyTaskEditor
                     task={child}

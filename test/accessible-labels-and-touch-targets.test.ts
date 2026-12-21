@@ -257,6 +257,7 @@ describe("Contextual accessible labels and phone touch target scaling (F-17, F-1
           childTasks: [childTask],
           origin: "row",
           editor: () => null,
+          today: "2026-12-10",
         }),
       );
     });

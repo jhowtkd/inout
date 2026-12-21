@@ -171,6 +171,7 @@ function typeForStatus(
  */
 export function TaskEditorFields({
   taskId,
+  today,
   status,
   savedStatus,
   priority,
@@ -202,6 +203,8 @@ export function TaskEditorFields({
   onSave,
 }: {
   taskId: string;
+  /** The page's São Paulo day, forwarded to the due date field. */
+  today: string;
   /** The draft status: what the selector shows. */
   status: TaskStatus;
   /** The saved status: what the offered transitions start from (the server still sees this one). */
@@ -276,6 +279,7 @@ export function TaskEditorFields({
         />
         <DueDateInput
           size={controlSize}
+          today={today}
           value={dueDay}
           rejected={rejectedDue}
           onChange={onDueDayChange}
@@ -594,6 +598,7 @@ export function TaskEditor({
       <Divider />
       <TaskEditorFields
         taskId={task.id}
+        today={today}
         status={validStatus}
         savedStatus={original.status}
         priority={priority}

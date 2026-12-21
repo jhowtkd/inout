@@ -160,6 +160,7 @@ export function WorkspaceTaskArea({
   return (
     <VStack gap={isPhone ? 4 : 5} paddingBlockEnd={6}>
       <QuickCreateBar
+        today={today}
         clients={clients}
         workstreams={workstreams}
         focusSignal={newTaskSignal}

@@ -45,6 +45,7 @@ function activityType(override: Partial<ActivityType> = {}): ActivityType {
 
 function fieldsElement(status: TaskStatus, types: ActivityType[], selectedTypeId: string | null = null) {
   return createElement(TaskEditorFields, {
+    today: "2026-12-18",
     taskId: "task-id",
     status,
     savedStatus: status,

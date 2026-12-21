@@ -253,6 +253,7 @@ describe("finding 7: top-level editor offers every client fronts", () => {
 describe("finding 8: status options come from the saved status", () => {
   function fieldsElement(savedStatus: TaskStatus, draftStatus: TaskStatus, selectedTypeId: string | null = null) {
     return createElement(TaskEditorFields, {
+      today: "2026-12-18",
       taskId: "task-id",
       status: draftStatus,
       savedStatus,
@@ -311,6 +312,7 @@ describe("finding 8: status options come from the saved status", () => {
 
   it("shows the status error next to the selector", async () => {
     const element = createElement(TaskEditorFields, {
+      today: "2026-12-18",
       taskId: "task-id",
       status: "todo",
       savedStatus: "todo",

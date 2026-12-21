@@ -128,7 +128,7 @@ const YEAR_FIRST = /^(\d{4})\s*[\s/.,-]\s*(\d{1,2})\s*[\s/.,-]\s*(\d{1,2})$/;
  * year takes the century that puts it at most 80 years before and 19 after `today` (the window DateInput
  * itself used, so a date typed before this check meant the same day).
  */
-export function parseDayKey(text: string, today: string = todayKey()): string | null {
+export function parseDayKey(text: string, today: string): string | null {
   // Folding the whole text first makes case and accents (composed or decomposed) not count, and collapsing
   // runs of spaces keeps the patterns below from stalling on pasted text full of spaces.
   const typed = foldForSearch(text).replace(/\s+/g, " ").trim();

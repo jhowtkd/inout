@@ -31,12 +31,15 @@ import { useIsPhone } from "./useViewport";
  */
 export function QuickCreateBar({
   clients,
+  today,
   workstreams,
   focusSignal = 0,
   onFocusHandled,
   quickCreate,
 }: {
   clients: ClientSummary[];
+  /** The page's São Paulo day, forwarded to the due date field. */
+  today: string;
   workstreams: Workstream[];
   /** Increments when the command palette "Nova tarefa" action asks for the title field. */
   focusSignal?: number;
@@ -209,6 +212,7 @@ export function QuickCreateBar({
           <DueDateInput
             // The field keeps unfinished text of its own: a new one per draft, so it never changes client.
             key={draftKey}
+            today={today}
             isLabelHidden
             size={isPhone ? "lg" : "md"}
             value={dueDay}

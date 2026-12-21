@@ -924,6 +924,7 @@ describe("r3 item 4: clearing the type reverts an A fazer draft", () => {
   it("does not offer A fazer for a briefing draft left at todo without a type", async () => {
     const { container, cleanup } = await mounted(
       createElement(TaskEditorFields, {
+        today: "2026-12-18",
         taskId: "task-id",
         status: "todo",
         savedStatus: "briefing",

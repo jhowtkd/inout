@@ -72,6 +72,7 @@ function controlSlice(html: string, label: (typeof LABELS)[number]): string {
 function fieldsHtml(isDisabled: boolean): string {
   return renderToStaticMarkup(
     createElement(TaskEditorFields, {
+      today: "2026-12-18",
       taskId: "task-id",
       status: "todo",
       savedStatus: "todo",

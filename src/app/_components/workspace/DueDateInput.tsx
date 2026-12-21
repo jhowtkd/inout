@@ -2,7 +2,7 @@
 
 import { useRef, type ComponentProps, type RefObject } from "react";
 import { DateInput } from "@astryxdesign/core/DateInput";
-import { formatDayKeyBR, parseDayKey, todayKey } from "./dates";
+import { formatDayKeyBR, parseDayKey } from "./dates";
 import { errorStatus } from "./fieldErrors";
 
 /** The day format DateInput works with (YYYY-MM-DD); toDayKey produces exactly that. */
@@ -18,6 +18,7 @@ const UNREADABLE = "";
  */
 export function DueDateInput({
   value,
+  today,
   rejected,
   onChange,
   inputRef,
@@ -25,6 +26,8 @@ export function DueDateInput({
   ...props
 }: Pick<ComponentProps<typeof DateInput>, "size" | "width" | "isLabelHidden" | "isDisabled"> & {
   value: IsoDay | undefined;
+  /** The page's São Paulo day: a yearless text resolves against it, not against the clock. */
+  today: string;
   /** The typed text that is not a date, while it stands. */
   rejected: string | undefined;
   onChange: (day: IsoDay | undefined, rejected?: string) => void;
@@ -34,11 +37,6 @@ export function DueDateInput({
 }) {
   // While typed text waits for Enter or blur: the day the caller holds (null: rejected text). Null once settled.
   const typing = useRef<{ day: IsoDay | null | undefined } | null>(null);
-  // DateInput's entry verdict, kept only so its entry error stays in controlled mode (without the handler it
-  // emits a bare onChange on blur that would clear our rejection). It never vetoes settle: on Enter it is
-  // already true before parseDayKey gets to read a text like "may 5 2027" that only parseDayKey recognizes.
-  const isRefused = useRef(false);
-
   /**
    * Enter or blur, once DateInput did its part. What was typed is read again here because DateInput guesses
    * (05/13 turns into 13 May) and says nothing when the guess is the day it already has.
@@ -53,7 +51,7 @@ export function DueDateInput({
     }
     if (!typed) return;
     const text = input.value;
-    const day = parseDayKey(text) as IsoDay | null;
+    const day = parseDayKey(text, today) as IsoDay | null;
     if (!text.trim()) onChange(undefined);
     else if (!day) onChange(undefined, text);
     else if (day !== typed.day) onChange(day);
@@ -65,7 +63,7 @@ export function DueDateInput({
       ref={inputRef}
       label="Prazo"
       // DateInput only shows text of ours in the place of a day, so rejected text stands on today's.
-      value={rejected ? (todayKey() as IsoDay) : value}
+      value={rejected ? (today as IsoDay) : value}
       format={(day) => rejected || formatDayKeyBR(day)}
       onInput={() => {
         typing.current ??= { day: rejected === undefined ? value : null };
@@ -80,9 +78,10 @@ export function DueDateInput({
       }}
       // Only with Enter or blur does the field keep its text while the day is taken away.
       entryErrorBehavior="blur-or-enter"
-      onEntryErrorChange={(entryError) => {
-        isRefused.current = entryError !== null;
-      }}
+      // The handler's presence keeps DateInput's entry error controlled: without it DateInput emits a bare
+      // onChange on blur, which would clear our rejection and show its own error message in English. The
+      // verdict itself is never consulted — parseDayKey alone decides in settle.
+      onEntryErrorChange={() => {}}
       onBlur={(event) => settle(event.currentTarget)}
       onKeyDown={(event) => {
         if (event.key === "Enter") settle(event.currentTarget);

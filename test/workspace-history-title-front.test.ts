@@ -220,7 +220,7 @@ describe("Workspace history, tab title and front filter context (#116)", () => {
     expect(router.push).toHaveBeenLastCalledWith("/?atraso=todas", { scroll: false });
 
     // The pushed address lands on the overdue list.
-    await renderWorkspace({ filter: { ...baseFilter, overdue: "todas" }, overdueList: [] });
+    await renderWorkspace({ filter: { ...baseFilter, overdue: "todas" }, overdueList: [], todayOverview: OVERVIEW });
     router.push.mockClear();
     router.replace.mockClear();
 
@@ -232,6 +232,10 @@ describe("Workspace history, tab title and front filter context (#116)", () => {
     expect(router.back).toHaveBeenCalledTimes(1);
     expect(router.push).not.toHaveBeenCalled();
     expect(router.replace).not.toHaveBeenCalled();
+    // Before the server answers, the screen already follows the popped address (like other view
+    // switches): heading and tab title leave "Atrasadas" at once instead of contradicting the URL.
+    expect(host.querySelector("h1")?.textContent?.trim()).toBe("Hoje, domingo 10/01");
+    expect(document.title).toBe("Hoje, domingo 10/01 · Inout");
   });
 
   it("walks the history back from a view pushed over the tasks, instead of duplicating the tasks entry", async () => {

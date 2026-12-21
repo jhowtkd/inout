@@ -652,7 +652,10 @@ export function Workspace({
     if (historyOriginRef.current === target && typeof router.back === "function") {
       if (panelCode) setPanelOverride({ closed: true });
       historyOriginRef.current = null;
-      router.back();
+      // Follow the popped address at once, like every other switch: heading/title track the target
+      // while the server answers, instead of contradicting the URL that is already on screen.
+      setNavView(target);
+      startNavigation(() => router.back());
       return;
     }
     showView(target, "replace");

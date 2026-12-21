@@ -53,7 +53,13 @@ export function useChildEditors(): ChildEditors {
   return useMemo(() => ({ openIds, setExpanded, collapseAll }), [openIds, setExpanded, collapseAll]);
 }
 
-type ChildEditor<T extends WorkspaceTask> = (child: T, origin: DraftOrigin, onClose: () => void) => ReactNode;
+type ChildEditor<T extends WorkspaceTask> = (
+  child: T,
+  origin: DraftOrigin,
+  onClose: () => void,
+  /** This row's "Editar" button, captured on click so the editor can return focus to it. */
+  opener: HTMLElement | null,
+) => ReactNode;
 
 /** One child row: status, code + title, type, and its own inline editor behind "Editar". */
 export function ChildTaskRow<T extends WorkspaceTask>({
@@ -82,6 +88,7 @@ export function ChildTaskRow<T extends WorkspaceTask>({
   // Steps only show inside the editor, so a search opens the matching ones right under their delivery.
   const matchingSteps =
     origin === "row" && !isExpanded ? (child.children.filter((step) => matches.has(step.id)) as T[]) : [];
+  const [opener, setOpener] = useState<HTMLElement | null>(null);
 
   return (
     <VStack gap={1}>
@@ -118,14 +125,15 @@ export function ChildTaskRow<T extends WorkspaceTask>({
           variant="ghost"
           label={isExpanded ? "Fechar" : "Editar"}
           aria-label={`${isExpanded ? "Fechar" : "Editar"} subtarefa ${child.code} — ${child.title}`}
-          onClick={() => {
+          onClick={(event) => {
+            if (!isExpanded) setOpener(event.currentTarget);
             // An explicit close drops the draft; a remount (server refresh) keeps it.
             if (isExpanded) clearEditorDraft(editorDraftKey(child.id, origin));
             editors.setExpanded(child, origin, !isExpanded);
           }}
         />
       </HStack>
-      {isExpanded ? editor(child, origin, () => editors.setExpanded(child, origin, false)) : null}
+      {isExpanded ? editor(child, origin, () => editors.setExpanded(child, origin, false), opener) : null}
       {matchingSteps.length > 0 ? (
         <ChildTaskList childTasks={matchingSteps} editors={editors} origin={origin} editor={editor} today={day} />
       ) : null}

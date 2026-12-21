@@ -2,7 +2,7 @@
 // Screen tests for the eight states of a task row (plan stage 2, Estados.dc.html).
 import { readFile } from "node:fs/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, createElement, type ReactElement } from "react";
+import { act, createElement, useState, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { ToastViewport } from "@astryxdesign/core/Toast";
 import type { TaskWithDetails, WorkspaceTask } from "@/data/types";
@@ -78,7 +78,44 @@ function textNode(text: string): HTMLElement | undefined {
   );
 }
 
+function ExpandableTaskItem({ item }: { item: WorkspaceTask }) {
+  const [isExpanded, setIsExpanded] = useState(false);
+  return createElement(TaskItem, {
+    task: item,
+    clientChannel: "meta_ads",
+    today: "2026-12-09",
+    isExpanded,
+    onExpandedChange: setIsExpanded,
+    activityTypes: [],
+    workstreams: [],
+    clients: [client],
+    depth: 0,
+  });
+}
+
 describe("task row states", () => {
+  it("captures the Editar button on click and returns focus to it when the editor closes (UX-08 opener wiring)", async () => {
+    await renderTask(createElement(ExpandableTaskItem, { item: taskWith({ title: "Com editor inline" }) }));
+    const opener = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+      (button) => button.getAttribute("aria-label")?.startsWith("Editar tarefa") ?? false,
+    );
+    expect(opener).toBeDefined();
+    // Click without focusing first: the editor must use the button captured on click, not activeElement.
+    await act(async () => opener!.click());
+    const firstField = [...container.querySelectorAll<HTMLElement>("button, input, textarea, select")].find(
+      (el) => el !== opener && !(el as HTMLButtonElement).disabled && el.getAttribute("role") === "combobox",
+    );
+    expect(firstField).toBeDefined();
+    expect(document.activeElement).toBe(firstField);
+
+    const closeBtn = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+      (button) => button.textContent?.trim() === "Fechar edição",
+    );
+    expect(closeBtn).toBeDefined();
+    await act(async () => closeBtn!.click());
+    expect(document.activeElement).toBe(opener);
+  });
+
   it("shows the default row without state marks", async () => {
     await renderTask(
       taskItem(taskWith({ title: "Enviar relatório quinzenal", status: "todo", dueAt: new Date("2026-12-20T12:00:00.000Z") })),

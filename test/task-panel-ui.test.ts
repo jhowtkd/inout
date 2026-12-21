@@ -173,7 +173,12 @@ describe("TaskPanel", () => {
 
   async function renderPanel(
     panel: TaskPanelView | null,
-    options: { isOpen?: boolean; onClose?: () => void; onOpenAlert?: (alert: AgentAlertListItem) => void } = {},
+    options: {
+      isOpen?: boolean;
+      onClose?: () => void;
+      onOpenAlert?: (alert: AgentAlertListItem) => void;
+      onOpenTask?: (code: string) => void;
+    } = {},
   ) {
     const onClose = options.onClose ?? vi.fn();
     await act(async () => {
@@ -187,6 +192,7 @@ describe("TaskPanel", () => {
           clients: [client],
           onClose,
           ...(options.onOpenAlert ? { onOpenAlert: options.onOpenAlert } : {}),
+          ...(options.onOpenTask ? { onOpenTask: options.onOpenTask } : {}),
         }),
       );
     });
@@ -212,6 +218,37 @@ describe("TaskPanel", () => {
     });
     expect(hoisted.setTaskStatusAction).toHaveBeenCalledTimes(1);
     expect(hoisted.setTaskStatusAction).toHaveBeenCalledWith("task-1", "in_progress");
+  });
+
+  it("links a subtask back to its top-level task from the panel header area", async () => {
+    const onOpenTask = vi.fn();
+    const task = buildTask({
+      parentId: "task-0",
+      rootTask: { id: "task-0", code: "IN-9", title: "Campanha principal" },
+    });
+    await renderPanel({ code: task.code, task, isLoading: false }, { onOpenTask });
+
+    const back = Array.from(host.querySelectorAll("button")).find((element) =>
+      (element.textContent ?? "").includes("IN-9"),
+    );
+    expect(back).not.toBeNull();
+    expect(back!.textContent).toContain("Campanha principal");
+    await act(async () => {
+      back!.click();
+    });
+    expect(onOpenTask).toHaveBeenCalledWith("IN-9");
+  });
+
+  it("shows no way back for a top-level task", async () => {
+    const onOpenTask = vi.fn();
+    const task = buildTask({ rootTask: null });
+    await renderPanel({ code: task.code, task, isLoading: false }, { onOpenTask });
+
+    const back = Array.from(host.querySelectorAll("button")).find((element) =>
+      (element.textContent ?? "").includes("IN-9"),
+    );
+    expect(back).toBeUndefined();
+    expect(onOpenTask).not.toHaveBeenCalled();
   });
 
   it("takes initial focus on the content area instead of the header close button", async () => {

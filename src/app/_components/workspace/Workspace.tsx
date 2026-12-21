@@ -529,10 +529,15 @@ export function Workspace({
 
   const openTaskPanel = (code: string) => {
     if (panelCode === code) return;
-    panelOpenerRef.current =
-      typeof document !== "undefined" && document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
+    // Navigating from inside the panel (e.g. a subtask's link back to its principal) keeps the opener that
+    // opened it: the button clicked is inside the panel and unmounts with the swap, so returning focus to
+    // it on close would lose focus instead of giving it back to whoever opened the panel.
+    if (panelCode === null) {
+      panelOpenerRef.current =
+        typeof document !== "undefined" && document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
+    }
     setPanelOverride({ code });
     navigatePanel({ ...navigationBase(filterSync, filter), taskCode: code });
   };
@@ -981,6 +986,7 @@ export function Workspace({
         returnFocusRef={panelOpenerRef}
         onClose={closeTaskPanel}
         onOpenAlert={openAlertFromTask}
+        onOpenTask={openTaskPanel}
       />
 
       {clientDialog ? (

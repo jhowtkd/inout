@@ -732,4 +732,68 @@ describe("Workspace task panel navigation", () => {
     expect(host.textContent).toContain("Aviso vinculado à tarefa");
     expect(host.textContent).toContain("Gasto acima da verba");
   });
+
+  it("announces the panel name and function on entry without claiming modality on desktop (#125)", async () => {
+    await act(async () => {
+      root.render(
+        createElement(Workspace, {
+          ...base,
+          filter: { ...EMPTY, taskCode: "IN-310" },
+          taskPanel: { code: "IN-310", task: linkedTask() },
+        }),
+      );
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+
+    const dialog = panelDialog();
+    expect(dialog).not.toBeNull();
+    // The desktop background stays operable: the panel never declares itself modal.
+    expect(dialog!.getAttribute("aria-modal")).not.toBe("true");
+    // Entry focus lands on the labelled region, so a screen reader announces
+    // the panel's name and function instead of an unnamed container.
+    const entry = dialog!.querySelector("[data-autofocus]");
+    expect(entry?.getAttribute("role")).toBe("region");
+    expect(entry?.getAttribute("aria-label")).toBe(dialog!.getAttribute("aria-label"));
+    expect(entry?.getAttribute("aria-label")).toContain("IN-310");
+  });
+
+  it("declares modality on the phone only while the sheet is modal (#125)", async () => {
+    const original = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: /max-width/.test(query),
+      media: query,
+      onchange: null,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      dispatchEvent: () => false,
+    })) as typeof window.matchMedia;
+    try {
+      await act(async () => {
+        root.render(
+          createElement(Workspace, {
+            ...base,
+            filter: { ...EMPTY, taskCode: "IN-310" },
+            taskPanel: { code: "IN-310", task: linkedTask() },
+          }),
+        );
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+
+      const dialog = panelDialog();
+      expect(dialog).not.toBeNull();
+      // The phone sheet is a real modal, so the modality claim is true there.
+      expect(dialog!.getAttribute("aria-modal")).toBe("true");
+      const entry = dialog!.querySelector("[data-autofocus]");
+      expect(entry?.getAttribute("role")).toBe("region");
+      expect(entry?.getAttribute("aria-label")).toBe(dialog!.getAttribute("aria-label"));
+    } finally {
+      window.matchMedia = original;
+    }
+  });
 });

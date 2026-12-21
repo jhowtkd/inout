@@ -31,6 +31,7 @@ import {
   HEALTH_DOT_VARIANT,
   PRIORITY_DOT_VARIANT,
   PRIORITY_LABELS,
+  STATUS_LABELS,
   statusOptionsFor,
 } from "./labels";
 import { TaskEditor } from "./TaskEditor";
@@ -51,12 +52,15 @@ export function TaskRowToggle({
   isDone,
   isDisabled,
   isLoading = false,
+  disabledMessage,
   onChange,
 }: {
   title: string;
   isDone: boolean;
   isDisabled: boolean;
   isLoading?: boolean;
+  /** Why the box is locked; Astryx exposes it as a tooltip and via aria-describedby (UX-26). */
+  disabledMessage?: string;
   onChange: (checked: boolean) => void;
 }) {
   return (
@@ -67,6 +71,7 @@ export function TaskRowToggle({
       value={isDone}
       onChange={onChange}
       isDisabled={isDisabled}
+      disabledMessage={disabledMessage}
       isLoading={isLoading}
     />
   );
@@ -355,6 +360,20 @@ export function TaskItem({
   const canAdvance =
     nextStatus !== null &&
     statusOptionsFor(shown, skips, task.activityTypeId !== null).some((option) => option.value === nextStatus);
+  // UX-26: name the lock's cause and the next allowed step, in the same priority the disabled rule applies.
+  const toggleDisabledMessage = isDone
+    ? "Tarefa já concluída: não há próximo passo."
+    : isUmbrella
+      ? totalChildren === 0
+        ? "Tarefa guarda-chuva sem filhas: abra o editor e adicione uma filha para calcular o status."
+        : "Tarefa guarda-chuva: o status dela é calculado das filhas. Avance pelas filhas."
+      : !canAdvance
+        ? shown === "briefing" && task.activityTypeId === null
+          ? `Briefing sem tipo de atividade não avança para ${STATUS_LABELS.todo}. Defina o tipo no editor.`
+          : undefined
+        : isExpanded
+          ? "Editor aberto: feche ou salve para avançar pela caixa."
+          : undefined;
   const stopCompleting = () => {
     if (completionTimerRef.current !== null) {
       window.clearTimeout(completionTimerRef.current);
@@ -428,6 +447,7 @@ export function TaskItem({
             title={task.title}
             isDone={isDone}
             isDisabled={isExpanded || isUmbrella || isDone || !canAdvance}
+            disabledMessage={toggleDisabledMessage}
             isLoading={isPending}
             onChange={advance}
           />

@@ -222,6 +222,90 @@ describe("TaskItem", () => {
   });
 });
 
+function taskItemHtml(task: TaskWithDetails, isExpanded = false): string {
+  return renderToStaticMarkup(
+    createElement(TaskItem, {
+      task,
+      clientChannel: null,
+      today: "2027-01-15",
+      isExpanded,
+      onExpandedChange: () => {},
+      activityTypes: [],
+      workstreams: [],
+      clients: [],
+      depth: 0,
+    }),
+  );
+}
+
+// UX-26: a locked row checkbox must carry the confirmed reason (and the next allowed step) in markup a
+// screen reader reaches via aria-describedby, not only in a hover tooltip.
+describe("TaskItem disabled reason (UX-26)", () => {
+  it("explains a Briefing task without an activity type and names the fix", () => {
+    const html = taskItemHtml({ ...testTask(), status: "briefing" });
+    expect(rowCheckbox(html)).toContain(DISABLED);
+    expect(rowCheckbox(html)).toContain("aria-describedby=");
+    expect(html).toContain("Briefing sem tipo de atividade não avança para A fazer");
+    expect(html).toContain("Defina o tipo no editor");
+  });
+
+  it("explains an umbrella task and points to its children", () => {
+    const html = taskItemHtml({
+      ...testTask(),
+      activityTypeId: "type-id",
+      activityType: { id: "type-id", name: "Campanha", area: "creative", skipsInternalReview: false, isUmbrella: true },
+      children: [{ ...testTask(), id: "child-id", parentId: "task-id", number: 102, code: "IN-102" }],
+    });
+    expect(rowCheckbox(html)).toContain(DISABLED);
+    expect(html).toContain("Tarefa guarda-chuva");
+    expect(html).toContain("Avance pelas filhas");
+  });
+
+  it("guides a childless umbrella to add a child instead of advancing through none", () => {
+    const html = taskItemHtml({
+      ...testTask(),
+      activityTypeId: "type-id",
+      activityType: { id: "type-id", name: "Campanha", area: "creative", skipsInternalReview: false, isUmbrella: true },
+    });
+    expect(rowCheckbox(html)).toContain(DISABLED);
+    expect(html).toContain("guarda-chuva sem filhas");
+    expect(html).toContain("adicione uma filha");
+    expect(html).not.toContain("Avance pelas filhas");
+  });
+
+  it("reports a finished umbrella as done, not as advance-through-children", () => {
+    const html = taskItemHtml({
+      ...testTask(),
+      derivedStatus: "done",
+      activityTypeId: "type-id",
+      activityType: { id: "type-id", name: "Campanha", area: "creative", skipsInternalReview: false, isUmbrella: true },
+      children: [{ ...testTask(), id: "child-id", parentId: "task-id", number: 102, code: "IN-102", status: "done" }],
+    });
+    expect(rowCheckbox(html)).toContain(DISABLED);
+    expect(html).toContain("já concluída");
+    expect(html).not.toContain("Avance pelas filhas");
+  });
+
+  it("explains a task that is already done", () => {
+    const html = taskItemHtml({ ...testTask(), status: "done" });
+    expect(rowCheckbox(html)).toContain(DISABLED);
+    expect(html).toContain("já concluída");
+  });
+
+  it("explains the lock while its editor is open", () => {
+    const html = taskItemHtml(testTask(), true);
+    expect(rowCheckbox(html)).toContain(DISABLED);
+    expect(html).toContain("Editor aberto");
+  });
+
+  it("carries no reason on the free path", () => {
+    const html = taskItemHtml(testTask());
+    expect(rowCheckbox(html)).not.toContain(DISABLED);
+    expect(html).not.toContain("guarda-chuva");
+    expect(html).not.toContain("Briefing sem tipo");
+  });
+});
+
 describe("TaskRowToggle", () => {
   it("locks the checkbox only when told to", () => {
     const locked = renderToStaticMarkup(

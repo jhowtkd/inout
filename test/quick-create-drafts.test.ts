@@ -446,6 +446,33 @@ describe("quick create draft per client", { timeout: 20_000 }, () => {
     }
   });
 
+  it.each([
+    ["5 DE MAIO DE 2027", "2027-05-05"],
+    ["may 5 2027", "2027-05-05"],
+    ["5mai2027", "2027-05-05"],
+    ["2027 / 05 / 05", "2027-05-05"],
+    ["5 de maio, 2027", "2027-05-05"],
+    ["31/12/99", "1999-12-31"],
+  ])("a date corrected to %s sent with Enter sends that day", async (text, day) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-20T12:00:00-03:00"));
+      await open(A);
+      await type("Nova tarefa", "Tarefa do A");
+      await typeDue("31/02/2027");
+      await blur();
+      await typeDue(text);
+      await enterIn(input("Sem prazo"));
+      expect(bar().textContent).not.toContain(NOT_A_DATE);
+      await clickAdd();
+      expect(createMock.mock.calls).toEqual([
+        [{ clientId: A.id, title: "Tarefa do A", priority: "normal", dueAt: `${day}T12:00:00.000Z` }],
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   // DateInput reads each of these as the day that is already there, and then reports nothing.
   describe.each(["blur", "Enter"])("left with %s", (leave) => {
     it.each([

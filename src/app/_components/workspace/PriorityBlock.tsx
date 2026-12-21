@@ -25,10 +25,13 @@ export const PRIORITY_HEADING_ID = "priority-queue-heading";
  */
 export function PriorityBlock({
   items,
+  today,
   onOpenTask,
   onOpenAlerts,
 }: {
   items: PriorityItem[];
+  /** The page's São Paulo day, so the year shown beside a deadline matches the one the server ranked with. */
+  today: string;
   /** Opens the task in the detail panel, including a child or grandchild task. */
   onOpenTask: (task: PriorityTaskItem["task"]) => void;
   onOpenAlerts: () => void;
@@ -90,9 +93,9 @@ export function PriorityBlock({
                           </HStack>
                         )}
                         <Text type="supporting" color="secondary">
-                          {isFirst ? priorityContext(item) : priorityWhy(item)}
+                          {isFirst ? priorityContext(item, today) : priorityWhy(item, today)}
                         </Text>
-                        {isFirst ? <Text type="supporting">{priorityReasons(item)}</Text> : null}
+                        {isFirst ? <Text type="supporting">{priorityReasons(item, today)}</Text> : null}
                       </VStack>
                     </StackItem>
                   </HStack>
@@ -189,13 +192,13 @@ export function PriorityBlock({
                   isFirst ? (
                     <VStack gap={1}>
                       <Text type="supporting" color="secondary">
-                        {priorityContext(item)}
+                        {priorityContext(item, today)}
                       </Text>
-                      <Text type="supporting">{priorityReasons(item)}</Text>
+                      <Text type="supporting">{priorityReasons(item, today)}</Text>
                     </VStack>
                   ) : (
                     <Text type="supporting" color="secondary">
-                      {priorityWhy(item)}
+                      {priorityWhy(item, today)}
                     </Text>
                   )
                 }

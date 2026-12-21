@@ -220,6 +220,7 @@ describe("editor links and activity (real path)", () => {
   it("shows the saved links opening in a new tab", async () => {
     const { container, cleanup } = await mounted(
       createElement(TaskEditor, {
+        today: "2026-12-18",
         task: taskWithLinksAndActivity(),
         activityTypes: [activityType()],
         workstreams: [],
@@ -244,6 +245,7 @@ describe("editor links and activity (real path)", () => {
     listTaskEventsAction.mockResolvedValueOnce({ ok: true, data: { events: taskWithLinksAndActivity().events } });
     const { container, cleanup } = await mounted(
       createElement(TaskEditor, {
+        today: "2026-12-18",
         task: taskWithLinksAndActivity(),
         activityTypes: [activityType()],
         workstreams: [],

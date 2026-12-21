@@ -174,6 +174,7 @@ describe("advance with undo", () => {
     await render(
       createElement(TaskPanel, {
         isOpen: true,
+        today: "2026-12-18",
         panel: { code: task.code, task: taskWithClient, isLoading: false },
         activityTypes: [],
         workstreams: [],
@@ -206,10 +207,10 @@ describe("advance with undo", () => {
 
 describe("reversal history wording", () => {
   it("describes the reversal event in the task activity", () => {
-    expect(eventDescription({ kind: "status_reverted", from: "in_progress", to: "todo" })).toBe(
+    expect(eventDescription({ kind: "status_reverted", from: "in_progress", to: "todo" }, "2026-12-18")).toBe(
       "Status revertido: Fazendo → A fazer",
     );
-    expect(eventDescription({ kind: "status_changed", from: "todo", to: "in_progress" })).toBe(
+    expect(eventDescription({ kind: "status_changed", from: "todo", to: "in_progress" }, "2026-12-18")).toBe(
       "Status: A fazer → Fazendo",
     );
   });

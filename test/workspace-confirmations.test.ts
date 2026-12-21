@@ -40,6 +40,7 @@ describe.each([
     root = createRoot(container);
     if (name === "delete task") {
       await act(async () => root.render(createElement(TaskEditor, {
+        today: "2026-12-18",
         task, activityTypes: [], workstreams: [], clients: [client], depth: 0, onClose: onRemoved,
       })));
     } else {

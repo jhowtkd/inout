@@ -167,7 +167,7 @@ export function WorkspaceTaskArea({
         quickCreate={quickCreate}
       />
       {clients.length > 0 && !hasNarrowingFilter && onOpenPriorityTask && onOpenAlerts ? (
-        <PriorityBlock items={priorities} onOpenTask={onOpenPriorityTask} onOpenAlerts={onOpenAlerts} />
+        <PriorityBlock items={priorities} today={today} onOpenTask={onOpenPriorityTask} onOpenAlerts={onOpenAlerts} />
       ) : null}
       {clients.length === 0 ? (
         <NoClientsState onCreateClient={onCreateClient} />
@@ -973,6 +973,7 @@ export function Workspace({
       <TaskPanel
         isOpen={panel !== null}
         panel={panel}
+        today={today}
         activityTypes={activityTypes}
         workstreams={workstreams}
         clients={clients}

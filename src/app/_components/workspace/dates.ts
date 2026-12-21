@@ -160,14 +160,16 @@ export function parseDayKey(text: string, today: string = todayKey()): string | 
       fullYear = year;
     }
   }
-  // Date.UTC rolls a day that does not exist over to another one, which the comparison catches.
+  // setUTCFullYear rolls a day that does not exist over to another one, which the comparison catches; unlike
+  // Date.UTC it does not send years 0000-0099 to 1900-1999, which the app itself can hold.
   const key = `${fullYear}-${String(monthNumber).padStart(2, "0")}-${day.padStart(2, "0")}`;
-  const real = new Date(Date.UTC(Number(fullYear), monthNumber - 1, Number(day))).toISOString().slice(0, 10);
-  return real === key ? key : null;
+  const real = new Date(0);
+  real.setUTCFullYear(Number(fullYear), monthNumber - 1, Number(day));
+  return real.toISOString().slice(0, 10) === key ? key : null;
 }
 
 /** "10 de dez." in the year of `today`, "10 de dez. de 2027" in any other year. */
-export function formatDay(date: Date, today: string = todayKey()): string {
+export function formatDay(date: Date, today: string): string {
   const isThisYear = toDayKey(date).slice(0, 4) === today.slice(0, 4);
   return (isThisYear ? shortDateFormat : fullDateFormat).format(date);
 }

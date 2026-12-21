@@ -142,6 +142,7 @@ async function click(element: HTMLElement): Promise<void> {
 
 function editorElement(current: TaskWithDetails, types: ActivityType[] = []) {
   return createElement(TaskEditor, {
+    today: "2026-12-18",
     task: current,
     activityTypes: types,
     workstreams: [],

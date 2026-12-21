@@ -105,7 +105,7 @@ describe("TaskEditor while saving (real path)", () => {
       root = createRoot(container);
       const editorRoot = root;
       await act(async () => {
-        editorRoot.render(createElement(TaskEditor, { task: task(), activityTypes: [], workstreams: [], clients: [], depth: 0, onClose: () => {} }));
+        editorRoot.render(createElement(TaskEditor, { today: "2026-12-18", task: task(), activityTypes: [], workstreams: [], clients: [], depth: 0, onClose: () => {} }));
       });
 
       // Before any edit the fields are free.

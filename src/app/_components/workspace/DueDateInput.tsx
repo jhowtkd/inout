@@ -34,6 +34,9 @@ export function DueDateInput({
 }) {
   // While typed text waits for Enter or blur: the day the caller holds (null: rejected text). Null once settled.
   const typing = useRef<{ day: IsoDay | null | undefined } | null>(null);
+  // DateInput's entry verdict, kept only so its entry error stays in controlled mode (without the handler it
+  // emits a bare onChange on blur that would clear our rejection). It never vetoes settle: on Enter it is
+  // already true before parseDayKey gets to read a text like "may 5 2027" that only parseDayKey recognizes.
   const isRefused = useRef(false);
 
   /**
@@ -50,7 +53,7 @@ export function DueDateInput({
     }
     if (!typed) return;
     const text = input.value;
-    const day = isRefused.current ? null : (parseDayKey(text) as IsoDay | null);
+    const day = parseDayKey(text) as IsoDay | null;
     if (!text.trim()) onChange(undefined);
     else if (!day) onChange(undefined, text);
     else if (day !== typed.day) onChange(day);

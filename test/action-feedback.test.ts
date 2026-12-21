@@ -68,6 +68,7 @@ async function render(element: ReactElement | null) {
 
 function editor(item = task) {
   return createElement(TaskEditor, {
+    today: "2026-12-18",
     key: item.id, task: item, activityTypes: [], workstreams: [], clients: [client], depth: 0, onClose: vi.fn(),
   });
 }
@@ -100,7 +101,7 @@ async function closeVisibleErrors() {
 }
 
 function activity(taskId: string, key = taskId) {
-  return createElement(TaskActivity, { key, taskId, onVersion: vi.fn() });
+  return createElement(TaskActivity, { key, taskId, today: "2026-12-18", onVersion: vi.fn() });
 }
 
 async function failActivity(id: string, error = id) {

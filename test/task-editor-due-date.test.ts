@@ -68,6 +68,7 @@ describe("TaskEditor due date", () => {
       locale: "pt-BR",
       messages: { "pt-BR": ptBR },
       children: createElement(TaskEditor, {
+        today: "2026-12-18",
         task,
         activityTypes: [],
         workstreams: [],

@@ -393,6 +393,7 @@ describe("detalhe, fala e ritmo", () => {
     const panel = { code: task.code, task: taskWith({ client }), isLoading: false };
     const panelProps = {
       isOpen: true,
+      today: "2026-12-18",
       panel,
       activityTypes: [],
       workstreams: [],

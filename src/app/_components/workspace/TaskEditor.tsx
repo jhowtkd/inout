@@ -62,8 +62,9 @@ export const TASK_ACTIVITY_PAGE_SIZE = 5;
  * The "Atividade" section: who did what and when, newest first. The list carries no events, so this
  * loads the first page on mount and older pages on demand. The editor keys it by task and version.
  */
-export function TaskActivity({ taskId, onVersion }: {
+export function TaskActivity({ taskId, today, onVersion }: {
   taskId: string;
+  today: string;
   onVersion: (version: string | null) => void;
 }) {
   const runAction = useActionFeedback();
@@ -123,7 +124,7 @@ export function TaskActivity({ taskId, onVersion }: {
       {events.map((event) => (
         <HStack key={event.id} gap={2} vAlign="center" wrap="wrap">
           <Text weight="medium">{eventActorLabel(event)}</Text>
-          <Text type="supporting">{eventDescription(event)}</Text>
+          <Text type="supporting">{eventDescription(event, today)}</Text>
           <Text type="supporting" color="secondary">
             {formatDateTime(event.createdAt)}
           </Text>
@@ -373,11 +374,14 @@ export function TaskEditor({
   workstreams,
   clients,
   depth,
+  today,
   childEditors,
   draftOrigin,
   onClose,
 }: {
   task: TaskWithDetails;
+  /** The page's São Paulo day, for the deadline shown in the activity history. */
+  today: string;
   activityTypes: ActivityType[];
   workstreams: Workstream[];
   /** Every client, for the front groups of a top-level task. */
@@ -683,6 +687,7 @@ export function TaskEditor({
               workstreams={workstreams}
               clients={clients}
               depth={depth + 1}
+              today={today}
               onClose={onCloseChild}
             />
           )}
@@ -737,7 +742,7 @@ export function TaskEditor({
       <Divider />
       <VStack gap={2}>
         <Heading level={4}>Atividade</Heading>
-        <TaskActivity key={activityKey} taskId={task.id} onVersion={checkVersion} />
+        <TaskActivity key={activityKey} taskId={task.id} today={today} onVersion={checkVersion} />
       </VStack>
       <AlertDialog
         isOpen={isConfirmingDelete}

@@ -38,7 +38,7 @@ Com o Node do `.node-version` e o pnpm do `packageManager`, na ordem do CI: `pnp
 
 Os testes precisam de Postgres e de um usuário que possa criar papéis: suba um Postgres 17 descartável só em loopback (`docker run -d --rm --name inout-fabrica-<numero> -e POSTGRES_USER=inout -e POSTGRES_PASSWORD=<senha-aleatória> -e POSTGRES_DB=inout -p 127.0.0.1:<porta-livre>:5432 postgres:17-alpine`), espere o `pg_isready` e exporte `PGHOST=127.0.0.1`, `PGPORT=<porta-livre>`, `PGUSER`, `PGPASSWORD` e `PGDATABASE` com esses valores. Nunca aponte essas variáveis para o banco de produção nem copie um `.env` para o worktree (o Vitest carrega `.env` se existir; confira que não há um). Pare e apague o contêiner no fim. `test/prod-compose.test.ts` é pulado fora do CI sem Docker Compose 2.24.4 ou mais novo, e as provas do job `backup` (shellcheck, Caddy, roteiro, restauração) só rodam no CI: declare no corpo do PR e no campo `validacao` do JSON o que não rodou.
 
-Prova do teste de bug (`scripts/teste-primeiro.py`): `--testes '^test/.*\.test\.ts$'`, `--cmd 'pnpm exec vitest run {arquivos}'`, com o Postgres descartável acima de pé.
+Prova do teste de bug (`scripts/teste-primeiro.py` **do repo `fabrica`**, em `/home/ubuntu/.t3/projects/fabrica/scripts/teste-primeiro.py`): `--testes '^test/.*\.test\.ts$'`, `--cmd 'pnpm exec vitest run {arquivos}'`, com o Postgres descartável acima de pé.
 
 ## Registro de fora de escopo
 
@@ -54,6 +54,12 @@ O repositório não tem os rótulos de estado. A fábrica não cria rótulos; o 
 | `needs-info` | `#fbca04` | Falta informação para decidir; ver as perguntas da triagem |
 | `ready-for-agent` | `#0e8a16` | Brief pronto; a fábrica pode implementar |
 | `ready-for-human` | `#1d76db` | Precisa de spec, decisão ou mão do Jhonatan |
+
+## Pendências do Jhonatan neste repo
+
+- Clonar o `fabrica` na VPS (`gh repo clone jhowtkd/fabrica /home/ubuntu/.t3/projects/fabrica`) antes de religar a fábrica: sem o clone, as skills de triagem e implementação param antes de qualquer trabalho.
+- Criar os 4 rótulos acima. Antes de ligar a escrita da triagem, conferir `gh api user --jq .login` (tem de ser `jhowtkd`; a marca de triagem só vale em comentário dele). Ligar a escrita e as rotinas no T3, com a frequência: os passos estão em "O que depende do Jhonatan", no `GUIA.md` do `fabrica`.
+- Decidir as issues de outras contas que aparecerem na lista "puladas".
 
 ## Avisos
 

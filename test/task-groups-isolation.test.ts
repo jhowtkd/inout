@@ -268,6 +268,14 @@ describe("overdue subtasks on the collapsed root (#115)", () => {
       await click(show!);
       // The child row names the overdue step below it even before the child's editor opens.
       expect(container.textContent).toContain("1 subtarefa vencida abaixo");
+
+      // Once the child's own editor is open, the steps below carry their deadlines and the summary goes away.
+      const childEdit = [...container.querySelectorAll("button")].find((button) =>
+        (button.getAttribute("aria-label") ?? "").includes("Filha sem prazo"),
+      );
+      expect(childEdit).toBeDefined();
+      await click(childEdit!);
+      expect(container.textContent).not.toContain("1 subtarefa vencida abaixo");
     } finally {
       await cleanup();
     }

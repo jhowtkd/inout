@@ -9,7 +9,7 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { createTaskAction } from "@/app/actions";
 import { isOpenStatus } from "@/data/transitions";
 import type { WorkspaceTask } from "@/data/types";
-import { dueLabel, dueState, overdueDescendantCount, todayKey } from "./dates";
+import { dueLabel, dueState, overdueDescendantCount } from "./dates";
 import { errorStatus, withoutError } from "./fieldErrors";
 import { STATUS_DOT_VARIANT, STATUS_LABELS } from "./labels";
 import { clearEditorDraft, editorDraftKey, type DraftOrigin } from "./taskEditorState";
@@ -68,14 +68,14 @@ export function ChildTaskRow<T extends WorkspaceTask>({
   editors: ChildEditors;
   /** The child's own editor, rendered by the parent so this list stays free of import cycles. */
   editor: ChildEditor<T>;
-  /** São Paulo day key the deadline is judged against; the editor path falls back to the current day. */
-  today?: string;
+  /** The page's São Paulo day key, so the deadline is judged against the same day on server and browser. */
+  today: string;
 }) {
   const controlSize = useIsPhone() ? "md" : "sm";
   const isExpanded = editors.openIds.has(child.id);
   const status = shownStatus(child);
   const isDone = !isOpenStatus(status);
-  const day = today ?? todayKey();
+  const day = today;
   const isOverdue = !isDone && dueState(child.dueAt, day) === "overdue";
   const overdueBelow = overdueDescendantCount(child, day);
   const matches = useContext(SearchMatchContext);
@@ -102,7 +102,7 @@ export function ChildTaskRow<T extends WorkspaceTask>({
           <Text type="supporting" color={isOverdue ? "error" : "secondary"} weight={isOverdue ? "semibold" : undefined}>
             {dueLabel(child.dueAt, day, { isDone })}
           </Text>
-          {overdueBelow > 0 ? (
+          {overdueBelow > 0 && !isExpanded ? (
             <Text type="supporting" color="error" weight="semibold">
               {overdueBelow === 1 ? "1 subtarefa vencida abaixo" : `${overdueBelow} subtarefas vencidas abaixo`}
             </Text>
@@ -145,7 +145,7 @@ export function ChildTaskList<T extends WorkspaceTask>({
   origin: DraftOrigin;
   editors?: ChildEditors;
   editor: ChildEditor<T>;
-  today?: string;
+  today: string;
 }) {
   const localEditors = useChildEditors();
   if (childTasks.length === 0) return null;

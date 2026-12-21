@@ -38,7 +38,7 @@ Com o Node do `.node-version` e o pnpm do `packageManager`, na ordem do CI: `pnp
 
 Os testes precisam de Postgres e de um usuário que possa criar papéis: suba um Postgres 17 descartável só em loopback (`docker run -d --rm --name inout-fabrica-<numero> -e POSTGRES_USER=inout -e POSTGRES_PASSWORD=<senha-aleatória> -e POSTGRES_DB=inout -p 127.0.0.1:<porta-livre>:5432 postgres:17-alpine`), espere o `pg_isready` e exporte `PGHOST=127.0.0.1`, `PGPORT=<porta-livre>`, `PGUSER`, `PGPASSWORD` e `PGDATABASE` com esses valores. Nunca aponte essas variáveis para o banco de produção nem copie um `.env` para o worktree (o Vitest carrega `.env` se existir; confira que não há um). Pare e apague o contêiner no fim. `test/prod-compose.test.ts` é pulado fora do CI sem Docker Compose 2.24.4 ou mais novo, e as provas do job `backup` (shellcheck, Caddy, roteiro, restauração) só rodam no CI: declare no corpo do PR e no campo `validacao` do JSON o que não rodou.
 
-Prova do teste de bug (`scripts/teste-primeiro.py` **do repo `fabrica`**, em `/home/ubuntu/.t3/projects/fabrica/scripts/teste-primeiro.py`): `--testes '^test/.*\.test\.ts$'`, `--cmd 'pnpm exec vitest run {arquivos}'`, com o Postgres descartável acima de pé.
+Prova do teste de bug (`scripts/teste-primeiro.py` **do repo `fabrica`**, em `/home/ubuntu/.t3/projects/fabrica/scripts/teste-primeiro.py`; antes de usar qualquer script de lá, atualize o clone com `scripts/atualizar-clone.sh`, como manda "Onde cada coisa mora" do `GUIA.md`, para rodar o código de `origin/main` e não uma cópia velha): `--testes '^test/.*\.test\.ts$'`, `--cmd 'pnpm exec vitest run {arquivos}'`, com o Postgres descartável acima de pé.
 
 ## Registro de fora de escopo
 

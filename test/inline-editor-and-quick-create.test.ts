@@ -416,6 +416,30 @@ describe("Inline TaskEditor footer and QuickCreateBar improvements (F-15, F-20)"
     expect(document.activeElement).toBe(opener);
   });
 
+  it("focuses the first field on a remount without opener (focused element gone, activeElement is body)", async () => {
+    // Remount after a group move: TaskItem's opener state resets to null and the previously focused
+    // element was removed from the DOM, so document.activeElement is body when the editor mounts.
+    expect(document.activeElement).toBe(document.body);
+    await act(async () => {
+      root!.render(
+        createElement(TaskEditor, {
+          today: "2026-12-18",
+          task: sampleTask,
+          activityTypes: [],
+          workstreams: [],
+          clients: [sampleClient],
+          depth: 0,
+          onClose: () => undefined,
+        }),
+      );
+    });
+    const firstField = [...host!.querySelectorAll<HTMLElement>("button, input, textarea, select")].find(
+      (el) => !(el as HTMLButtonElement).disabled,
+    );
+    expect(firstField?.getAttribute("role")).toBe("combobox");
+    expect(document.activeElement).toBe(firstField);
+  });
+
   it("keeps the sticky footer only in the panel editor, where the panel body is the scroll container", async () => {
     await act(async () => {
       root!.render(

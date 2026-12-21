@@ -436,16 +436,18 @@ export function TaskEditor({
   // Every editor except the panel root (the Drawer/BottomSheet already manages its focus): take focus
   // to the first field on open so Tab walks the fields in reading order instead of starting from the
   // row button the editor was inserted before, and give it back to that button on unmount. The opener
-  // comes from the click handler (`opener`); without it, the fallback only trusts a focused BUTTON
-  // (best effort: any button focused during the async detail load qualifies, so real callers pass
-  // `opener`). The deps are stable while mounted, so the cleanup below runs on unmount, not mid-edit.
+  // comes from the click handler (`opener`); without it, the fallback trusts a focused BUTTON or
+  // `body` — body means nothing is focused, which is exactly the remount case (the row remounted in
+  // a new group, its opener state reset and the previously focused node gone), where the reopened
+  // editor must still take focus. The deps are stable while mounted, so the cleanup below runs on
+  // unmount, not mid-edit.
   useEffect(() => {
     if (draftOrigin === "panel" && depth === 0) return;
     const root = rootRef.current;
     const fromProp = opener ?? null;
     const openerElement = fromProp ?? document.activeElement;
     if (!root || !(openerElement instanceof HTMLElement) || !openerElement.isConnected) return;
-    if (!fromProp && openerElement.tagName !== "BUTTON") return;
+    if (!fromProp && openerElement.tagName !== "BUTTON" && openerElement !== document.body) return;
     // Inside our own fields: already editing (remount) — leave focus alone. Inside a nested editor:
     // that editor mounted first and owns the focus, but we still register the way back.
     const nearest = openerElement.closest<HTMLElement>("[data-task-editor-root]");

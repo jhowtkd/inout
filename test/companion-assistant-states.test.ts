@@ -78,11 +78,13 @@ function ChatPanel({
   lastRunReadAt,
   turns = [],
   initialQuota = { limit: 30, remaining: 26, resetAt: null },
+  onOpenTask,
 }: {
   lastRun?: AgentRun | null;
   lastRunReadAt?: Date;
   turns?: ChatTurn[];
   initialQuota?: AssistantQuota | null;
+  onOpenTask?: (code: string) => void;
 }) {
   const [quota, setQuota] = useState<AssistantQuota | null>(initialQuota);
   const assistant = useAssistant(
@@ -95,7 +97,14 @@ function ChatPanel({
     lastRun,
     lastRunReadAt,
     today: TODAY,
+    onOpenTask,
   });
+}
+
+function taskLink(scope: ParentNode, code: string): HTMLElement | undefined {
+  return [...scope.querySelectorAll<HTMLElement>("a, button")].find(
+    (el) => (el.getAttribute("aria-label") ?? el.textContent ?? "").includes(code),
+  );
 }
 
 async function render(element: ReactElement) {
@@ -213,9 +222,10 @@ describe("CompanionPanel assistant states (Etapa 9)", () => {
       screen: { client: null, front: null },
       id: "chat-1",
     });
-    const thinking = container!.querySelector<HTMLElement>('[role="img"][aria-label="Três pontos pulsando"]');
-    expect(thinking).not.toBeNull();
-    expect(thinking!.querySelectorAll(".inout-thinking-dots-dot")).toHaveLength(3);
+    // N-06: discrete visible text from submit until the first chunk, not a bare animation.
+    expect(hasText("Preparando resposta…")).toBe(true);
+    expect((container!.textContent ?? "").match(/Preparando resposta…/g)).toHaveLength(1);
+    expect(container!.querySelectorAll(".inout-thinking-dots-dot")).toHaveLength(3);
     expect(hasText("Pensando…")).toBe(false);
 
     await act(async () => {
@@ -226,7 +236,7 @@ describe("CompanionPanel assistant states (Etapa 9)", () => {
         quota: { limit: 30, remaining: 5, resetAt: null },
       });
     });
-    expect(container!.querySelector('[role="img"][aria-label="Três pontos pulsando"]')).toBeNull();
+    expect(hasText("Preparando resposta…")).toBe(false);
     expect(hasText("Restam 5 de 30 perguntas nesta hora. Cada uma volta 1 h depois de usada.")).toBe(true);
 
     const live = liveRegion();
@@ -346,6 +356,50 @@ describe("CompanionPanel assistant states (Etapa 9)", () => {
     for (const question of ["O que vence esta semana?", "Quais tarefas minhas estão atrasadas?", "Tem algum alerta aberto?"]) {
       expect(button(container!, question).className).toBe(smClass);
     }
+  });
+
+  it("turns plain-text task codes into links, ignoring inline code, existing links and invalid codes (UX-28)", async () => {
+    const onOpenTask = vi.fn();
+    await render(
+      createElement(ChatPanel, {
+        onOpenTask,
+        turns: [{
+          question: "O que está atrasado?",
+          answer: "Abra IN-123, veja `IN-456`, [IN-789](https://exemplo.com) e IN-1234567890.",
+          error: null,
+        }],
+      }),
+    );
+    const link = taskLink(container!, "IN-123");
+    expect(link, "link para IN-123").toBeDefined();
+    expect(link!.getAttribute("aria-label") ?? "").toContain("IN-123");
+    expect(taskLink(container!, "IN-456")).toBeUndefined();
+    expect(taskLink(container!, "IN-789")).toBeUndefined();
+    expect(taskLink(container!, "IN-1234567890")).toBeUndefined();
+
+    await act(async () => {
+      link!.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+    });
+    expect(onOpenTask).toHaveBeenCalledTimes(1);
+    expect(onOpenTask).toHaveBeenCalledWith("IN-123");
+    // The conversation stays put behind the panel it opens.
+    expect(hasText("O que está atrasado?")).toBe(true);
+    expect(hasText("Abra IN-123")).toBe(true);
+  });
+
+  it("clears the waiting text when the request fails (N-06)", async () => {
+    vi.useFakeTimers();
+    const waiting = Promise.withResolvers<Awaited<ReturnType<typeof askAction>>>();
+    hoisted.askAction.mockReturnValueOnce(waiting.promise);
+    await render(createElement(ChatPanel, {}));
+    await click(container!, "Tem algum alerta aberto?");
+    expect(hasText("Preparando resposta…")).toBe(true);
+
+    await act(async () => {
+      waiting.reject(new Error("sem rede"));
+    });
+    expect(hasText("Preparando resposta…")).toBe(false);
+    expect(hasText("Não consegui conectar. Atualize a página e tente de novo.")).toBe(true);
   });
 
   it("pulses the status dot while a question is pending", async () => {

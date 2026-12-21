@@ -57,12 +57,15 @@ export function CompanionPanel({
   lastRunReadAt,
   today,
   onClose,
+  onOpenTask,
   closeButtonRef,
   closeLabel = "Fechar agente",
   closeIcon = "close",
 }: {
   assistant?: ReturnType<typeof useAssistant>;
   lastRun: AgentRun | null;
+  /** Opens a task code cited by the agent in the detail panel, without closing this conversation. */
+  onOpenTask?: (code: string) => void;
   /** When `lastRun` was read from the database; lateness is judged against it, not the browser clock. */
   lastRunReadAt?: Date;
   today: string;
@@ -183,6 +186,7 @@ export function CompanionPanel({
                       question={turn.question}
                       reply={turn.answer ?? turn.error ?? "Resposta indisponível."}
                       reveal={Boolean(turn.reveal)}
+                      onOpenTask={onOpenTask}
                     />
                   </Fragment>
                 );
@@ -201,29 +205,37 @@ function Exchange({
   reply,
   pending = false,
   reveal = false,
+  onOpenTask,
 }: {
   question: string;
   reply?: string;
   pending?: boolean;
   reveal?: boolean;
+  onOpenTask?: (code: string) => void;
 }) {
   return (
     <VStack gap={3} style={{ overflowWrap: "anywhere", minWidth: 0 }}>
       <ChatMessage sender="user" style={{ whiteSpace: "pre-wrap" }}><ChatMessageBubble>{question}</ChatMessageBubble></ChatMessage>
       <ChatMessage sender="assistant">
-        {pending ? <ThinkingDots /> : <RevealingMarkdown text={reply ?? ""} reveal={reveal} />}
+        {pending ? <WaitingReply /> : <RevealingMarkdown text={reply ?? ""} reveal={reveal} onOpenTask={onOpenTask} />}
       </ChatMessage>
     </VStack>
   );
 }
 
-/** "Agente respondendo" (Estados.dc.html): three pulsing dots while the reply is on its way. */
-function ThinkingDots() {
+/**
+ * While the reply is on its way (N-06): the pulsing dots plus one discrete text, announced once as a
+ * whole. `pending` already spans submit → settle, so failure and cancellation clear it the same way.
+ */
+function WaitingReply() {
   return (
-    <HStack gap={1} vAlign="center" role="img" aria-label="Três pontos pulsando">
-      <VStack as="span" gap={0} className="inout-thinking-dots-dot" aria-hidden="true" />
-      <VStack as="span" gap={0} className="inout-thinking-dots-dot" aria-hidden="true" />
-      <VStack as="span" gap={0} className="inout-thinking-dots-dot" aria-hidden="true" />
+    <HStack gap={2} vAlign="center" role="status" aria-live="polite" aria-atomic="true">
+      <HStack gap={1} vAlign="center" aria-hidden="true">
+        <VStack as="span" gap={0} className="inout-thinking-dots-dot" aria-hidden="true" />
+        <VStack as="span" gap={0} className="inout-thinking-dots-dot" aria-hidden="true" />
+        <VStack as="span" gap={0} className="inout-thinking-dots-dot" aria-hidden="true" />
+      </HStack>
+      <Text type="supporting" color="secondary">Preparando resposta…</Text>
     </HStack>
   );
 }

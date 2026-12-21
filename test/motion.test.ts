@@ -441,6 +441,29 @@ describe("detalhe, fala e ritmo", () => {
     expect(container.textContent).toContain("Alpha beta");
   });
 
+  it("links task codes only in the completed reveal, never inside the hidden layers", async () => {
+    vi.useFakeTimers();
+    const onOpenTask = vi.fn();
+    await render(createElement(RevealingMarkdown, { text: "Veja IN-123 agora", reveal: true, onOpenTask }));
+    const findLink = () => [...container.querySelectorAll<HTMLElement>("a, button")]
+      .find((el) => (el.getAttribute("aria-label") ?? el.textContent ?? "").includes("IN-123"));
+    // While revealing, the visual layer is aria-hidden and the live layer is visually hidden:
+    // neither may carry a focusable link.
+    expect(findLink()).toBeUndefined();
+
+    for (let i = 0; i < 3; i++) {
+      await act(async () => {
+        vi.advanceTimersByTime(WORD_REVEAL_MS);
+      });
+    }
+    const link = findLink();
+    expect(link, "link para IN-123 após a revelação").toBeDefined();
+    await act(async () => {
+      link!.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+    });
+    expect(onOpenTask).toHaveBeenCalledWith("IN-123");
+  });
+
   it("marks the alert pace bar for the growth animation", async () => {
     await render(
       createElement(AlertPaceBar, {

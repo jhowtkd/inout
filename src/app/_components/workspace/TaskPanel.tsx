@@ -281,15 +281,16 @@ export function TaskPanel({
 
   // The panel body takes the initial focus through data-autofocus: focusing the header close button
   // instead would pop its tooltip, and the first Escape would dismiss the tooltip rather than the panel.
-  // The focused body is also the labelled region a screen reader announces on entry (#125): the desktop
-  // Drawer stays non-modal (the list behind it keeps working), so no aria-modal is claimed there; the
-  // phone BottomSheet is a real modal, whose background is inert while it is open.
+  // The focused body is also the labelled group a screen reader announces on entry (#125), with a name
+  // distinct from the dialog's so the panel does not double as a landmark: the desktop Drawer stays
+  // non-modal (the list behind it keeps working), so no aria-modal is claimed there; the phone
+  // BottomSheet is a real modal, whose background is inert while it is open.
   const content = (
     <LayoutContent isScrollable>
       <VStack
         gap={4}
-        role="region"
-        aria-label={label}
+        role="group"
+        aria-label={`Conteúdo do painel: ${label}`}
         data-autofocus=""
         tabIndex={-1}
         className={isPhone ? undefined : "inout-panel-enter"}

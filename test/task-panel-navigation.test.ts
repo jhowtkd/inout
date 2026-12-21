@@ -751,11 +751,12 @@ describe("Workspace task panel navigation", () => {
     expect(dialog).not.toBeNull();
     // The desktop background stays operable: the panel never declares itself modal.
     expect(dialog!.getAttribute("aria-modal")).not.toBe("true");
-    // Entry focus lands on the labelled region, so a screen reader announces
-    // the panel's name and function instead of an unnamed container.
+    // Entry focus lands on the labelled group, so a screen reader announces
+    // the panel's name and function instead of an unnamed container. The group
+    // name is distinct from the dialog's, so the panel is not a duplicated landmark.
     const entry = dialog!.querySelector("[data-autofocus]");
-    expect(entry?.getAttribute("role")).toBe("region");
-    expect(entry?.getAttribute("aria-label")).toBe(dialog!.getAttribute("aria-label"));
+    expect(entry?.getAttribute("role")).toBe("group");
+    expect(entry?.getAttribute("aria-label")).toBe(`Conteúdo do painel: ${dialog!.getAttribute("aria-label")}`);
     expect(entry?.getAttribute("aria-label")).toContain("IN-310");
   });
 
@@ -790,8 +791,8 @@ describe("Workspace task panel navigation", () => {
       // The phone sheet is a real modal, so the modality claim is true there.
       expect(dialog!.getAttribute("aria-modal")).toBe("true");
       const entry = dialog!.querySelector("[data-autofocus]");
-      expect(entry?.getAttribute("role")).toBe("region");
-      expect(entry?.getAttribute("aria-label")).toBe(dialog!.getAttribute("aria-label"));
+      expect(entry?.getAttribute("role")).toBe("group");
+      expect(entry?.getAttribute("aria-label")).toBe(`Conteúdo do painel: ${dialog!.getAttribute("aria-label")}`);
     } finally {
       window.matchMedia = original;
     }

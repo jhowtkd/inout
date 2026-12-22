@@ -2,7 +2,7 @@
 
 As regras da fábrica (processo, modelos, limites, skills e scripts) moraram aqui até 21/12/2026 e agora ficam no repo privado `jhowtkd/fabrica`; no T3, o clone é `/home/ubuntu/.t3/projects/fabrica` (leia de `origin/main`, depois de `git fetch`). Este arquivo guarda só o que é do Inout. O formato da ficha está no `README.md` daquele repo. Se este arquivo e o `GUIA.md` se contradizem, vale o mais restritivo.
 
-**A fábrica do Inout está pausada.** Ligar de novo (rotinas, rótulos, escrita da triagem) é decisão do Jhonatan. Este arquivo só guarda as regras do produto para quando ela voltar.
+**A fábrica do Inout voltou a rodar em 21/12/2026**: o Jhonatan retomou o projeto. A triagem e a implementação seguem o `GUIA.md` do `fabrica`; este arquivo guarda só as regras do produto.
 
 ## Repo
 

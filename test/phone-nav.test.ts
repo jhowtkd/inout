@@ -197,6 +197,7 @@ describe("Phone layout (etapa 11)", () => {
     setDesktopCompanionOpen(true);
     window.localStorage.clear();
     window.matchMedia = originalMatchMedia;
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.clearAllMocks();
   });
@@ -299,6 +300,9 @@ describe("Phone layout (etapa 11)", () => {
   });
 
   it("goes to the Hoje view from the bottom bar and back, writing the address", async () => {
+    // A Tuesday: "terça" is the only weekday with "ç", and the title must not depend on the day the suite runs
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-22T12:00:00-03:00"));
     await act(async () => {
       root!.render(workspaceElement());
     });
@@ -307,7 +311,7 @@ describe("Phone layout (etapa 11)", () => {
     await act(async () => {
       tab("Hoje", nav)!.click();
     });
-    expect(host!.querySelector("h1")?.textContent).toMatch(/^Hoje, [a-zá]+ \d{2}\/\d{2}$/);
+    expect(host!.querySelector("h1")?.textContent).toBe("Hoje, terça 22/12");
     expect(tab("Hoje", nav)!.getAttribute("aria-current")).toBe("true");
     expect(hoisted.replaced.at(-1)).toBe("/?visao=hoje");
 

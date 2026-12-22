@@ -1,6 +1,6 @@
 ---
 name: fabrica-implementacao
-description: Implementa uma issue do jhowtkd/inout, aberta pelo jhowtkd e marcada ready-for-agent pela fábrica do T3, e abre um PR rascunho. Nunca faz merge. As regras moraram aqui e agora estão no repo jhowtkd/fabrica. Use quando a rotina da fábrica, ou o Jhonatan, pedir a implementação de uma issue por número ou link.
+description: Implementa uma issue do jhowtkd/inout, aberta pelo jhowtkd e marcada ready-for-agent pela fábrica do T3, e abre um PR rascunho. O merge só pela regra "Merge quando está limpo" do GUIA. As regras moraram aqui e agora estão no repo jhowtkd/fabrica. Use quando a rotina da fábrica, ou o Jhonatan, pedir a implementação de uma issue por número ou link.
 ---
 
 # Fábrica: implementacao (ponteiro)

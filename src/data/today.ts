@@ -42,7 +42,7 @@ function sumCounts(rows: readonly TodayCounts[]): TodayCounts {
  * because its work is in its children; one that has none yet counts once it is late, so no missed deadline
  * disappears. Needs the query to join `clients` and left-join `activityTypes`.
  */
-function todayScope(viewer: PriorityViewer, now: Date) {
+export function todayScope(viewer: PriorityViewer, now: Date) {
   const userId = parseId(viewer.userId, "Usuário");
   const today = toAgentDayKey(now);
   const sunday = addDaysKey(today, (7 - new Date(`${today}T12:00:00Z`).getUTCDay()) % 7);

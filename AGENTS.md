@@ -154,6 +154,13 @@ Um alerta aberto (`state = 'open'`) que ainda não virou tarefa entra sozinho: c
 - A visão não é outra fila: a ordem do que fazer continua em "Comece por aqui", e verba e ritmo continuam no "Resumo Diretoria".
 - Testes: `test/today.test.ts` (contagens, idades, "Outros N", escopo admin e não admin, igualdade com a lista) e `test/today-view.test.ts` (tabela, lista do telefone e vazio).
 
+## Base única de contagem
+
+Toda contagem nova de tarefas abertas sai de `src/data/task-counts.ts`, que recorta o escopo da visão "Hoje" (`todayScope`, em `src/data/today.ts`) em quatro grupos sem sobreposição: primeiro "Com o cliente" (`CLIENT_WAITING_STATUSES`: Aprovação cliente e Aguardando cliente, com qualquer prazo) e, do que resta com a agência, Atrasadas, A vencer (de hoje em diante) e Sem prazo. A guarda-chuva sem filhas, que só entra atrasada, conta sempre com a agência. Contagem e lista usam a mesma condição: não repita o escopo nem a lista de status em outra consulta.
+
+- `getTaskGroupCounts` traz os grupos, o total e o atraso dividido entre agência e cliente (a soma é o `overdue` de `getTodayOverview`); `listTaskIdsInGroup`, as tarefas de um grupo; `getClientOverdueSplit`, o atraso por cliente em uma consulta, só com quem tem atraso.
+- Nenhuma tela usa essa base ainda. Testes: `test/task-counts.test.ts`.
+
 ## Painel de detalhe da tarefa
 
 `?tarefa=IN-123` abre a tarefa em um painel sobre a área de trabalho, sem perder a lista nem os filtros. O código precisa bater com `IN-\d{1,9}` (maiúsculas ou não; valor inválido é descartado). A página carrega a tarefa com `getTaskByCode` — mesmos detalhes de `getTask`, inclusive filhas e netas — e o painel já nasce preenchido no primeiro desenho; um código que não existe mostra "Tarefa não encontrada" dentro do painel e não quebra a lista.

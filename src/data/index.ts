@@ -8,6 +8,7 @@ export * from "./clients";
 export * from "./director";
 export * from "./errors";
 export * from "./priorities";
+export * from "./task-counts";
 export * from "./task-events";
 export * from "./tasks";
 export * from "./today";

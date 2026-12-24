@@ -237,6 +237,14 @@ export function hasTaskDetails(task: WorkspaceTask): task is TaskWithDetails {
 /** Statuses counted as open (not finished) everywhere: side navigation counters and the Companion panel. */
 export const OPEN_TASK_STATUSES: readonly TaskStatus[] = TASK_STATUSES.filter(isOpenStatus);
 
+/** Stages where the next move is the client's. The only definition of "com o cliente": every other open stage is with the agency. */
+export const CLIENT_WAITING_STATUSES: readonly TaskStatus[] = ["client_review", "awaiting_client"];
+
+/** Whether a task is with the client, by the status it shows (an umbrella task shows a derived one). */
+export function isWithClient(status: TaskStatus): boolean {
+  return CLIENT_WAITING_STATUSES.includes(status);
+}
+
 /** One deadline banner of the Companion panel: an overdue open task, or an urgent one due today. */
 export interface CompanionDeadlineWarning {
   id: string;
@@ -534,4 +542,32 @@ export interface TodayOverview {
   withoutClient: TodayCounts | null;
   /** The latest misses (late by up to 7 days), newest first. */
   recent: TodayRecentTask[];
+}
+
+/**
+ * The groups every open task falls in, exactly one each: with the client (any deadline) or, with the agency,
+ * late, due from today on, or without a deadline.
+ */
+export const TASK_COUNT_GROUPS = ["overdue", "upcoming", "undated", "with_client"] as const;
+export type TaskCountGroup = (typeof TASK_COUNT_GROUPS)[number];
+
+/** Overdue tasks by who holds them: the two add up to `overdue` of the "Hoje" view. */
+export interface OverdueSplit {
+  withAgency: number;
+  withClient: number;
+}
+
+export interface TaskGroupCounts {
+  groups: Record<TaskCountGroup, number>;
+  /** Every open task in scope: the sum of the groups. */
+  total: number;
+  overdue: OverdueSplit;
+}
+
+export interface ClientOverdueSplit extends OverdueSplit {
+  clientId: string;
+  clientName: string;
+  clientSlug: string;
+  /** Oldest deadline among the overdue tasks that are with the client; null when there is none. */
+  oldestDueWithClient: Date | null;
 }

@@ -45,6 +45,7 @@ Auth (login com Google, sessão, papéis):
 - `src/auth` (config, Google, sessão, papéis, revogação)
 - `src/app/api/auth` (retorno do Google e início do login)
 - `src/app/login`
+- `scripts/verificacao` (login de teste, que cria sessão sem o Google no banco descartável)
 
 Banco e migração:
 
@@ -85,7 +86,7 @@ Prova do teste de bug (`scripts/teste-primeiro.py` **do repo `fabrica`**, em `/h
 
 ## Verificação
 
-Mudança de tela segue o roteiro `docs/agents/verificacao.md`: build de produção local, Postgres descartável com a semente, navegador na imagem oficial do Playwright, portas próprias em loopback e prints fora do worktree. Hoje ele prova só a tela de login. **Telas logadas estão pendentes, issue #163**: PR que muda uma delas declara em `## Evidência` e no campo `validacao` que a prova visual não rodou e por quê, sem criar sessão à mão nem mexer no login.
+Mudança de tela segue o roteiro `docs/agents/verificacao.md`: build de produção local, Postgres descartável com a semente, navegador na imagem oficial do Playwright, portas próprias em loopback e prints fora do worktree. Ele prova a tela de login e as telas logadas, como administrador e como membro fictícios, com o login de teste `scripts/verificacao/entrar.ts`, que só grava no banco descartável do próprio roteiro. Ninguém cria sessão à mão, mexe em `src/auth` nem afrouxa a trava do script para fotografar.
 
 ## Registro de fora de escopo
 

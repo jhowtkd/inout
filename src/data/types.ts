@@ -571,3 +571,22 @@ export interface ClientOverdueSplit extends OverdueSplit {
   /** Oldest deadline among the overdue tasks that are with the client; null when there is none. */
   oldestDueWithClient: Date | null;
 }
+
+/** How the topics can be sorted: more tasks first (the initial suggestion is its first three) or oldest first. */
+export const TOPIC_ORDERS = ["most_tasks", "oldest"] as const;
+export type TopicOrder = (typeof TOPIC_ORDERS)[number];
+
+/** A top-level task that has, in itself or below it, at least one task that is overdue and with the client. */
+export interface CollectionTopic {
+  /** The top-level task. */
+  id: string;
+  code: string;
+  title: string;
+  clientId: string;
+  clientName: string;
+  clientSlug: string;
+  /** The overdue tasks with the client: the top-level task itself, its children and its grandchildren. */
+  taskCount: number;
+  /** Oldest deadline among those tasks. */
+  oldestDue: Date;
+}

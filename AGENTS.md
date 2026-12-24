@@ -162,6 +162,17 @@ Toda contagem nova de tarefas abertas sai de `src/data/task-counts.ts`, que reco
 - `listCollectionTopics` traz os **assuntos**: a tarefa principal que tem, nela ou abaixo dela (filha, neta), ao menos uma tarefa atrasada e com o cliente, com a quantidade dessas tarefas e o prazo mais antigo entre elas. A soma dos assuntos é o atraso com o cliente da contagem. Ordena por `most_tasks` (padrão; os três primeiros são a sugestão inicial) ou `oldest`; o empate cai na outra ordem e depois no número da tarefa, com o prazo comparado por dia. Para quem não é admin, só contam as tarefas da pessoa, mesmo que a principal seja de outra.
 - Nenhuma tela usa essa base ainda. Testes: `test/task-counts.test.ts` e `test/collection-topics.test.ts`.
 
+## Registro de cobrança
+
+`src/data/collection.ts` registra que o cliente foi cobrado, desfaz e responde "já cobrado hoje". O app não envia nada, e nenhuma tela usa essas funções ainda.
+
+- **Registrar** (`registerClientChase(viewer, topicIds, channel)`): um evento `client_chased` em cada tarefa que os assuntos contam para aquela pessoa (`listTopicTasks`, a regra de `listCollectionTopics`: admin, todas; os demais, só as próprias), numa transação. Um assunto sem nenhuma tarefa atrasada e com o cliente (inclusive de cliente arquivado) recusa o registro inteiro com conflito. A etapa e o `updated_at` da tarefa não mudam. Cobrar de novo no mesmo dia é aceito e vira outro registro.
+- **O que o evento guarda**: autor, horário e canal (`whatsapp` ou `email`). Nunca o texto da mensagem nem dado do cliente final. Fica no histórico da tarefa e some com ela.
+- **Desfazer** (`undoClientChase(userId, eventIds)`, com os `eventIds` que o registro devolveu): só quem registrou, uma vez, em até 5 minutos (`CHASE_UNDO_WINDOW_MINUTES`, o único lugar do prazo). Grava `client_chase_reverted`, que aponta para o evento desfeito, em todas as tarefas ou em nenhuma. Vale mesmo que a tarefa tenha andado ou o cliente tenha sido arquivado nesse meio-tempo.
+- **Ler** (`getTopicChases`, `getTaskChases`): `chasedToday` pelo dia de America/Sao_Paulo e a última cobrança não desfeita (quando, canal e autor). Por assunto vale a cobrança de qualquer tarefa dele, de qualquer pessoa.
+- **Efeitos em outras partes**: uma cobrança logo depois de um avanço impede o "Desfazer" do avanço, como qualquer outro evento; e a reimportação do ClickUp passa a tratar a tarefa cobrada como editada no Inout.
+- A migração `0013` só acrescenta os dois valores ao tipo `task_event_kind`. Testes: `test/collection.test.ts` e `test/migration-registro-cobranca.test.ts`.
+
 ## Painel de detalhe da tarefa
 
 `?tarefa=IN-123` abre a tarefa em um painel sobre a área de trabalho, sem perder a lista nem os filtros. O código precisa bater com `IN-\d{1,9}` (maiúsculas ou não; valor inválido é descartado). A página carrega a tarefa com `getTaskByCode` — mesmos detalhes de `getTask`, inclusive filhas e netas — e o painel já nasce preenchido no primeiro desenho; um código que não existe mostra "Tarefa não encontrada" dentro do painel e não quebra a lista.

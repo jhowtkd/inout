@@ -590,3 +590,23 @@ export interface CollectionTopic {
   /** Oldest deadline among those tasks. */
   oldestDue: Date;
 }
+
+/** Where a chase was prepared to be sent. The app never sends it. */
+export const CHASE_CHANNELS = ["whatsapp", "email"] as const;
+export type ChaseChannel = (typeof CHASE_CHANNELS)[number];
+
+/** Whether a topic or a task was already chased today, and its latest chase that was not undone. */
+export interface ChaseStatus {
+  /** The topic (top-level task) or the task asked about. */
+  id: string;
+  /** The latest chase is of today in America/Sao_Paulo. */
+  chasedToday: boolean;
+  /** `author` is null when the account of who chased no longer exists. */
+  last: { at: Date; channel: ChaseChannel; author: Pick<User, "name" | "email"> | null } | null;
+}
+
+/** What a recorded chase answers. `eventIds` is what undoing it takes. */
+export interface RegisteredChase {
+  eventIds: string[];
+  topics: ChaseStatus[];
+}

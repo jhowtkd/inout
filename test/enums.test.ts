@@ -40,6 +40,8 @@ describe("shared enum lists", () => {
       "field_changed",
       "archived",
       "status_reverted",
+      "client_chased",
+      "client_chase_reverted",
     ]);
   });
 

@@ -92,6 +92,13 @@
       "when": 1797710538678,
       "tag": "0012_pedidos_rodada_agente",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798123459204,
+      "tag": "0013_registro_cobranca",
+      "breakpoints": true
     }
   ]
 }

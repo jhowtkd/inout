@@ -418,6 +418,7 @@ src/db        cliente, esquema, migração e seed do banco, compartilhado pela w
 drizzle/      migrações geradas pelo drizzle-kit
 scripts/      build do worker, da migração e do auth:revoke (esbuild)
 scripts/backup   serviço de backup diário, restore.sh e as provas check-*.sh (rodam no CI com Docker)
+scripts/verificacao   login de teste da prova de tela da fábrica: só grava no banco descartável de docs/agents/verificacao.md e nunca entra no build
 scripts/deploy   validação da configuração do Caddy e dos cabeçalhos que ele manda (Caddy de verdade, sem emitir certificado) e do roteiro (os blocos de comandos de docs/deploy.md são executados com comandos de mentira)
 deploy/       Caddyfile do proxy do Compose de produção e o bloco de exemplo para o Caddy do host
 docs/         roteiro de deploy na VPS (deploy.md)

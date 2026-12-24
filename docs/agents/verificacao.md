@@ -36,13 +36,11 @@ test "$(podman info --format '{{.Host.Security.Rootless}} {{.Host.CgroupsVersion
 test -z "$(git status --porcelain)" || { echo "Há mudança sem commit"; exit 1; }
 
 projeto="inout-verif-${issue}"
-scratch=$(mktemp -d "$HOME/.t3/${projeto}.XXXXXXXX")
-mkdir -p "$scratch"/{home,navegador,prints/antes,prints/depois}
 disco_podman=$(podman info --format '{{.Store.GraphRoot}}')
 
 conferir_recursos() {
   awk '/^MemAvailable:/ { ok = ($2 >= 3145728) } END { exit !ok }' /proc/meminfo &&
-    df -Pk -- "$scratch" "$disco_podman" |
+    df -Pk -- "$HOME/.t3" "$disco_podman" |
       awk 'NR > 1 && $4 < 12582912 { baixo = 1 } END { exit baixo }' ||
     { echo "RAM ou disco livre abaixo do piso"; return 1; }
 }
@@ -53,6 +51,8 @@ portas_livres() {
 conferir_recursos
 portas_livres
 
+scratch=$(mktemp -d "$HOME/.t3/${projeto}.XXXXXXXX")
+mkdir -p "$scratch"/{home,navegador,prints/antes,prints/depois}
 # O que já rodava na máquina, para conferir no fim.
 podman ps -q --no-trunc | sort >"$scratch/conteineres-antes"
 
@@ -167,15 +167,25 @@ for (const tela of telas) {
       for (const alvo of tela.visiveis(pagina)) {
         if (!(await alvo.isVisible())) problemas.push(`não visível: ${alvo}`);
       }
-      const medida = await pagina.evaluate(() => ({
-        tema: document.documentElement.dataset.theme,
-        fundo: getComputedStyle(document.elementFromPoint(2, 2)).backgroundColor,
-        sobra: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-      }));
-      if (medida.tema !== tema) problemas.push(`tema ${medida.tema}`);
+      const medida = await pagina.evaluate(() => {
+        // A cor que se vê no canto: a do primeiro elemento, de cima para baixo, com fundo opaco.
+        const tinta = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+        let fundo = null;
+        for (const elemento of document.elementsFromPoint(2, 2)) {
+          tinta.clearRect(0, 0, 1, 1);
+          tinta.fillStyle = getComputedStyle(elemento).backgroundColor;
+          tinta.fillRect(0, 0, 1, 1);
+          const [r, g, b, a] = tinta.getImageData(0, 0, 1, 1).data;
+          if (a === 255) { fundo = [r, g, b]; break; }
+        }
+        const { scrollWidth, clientWidth } = document.documentElement;
+        return { fundo, sobra: scrollWidth - clientWidth };
+      });
+      const escuro = medida.fundo && Math.max(...medida.fundo) < 128;
+      if (!medida.fundo || escuro !== (tema === "dark")) problemas.push(`fundo não é do tema ${tema}`);
       if (medida.sobra > 0) problemas.push(`rolagem horizontal de ${medida.sobra} px`);
       await pagina.screenshot({ path: `/out/${tela.nome}-${width}-${tema}.png` });
-      console.log(`${tela.nome} ${width}x${height} ${tema}: ${problemas.join("; ") || "ok"} (fundo ${medida.fundo})`);
+      console.log(`${tela.nome} ${width}x${height} ${tema}: ${problemas.join("; ") || "ok"} (fundo ${medida.fundo?.join(",")})`);
       falhas += problemas.length;
       await contexto.close();
     }
@@ -265,7 +275,9 @@ fotografar depois
 encerrar
 ```
 
-`fotografar` falha se a página não responde 200, se redireciona, se falta um elemento esperado, se o tema não é o pedido, se há rolagem horizontal ou se a página tenta sair do app local. Falhou, a sessão termina e o encerramento roda sozinho. O aviso de que `next start` não funciona com `output: standalone` é esperado.
+`fotografar` falha se a página não responde 200, se redireciona, se falta um elemento esperado, se o fundo não é o do tema pedido, se há rolagem horizontal ou se a página tenta sair do app local. Falhou, a sessão termina e o encerramento roda sozinho. São esperados o aviso de que `next start` não funciona com `output: standalone` e um "Failed to connect" do `curl` enquanto o servidor abre a porta; o que vale é o 200 em seguida.
+
+No ensaio de 24/12/2026, as duas fases levaram menos de 2 minutos: 5 s de dependências, 28 s e 26 s de build. A árvore, as dependências e os builds guardados ocuparam 1,2 GB. A imagem do navegador ocupa 2,7 GB e já estava na máquina; sem ela, o primeiro `podman run` a baixa.
 
 Se o critério depende de dado gravado, consulte o banco antes de `encerrar`, só com leitura:
 

@@ -159,7 +159,8 @@ Um alerta aberto (`state = 'open'`) que ainda não virou tarefa entra sozinho: c
 Toda contagem nova de tarefas abertas sai de `src/data/task-counts.ts`, que recorta o escopo da visão "Hoje" (`todayScope`, em `src/data/today.ts`) em quatro grupos sem sobreposição: primeiro "Com o cliente" (`CLIENT_WAITING_STATUSES`: Aprovação cliente e Aguardando cliente, com qualquer prazo) e, do que resta com a agência, Atrasadas, A vencer (de hoje em diante) e Sem prazo. A guarda-chuva sem filhas, que só entra atrasada, conta sempre com a agência. Contagem e lista usam a mesma condição: não repita o escopo nem a lista de status em outra consulta.
 
 - `getTaskGroupCounts` traz os grupos, o total e o atraso dividido entre agência e cliente (a soma é o `overdue` de `getTodayOverview`); `listTaskIdsInGroup`, as tarefas de um grupo; `getClientOverdueSplit`, o atraso por cliente em uma consulta, só com quem tem atraso.
-- Nenhuma tela usa essa base ainda. Testes: `test/task-counts.test.ts`.
+- `listCollectionTopics` traz os **assuntos**: a tarefa principal que tem, nela ou abaixo dela (filha, neta), ao menos uma tarefa atrasada e com o cliente, com a quantidade dessas tarefas e o prazo mais antigo entre elas. A soma dos assuntos é o atraso com o cliente da contagem. Ordena por `most_tasks` (padrão; os três primeiros são a sugestão inicial) ou `oldest`; o empate cai na outra ordem e depois no número da tarefa, com o prazo comparado por dia. Para quem não é admin, só contam as tarefas da pessoa, mesmo que a principal seja de outra.
+- Nenhuma tela usa essa base ainda. Testes: `test/task-counts.test.ts` e `test/collection-topics.test.ts`.
 
 ## Painel de detalhe da tarefa
 

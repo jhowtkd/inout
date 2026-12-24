@@ -1,4 +1,5 @@
-import { and, asc, eq, inArray, not, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, not, sql, type SQL } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { getDb } from "@/db/client";
 import { activityTypes, clients, tasks } from "@/db/schema";
 import { DataError } from "./errors";
@@ -7,10 +8,13 @@ import { todayScope } from "./today";
 import {
   CLIENT_WAITING_STATUSES,
   TASK_COUNT_GROUPS,
+  TOPIC_ORDERS,
   type ClientOverdueSplit,
+  type CollectionTopic,
   type PriorityViewer,
   type TaskCountGroup,
   type TaskGroupCounts,
+  type TopicOrder,
 } from "./types";
 
 const SNAPSHOT = { isolationLevel: "repeatable read", accessMode: "read only" } as const;
@@ -36,7 +40,7 @@ function taskGroupScope(viewer: PriorityViewer, now: Date) {
     undated: sql`${withAgency} and ${tasks.dueAt} is null`,
     with_client: withClient,
   };
-  return { openWork, overdue: late.todas, overdueWithClient: sql`${withClient} and ${late.todas}`, groups };
+  return { openWork, dueDay, overdue: late.todas, overdueWithClient: sql`${withClient} and ${late.todas}`, groups };
 }
 
 /**
@@ -110,6 +114,49 @@ export async function getClientOverdueSplit(
         .where(and(openWork, overdue))
         .groupBy(clients.id)
         .orderBy(asc(clients.name), asc(clients.id)),
+    SNAPSHOT,
+  );
+}
+
+/**
+ * The topics ("assuntos"): each top-level task that has, in itself or below it, at least one task that is overdue
+ * and with the client, by the same rule as the counts, so the topics add up to `overdue.withClient`. A member only
+ * gets their own tasks counted, even when the top-level task is someone else's. With "most_tasks", the first three
+ * are the initial suggestion. A tie falls to the other order and then to the task number; deadlines are compared
+ * by day. Reads two levels up, the most the writers allow.
+ */
+export async function listCollectionTopics(
+  viewer: PriorityViewer,
+  order: TopicOrder = "most_tasks",
+  now: Date = new Date(),
+): Promise<CollectionTopic[]> {
+  if (!TOPIC_ORDERS.includes(order)) throw new DataError("invalid_input", "Ordem inválida.");
+  const { openWork, dueDay, overdueWithClient } = taskGroupScope(viewer, now);
+  const parent = alias(tasks, "parent");
+  const root = alias(tasks, "root");
+  const mostTasks = desc(count());
+  const oldest = asc(sql`min(${dueDay})`);
+  return getDb().db.transaction(
+    (tx) =>
+      tx
+        .select({
+          id: root.id,
+          code: root.code,
+          title: root.title,
+          clientId: clients.id,
+          clientName: clients.name,
+          clientSlug: clients.slug,
+          taskCount: count(),
+          oldestDue: sql<Date>`min(${tasks.dueAt})`.mapWith(tasks.dueAt),
+        })
+        .from(tasks)
+        .innerJoin(clients, eq(tasks.clientId, clients.id))
+        .leftJoin(activityTypes, eq(tasks.activityTypeId, activityTypes.id))
+        .leftJoin(parent, eq(parent.id, tasks.parentId))
+        .innerJoin(root, sql`${root.id} = coalesce(${parent.parentId}, ${parent.id}, ${tasks.id})`)
+        .where(and(openWork, overdueWithClient))
+        .groupBy(root.id, clients.id)
+        .orderBy(...(order === "oldest" ? [oldest, mostTasks] : [mostTasks, oldest]), asc(root.number)),
     SNAPSHOT,
   );
 }

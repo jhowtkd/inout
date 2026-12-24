@@ -285,5 +285,9 @@ export function eventDescription(
     }
     case "archived":
       return "Arquivada";
+    case "client_chased":
+      return "Cobrança registrada";
+    case "client_chase_reverted":
+      return "Cobrança desfeita";
   }
 }

@@ -215,3 +215,14 @@ describe("reversal history wording", () => {
     );
   });
 });
+
+describe("chase history wording", () => {
+  it("names the chase and its reversal without showing anything else of the event", () => {
+    expect(eventDescription({ kind: "client_chased", from: null, to: { channel: "email" } }, "2026-12-18")).toBe(
+      "Cobrança registrada",
+    );
+    expect(eventDescription({ kind: "client_chase_reverted", from: { channel: "email" }, to: null }, "2026-12-18")).toBe(
+      "Cobrança desfeita",
+    );
+  });
+});

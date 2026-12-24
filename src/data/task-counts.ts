@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, inArray, not, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { getDb } from "@/db/client";
+import { getDb, type Database } from "@/db/client";
 import { activityTypes, clients, tasks } from "@/db/schema";
 import { DataError } from "./errors";
 import { childlessUmbrellaStatus } from "./tasks";
@@ -118,12 +118,37 @@ export async function getClientOverdueSplit(
   );
 }
 
+export const parentTask = alias(tasks, "parent");
+/** The top-level task of each task: two levels up, the most the writers allow. Needs `parentTask` joined on the left. */
+export const topicOfTask = sql<string>`coalesce(${parentTask.parentId}, ${parentTask.id}, ${tasks.id})`;
+
+/**
+ * The tasks each of these topics counts, by the same rule as listCollectionTopics, by task id. Runs in the caller's
+ * transaction: recording a chase reads it before and after locking.
+ */
+export async function listTopicTasks(
+  tx: Pick<Database, "select">,
+  viewer: PriorityViewer,
+  topicIds: readonly string[],
+  now: Date,
+): Promise<{ topicId: string; taskId: string; clientId: string }[]> {
+  const { openWork, overdueWithClient } = taskGroupScope(viewer, now);
+  return tx
+    .select({ topicId: topicOfTask, taskId: tasks.id, clientId: tasks.clientId })
+    .from(tasks)
+    .innerJoin(clients, eq(tasks.clientId, clients.id))
+    .leftJoin(activityTypes, eq(tasks.activityTypeId, activityTypes.id))
+    .leftJoin(parentTask, eq(parentTask.id, tasks.parentId))
+    .where(and(openWork, overdueWithClient, inArray(topicOfTask, [...topicIds])))
+    .orderBy(asc(tasks.id));
+}
+
 /**
  * The topics ("assuntos"): each top-level task that has, in itself or below it, at least one task that is overdue
  * and with the client, by the same rule as the counts, so the topics add up to `overdue.withClient`. A member only
  * gets their own tasks counted, even when the top-level task is someone else's. With "most_tasks", the first three
  * are the initial suggestion. A tie falls to the other order and then to the task number; deadlines are compared
- * by day. Reads two levels up, the most the writers allow.
+ * by day.
  */
 export async function listCollectionTopics(
   viewer: PriorityViewer,
@@ -132,7 +157,6 @@ export async function listCollectionTopics(
 ): Promise<CollectionTopic[]> {
   if (!TOPIC_ORDERS.includes(order)) throw new DataError("invalid_input", "Ordem inválida.");
   const { openWork, dueDay, overdueWithClient } = taskGroupScope(viewer, now);
-  const parent = alias(tasks, "parent");
   const root = alias(tasks, "root");
   const mostTasks = desc(count());
   const oldest = asc(sql`min(${dueDay})`);
@@ -152,8 +176,8 @@ export async function listCollectionTopics(
         .from(tasks)
         .innerJoin(clients, eq(tasks.clientId, clients.id))
         .leftJoin(activityTypes, eq(tasks.activityTypeId, activityTypes.id))
-        .leftJoin(parent, eq(parent.id, tasks.parentId))
-        .innerJoin(root, sql`${root.id} = coalesce(${parent.parentId}, ${parent.id}, ${tasks.id})`)
+        .leftJoin(parentTask, eq(parentTask.id, tasks.parentId))
+        .innerJoin(root, eq(root.id, topicOfTask))
         .where(and(openWork, overdueWithClient))
         .groupBy(root.id, clients.id)
         .orderBy(...(order === "oldest" ? [oldest, mostTasks] : [mostTasks, oldest]), asc(root.number)),

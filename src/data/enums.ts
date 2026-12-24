@@ -28,6 +28,8 @@ export const TASK_EVENT_KINDS = [
   "field_changed",
   "archived",
   "status_reverted",
+  "client_chased",
+  "client_chase_reverted",
 ] as const;
 export const AD_PLATFORMS = ["meta", "google"] as const;
 export const AGENT_NAMES = ["meta_ads"] as const;

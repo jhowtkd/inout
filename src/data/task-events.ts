@@ -22,31 +22,45 @@ export function actorColumns(actor: TaskActor | undefined): {
   return { actorType: actor.type, actorUserId: null, actorLabel: actor.label ?? null };
 }
 
+export interface NewTaskEvent {
+  taskId: string;
+  actor: TaskActor | undefined;
+  kind: TaskEventKind;
+  from?: unknown;
+  to?: unknown;
+  fromPosition?: number | null;
+}
+
 /**
- * Appends one event inside the caller's transaction: the event and the change it describes commit together,
- * so a failure halfway leaves neither an event without a change nor a change without an event.
+ * Appends events inside the caller's transaction, all with the same instant, and returns their ids: the events
+ * and the change they describe commit together, so a failure halfway leaves neither an event without a change
+ * nor a change without an event.
  */
-export async function writeTaskEvent(
+export async function writeTaskEvents(
   tx: Pick<Database, "insert">,
-  event: {
-    taskId: string;
-    actor: TaskActor | undefined;
-    kind: TaskEventKind;
-    from?: unknown;
-    to?: unknown;
-    fromPosition?: number | null;
-  },
-): Promise<void> {
-  await tx.insert(taskEvents).values({
-    taskId: event.taskId,
-    // now() would date the event before any time spent waiting for the task lock.
-    createdAt: sql`statement_timestamp()`,
-    ...actorColumns(event.actor),
-    kind: event.kind,
-    from: event.from ?? null,
-    to: event.to ?? null,
-    fromPosition: event.fromPosition ?? null,
-  });
+  events: readonly NewTaskEvent[],
+): Promise<string[]> {
+  const rows = await tx
+    .insert(taskEvents)
+    .values(
+      events.map((event) => ({
+        taskId: event.taskId,
+        // now() would date the event before any time spent waiting for the task lock.
+        createdAt: sql`statement_timestamp()`,
+        ...actorColumns(event.actor),
+        kind: event.kind,
+        from: event.from ?? null,
+        to: event.to ?? null,
+        fromPosition: event.fromPosition ?? null,
+      })),
+    )
+    .returning({ id: taskEvents.id });
+  return rows.map((row) => row.id);
+}
+
+/** Appends one event inside the caller's transaction (see writeTaskEvents). */
+export async function writeTaskEvent(tx: Pick<Database, "insert">, event: NewTaskEvent): Promise<void> {
+  await writeTaskEvents(tx, [event]);
 }
 
 function withAuthor(

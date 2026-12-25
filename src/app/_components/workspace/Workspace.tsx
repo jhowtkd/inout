@@ -555,7 +555,7 @@ export function Workspace({
   };
 
   // The view lives in the address, so every switch writes it: a reload opens what was on screen. Leaving the
-  // overdue list, which is only reached through a number of "Hoje", drops its slice. Forward switches push
+  // overdue list, only reached through a number of "Hoje" or of Diretoria, drops its slice. Forward switches push
   // a history entry; an in-app back affordance replaces it, so browser Back does not return to the screen
   // the person just left in-app.
   const showView = (view: NavView, mode: "push" | "replace" = "push") => {

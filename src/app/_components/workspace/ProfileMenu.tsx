@@ -18,9 +18,9 @@ export function ProfileMenu({ user, isAdmin }: { user: AuthUser; isAdmin: boolea
     <DropdownMenu
       placement="above"
       renderTrigger={(trigger) => (
-        <Button {...trigger} variant="ghost" size="lg" width="100%" label={`Perfil de ${name}`}>
+        <Button {...trigger} className="inout-frame-profile" variant="ghost" size="lg" width="100%" label={`Perfil de ${name}`}>
           <HStack as="span" gap={3} vAlign="center" width="100%">
-            <Avatar name={name} src={user.avatarUrl ?? undefined} size="sm" />
+            <Avatar name={name} src={user.avatarUrl ?? undefined} size={32} />
             <Text as="span" color="secondary" maxLines={1}>
               {name}
             </Text>

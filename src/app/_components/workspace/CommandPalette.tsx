@@ -187,6 +187,7 @@ export function CommandPalette({
       {isQuiet ? (
         <Button
           ref={triggerRef}
+          className="inout-frame-search"
           variant="ghost"
           size="lg"
           label={triggerLabel}

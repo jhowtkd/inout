@@ -108,7 +108,7 @@ export function CompanionPanel({
               </HStack>
             )}
           </HStack>
-          <HStack gap={1.5} vAlign="center" wrap="wrap">
+          <HStack className="inout-agent-state" gap={1.5} vAlign="center" wrap="wrap">
             <AgentStatus lastRun={lastRun} now={now} readAt={lastRunReadAt ?? now} isActive={Boolean(assistant?.pending)} />
           </HStack>
           {isDocked ? newChat : null}
@@ -147,11 +147,11 @@ export function CompanionPanel({
             composer={
               <VStack gap={1.5}>
                 {!hasConversation ? (
-                  <VStack gap={2}>
+                  <VStack gap={2} paddingInline={isDocked ? 3 : 0}>
                     <Text type="supporting" color="secondary">
                       Pergunte sobre tarefas, clientes, alertas e verbas. O agente só lê: não altera nada.
                     </Text>
-                    <HStack gap={1} wrap="wrap">
+                    <HStack className="inout-agent-questions" gap={1} wrap="wrap">
                       {STARTER_QUESTIONS.map(q => (
                         // F-18: a real Button (sm 32px, lg 44px on phone), not a Token whose inner button is 20px.
                         <Button key={q} size={isPhone ? "lg" : "sm"} variant="secondary" label={q} isDisabled={assistant.busy} onClick={() => assistant.submit(q)} />
@@ -170,9 +170,11 @@ export function CompanionPanel({
                   status={assistant.error ? { type: "error", message: assistant.error } : undefined}
                 />
                 {quota && quota.remaining <= QUOTA_WARNING_AT ? (
-                  <Text type="supporting" color="secondary">
-                    {remainingLabel(quota)}
-                  </Text>
+                  <VStack paddingInline={isDocked ? 3 : 0}>
+                    <Text type="supporting" color="secondary">
+                      {remainingLabel(quota)}
+                    </Text>
+                  </VStack>
                 ) : null}
               </VStack>
             }

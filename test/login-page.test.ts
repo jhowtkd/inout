@@ -76,6 +76,13 @@ describe("login screen", () => {
     },
   );
 
+  it("tells the visitor how long to wait at the attempt limit", async () => {
+    stubTestAuthEnv();
+    expect(await renderLogin({ error: "limit" })).toContain(
+      "Muitas tentativas de login. Espere 10 minutos e tente de novo.",
+    );
+  });
+
   it("shows no message for an unknown error code", async () => {
     stubTestAuthEnv();
     const html = await renderLogin({ error: "bogus" });

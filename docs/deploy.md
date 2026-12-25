@@ -476,7 +476,9 @@ curl -sSI https://hub.example.com/api/auth/google/login | grep -i '^set-cookie'
 
 O cookie de sessão só ganha `Secure` e o prefixo `__Host-` com `APP_URL` em `https`, e é por isso que o `APP_URL` tem de
 ser a URL pública (o Compose de produção cuida disso a partir do `APP_DOMAIN`). Não há nenhum cabeçalho `X-Forwarded-*`
-a configurar no código: os redirecionamentos do login são relativos e o `redirect_uri` sai do `APP_URL`.
+a configurar no código: os redirecionamentos do login são relativos e o `redirect_uri` sai do `APP_URL`. O limite de
+tentativas no login usa o último valor de `X-Forwarded-For`, que o Caddy já manda; outro proxy na frente da web precisa
+mandar ali o endereço de quem acessa. O contador fica na memória da web: mais de uma réplica precisaria de uma tabela.
 
 ### 6.1 Assistente do Hub (opcional)
 
@@ -934,7 +936,8 @@ sabendo que o que foi gravado depois dele se perde.
 - **Mudou o `.env`?** Só vale depois de `docker compose up -d` (recria a web).
 - **`/login?error=...`:** `config` (faltam `GOOGLE_*` ou `APP_DOMAIN`, ou o `GOOGLE_ALLOWED_DOMAIN` é inválido: curinga, vírgula sobrando; o login falha fechado), `expired` (a tentativa passou
   de 10 minutos, ou o cookie se perdeu: abra de novo `https://hub.example.com`, não o endereço do callback), `denied`
-  (cancelado no Google), `failed`, `domain` (conta fora dos domínios de `GOOGLE_ALLOWED_DOMAIN`), `email` (e-mail não verificado).
+  (cancelado no Google), `failed`, `domain` (conta fora dos domínios de `GOOGLE_ALLOWED_DOMAIN`), `email` (e-mail não verificado),
+  `limit` (muitas tentativas de login: espere 10 minutos; o contador zera ao reiniciar a web).
 - **Entra no Google e volta ao `/login` sem erro:** o cookie `__Host-` só vale em HTTPS e no domínio exato; entre pelo
   mesmo domínio do `APP_DOMAIN`, nunca pelo IP.
 - **As ações falham e o log da web diz `Invalid Server Actions request`:** a requisição chegou por um domínio diferente do

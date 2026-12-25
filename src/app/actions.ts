@@ -26,6 +26,7 @@ import {
   listDeadlineWarningsPage,
   listTaskDueGroupPage,
   listTaskEventsPage,
+  listTaskGroupLines,
   listTaskGroupPage,
   pgErrorCode,
   reorderActivityTypes,
@@ -57,6 +58,8 @@ import {
   type TaskActor,
   type TaskDueGroupPageInput,
   type TaskEventsPage,
+  type TaskGroupList,
+  type TaskGroupListInput,
   type TaskGroupPage,
   type TaskGroupPageInput,
   type TaskSearchHit,
@@ -196,6 +199,17 @@ export async function listTaskGroupAction(input: TaskGroupPageInput): Promise<Ac
   return run("listTaskGroup", async () => {
     await requireAuth();
     return listTaskGroupPage(input);
+  }, { readOnly: true });
+}
+
+/**
+ * One group of Tarefas with the counts of all four, for "Mostrar mais" and for the turn of the day; read-only. Whose
+ * tasks they are comes from the session, never from the input.
+ */
+export async function listTaskGroupLinesAction(input: TaskGroupListInput): Promise<ActionResult<TaskGroupList>> {
+  return run("listTaskGroupLines", async () => {
+    const { user } = await requireAuth();
+    return listTaskGroupLines({ userId: user.id, isAdmin: user.role === "admin" }, input);
   }, { readOnly: true });
 }
 

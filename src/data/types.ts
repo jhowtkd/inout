@@ -638,6 +638,33 @@ export interface TaskGroupCounts {
   overdue: OverdueSplit;
 }
 
+/** Lines of a group before "Mostrar mais", which then adds TASK_GROUP_PAGE_SIZE at a time. */
+export const TASK_GROUP_FIRST_SIZE = 6;
+/** Late urgent tasks kept on top of the late group. */
+export const URGENT_ON_TOP = 3;
+
+export interface TaskGroupListInput {
+  /** The group asked for; without one, the first that has tasks. */
+  group?: TaskCountGroup;
+  clientId?: string;
+  workstreamId?: string;
+  status?: TaskStatus;
+  search?: string | null;
+  /** How many lines to bring, always from the first one. */
+  shown?: number;
+}
+
+/** One group of Tarefas with the count of all four, read together: they always speak of the same day and data. */
+export interface TaskGroupList {
+  /** The day the counts and the lines refer to, in São Paulo (YYYY-MM-DD). */
+  today: string;
+  counts: Record<TaskCountGroup, number>;
+  group: TaskCountGroup;
+  lines: TaskLine[];
+  /** How many of the first lines are the urgent ones kept on top; zero outside the late group. */
+  urgentOnTop: number;
+}
+
 export interface ClientOverdueSplit extends OverdueSplit {
   clientId: string;
   clientName: string;

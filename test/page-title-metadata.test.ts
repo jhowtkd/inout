@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/server")>()),
@@ -9,7 +9,8 @@ vi.mock("next/navigation", () => ({
     throw new Error(`redirected to ${url}`);
   },
 }));
-vi.mock("@/auth/session", () => ({ getCurrentSession: async () => null }));
+const auth = vi.hoisted(() => ({ session: null as { user: { id: string } } | null }));
+vi.mock("@/auth/session", () => ({ getCurrentSession: async () => auth.session }));
 vi.mock("@/data", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/data")>()),
   listActiveClientRefs: async () => [
@@ -26,6 +27,9 @@ async function titleFor(searchParams: Params) {
   return metadata.title;
 }
 
+beforeEach(() => {
+  auth.session = { user: { id: "user-a" } };
+});
 afterEach(() => {
   vi.unstubAllEnvs();
 });
@@ -41,5 +45,10 @@ describe("home page tab title from the address (#116 UX-22)", () => {
 
   it("names the client from ?cliente= when there is no other view", async () => {
     expect(await titleFor({ cliente: "loja-vento-sul" })).toBe("Loja Vento Sul · Inout");
+  });
+
+  it("sem sessão, usa o título padrão", async () => {
+    auth.session = null;
+    expect(await titleFor({ cliente: "loja-vento-sul" })).toBe("Minhas Tarefas · Inout");
   });
 });

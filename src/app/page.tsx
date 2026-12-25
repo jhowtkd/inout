@@ -22,7 +22,7 @@ export async function generateMetadata({ searchParams }: { searchParams: SearchP
   const filter = parseWorkspaceFilter(params);
   const view = parseWorkspaceView(params);
   let ownerName: string | null = null;
-  if (filter.clientSlug) {
+  if (filter.clientSlug && (await getCurrentSession())) {
     try {
       ownerName = (await listActiveClientRefs()).find((client) => client.slug === filter.clientSlug)?.name ?? null;
     } catch {

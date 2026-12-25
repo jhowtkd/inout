@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
 import { HStack, VStack } from "@astryxdesign/core/Layout";
@@ -23,6 +24,11 @@ import { ResponsiveDialog } from "./ResponsiveDialog";
 import { errorStatus, withoutError } from "./fieldErrors";
 import { useActionFeedback } from "./useActionFeedback";
 import { useIsPhone } from "./useViewport";
+
+const MONEY_REFUSED = "Use só números, com vírgula para os centavos (ex.: 3500,00).";
+const BUDGET_NOT_POSITIVE = "Use um valor maior que zero ou deixe em branco.";
+const TOLERANCE_REFUSED = "Use um número inteiro de 0 a 100 (ex.: 10).";
+const MIN_DIFF_NEGATIVE = "Use zero ou um valor maior.";
 
 type FormState = { account: AdAccountWithBudgets | null } | null;
 
@@ -262,14 +268,45 @@ function AdAccountForm({
   const [isPrepaid, setIsPrepaid] = useState(account?.isPrepaid ?? false);
   const [active, setActive] = useState(account?.active ?? true);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  // Number fields holding text that is not a number, with the reason: the state above still has the value from before it.
+  const [refusedTexts, setRefusedTexts] = useState<Record<string, string>>({});
   const [isSaving, setIsSaving] = useState(false);
+  const budgetRef = useRef<HTMLInputElement>(null);
+  const nextBudgetRef = useRef<HTMLInputElement>(null);
+  const toleranceRef = useRef<HTMLInputElement>(null);
+  const minDiffRef = useRef<HTMLInputElement>(null);
+
+  /** For a number field's onEntryErrorChange: keeps the reason while the text in it is refused. */
+  const refuseText = (field: string, message: string) => (refused: object | null) =>
+    setRefusedTexts((texts) => (refused ? { ...texts, [field]: message } : withoutError(texts, field)));
+  const numberStatus = (field: string) => errorStatus(refusedTexts[field] ?? fieldErrors[field]);
 
   const save = async () => {
     if (isSaving) return;
-    setIsSaving(true);
     const monthlyBudgetCents = budgetReais === null ? null : Math.round(budgetReais * 100);
     const nextMonthBudgetCents = nextBudgetReais === null ? null : Math.round(nextBudgetReais * 100);
     const paceMinDiffCents = minDiffReais === null ? null : Math.round(minDiffReais * 100);
+    const outOfRange: Record<string, string> = {};
+    if (monthlyBudgetCents !== null && monthlyBudgetCents < 1) outOfRange.budgetReais = BUDGET_NOT_POSITIVE;
+    if (nextMonthBudgetCents !== null && nextMonthBudgetCents < 1) outOfRange.nextBudgetReais = BUDGET_NOT_POSITIVE;
+    if (paceTolerancePct !== null && (paceTolerancePct < 0 || paceTolerancePct > 100)) {
+      outOfRange.paceTolerancePct = TOLERANCE_REFUSED;
+    }
+    if (paceMinDiffCents !== null && paceMinDiffCents < 0) outOfRange.minDiffReais = MIN_DIFF_NEGATIVE;
+    const firstRefused = (
+      [
+        ["budgetReais", budgetRef],
+        ["nextBudgetReais", nextBudgetRef],
+        ["paceTolerancePct", toleranceRef],
+        ["minDiffReais", minDiffRef],
+      ] as const
+    ).find(([field]) => refusedTexts[field] ?? outOfRange[field]);
+    if (firstRefused) {
+      setFieldErrors((errors) => ({ ...errors, ...outOfRange }));
+      firstRefused[1].current?.focus();
+      return;
+    }
+    setIsSaving(true);
     // Blank clears the source; the server validates the characters and the length.
     const sourceSlug = nektSourceSlug.trim() === "" ? null : nektSourceSlug.trim();
     let action;
@@ -321,6 +358,11 @@ function AdAccountForm({
     if (mapped.paceMinDiffCents && !mapped.minDiffReais) mapped.minDiffReais = mapped.paceMinDiffCents;
     setFieldErrors(mapped);
   };
+  // The click on save settles the field that had the focus: what is sent is what came out of it, not of the render before.
+  const latestSave = useRef(save);
+  useLayoutEffect(() => {
+    latestSave.current = save;
+  });
 
   return (
     <ResponsiveDialog
@@ -331,13 +373,18 @@ function AdAccountForm({
       title={isNew ? "Nova conta de anúncio" : "Editar conta de anúncio"}
       subtitle={isNew ? clientName : `${account.name} · ${PLATFORM_LABELS[account.platform]} ${account.externalAccountId}`}
       footer={
-        <HStack gap={2} hAlign="end" wrap="wrap">
+        // A number field only refuses its text when it loses the focus, and its message would push the buttons from
+        // under the pointer, losing the click. So the press leaves the focus alone, and the click on save takes it.
+        <HStack gap={2} hAlign="end" wrap="wrap" onMouseDown={(event) => event.preventDefault()}>
           <Button label="Voltar" variant="secondary" onClick={onBack} />
           <Button
             label={isNew ? "Cadastrar conta" : "Salvar alterações"}
             variant="primary"
             isLoading={isSaving}
-            onClick={save}
+            onClick={(event) => {
+              flushSync(() => event.currentTarget.focus());
+              void latestSave.current();
+            }}
           />
         </HStack>
       }
@@ -389,6 +436,7 @@ function AdAccountForm({
           status={errorStatus(fieldErrors.nektSourceSlug)}
         />
         <NumberInput
+          ref={budgetRef}
           label="Verba deste mês"
           description={`Planejado para ${formatMonthKey(current)}, em reais. Em branco, fica a definir (sem avisos de ritmo).`}
           value={budgetReais}
@@ -397,12 +445,13 @@ function AdAccountForm({
             setFieldErrors((errors) => withoutError(errors, "budgetReais"));
           }}
           units="R$"
-          min={0.01}
           isOptional
           hasClear
-          status={errorStatus(fieldErrors.budgetReais)}
+          onEntryErrorChange={refuseText("budgetReais", MONEY_REFUSED)}
+          status={numberStatus("budgetReais")}
         />
         <NumberInput
+          ref={nextBudgetRef}
           label="Verba do próximo mês"
           description={`Planejado para ${formatMonthKey(next)}, em reais. Pode cadastrar antes da virada, sem mudar a deste mês.`}
           value={nextBudgetReais}
@@ -411,12 +460,13 @@ function AdAccountForm({
             setFieldErrors((errors) => withoutError(errors, "nextBudgetReais"));
           }}
           units="R$"
-          min={0.01}
           isOptional
           hasClear
-          status={errorStatus(fieldErrors.nextBudgetReais)}
+          onEntryErrorChange={refuseText("nextBudgetReais", MONEY_REFUSED)}
+          status={numberStatus("nextBudgetReais")}
         />
         <NumberInput
+          ref={toleranceRef}
           label="Tolerância do ritmo"
           description="O aviso de ritmo passa dessa porcentagem do esperado e da diferença mínima."
           value={paceTolerancePct}
@@ -425,12 +475,12 @@ function AdAccountForm({
             setFieldErrors((errors) => withoutError(errors, "paceTolerancePct"));
           }}
           units="%"
-          min={0}
-          max={100}
           isIntegerOnly
-          status={errorStatus(fieldErrors.paceTolerancePct)}
+          onEntryErrorChange={refuseText("paceTolerancePct", TOLERANCE_REFUSED)}
+          status={numberStatus("paceTolerancePct")}
         />
         <NumberInput
+          ref={minDiffRef}
           label="Diferença mínima"
           description="O aviso de ritmo passa dessa diferença em reais e da tolerância."
           value={minDiffReais}
@@ -439,8 +489,8 @@ function AdAccountForm({
             setFieldErrors((errors) => withoutError(errors, "minDiffReais"));
           }}
           units="R$"
-          min={0}
-          status={errorStatus(fieldErrors.minDiffReais)}
+          onEntryErrorChange={refuseText("minDiffReais", MONEY_REFUSED)}
+          status={numberStatus("minDiffReais")}
         />
         <Switch
           label="Conta pré-paga"

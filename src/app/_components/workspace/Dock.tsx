@@ -10,7 +10,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { VisuallyHidden } from "@astryxdesign/core/VisuallyHidden";
 import type { AgentRun } from "@/data/types";
 import { describeAgentStatus } from "./AgentStatus";
-import type { AppNavProps } from "./ClientNav";
+import type { AppNavProps } from "./frameNav";
 import { AgentMark, DESTINATIONS, OpenUpIcon } from "./FrameMarks";
 import { formatCount } from "./labels";
 

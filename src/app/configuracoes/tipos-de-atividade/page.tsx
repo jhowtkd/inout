@@ -1,6 +1,5 @@
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
-import { buildClientAlertSeverity } from "@/app/workspace-props";
 import { assistantQuota, currentChat } from "@/assistant/history";
 import { assistantEnabled } from "@/assistant/openai";
 import { getCurrentSession } from "@/auth/session";
@@ -42,7 +41,6 @@ export default async function ActivityTypesPage() {
       clients={clients}
       workstreams={workstreams}
       alertCount={alerts.length}
-      clientAlertSeverity={buildClientAlertSeverity(alerts)}
       agentRun={agentRun}
       agentRunReadAt={new Date()}
       initialChat={chat}

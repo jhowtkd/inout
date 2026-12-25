@@ -7,7 +7,7 @@ import {
   type TaskStatus,
   type WorkspaceTask,
 } from "@/data/types";
-import type { NavView } from "./ClientNav";
+import type { NavView } from "./frameNav";
 import { CHANNEL_LABELS, HEALTH_LABELS, STATUS_LABELS, formatCount, formatSla } from "./labels";
 
 function openScope(root: number, all: number | undefined): string {
@@ -42,7 +42,7 @@ export function clientFacts(client: ClientSummary): string[] {
   ].filter((value): value is string => Boolean(value));
 }
 
-/** Header subtitle of every screen but "Hoje" (todayCopy.ts), Alertas (alertPhrases.ts) and the groups of Tarefas, aligned to the active view and task filters. */
+/** Header subtitle of every screen but "Hoje" (todayCopy.ts), Clientes (clientsCopy.ts), Alertas (alertPhrases.ts) and the groups of Tarefas, aligned to the active view and task filters. */
 export function formatWorkspaceSubtitle({
   navView,
   selectedClient,

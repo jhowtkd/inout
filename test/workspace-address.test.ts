@@ -63,14 +63,21 @@ describe("the address of each screen (#166)", () => {
     ["tasks", {}, "/?visao=tarefas"],
     ["alerts", {}, "/?visao=alertas"],
     ["director", {}, "/?visao=diretoria"],
+    ["clients", {}, "/?visao=clientes"],
+    // The client alone names the screen too: that address becomes the page of the client (#178)
+    ["tasks", { clientSlug: "loja-aurora" }, "/?cliente=loja-aurora&visao=tarefas"],
     // A filter already says "list", so the addresses people know stay as they are
-    ["tasks", { clientSlug: "loja-aurora" }, "/?cliente=loja-aurora"],
     ["tasks", { byStage: true }, "/?grupo=etapa"],
     ["tasks", { overdue: "ate7", taskCode: "IN-7" }, "/?atraso=ate7&tarefa=IN-7"],
     [
       "tasks",
-      { overdue: "todas", clientSlug: "loja-aurora", holder: "client", fromDirector: true },
+      { overdue: "todas", clientSlug: "loja-aurora", holder: "client", origin: "director" },
       "/?cliente=loja-aurora&atraso=todas&com=cliente&de=diretoria",
+    ],
+    [
+      "tasks",
+      { overdue: "todas", holder: "client", origin: "clients" },
+      "/?atraso=todas&com=cliente&de=clientes",
     ],
     ["tasks", { group: "upcoming" }, "/?lista=a-vencer&visao=tarefas"],
     ["tasks", { behind: { day: "2026-12-18", except: ["IN-1", "IN-2"] } }, "/?dia=2026-12-18&exceto=IN-1%2CIN-2&visao=tarefas"],
@@ -90,7 +97,8 @@ describe("the address of each screen (#166)", () => {
       { byStage: true },
       { byStage: true, clientSlug: "loja-aurora", group: "undated" },
       { overdue: "todas", otherClients: true },
-      { overdue: "todas", otherClients: true, holder: "agency", fromDirector: true },
+      { overdue: "todas", otherClients: true, holder: "agency", origin: "director" },
+      { overdue: "todas", clientSlug: "loja-aurora", holder: "client", origin: "clients" },
       { overdue: "mais30", holder: "client", taskCode: "IN-42" },
       { group: "undated" },
       { behind: { group: "with_client", except: ["IN-1", "IN-23"] }, taskCode: "IN-42" },
@@ -98,7 +106,7 @@ describe("the address of each screen (#166)", () => {
       { taskCode: "IN-42" },
       { clientSlug: "loja-aurora", taskCode: "IN-42" },
     ];
-    for (const view of ["today", "tasks", "alerts", "director"] as const) {
+    for (const view of ["today", "tasks", "clients", "alerts", "director"] as const) {
       for (const patch of filters) {
         const filter = { ...EMPTY_WORKSPACE_FILTER, ...patch };
         expect(read(workspaceAddress(filter, view)), `${view} ${JSON.stringify(patch)}`).toEqual({ view, filter });

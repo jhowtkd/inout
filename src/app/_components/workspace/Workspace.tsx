@@ -22,11 +22,11 @@ import type {
   AdAccount,
   AdAccountWithBudgets,
   AgentAlertListItem,
-  AgentAlertSeverity,
   AgentRun,
   AgentRunRequestWithRun,
   Client,
   ClientSummary,
+  ClientsOverview,
   CompanionSummary,
   DirectorOverdue,
   DirectorSummaryData,
@@ -49,8 +49,10 @@ import { ClientActions } from "./ClientActions";
 import type { AgentNotice } from "./agentNotice";
 import { alertsSentence, alertsTitle } from "./alertPhrases";
 import { quietState } from "./quietState";
-import type { NavView } from "./ClientNav";
+import type { NavView } from "./frameNav";
 import { ClientFormDialog } from "./ClientFormDialog";
+import { clientsSentence } from "./clientsCopy";
+import { ClientsView } from "./ClientsView";
 import { CommandPalette } from "./CommandPalette";
 import { DirectorSummary } from "./DirectorSummary";
 import { NoClientsState, NoResultsState, NoTasksState } from "./EmptyStates";
@@ -92,7 +94,7 @@ function withoutPlainList(filter: WorkspaceFilter): WorkspaceFilter {
   delete next.overdue;
   delete next.otherClients;
   delete next.holder;
-  delete next.fromDirector;
+  delete next.origin;
   delete next.behind;
   return next;
 }
@@ -229,13 +231,14 @@ export function Workspace({
   alerts = [],
   resolvedAlerts,
   alertsNotice = null,
+  clientsOverview = null,
+  clientsNotice = null,
   director,
   directorOverdue = null,
   agentRun = null,
   agentRunReadAt,
   agentRunRequest = null,
   agentSyncedAt = null,
-  clientAlertSeverity = {},
   priorities = [],
   filter,
   pageClientSlug,
@@ -265,6 +268,10 @@ export function Workspace({
   resolvedAlerts?: ResolvedAlerts;
   /** What the agent says in "Alertas"; null when no rule applies. */
   alertsNotice?: AgentNotice | null;
+  /** The screen "Clientes" for the viewer; defaulted so tests focused elsewhere omit it. */
+  clientsOverview?: ClientsOverview | null;
+  /** What the agent says in "Clientes"; null when no rule applies. */
+  clientsNotice?: AgentNotice | null;
   /** Director summary snapshot (accounts, spend through yesterday, budgets); defaulted for tests. */
   director?: DirectorSummaryData;
   /** Overdue block of Diretoria; defaulted so tests focused elsewhere omit it. */
@@ -277,14 +284,12 @@ export function Workspace({
   agentRunRequest?: AgentRunRequestWithRun | null;
   /** Newest sync instant recorded in the agent alerts; defaulted so tests focused elsewhere omit the agent. */
   agentSyncedAt?: Date | null;
-  /** Worst open alert severity per client; defaulted so tests focused elsewhere omit the agent. */
-  clientAlertSeverity?: Partial<Record<string, AgentAlertSeverity>>;
   /** "Comece por aqui": the items ranked first; defaulted so tests focused elsewhere omit it. */
   priorities?: PriorityItem[];
   filter: WorkspaceFilter;
   /** The client slug from the address, even when that client is no longer listed. */
   pageClientSlug: string | null;
-  /** Initial view requested in the URL (?visao=hoje|tarefas|alertas|diretoria). */
+  /** Initial view requested in the URL (?visao=hoje|tarefas|clientes|alertas|diretoria). */
   initialView?: NavView;
   /** Task requested by the direct link (?tarefa=IN-123); defaulted so tests focused elsewhere omit it. */
   taskPanel?: TaskPanelData | null;
@@ -570,7 +575,7 @@ export function Workspace({
   };
 
   // The view lives in the address, so every switch writes it: a reload opens what was on screen. Leaving the
-  // overdue list, only reached through a number of "Hoje" or of Diretoria, drops its slice. Forward switches push
+  // overdue list, only reached through a number of another screen, drops its slice. Forward switches push
   // a history entry; an in-app back affordance replaces it, so browser Back does not return to the screen
   // the person just left in-app.
   const showView = (view: NavView, mode: "push" | "replace" = "push") => {
@@ -581,7 +586,7 @@ export function Workspace({
       historyOriginRef.current = mode === "push" ? screenKey(navView, base) : null;
       // Its client was picked by the number clicked, so it does not survive the way back to the screen of that
       // number; a client that is gone does not survive the way out at all.
-      const isWayBack = view === "today" || (view === "director" && base.fromDirector);
+      const isWayBack = view === "today" || view === base.origin;
       const keepsClient = !isWayBack && clients.some((client) => client.slug === base.clientSlug);
       const next = { ...withoutPlainList(base), ...(keepsClient ? {} : { clientSlug: null }), taskCode: null };
       if (view === "tasks") navigate(next, mode);
@@ -607,7 +612,7 @@ export function Workspace({
   };
 
   // The dock has no other way back to every task: Tarefas brings the list back as it was left, and pressed
-  // again shows all of it. The menu lists the clients beside it, so there one press is enough.
+  // again shows all of it. In the menu one press is always all of it.
   const openTab = (view: NavView) => {
     if (isCompact && view === "tasks" && navView !== "tasks") showView(view);
     else goToView(view);
@@ -630,10 +635,10 @@ export function Workspace({
       overdue: slice,
       ...(otherClients ? { otherClients: true } : {}),
       ...(holder ? { holder } : {}),
-      ...(navView === "director" ? { fromDirector: true } : {}),
+      ...(navView === "director" || navView === "clients" ? { origin: navView } : {}),
     });
 
-  // An in-app back button ("Voltar para Hoje", "Voltar para Diretoria", "Voltar às tarefas"): when the entry behind is exactly
+  // An in-app back button ("Voltar para Hoje", "Voltar para Clientes", "Voltar às tarefas"): when the entry behind is exactly
   // the screen it names (it was pushed from there in-app), walk back to it — no duplicate entry, and
   // Forward still restores this screen. Otherwise (sibling view behind, direct link) replace wins.
   // shortcut: router doubles in tests may omit back; the real router always has it, then replace.
@@ -655,11 +660,11 @@ export function Workspace({
   const isOpeningPlainList = navView === "tasks" && !opensPlainList(filter) && opensPlainList(requested);
   const overdueScope = selectedClient?.name ?? (filter.otherClients ? "outros clientes" : null);
 
-  // "Hoje", Diretoria and the list behind their numbers are counted on the server: once the day turns (or the tab comes back on
+  // "Hoje", Clientes, Diretoria and the list behind their numbers are counted on the server: once the day turns (or the tab comes back on
   // another day) they are yesterday's.
-  const dataDay = agenda?.today ?? todayOverview?.today;
+  const dataDay = agenda?.today ?? clientsOverview?.today ?? todayOverview?.today;
   const showsDayCounts =
-    navView === "today" || navView === "director" || (navView === "tasks" && opensPlainList(filter));
+    navView === "today" || navView === "clients" || navView === "director" || (navView === "tasks" && opensPlainList(filter));
   const refreshedDay = useRef<string | null>(null);
   useEffect(() => {
     if (!showsDayCounts || !dataDay || dataDay === today || refreshedDay.current === today) return;
@@ -690,6 +695,8 @@ export function Workspace({
       ? agenda
         ? dayTitle(agenda)
         : "Hoje"
+      : navView === "clients"
+      ? "Clientes"
       : navView === "director"
       ? "Resumo Executivo · Diretoria"
       : navView === "alerts"
@@ -729,7 +736,8 @@ export function Workspace({
 
   const isToday = navView === "today";
   // The redesigned screens open with a phrase about what is in them.
-  const hasPhrase = isToday || navView === "alerts";
+  const isClients = navView === "clients";
+  const hasPhrase = isToday || isClients || navView === "alerts";
   const isAgencyWide = agenda?.isAgencyWide ?? todayOverview?.isAgencyWide ?? user.role === "admin";
   const listSubtitle = formatWorkspaceSubtitle({
     navView,
@@ -751,6 +759,8 @@ export function Workspace({
     ? "Carregando tarefas…"
     : isToday
       ? agenda && daySubtitle(agenda)
+    : isClients
+      ? clientsOverview && clientsSentence(clientsOverview)
     : navView === "alerts"
       ? alertsSentence(openAlerts, quietState(agentRun, agentRunReadAt ?? new Date()))
     : behindList
@@ -830,15 +840,10 @@ export function Workspace({
       contentRef={contentRef}
       nav={{
         user,
-        clients,
         alertCount: openAlerts.length,
-        clientAlertSeverity,
         navView,
-        selectedSlug: selectedClient?.slug ?? null,
         isAdmin: user.role === "admin",
         onNavigate: openTab,
-        onSelectClient: openClient,
-        onCreateClient: () => setClientDialog({ mode: "create" }),
       }}
       top={
         <>
@@ -865,12 +870,12 @@ export function Workspace({
         lastRunReadAt: agentRunReadAt,
         today,
         onOpenTask: openTaskPanel,
-        notice: navView === "today" ? todayNotice : navView === "alerts" ? alertsNotice : null,
+        notice: { today: todayNotice, clients: clientsNotice, alerts: alertsNotice, tasks: null, director: null }[navView],
         onNoticeAction: ({ action }) => action && showView(action.view),
       }}
       header={
-        <HStack hAlign="between" vAlign="center" gap={3} wrap="wrap" width="100%">
-          <VStack gap={hasPhrase ? 2 : 0.5}>
+        <HStack hAlign="between" vAlign={isClients ? "start" : "center"} gap={3} wrap="wrap" width="100%">
+          <VStack className={isClients ? "inout-clients-title" : undefined} gap={hasPhrase ? 2 : 0.5}>
             <HStack gap={2} vAlign="center">
               <Heading level={1} {...(hasLargeTitle ? { type: isPhone ? "display-3" : "display-1", weight: "bold" } : {})}>
                 {headerTitle}
@@ -886,8 +891,15 @@ export function Workspace({
               <Text type="supporting" color="secondary">
                 Aqui aparecem só as suas tarefas.
               </Text>
+            ) : isClients && clientsOverview && !clientsOverview.isAgencyWide && clientsOverview.clients.length > 0 ? (
+              <Text type="supporting" color="secondary">
+                Aqui contam só as suas tarefas.
+              </Text>
             ) : null}
           </VStack>
+          {isClients && clientsOverview && clientsOverview.clients.length > 0 ? (
+            <Button size="lg" variant="secondary" label="Novo cliente" onClick={() => setClientDialog({ mode: "create" })} />
+          ) : null}
           {navView === "tasks" ? (
             <HStack gap={2} vAlign="center" wrap="wrap">
               {selectedClient ? (
@@ -984,7 +996,8 @@ export function Workspace({
               onSaved={(client, isNew) => {
                 setClientDialog(null);
                 showToast({ body: isNew ? `${client.name} cadastrado.` : `${client.name} atualizado.` });
-                if (isNew || client.slug !== filter.clientSlug) {
+                if (isNew) openList({ clientSlug: client.slug });
+                else if (client.slug !== filter.clientSlug) {
                   setNavView("tasks");
                   setSearchText("");
                   navigate({ clientSlug: client.slug, status: null, workstreamId: null, search: "", taskCode: null });
@@ -1019,6 +1032,16 @@ export function Workspace({
             onOpenDirector={() => showView("director")}
           />
         ) : null
+      ) : navView === "clients" ? (
+        clientsOverview ? (
+          <ClientsView
+            overview={clientsOverview}
+            onOpenClient={(slug) => openList({ clientSlug: slug })}
+            onOpenAlerts={openAlertsView}
+            onOpenWaiting={(slug) => openOverdue({ slice: "todas", clientSlug: slug, holder: "client" })}
+            onCreateClient={() => setClientDialog({ mode: "create" })}
+          />
+        ) : null
       ) : navView === "director" ? (
         <DirectorSummary
           clients={clients}
@@ -1049,8 +1072,8 @@ export function Workspace({
           tasks={overdueList!}
           today={today}
           onOpenTask={openTaskPanel}
-          backLabel={filter.fromDirector ? "Voltar para Diretoria" : "Voltar para Hoje"}
-          onBack={() => backToView(filter.fromDirector ? "director" : "today")}
+          backLabel={`Voltar para ${{ today: "Hoje", clients: "Clientes", director: "Diretoria" }[filter.origin ?? "today"]}`}
+          onBack={() => backToView(filter.origin ?? "today")}
         />
       ) : behindList ? (
         <OverdueList

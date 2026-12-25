@@ -34,7 +34,7 @@ export function nextFreeDay(agenda: TodayAgenda): string | null {
 }
 
 /** "amanhã", "na quinta" or, from a week on, "em 4 jan". */
-function whenIs(day: string, today: string): string {
+export function whenIs(day: string, today: string): string {
   if (day === addDaysKey(today, 1)) return "amanhã";
   if (day > addDaysKey(today, 6)) return `em ${formatDayKeyPlain(day, today)}`;
   const weekday = weekdayOf(day);

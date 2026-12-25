@@ -55,10 +55,11 @@ export const ClientsIcon = lineIcon(
   </>,
 );
 
-/** The screens, in the order of the menu and of the dock. "Clientes" joins them with its screen (#177). */
+/** The screens, in the order of the menu and of the dock. */
 export const DESTINATIONS = [
   { view: "today", label: "Hoje", icon: TodayIcon },
   { view: "tasks", label: "Tarefas", icon: TasksIcon },
+  { view: "clients", label: "Clientes", icon: ClientsIcon },
   { view: "alerts", label: "Alertas", icon: AlertsIcon },
   { view: "director", label: "Diretoria", icon: DirectorIcon },
 ] as const;

@@ -18,21 +18,11 @@ vi.mock("@/app/actions", () => ({
   createCorrectiveTaskAction: vi.fn(async () => ({ ok: true as const, data: null })),
 }));
 
-import { FrameMenu } from "@/app/_components/workspace/FrameMenu";
 import { DirectorSummary } from "@/app/_components/workspace/DirectorSummary";
 import { TaskItem } from "@/app/_components/workspace/TaskItem";
 import { formatWorkspaceSubtitle } from "@/app/_components/workspace/workspaceSubtitle";
 import type { WorkspaceFilter } from "@/app/workspace-filter";
-import type { AuthUser } from "@/auth/users";
 import { TASK_STATUSES, type ClientSummary, type CompanionSummary, type TaskStatusCounts, type TaskWithDetails } from "@/data/types";
-
-const USER: AuthUser = {
-  id: "user-1",
-  email: "equipe@agencia.example.test",
-  name: "Equipe Fictícia",
-  avatarUrl: null,
-  role: "member",
-};
 
 const EMPTY_COUNTS: TaskStatusCounts = Object.fromEntries(TASK_STATUSES.map((status) => [status, 0])) as TaskStatusCounts;
 const BASE_FILTER: WorkspaceFilter = { clientSlug: null, status: null, workstreamId: null, search: "", taskCode: null };
@@ -231,27 +221,7 @@ describe("F-13 and F-14 UI rendering", () => {
     expect(openHtml).toContain("Atrasada · 1 de dez.");
   });
 
-  it("aligns the menu and DirectorSummary scope wording (F-13)", () => {
-    const sideNavHtml = renderToStaticMarkup(
-      createElement(FrameMenu, {
-        user: USER,
-        clients: [
-          client({ id: "c1", name: "Cliente A", slug: "cliente-a", openTaskCount: 12, openRootTaskCount: 3 }),
-          client({ id: "c2", name: "Cliente B", slug: "cliente-b", openTaskCount: 7 }),
-        ],
-        alertCount: 2,
-        navView: "tasks",
-        selectedSlug: null,
-        isAdmin: false,
-        onNavigate: () => {},
-        onSelectClient: () => {},
-        onCreateClient: () => {},
-      }),
-    );
-    expect(sideNavHtml).toContain(">3<");
-    expect(sideNavHtml).not.toContain(">12<");
-    expect(sideNavHtml).toContain(">7<");
-
+  it("says the scope of the DirectorSummary counts (F-13)", () => {
     const directorHtml = renderToStaticMarkup(
       createElement(DirectorSummary, {
         clients: [client({ openTaskCount: 1250, totalTaskCount: 3730 })],

@@ -11,6 +11,7 @@ export const PALETTE_GROUPS = { tasks: "Tarefas", clients: "Clientes", actions: 
 export const PALETTE_ACTION_IDS = {
   today: "action:today",
   tasks: "action:tasks",
+  clients: "action:clients",
   alerts: "action:alerts",
   director: "action:director",
   theme: "action:theme",
@@ -36,6 +37,7 @@ export function paletteActions(mode: ColorMode): { id: string; label: string }[]
   return [
     { id: PALETTE_ACTION_IDS.today, label: "Ir para Hoje" },
     { id: PALETTE_ACTION_IDS.tasks, label: "Ir para Tarefas" },
+    { id: PALETTE_ACTION_IDS.clients, label: "Ir para Clientes" },
     { id: PALETTE_ACTION_IDS.alerts, label: "Ir para Alertas" },
     { id: PALETTE_ACTION_IDS.director, label: "Ir para Diretoria" },
     { id: PALETTE_ACTION_IDS.theme, label: mode === "light" ? "Usar tema escuro" : "Usar tema claro" },

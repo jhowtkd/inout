@@ -6,8 +6,6 @@ import { Heading } from "@astryxdesign/core/Heading";
 import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { Link } from "@astryxdesign/core/Link";
 import { Text } from "@astryxdesign/core/Text";
-import { useToast } from "@astryxdesign/core/Toast";
-import { ClientFormDialog } from "@/app/_components/workspace/ClientFormDialog";
 import { CommandPalette } from "@/app/_components/workspace/CommandPalette";
 import { QuickCreateDialog } from "@/app/_components/workspace/QuickCreateDialog";
 import { useAssistant } from "@/app/_components/workspace/useAssistant";
@@ -17,7 +15,7 @@ import { WorkspaceFrame } from "@/app/_components/workspace/WorkspaceFrame";
 import { EMPTY_WORKSPACE_FILTER, workspaceAddress, type WorkspaceView } from "@/app/workspace-filter";
 import type { AssistantQuota, Chat } from "@/assistant/history";
 import type { AuthUser } from "@/auth/users";
-import type { ActivityType, AgentAlertSeverity, AgentRun, ClientSummary, Workstream } from "@/data/types";
+import type { ActivityType, AgentRun, ClientSummary, Workstream } from "@/data/types";
 import { ActivityTypesManager } from "./ActivityTypesManager";
 
 /** Renders the activity types catalogue inside the same frame used on "/": the ways around, the commands on top and the agent. */
@@ -27,7 +25,6 @@ export function ActivityTypesShell({
   clients,
   workstreams,
   alertCount,
-  clientAlertSeverity,
   agentRun,
   agentRunReadAt,
   initialChat,
@@ -39,16 +36,13 @@ export function ActivityTypesShell({
   /** Only the active fronts. */
   workstreams: Workstream[];
   alertCount: number;
-  clientAlertSeverity: Partial<Record<string, AgentAlertSeverity>>;
   agentRun: AgentRun | null;
   agentRunReadAt: Date;
   initialChat: Chat | null;
   initialQuota: AssistantQuota | null;
 }) {
   const router = useRouter();
-  const showToast = useToast();
   const today = useToday();
-  const [isCreatingClient, setIsCreatingClient] = useState(false);
   const [isNewTaskOpen, setIsNewTaskOpen] = useState(false);
   const quickCreate = useQuickCreate({ clients, selectedClient: null, pageClientSlug: null });
   const assistant = useAssistant(initialChat, { client: null, front: null }, { quota: initialQuota });
@@ -63,15 +57,10 @@ export function ActivityTypesShell({
     <WorkspaceFrame
       nav={{
         user,
-        clients,
         alertCount,
-        clientAlertSeverity,
         navView: "activityTypes",
-        selectedSlug: null,
         isAdmin: user.role === "admin",
         onNavigate: openView,
-        onSelectClient: openClient,
-        onCreateClient: () => setIsCreatingClient(true),
       }}
       top={
         <>
@@ -109,18 +98,6 @@ export function ActivityTypesShell({
           </VStack>
           <Link href={workspaceAddress(EMPTY_WORKSPACE_FILTER, "tasks")}>Voltar às tarefas</Link>
         </HStack>
-      }
-      overlays={
-        isCreatingClient ? (
-          <ClientFormDialog
-            onClose={() => setIsCreatingClient(false)}
-            onSaved={(client, isNew) => {
-              setIsCreatingClient(false);
-              showToast({ body: isNew ? `${client.name} cadastrado.` : `${client.name} atualizado.` });
-              openClient(client.slug);
-            }}
-          />
-        ) : null
       }
     >
       <ActivityTypesManager types={types} showHeader={false} />

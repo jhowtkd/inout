@@ -171,6 +171,7 @@ export function CommandPalette({
     }
     if (value === PALETTE_ACTION_IDS.today) onOpenView("today");
     else if (value === PALETTE_ACTION_IDS.tasks) onOpenView("tasks");
+    else if (value === PALETTE_ACTION_IDS.clients) onOpenView("clients");
     else if (value === PALETTE_ACTION_IDS.alerts) onOpenView("alerts");
     else if (value === PALETTE_ACTION_IDS.director) onOpenView("director");
     else if (value === PALETTE_ACTION_IDS.theme) toggleMode();

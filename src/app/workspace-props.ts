@@ -1,6 +1,7 @@
 import { toAgentDayKey } from "@/agent/calendar";
 import {
   getAgentAlertForTask,
+  getClientsOverview,
   getCompanionSummary,
   getDirectorSummary,
   getLastAgentRun,
@@ -25,10 +26,10 @@ import {
 import type {
   ActivityType,
   AgentAlertListItem,
-  AgentAlertSeverity,
   AgentRun,
   AgentRunRequestWithRun,
   ClientSummary,
+  ClientsOverview,
   CompanionSummary,
   DirectorOverdue,
   DirectorSummaryData,
@@ -44,7 +45,7 @@ import type {
   WorkspaceTask,
   Workstream,
 } from "@/data/types";
-import { alertsNotice, todayNotice, type AgentNotice } from "./_components/workspace/agentNotice";
+import { alertsNotice, clientsNotice, todayNotice, type AgentNotice } from "./_components/workspace/agentNotice";
 import type { TaskPanelData } from "./_components/workspace/TaskPanel";
 import { FILTER_PARAMS, parseWorkspaceFilter, parseWorkspaceView, type WorkspaceFilter, type WorkspaceView } from "./workspace-filter";
 
@@ -66,6 +67,10 @@ export interface WorkspaceProps {
   resolvedAlerts: ResolvedAlerts;
   /** What the agent says in "Alertas"; null when no rule applies. */
   alertsNotice: AgentNotice | null;
+  /** The screen "Clientes" for the viewer; null without one. */
+  clientsOverview: ClientsOverview | null;
+  /** What the agent says in "Clientes"; null when no rule applies. */
+  clientsNotice: AgentNotice | null;
   /** Accounts of the director summary: month spend through yesterday, budget and pace. */
   director: DirectorSummaryData;
   /** The day of the viewer, for "Hoje"; null without one. */
@@ -88,35 +93,16 @@ export interface WorkspaceProps {
   agentRunRequest: AgentRunRequestWithRun | null;
   /** Newest sync instant the agent recorded in its alerts, for the source line; null when none did. */
   agentSyncedAt: Date | null;
-  /** Worst open alert severity per client, for the side navigation dots. */
-  clientAlertSeverity: Partial<Record<string, AgentAlertSeverity>>;
   /** "Comece por aqui": the few items ranked first for whoever is looking; empty under a narrowing filter. */
   priorities: PriorityItem[];
   /** The effective filter: the client slug is kept only when that client is still listed. */
   filter: WorkspaceFilter;
   /** The client slug from the address, before the lookup erases it when the client left the list. */
   pageClientSlug: string | null;
-  /** Active view requested in the address (?visao=hoje|tarefas|alertas|diretoria). */
+  /** Active view requested in the address (?visao=hoje|tarefas|clientes|alertas|diretoria). */
   initialView: WorkspaceView;
   /** Task requested by the direct link (?tarefa=IN-123); null task means the code does not exist. */
   taskPanel: TaskPanelData | null;
-}
-
-const SEVERITY_RANK: Record<AgentAlertSeverity, number> = { critical: 0, warning: 1, info: 2 };
-
-/** Worst open alert severity per client, used to color the sidebar status dots. */
-export function buildClientAlertSeverity(
-  alerts: readonly AgentAlertListItem[],
-): Partial<Record<string, AgentAlertSeverity>> {
-  const clientAlertSeverity: Partial<Record<string, AgentAlertSeverity>> = {};
-  for (const alert of alerts) {
-    if (alert.state !== "open" || !alert.clientId) continue;
-    const current = clientAlertSeverity[alert.clientId];
-    if (!current || SEVERITY_RANK[alert.severity] < SEVERITY_RANK[current]) {
-      clientAlertSeverity[alert.clientId] = alert.severity;
-    }
-  }
-  return clientAlertSeverity;
 }
 
 /**
@@ -189,6 +175,7 @@ export async function getWorkspaceProps(
     worstAlert,
     linesBehind,
     resolvedAlerts,
+    clientsOverview,
   ] = await Promise.all([
       isByStage ? listWorkspaceTaskGroups(taskFilter) : null,
       isByStage ? null : listTaskGroupLines(viewer, { ...taskFilter, ...(filter.group ? { group: filter.group } : {}) }, now),
@@ -227,9 +214,8 @@ export async function getWorkspaceProps(
       viewer ? getWorstOpenAlert(viewer) : null,
       viewer && filter.behind ? listTasksBehind(viewer, filter.behind, now) : null,
       getResolvedAlerts(),
+      viewer ? getClientsOverview(viewer, now) : null,
     ]);
-
-  const clientAlertSeverity = buildClientAlertSeverity(alerts);
 
   return {
     clients,
@@ -242,6 +228,8 @@ export async function getWorkspaceProps(
     alerts,
     resolvedAlerts,
     alertsNotice: alertsNotice(alerts, toAgentDayKey(now)),
+    clientsOverview,
+    clientsNotice: clientsOverview && clientsNotice(clientsOverview),
     director,
     todayOverview: overview?.today ?? null,
     directorOverdue: overview?.overdue ?? null,
@@ -253,7 +241,6 @@ export async function getWorkspaceProps(
     agentRunReadAt: new Date(),
     agentRunRequest,
     agentSyncedAt,
-    clientAlertSeverity,
     priorities,
     // The overdue list keeps a client that is gone, so closing a task in it does not widen it to every client.
     filter: { ...filter, clientSlug: selectedClient?.slug ?? (filter.overdue ? filter.clientSlug : null) },

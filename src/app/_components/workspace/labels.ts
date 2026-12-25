@@ -157,13 +157,6 @@ export const SEVERITY_LABELS: Record<AgentAlertSeverity, string> = {
   info: "Informativo",
 };
 
-/** StatusDot variant of each alert severity (drawn beside Text, never a Badge per row). */
-export const SEVERITY_DOT_VARIANT: Record<AgentAlertSeverity, "error" | "warning" | "accent"> = {
-  critical: "error",
-  warning: "warning",
-  info: "accent",
-};
-
 /** "Falha na coleta" state copy from the prototype, shared by the alerts view and the Companion. */
 export const COLLECTION_FAILED_TITLE = "Falha na coleta";
 export const COLLECTION_FAILED_DESCRIPTION =

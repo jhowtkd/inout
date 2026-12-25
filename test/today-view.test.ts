@@ -212,6 +212,33 @@ describe("Hoje", { timeout: 60_000 }, () => {
     ]);
   });
 
+  it("says only the first reason of each suggestion on a phone, and every one from a tablet up", async () => {
+    await getDb().db.insert(agentAlerts).values({
+      agent: "meta_ads", clientId, kind: "pace_above", severity: "critical", state: "open", title: "Conta parada", detail: "Fictício.", metrics: {},
+      dedupeKey: `${fx.run}-reasons`,
+    });
+    const { id } = await add("Campanha antiga", "2026-03-09", { status: "in_progress", priority: "urgent" });
+    await getDb().db.update(tasks).set({ source: "agent" }).where(eq(tasks.id, id));
+    await add("Relatório parado", "2026-11-03", { priority: "high" });
+    await add("Ideia solta", null);
+    const admin = await person(true);
+
+    await open("/", admin);
+    expect(rows()).toEqual([
+      "Campanha antigaPadaria Fictícia · Urgente · Cliente com alerta crítico · Criada pelo agenteera para 9 marContinuar",
+      "Relatório paradoPadaria Fictícia · Prioridade alta · Cliente com alerta críticoera para 3 nov",
+      "Ideia soltaPadaria Fictícia · Cliente com alerta críticosem prazo",
+    ]);
+
+    // The whole text of the row, hidden parts included: a screen reader hears what is on the screen.
+    await open("/", admin, { isPhone: true });
+    expect(rows()).toEqual([
+      "Campanha antigaPadaria Fictícia · Urgente · era para 9 marContinuar",
+      "Relatório paradoPadaria Fictícia · Prioridade alta · era para 3 nov",
+      "Ideia soltaPadaria Fictícia · Cliente com alerta crítico · sem prazo",
+    ]);
+  });
+
   it("promises no free day when the week has none", async () => {
     await times(4, "De hoje", "2026-12-15");
     for (const day of ["2026-12-16", "2026-12-17", "2026-12-18"]) await add("Outro dia", day);

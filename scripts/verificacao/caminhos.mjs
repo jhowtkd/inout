@@ -1,0 +1,121 @@
+// The paths that must never break, walked before each commit by the skill .claude/skills/verify/SKILL.md. To swap one,
+// change the entry here and the line with the same number in the skill: test/verify-antes-do-commit.test.ts compares them.
+//
+// `walk` receives (percorrer.mjs):
+//   open(person, address = "/", options)  a Playwright page already on that address, signed in as "admin" or "membro"
+//                                         (null: nobody). `options` are the ones of browser.newContext, such as viewport
+//   reload(page)                          reloads and waits: what shows up next came from the server
+//   until(what, condition)                waits until the condition holds, or breaks the path saying what did not happen
+// Click for real and check the result after reloading. Every click and wait has a time limit and breaks the path by itself.
+
+/** The steps the panel offers after Briefing, by the name on the button. */
+const STEPS_AFTER_BRIEFING = [
+  "Avançar para A fazer",
+  "Avançar para Fazendo",
+  "Avançar para Aprovação interna",
+  "Avançar para Aprovação cliente",
+  "Avançar para Aguardando cliente",
+  "Concluir tarefa",
+];
+
+/** The notice of a change the server accepted: it shows on the screen and in the region read aloud. */
+const notice = (page, text) => page.getByText(text).first().waitFor();
+const panelOf = (page, code) => page.getByRole("dialog", { name: `Detalhe da tarefa ${code}:` });
+const codeIn = (text) => /IN-\d+/.exec(text)[0];
+
+export const PATHS = [
+  {
+    name: "Entrar e ver Hoje e Tarefas, como administrador e como membro",
+    async walk({ open, reload, until }) {
+      const stranger = await open(null);
+      await until("sem sessão, o endereço leva ao login", () => new URL(stranger.url()).pathname === "/login");
+
+      const look = async (person, scope) => {
+        const page = await open(person);
+        const today = async () => {
+          await page.getByRole("heading", { level: 1, name: /^Hoje, / }).waitFor();
+          await page.getByRole("heading", { level: 2, name: /^\d+ tarefas? atrasadas?$/ }).waitFor();
+          await page.getByText(scope, { exact: true }).waitFor();
+        };
+        const tasks = async () => {
+          await page.getByRole("heading", { level: 1, name: "Minhas Tarefas" }).waitFor();
+          await page.locator("[data-task-row-id]").first().waitFor();
+        };
+        await tasks();
+        // The view changes before its address does, and reloading opens whatever the address says
+        await page.getByRole("button", { name: "Hoje", exact: true }).click();
+        await today();
+        await page.waitForURL("/?visao=hoje");
+        await reload(page);
+        await today();
+        await page.getByRole("button", { name: /^Minhas Tarefas/ }).click();
+        await tasks();
+        await page.waitForURL("/");
+        await reload(page);
+        await tasks();
+        // Only the administrator is offered the settings
+        const settings = page.getByRole("link", { name: "Tipos de atividade" });
+        await until(`o menu de administração é o de ${person}`, async () => (await settings.count()) === (person === "admin" ? 1 : 0));
+      };
+      await Promise.all([look("admin", "na agência toda, contando subtarefas"), look("membro", "atribuídas a você, contando subtarefas")]);
+    },
+  },
+  {
+    name: "Criar uma tarefa e concluí-la",
+    async walk({ open, reload, until }) {
+      const page = await open("membro");
+      const title = `Tarefa da verify ${Date.now()}`;
+      const row = page.locator("[data-task-row-id]").filter({ hasText: title });
+
+      await page.getByRole("textbox", { name: "Nova tarefa" }).fill(title);
+      await page.getByRole("combobox", { name: "Cliente", exact: true }).click();
+      await page.getByRole("option").first().click();
+      await page.getByRole("button", { name: "Adicionar", exact: true }).click();
+      await row.waitFor();
+      await reload(page);
+      const code = codeIn(await row.innerText());
+
+      // First step on the list's checkbox, the others on the panel, which needs a type to leave Briefing
+      await row.getByRole("checkbox").click();
+      await notice(page, `${code} → Briefing`);
+      await page.goto(`/?tarefa=${code}`, { waitUntil: "networkidle" });
+      const panel = panelOf(page, code);
+      await panel.getByRole("button", { name: /^Tipo de atividade/ }).click();
+      await page.getByRole("option", { name: "Design", exact: true }).click();
+      await panel.getByRole("button", { name: "Salvar" }).click();
+      for (const step of STEPS_AFTER_BRIEFING) await panel.getByRole("button", { name: step, exact: true }).click();
+      await panel.getByText("etapa 8 de 8").waitFor();
+
+      await reload(page);
+      await panel.getByText("etapa 8 de 8").waitFor();
+      await page.keyboard.press("Escape");
+      await panel.waitFor({ state: "hidden" });
+      await page.getByRole("button", { name: /^Concluído Concluído \d+$/ }).click();
+      await until("a tarefa aparece marcada em Concluído", () => row.getByRole("checkbox").isChecked());
+    },
+  },
+  {
+    name: "Abrir uma tarefa, editar, salvar, recarregar e ver o valor gravado",
+    async walk({ open, reload, until }) {
+      const page = await open("admin");
+      const first = page.getByRole("button", { name: /^Abrir: IN-\d+ — / }).first();
+      const code = codeIn(await first.getAttribute("aria-label"));
+      const panel = panelOf(page, code);
+      const title = panel.getByRole("textbox", { name: "Título" });
+      const description = panel.getByRole("textbox", { name: /^Descrição/ });
+      const newTitle = `Título da verify ${Date.now()}`;
+      const newDescription = `Descrição da verify\n${Date.now()}`;
+
+      await first.click();
+      await title.fill(newTitle);
+      await description.fill(newDescription);
+      await panel.getByRole("button", { name: "Salvar" }).click();
+      await notice(page, `${code} atualizada.`);
+
+      await reload(page);
+      await until("o título gravado volta no painel", async () => (await title.inputValue()) === newTitle);
+      await until("a descrição gravada volta no painel", async () => (await description.inputValue()) === newDescription);
+      await page.getByRole("button", { name: `Abrir: ${code} — ${newTitle}` }).waitFor();
+    },
+  },
+];

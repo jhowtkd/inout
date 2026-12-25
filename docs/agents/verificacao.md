@@ -4,6 +4,8 @@ Roteiro da prova de tela da fábrica: sobe o app em build de produção local, c
 
 Mudança sem tela não usa este roteiro: registre o teste ou a consulta que prova o efeito, com comando e resultado.
 
+Antes de cada commit, a skill `verify` (`.claude/skills/verify/SKILL.md`) faz uma prova curta, que não substitui esta: só a fase "depois", com o que está preparado para o commit, e os caminhos de `scripts/verificacao/caminhos.mjs` no lugar das fotos. O comando dela, `scripts/verificacao/antes-do-commit.sh`, lê e executa os blocos deste arquivo. Mudou um título, um bloco ou uma função daqui? `test/verify-antes-do-commit.test.ts` diz se ele ainda funciona.
+
 | Parte | Estado |
 | --- | --- |
 | Ambiente, banco, semente, build e servidor | executado |
@@ -35,9 +37,17 @@ issue=123
 fabrica="$HOME/.t3/projects/fabrica"
 exec 9>"$HOME/.t3/fabrica-verificacao.lock"
 flock -n 9 || { echo "Outra verificação usa a máquina"; exit 1; }
-test "$(podman info --format '{{.Host.Security.Rootless}} {{.Host.CgroupsVersion}}')" = 'true v2'
 test -z "$(git status --porcelain)" || { echo "Há mudança sem commit"; exit 1; }
 
+git fetch -q origin main
+antes=$(git rev-parse origin/main)
+depois=$(git rev-parse HEAD)
+```
+
+Daqui em diante, até `fotografar`, os blocos também servem à skill `verify`, que testa antes de existir o commit:
+
+```bash
+test "$(podman info --format '{{.Host.Security.Rootless}} {{.Host.CgroupsVersion}}')" = 'true v2'
 projeto="inout-verif-${issue}"
 disco_podman=$(podman info --format '{{.Store.GraphRoot}}')
 
@@ -58,10 +68,6 @@ scratch=$(mktemp -d "$HOME/.t3/${projeto}.XXXXXXXX")
 mkdir -p "$scratch"/{home,navegador,prints/antes,prints/depois}
 # O que já rodava na máquina, para conferir no fim.
 podman ps -q --no-trunc | sort >"$scratch/conteineres-antes"
-
-git fetch -q origin main
-antes=$(git rev-parse origin/main)
-depois=$(git rev-parse HEAD)
 ```
 
 ### Ambiente descartável
@@ -286,11 +292,11 @@ subir() {
 }
 
 fotografar() {
-  local fase=$1 codigo
+  local fase=$1 roteiro=${2:-capturar.mjs} codigo
   conferir_recursos
   nav_id=$(podman run -d --name "$projeto-$fase-navegador" --memory 2g --network=host --ipc=host \
     -v "$scratch/navegador:/work:ro" -v "$scratch/sessao:/sessao:ro" -v "$scratch/prints/$fase:/out:rw" -w /work \
-    "mcr.microsoft.com/playwright:v$playwright-noble" node capturar.mjs 9>&-)
+    "mcr.microsoft.com/playwright:v$playwright-noble" node "$roteiro" 9>&-)
   codigo=$(podman wait "$nav_id")
   podman logs "$nav_id"
   test "$codigo" = 0

@@ -88,6 +88,8 @@ Prova do teste de bug (`scripts/teste-primeiro.py` **do repo `fabrica`**, em `/h
 
 Mudança de tela segue o roteiro `docs/agents/verificacao.md`: build de produção local, Postgres descartável com a semente, navegador na imagem oficial do Playwright, portas próprias em loopback e prints fora do worktree. Ele prova a tela de login e as telas logadas, como administrador e como membro fictícios, com o login de teste `scripts/verificacao/entrar.ts`, que só grava no banco descartável do próprio roteiro. Ninguém cria sessão à mão, mexe em `src/auth` nem afrouxa a trava do script para fotografar.
 
+Antes de cada commit, a skill `verify` (`.claude/skills/verify/SKILL.md`) percorre no app os caminhos que não podem quebrar e a tela tocada, com o mesmo ambiente. Ela não substitui o antes e depois do PR; a linha de resumo dela vai na evidência.
+
 ## Registro de fora de escopo
 
 Não. `wontfix` não grava `.out-of-scope/`.

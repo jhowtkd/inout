@@ -58,6 +58,7 @@ import { listAgentAlertsAction } from "@/app/actions";
 import { Workspace } from "@/app/_components/workspace/Workspace";
 import type { TaskPanelData } from "@/app/_components/workspace/TaskPanel";
 import type { AuthUser } from "@/auth/users";
+import { agendaOf, lateTask } from "./agenda-fixture";
 import type { AgentAlertListItem, ClientSummary, CompanionSummary, PriorityTaskItem, TaskWithDetails } from "@/data/types";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -383,18 +384,15 @@ describe("Workspace task panel navigation", () => {
     expect(closedUrl).not.toContain("tarefa=");
   });
 
+  const hoje = agendaOf({
+    today: "2026-12-18",
+    isAgencyWide: false,
+    tasks: [lateTask("IN-310", "Revisar criativos", "2026-12-17T15:00:00Z")],
+  });
+
   it("opens the list behind a Hoje number, keeps it behind the task panel and goes back", async () => {
-    const todayOverview = {
-      today: "2026-12-18",
-      isAgencyWide: false,
-      totals: { upToWeek: 1, upToMonth: 0, older: 0, overdue: 1, dueByWeekEnd: 0, alerts: 0, criticalAlerts: 0 },
-      clients: [],
-      others: null,
-      withoutClient: null,
-      recent: [],
-    };
     await act(async () => {
-      root.render(createElement(Workspace, { ...base, initialView: "today", filter: { ...EMPTY }, todayOverview }));
+      root.render(createElement(Workspace, { ...base, initialView: "today", filter: { ...EMPTY }, agenda: hoje }));
     });
     const click = async (label: string) => {
       const found = Array.from(host.querySelectorAll("button")).find((b) => (b.textContent ?? "").includes(label));
@@ -403,20 +401,20 @@ describe("Workspace task panel navigation", () => {
         found!.click();
       });
     };
-    await click("Ver 1");
-    expect(lastUrl()).toBe("/?atraso=ate7");
+    await click("5 outras atrasadas");
+    expect(lastUrl()).toBe("/?lista=atrasadas&exceto=IN-310&visao=tarefas");
 
     await act(async () => {
       root.render(
         createElement(Workspace, {
           ...base,
-          filter: { ...EMPTY, overdue: "ate7" },
-          todayOverview,
-          overdueList: [
+          filter: { ...EMPTY, behind: { group: "overdue", except: ["IN-310"] } },
+          agenda: hoje,
+          linesBehind: [
             {
-              id: "t",
-              code: "IN-310",
-              title: "Revisar criativos",
+              id: "u",
+              code: "IN-311",
+              title: "Trocar banner",
               status: "todo",
               clientName: "Loja",
               dueAt: new Date("2026-12-17T15:00:00Z"),
@@ -427,12 +425,12 @@ describe("Workspace task panel navigation", () => {
       );
     });
     expect(host.querySelector("h1")?.textContent).toBe("Atrasadas");
-    expect(host.textContent).toContain("1 tarefa atrasada · há até 7 dias · atribuídas a você, contando subtarefas");
+    expect(host.textContent).toContain("1 tarefa · com a agência · sem a que Hoje já mostra · atribuídas a você, contando subtarefas");
     expect(host.textContent).toContain("subtarefa de Campanha");
     expect(host.querySelector('input[placeholder="Buscar tarefa..."]')).toBeNull();
 
-    await click("Revisar criativos");
-    expect(lastUrl()).toBe("/?atraso=ate7&tarefa=IN-310");
+    await click("Trocar banner");
+    expect(lastUrl()).toBe("/?lista=atrasadas&exceto=IN-310&tarefa=IN-311&visao=tarefas");
 
     await click("Voltar para Hoje");
     expect(lastUrl()).toBe("/?visao=hoje");
@@ -454,16 +452,6 @@ describe("Workspace task panel navigation", () => {
     expect(lastUrl()).toBe("/?visao=hoje");
   });
 
-  const hojeCounts = { upToWeek: 1, upToMonth: 0, older: 0, overdue: 1, dueByWeekEnd: 0, alerts: 0, criticalAlerts: 0 };
-  const hoje = {
-    today: "2026-12-18",
-    isAgencyWide: false,
-    totals: hojeCounts,
-    clients: [],
-    others: null,
-    withoutClient: null,
-    recent: [{ id: "t", code: "IN-310", title: "Revisar criativos", clientName: "Loja", dueAt: new Date("2026-12-17T15:00:00Z") }],
-  };
   const clickText = async (label: string) => {
     const found = Array.from(host.querySelectorAll("button")).find((b) => (b.textContent ?? "").includes(label));
     expect(found, label).toBeDefined();
@@ -474,7 +462,7 @@ describe("Workspace task panel navigation", () => {
 
   it("writes every view in the address, so a reload opens what was on screen", async () => {
     await act(async () => {
-      root.render(createElement(Workspace, { ...base, initialView: "today", filter: { ...EMPTY }, todayOverview: hoje }));
+      root.render(createElement(Workspace, { ...base, initialView: "today", filter: { ...EMPTY }, agenda: hoje }));
     });
     await clickText("Alertas");
     expect(lastUrl()).toBe("/?visao=alertas");
@@ -494,12 +482,12 @@ describe("Workspace task panel navigation", () => {
 
   it("does not stay loading a task when the overdue list is opened before it arrives", async () => {
     await act(async () => {
-      root.render(createElement(Workspace, { ...base, initialView: "today", filter: { ...EMPTY }, todayOverview: hoje }));
+      root.render(createElement(Workspace, { ...base, initialView: "today", filter: { ...EMPTY }, agenda: hoje }));
     });
-    await clickText("Revisar criativos");
+    await clickText("Começar");
     expect(panelDialog()?.hasAttribute("open")).toBe(true);
-    await clickText("Ver todas");
-    expect(lastUrl()).toBe("/?atraso=todas");
+    await clickText("5 outras atrasadas");
+    expect(lastUrl()).toBe("/?lista=atrasadas&exceto=IN-310&visao=tarefas");
     // The drawer leaves after its exit transition, which only a fallback timer ends here.
     await act(() => new Promise((resolve) => setTimeout(resolve, 1000)));
     expect(panelDialog()?.hasAttribute("open") ?? false).toBe(false);
@@ -510,7 +498,7 @@ describe("Workspace task panel navigation", () => {
     vi.setSystemTime(new Date("2026-12-19T12:00:00Z"));
     try {
       await act(async () => {
-        root.render(createElement(Workspace, { ...base, initialView: "today", filter: { ...EMPTY }, todayOverview: hoje }));
+        root.render(createElement(Workspace, { ...base, initialView: "today", filter: { ...EMPTY }, agenda: hoje }));
       });
       expect(hoisted.refresh).toHaveBeenCalledTimes(1);
     } finally {
@@ -534,19 +522,10 @@ describe("Workspace task panel navigation", () => {
   });
 
   it("does not show the plain task list while the overdue one is on its way", async () => {
-    const todayOverview = {
-      today: "2026-12-18",
-      isAgencyWide: true,
-      totals: { upToWeek: 1, upToMonth: 0, older: 0, overdue: 1, dueByWeekEnd: 0, alerts: 0, criticalAlerts: 0 },
-      clients: [],
-      others: null,
-      withoutClient: null,
-      recent: [],
-    };
     await act(async () => {
-      root.render(createElement(Workspace, { ...base, initialView: "today", filter: { ...EMPTY }, todayOverview }));
+      root.render(createElement(Workspace, { ...base, initialView: "today", filter: { ...EMPTY }, agenda: hoje }));
     });
-    const found = Array.from(host.querySelectorAll("button")).find((b) => (b.textContent ?? "").includes("Ver 1"));
+    const found = Array.from(host.querySelectorAll("button")).find((b) => (b.textContent ?? "").includes("5 outras atrasadas"));
     await act(async () => {
       found!.click();
     });
@@ -561,26 +540,18 @@ describe("Workspace task panel navigation", () => {
           ...base,
           initialView: "today",
           filter: { ...EMPTY },
-          todayOverview: {
-            today: "2026-12-18",
-            isAgencyWide: true,
-            totals: { upToWeek: 1, upToMonth: 0, older: 0, overdue: 1, dueByWeekEnd: 0, alerts: 0, criticalAlerts: 0 },
-            clients: [],
-            others: null,
-            withoutClient: null,
-            recent: [{ id: "t", code: "IN-310", title: "Revisar criativos", clientName: "Loja", dueAt: new Date("2026-12-17T15:00:00Z") }],
-          },
+          agenda: hoje,
         }),
       );
     });
-    const item = Array.from(host.querySelectorAll("button")).find((b) => (b.textContent ?? "").includes("IN-310"));
+    const item = Array.from(host.querySelectorAll("button")).find((b) => (b.textContent ?? "").includes("Começar"));
     expect(item).toBeDefined();
     await act(async () => {
       item!.click();
     });
     expect(lastUrl()).toContain("visao=hoje");
     expect(lastUrl()).toContain("tarefa=IN-310");
-    expect(host.querySelector("h1")?.textContent).toBe("Hoje, sexta 18/12");
+    expect(host.querySelector("h1")?.textContent).toBe("Nada vence hoje");
   });
 
   it("closes the panel when the address drops the task (browser back)", async () => {

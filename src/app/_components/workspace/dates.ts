@@ -175,6 +175,15 @@ export function formatDay(date: Date, today: string): string {
   return (isThisYear ? shortDateFormat : fullDateFormat).format(date);
 }
 
+const monthFormat = new Intl.DateTimeFormat("pt-BR", { timeZone: "UTC", month: "short" });
+
+/** "9 mar" in the year of `today`, "9 mar 2025" in any other year: a date inside a short phrase. */
+export function formatDayKeyPlain(dayKey: string, today: string): string {
+  const month = monthFormat.format(new Date(`${dayKey}T12:00:00Z`)).replace(".", "");
+  const short = `${Number(dayKey.slice(8, 10))} ${month}`;
+  return dayKey.slice(0, 4) === today.slice(0, 4) ? short : `${short} ${dayKey.slice(0, 4)}`;
+}
+
 const dateTimeFormat = new Intl.DateTimeFormat("pt-BR", {
   timeZone: APP_TIME_ZONE,
   day: "2-digit",
@@ -204,10 +213,14 @@ const weekdayFormat = new Intl.DateTimeFormat("pt-BR", { timeZone: APP_TIME_ZONE
 
 const longWeekdayFormat = new Intl.DateTimeFormat("pt-BR", { timeZone: "UTC", weekday: "long" });
 
-/** "Hoje, sexta 14/03": the title of the day view, from a day key. */
+/** "sexta": the weekday of a day key, without "-feira". */
+export function weekdayOf(dayKey: string): string {
+  return longWeekdayFormat.format(new Date(`${dayKey}T12:00:00Z`)).replace("-feira", "");
+}
+
+/** "Hoje, sexta 14/03": the browser tab of the day view, from a day key. */
 export function formatTodayTitle(dayKey: string): string {
-  const weekday = longWeekdayFormat.format(new Date(`${dayKey}T12:00:00Z`)).replace("-feira", "");
-  return `Hoje, ${weekday} ${formatDayKeyShort(dayKey)}`;
+  return `Hoje, ${weekdayOf(dayKey)} ${formatDayKeyShort(dayKey)}`;
 }
 
 /** "sex": the short weekday, without the trailing dot. */

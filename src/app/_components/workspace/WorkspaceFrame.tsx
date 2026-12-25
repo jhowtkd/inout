@@ -124,6 +124,7 @@ export function WorkspaceFrame({
           lastRun={agent.lastRun}
           lastRunReadAt={agent.lastRunReadAt}
           isAsking={Boolean(agent.assistant?.pending)}
+          notice={agent.notice?.text}
           isAgentOpen={isAgentOpen}
           onOpenAgent={() => setIsAgentOpen(true)}
           agentRef={agentTriggerRef}

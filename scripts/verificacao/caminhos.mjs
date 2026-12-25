@@ -30,12 +30,13 @@ export const PATHS = [
       const stranger = await open(null);
       await until("sem sessão, o endereço leva ao login", () => new URL(stranger.url()).pathname === "/login");
 
-      const look = async (person, scope) => {
+      const ownOnly = "Aqui aparecem só as suas tarefas.";
+      const look = async (person) => {
         const page = await open(person);
         const today = async () => {
-          await page.getByRole("heading", { level: 1, name: /^Hoje, / }).waitFor();
-          await page.getByRole("heading", { level: 2, name: /^\d+ tarefas? atrasadas?$/ }).waitFor();
-          await page.getByText(scope, { exact: true }).waitFor();
+          // The phrase of the day follows the data: none, one to three, or a full day
+          await page.getByRole("heading", { level: 1, name: /^(Nada vence hoje|(Um|Dois|Três) prazos? hoje|Hoje está cheio)$/ }).waitFor();
+          await until(`Hoje diz de quem são as tarefas de ${person}`, async () => (await page.getByText(ownOnly, { exact: true }).count()) === (person === "admin" ? 0 : 1));
         };
         const tasks = async () => {
           await page.getByRole("heading", { level: 1, name: "Minhas Tarefas" }).waitFor();
@@ -60,7 +61,7 @@ export const PATHS = [
         const settings = page.getByRole("menuitem", { name: "Tipos de atividade" });
         await until(`o menu de administração é o de ${person}`, async () => (await settings.count()) === (person === "admin" ? 1 : 0));
       };
-      await Promise.all([look("admin", "na agência toda, contando subtarefas"), look("membro", "atribuídas a você, contando subtarefas")]);
+      await Promise.all([look("admin"), look("membro")]);
     },
   },
   {

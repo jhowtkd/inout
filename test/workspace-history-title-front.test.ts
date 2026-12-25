@@ -35,8 +35,9 @@ vi.mock("@/app/actions", () => ({
 
 import { Workspace } from "@/app/_components/workspace/Workspace";
 import type { AuthUser } from "@/auth/users";
-import type { ClientSummary, CompanionSummary, OverdueTask, TodayCounts, TodayOverview, Workstream } from "@/data/types";
+import type { ClientSummary, CompanionSummary, TaskLine, TodayAgenda, Workstream } from "@/data/types";
 import type { WorkspaceFilter } from "@/app/workspace-filter";
+import { agendaOf } from "./agenda-fixture";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -87,18 +88,8 @@ const FRONTS = [front(FRONT_A_ID, CLIENT_A.id), front(FRONT_B_ID, CLIENT_B.id)];
 
 const summary: CompanionSummary = { openTaskCount: 0, warnings: [], warningCount: 0 };
 
-function counts(values: Partial<TodayCounts> = {}): TodayCounts {
-  return { upToWeek: 0, upToMonth: 0, older: 0, overdue: 0, dueByWeekEnd: 0, alerts: 0, criticalAlerts: 0, ...values };
-}
-const OVERVIEW: TodayOverview = {
-  today: "2027-01-10",
-  isAgencyWide: true,
-  totals: counts({ upToWeek: 2, overdue: 5 }),
-  clients: [],
-  others: { ...counts(), clientCount: 0 },
-  withoutClient: counts(),
-  recent: [],
-};
+const AGENDA = agendaOf({ today: "2027-01-10" });
+const LATE: WorkspaceFilter["behind"] = { group: "overdue" };
 
 const baseFilter: WorkspaceFilter = { clientSlug: null, status: null, workstreamId: null, search: "", taskCode: null };
 
@@ -142,8 +133,8 @@ describe("Workspace history, tab title and front filter context (#116)", () => {
   async function renderWorkspace(props: {
     filter?: WorkspaceFilter;
     initialView?: "tasks" | "today" | "alerts" | "director";
-    todayOverview?: TodayOverview | null;
-    overdueList?: OverdueTask[] | null;
+    agenda?: TodayAgenda | null;
+    linesBehind?: TaskLine[] | null;
   }) {
     await act(async () => {
       root.render(
@@ -157,8 +148,8 @@ describe("Workspace history, tab title and front filter context (#116)", () => {
           filter: props.filter ?? baseFilter,
           pageClientSlug: props.filter?.clientSlug ?? null,
           initialView: props.initialView ?? "tasks",
-          todayOverview: props.todayOverview ?? null,
-          overdueList: props.overdueList ?? null,
+          agenda: props.agenda ?? null,
+          linesBehind: props.linesBehind ?? null,
         }),
       );
     });
@@ -174,53 +165,53 @@ describe("Workspace history, tab title and front filter context (#116)", () => {
     expect(router.push).toHaveBeenLastCalledWith("/?visao=hoje", { scroll: false });
 
     // The pushed address lands: the server answers with the Hoje view and its numbers.
-    await renderWorkspace({ initialView: "today", todayOverview: OVERVIEW });
+    await renderWorkspace({ initialView: "today", agenda: AGENDA });
     router.push.mockClear();
 
-    const verTodas = [...host.querySelectorAll<HTMLElement>("button")].find(
-      (element) => element.textContent?.trim() === "Ver todas",
+    const late = [...host.querySelectorAll<HTMLElement>("button")].find(
+      (element) => element.textContent?.trim() === "5 atrasadas",
     );
-    expect(verTodas, "Ver todas").toBeDefined();
-    await act(async () => verTodas!.click());
-    expect(router.push).toHaveBeenLastCalledWith("/?atraso=todas", { scroll: false });
+    expect(late, "5 atrasadas").toBeDefined();
+    await act(async () => late!.click());
+    expect(router.push).toHaveBeenLastCalledWith("/?lista=atrasadas&visao=tarefas", { scroll: false });
   });
 
   it("follows the address on Back/Forward: view, heading and tab title track the landed URL", async () => {
-    await renderWorkspace({ initialView: "today", todayOverview: OVERVIEW });
-    expect(host.querySelector("h1")?.textContent?.trim()).toBe("Hoje, domingo 10/01");
+    await renderWorkspace({ initialView: "today", agenda: AGENDA });
+    expect(host.querySelector("h1")?.textContent?.trim()).toBe("Nada vence hoje");
     expect(document.title).toBe("Hoje, domingo 10/01 · Inout");
 
-    // Voltar para a lista de atrasadas (?atraso=todas, sem ?visao=).
+    // Voltar para a lista de atrasadas (?lista=atrasadas).
     await renderWorkspace({
-      filter: { ...baseFilter, overdue: "todas" },
-      overdueList: [],
+      filter: { ...baseFilter, behind: LATE },
+      linesBehind: [],
     });
     expect(host.querySelector("h1")?.textContent?.trim()).toBe("Atrasadas");
     expect(document.title).toBe("Atrasadas · Inout");
 
     // Voltar para Hoje.
-    await renderWorkspace({ initialView: "today", todayOverview: OVERVIEW });
-    expect(host.querySelector("h1")?.textContent?.trim()).toBe("Hoje, domingo 10/01");
+    await renderWorkspace({ initialView: "today", agenda: AGENDA });
+    expect(host.querySelector("h1")?.textContent?.trim()).toBe("Nada vence hoje");
     expect(document.title).toBe("Hoje, domingo 10/01 · Inout");
 
     // Avançar volta à faixa de atrasadas.
     await renderWorkspace({
-      filter: { ...baseFilter, overdue: "mais30" },
-      overdueList: [],
+      filter: { ...baseFilter, behind: LATE },
+      linesBehind: [],
     });
     expect(document.title).toBe("Atrasadas · Inout");
   });
 
   it("walks the history back from the overdue list opened in-app, instead of duplicating the Hoje entry", async () => {
-    await renderWorkspace({ initialView: "today", todayOverview: OVERVIEW });
-    const verTodas = [...host.querySelectorAll<HTMLElement>("button")].find(
-      (element) => element.textContent?.trim() === "Ver todas",
+    await renderWorkspace({ initialView: "today", agenda: AGENDA });
+    const late = [...host.querySelectorAll<HTMLElement>("button")].find(
+      (element) => element.textContent?.trim() === "5 atrasadas",
     );
-    await act(async () => verTodas!.click());
-    expect(router.push).toHaveBeenLastCalledWith("/?atraso=todas", { scroll: false });
+    await act(async () => late!.click());
+    expect(router.push).toHaveBeenLastCalledWith("/?lista=atrasadas&visao=tarefas", { scroll: false });
 
     // The pushed address lands on the overdue list.
-    await renderWorkspace({ filter: { ...baseFilter, overdue: "todas" }, overdueList: [], todayOverview: OVERVIEW });
+    await renderWorkspace({ filter: { ...baseFilter, behind: LATE }, linesBehind: [], agenda: AGENDA });
     router.push.mockClear();
     router.replace.mockClear();
 
@@ -234,7 +225,7 @@ describe("Workspace history, tab title and front filter context (#116)", () => {
     expect(router.replace).not.toHaveBeenCalled();
     // Before the server answers, the screen already follows the popped address (like other view
     // switches): heading and tab title leave "Atrasadas" at once instead of contradicting the URL.
-    expect(host.querySelector("h1")?.textContent?.trim()).toBe("Hoje, domingo 10/01");
+    expect(host.querySelector("h1")?.textContent?.trim()).toBe("Nada vence hoje");
     expect(document.title).toBe("Hoje, domingo 10/01 · Inout");
   });
 
@@ -261,12 +252,12 @@ describe("Workspace history, tab title and front filter context (#116)", () => {
   });
 
   it("does not walk back to the overdue slice when the button names the tasks", async () => {
-    await renderWorkspace({ initialView: "today", todayOverview: OVERVIEW });
-    const verTodas = [...host.querySelectorAll<HTMLElement>("button")].find(
-      (element) => element.textContent?.trim() === "Ver todas",
+    await renderWorkspace({ initialView: "today", agenda: AGENDA });
+    const late = [...host.querySelectorAll<HTMLElement>("button")].find(
+      (element) => element.textContent?.trim() === "5 atrasadas",
     );
-    await act(async () => verTodas!.click());
-    await renderWorkspace({ filter: { ...baseFilter, overdue: "todas" }, overdueList: [], todayOverview: OVERVIEW });
+    await act(async () => late!.click());
+    await renderWorkspace({ filter: { ...baseFilter, behind: LATE }, linesBehind: [], agenda: AGENDA });
 
     // From the overdue slice (which shares the "tasks" view) into Alerts, then "Voltar às tarefas":
     // the entry behind is the slice, not the task list — replace, never router.back().
@@ -274,7 +265,7 @@ describe("Workspace history, tab title and front filter context (#116)", () => {
       (element) => element.textContent?.includes("Alertas"),
     );
     await act(async () => alerts!.click());
-    await renderWorkspace({ initialView: "alerts", todayOverview: OVERVIEW });
+    await renderWorkspace({ initialView: "alerts", agenda: AGENDA });
     router.push.mockClear();
     router.replace.mockClear();
     router.back.mockClear();
@@ -289,7 +280,7 @@ describe("Workspace history, tab title and front filter context (#116)", () => {
   });
 
   it("keeps the walked-back origin after opening a task panel over the overdue list", async () => {
-    const overdueTask: OverdueTask = {
+    const overdueTask: TaskLine = {
       id: "task-1",
       code: "IN-2041",
       title: "Enviar relatório",
@@ -298,15 +289,15 @@ describe("Workspace history, tab title and front filter context (#116)", () => {
       dueAt: new Date("2027-01-09T15:00:00Z"),
       parentTitle: null,
     };
-    await renderWorkspace({ initialView: "today", todayOverview: OVERVIEW });
-    const verTodas = [...host.querySelectorAll<HTMLElement>("button")].find(
-      (element) => element.textContent?.trim() === "Ver todas",
+    await renderWorkspace({ initialView: "today", agenda: AGENDA });
+    const late = [...host.querySelectorAll<HTMLElement>("button")].find(
+      (element) => element.textContent?.trim() === "5 atrasadas",
     );
-    await act(async () => verTodas!.click());
+    await act(async () => late!.click());
     await renderWorkspace({
-      filter: { ...baseFilter, overdue: "todas" },
-      overdueList: [overdueTask],
-      todayOverview: OVERVIEW,
+      filter: { ...baseFilter, behind: LATE },
+      linesBehind: [overdueTask],
+      agenda: AGENDA,
     });
 
     // Opening the detail panel replaces the address (?tarefa=) without leaving the view, so the
@@ -333,7 +324,7 @@ describe("Workspace history, tab title and front filter context (#116)", () => {
   it("replaces when the view behind is a sibling, and on a direct link, instead of pushing", async () => {
     // Sibling origin: Alertas was pushed over "Hoje", so Back would land on "Hoje", not on the tasks
     // the button names — replace wins over the history.
-    await renderWorkspace({ initialView: "today", todayOverview: OVERVIEW });
+    await renderWorkspace({ initialView: "today", agenda: AGENDA });
     const alerts = [...host.querySelectorAll<HTMLElement>("button")].find(
       (element) => element.textContent?.includes("Alertas"),
     );

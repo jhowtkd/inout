@@ -4,12 +4,11 @@ import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { List, ListItem } from "@astryxdesign/core/List";
-import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { Text } from "@astryxdesign/core/Text";
-import { formatDayKeyCompact } from "@/agent/calendar";
-import type { OverdueHolder, OverdueSlice, OverdueTask } from "@/data/types";
-import { toDayKey } from "./dates";
+import type { OverdueHolder, OverdueSlice, TaskLine } from "@/data/types";
 import { STATUS_LABELS, formatCount } from "./labels";
+import { StageMark } from "./StageMark";
+import { dueWords } from "./todayCopy";
 import { useIsPhone } from "./useViewport";
 
 const SLICE_LABELS: Record<OverdueSlice, string | null> = {
@@ -51,13 +50,15 @@ export function OverdueList({
   onOpenTask,
   backLabel,
   onBack,
+  emptyText = "Nenhuma tarefa atrasada neste recorte.",
 }: {
-  tasks: readonly OverdueTask[];
+  tasks: readonly TaskLine[];
   today: string;
   onOpenTask: (code: string) => void;
   /** Names the screen the list was opened from. */
   backLabel: string;
   onBack: () => void;
+  emptyText?: string;
 }) {
   const isPhone = useIsPhone();
   return (
@@ -67,7 +68,7 @@ export function OverdueList({
       </HStack>
       {tasks.length === 0 ? (
         <Card padding={4}>
-          <Text color="secondary">Nenhuma tarefa atrasada neste recorte.</Text>
+          <Text color="secondary">{emptyText}</Text>
         </Card>
       ) : (
         <Card padding={0}>
@@ -76,14 +77,14 @@ export function OverdueList({
               <ListItem
                 key={task.id}
                 align="start"
-                startContent={<StatusDot variant="error" label="Atrasada" />}
+                startContent={<StageMark status={task.status} />}
                 label={task.title}
                 // A Text wraps: a plain string is cut to one line, and on a phone that hides the parent task.
                 description={
                   <Text type="supporting" color="secondary">
                     {[
                       task.clientName,
-                      `venceu ${formatDayKeyCompact(toDayKey(new Date(task.dueAt)), today)}`,
+                      dueWords(task.dueAt, today),
                       task.code,
                       STATUS_LABELS[task.status],
                       task.parentTitle ? `subtarefa de ${task.parentTitle}` : null,

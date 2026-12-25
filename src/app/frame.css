@@ -145,16 +145,6 @@
   }
 }
 
-/* "Por cliente", in Hoje, was drawn for a wider column: the name gives way before the numbers do. */
-.inout-today-table :is(th, td) {
-  padding-inline: var(--spacing-2);
-}
-
-.inout-today-table tr > :first-child {
-  width: 100%;
-  max-width: 0;
-}
-
 /* Phone and tablet: one column, the page scrolls, and the dock stands over its foot. */
 @media (max-width: 1279px) {
   :root {
@@ -256,6 +246,8 @@
 
   .inout-dock-words {
     min-width: 0;
+    /* The notice of the agent takes two lines; a button keeps its words in one. */
+    white-space: normal;
   }
 
   .inout-dock-tabs {

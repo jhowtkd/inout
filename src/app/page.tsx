@@ -7,6 +7,7 @@ import { assistantEnabled } from "@/assistant/openai";
 import { listActiveClientRefs } from "@/data";
 import { parseWorkspaceFilter, parseWorkspaceView } from "./workspace-filter";
 import { formatTodayTitle, todayKey } from "./_components/workspace/dates";
+import { sliceTitle } from "./_components/workspace/todayCopy";
 import { Workspace } from "./_components/workspace/Workspace";
 import { getWorkspaceProps } from "./workspace-props";
 
@@ -33,6 +34,8 @@ export async function generateMetadata({ searchParams }: { searchParams: SearchP
   if (filter.overdue) {
     const scope = ownerName ?? (filter.otherClients ? "outros clientes" : null);
     base = scope ? `Atrasadas · ${scope}` : "Atrasadas";
+  } else if (view === "tasks" && filter.behind) {
+    base = sliceTitle(filter.behind, todayKey());
   } else if (view === "today") {
     base = formatTodayTitle(todayKey());
   } else if (view === "alerts") {

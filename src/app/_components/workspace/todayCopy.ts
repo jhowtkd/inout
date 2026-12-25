@@ -88,13 +88,13 @@ export function dueWords(dueAt: Date | null, today: string): string {
   return `${day < today ? "era para" : "para"} ${formatDayKeyPlain(day, today)}`;
 }
 
-/** Whose task it is and why it is here. The deadline has a place of its own in the row. */
-export function startContext(item: PriorityTaskItem, today: string): string {
+/** Whose task it is and why it is here, or only the first reason. The deadline has a place of its own in the row. */
+export function startContext(item: PriorityTaskItem, today: string, onlyFirstReason = false): string {
   const reasons = item.reasons.filter((reason) => reason !== "overdue" && reason !== "due_today");
   return [
     item.task.clientName,
     item.task.rootTitle ? `em ${item.task.rootTitle}` : null,
-    ...priorityReasonLabels({ ...item, reasons }, today),
+    ...priorityReasonLabels({ ...item, reasons }, today).slice(0, onlyFirstReason ? 1 : undefined),
   ]
     .filter(Boolean)
     .join(" · ");

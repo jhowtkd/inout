@@ -646,6 +646,58 @@ export interface ClientOverdueSplit extends OverdueSplit {
   oldestDueWithClient: Date | null;
 }
 
+/** How far ahead a deadline puts a client in "Por onde começar", counting from today. */
+export const CLIENT_DEADLINE_DAYS = 7;
+/** How many clients each block of "Clientes" names. */
+export const CLIENT_BLOCK_SIZE = 3;
+
+/** Why a client is in "Por onde começar": its open alerts, worst first, or one task and its deadline. */
+export type ClientReason =
+  | { kind: "alert"; alerts: AgentAlertListItem[] }
+  | { kind: "due_soon" | "urgent_late"; title: string; dueAt: Date };
+
+export interface ClientToStart {
+  clientId: string;
+  clientName: string;
+  clientSlug: string;
+  reason: ClientReason;
+}
+
+/** A client with late tasks that wait on its answer. */
+export interface ClientWaiting {
+  clientId: string;
+  clientName: string;
+  clientSlug: string;
+  taskCount: number;
+  oldestDue: Date;
+}
+
+export interface ClientListRow {
+  id: string;
+  name: string;
+  slug: string;
+  /** Open tasks in the scope of the viewer; null for an archived client, whose tasks are not counted. */
+  openTasks: number | null;
+  archivedAt: Date | null;
+}
+
+/** The screen "Clientes" for whoever is looking. */
+export interface ClientsOverview {
+  /** The day the rules refer to, in São Paulo (YYYY-MM-DD). */
+  today: string;
+  /** True for an admin; false when the blocks and the numbers are the viewer's own. */
+  isAgencyWide: boolean;
+  start: ClientToStart[];
+  /** The ones that hold most late tasks, without the ones in `start`. */
+  waiting: ClientWaiting[];
+  /** The same ranking with everyone in it, for what the agent says. */
+  mostWaiting: ClientWaiting[];
+  /** Every late task with a client, of all of them. */
+  waitingTasks: number;
+  /** Every client whoever is looking, by name: the active ones, then the archived ones. */
+  clients: ClientListRow[];
+}
+
 /** The overdue block of Diretoria: how long, with whom and of which client. Each part adds up to the total of "Hoje". */
 export interface DirectorOverdue {
   /** True for an admin (every active client); false when the numbers are the viewer's own. */

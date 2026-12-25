@@ -5,6 +5,7 @@ export * from "./adAccounts";
 export * from "./agentAlerts";
 export * from "./agentRunRequests";
 export * from "./clients";
+export * from "./clients-overview";
 export * from "./collection";
 export * from "./director";
 export * from "./errors";

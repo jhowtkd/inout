@@ -31,6 +31,9 @@ describe("which screen an address opens (#166)", () => {
     ["/?grupo=prazo", "tasks"],
     ["/?atraso=ate7", "tasks"],
     ["/?atraso=todas&clientes=outros", "tasks"],
+    ["/?visao=tarefas&lista=sem-prazo", "tasks"],
+    // The table of addresses (#160) opens the list with its screen: on its own the parameter asks for nothing
+    ["/?lista=sem-prazo", "today"],
     // The task on its own opens over the first screen; with a screen or a filter it keeps the one behind
     ["/?tarefa=IN-123", "today"],
     ["/?visao=tarefas&tarefa=IN-123", "tasks"],
@@ -67,6 +70,8 @@ describe("the address of each screen (#166)", () => {
       { overdue: "todas", clientSlug: "loja-aurora", holder: "client", fromDirector: true },
       "/?cliente=loja-aurora&atraso=todas&com=cliente&de=diretoria",
     ],
+    ["tasks", { behind: { group: "upcoming" } }, "/?lista=a-vencer&visao=tarefas"],
+    ["tasks", { behind: { day: "2026-12-18", except: ["IN-1", "IN-2"] } }, "/?dia=2026-12-18&exceto=IN-1%2CIN-2&visao=tarefas"],
     ["tasks", { taskCode: "IN-7" }, "/?tarefa=IN-7&visao=tarefas"],
     ["today", { taskCode: "IN-7" }, "/?tarefa=IN-7&visao=hoje"],
     ["alerts", { clientSlug: "loja-aurora", taskCode: "IN-7" }, "/?cliente=loja-aurora&tarefa=IN-7&visao=alertas"],
@@ -84,6 +89,9 @@ describe("the address of each screen (#166)", () => {
       { overdue: "todas", otherClients: true },
       { overdue: "todas", otherClients: true, holder: "agency", fromDirector: true },
       { overdue: "mais30", holder: "client", taskCode: "IN-42" },
+      { behind: { group: "undated" } },
+      { behind: { group: "with_client", except: ["IN-1", "IN-23"] }, taskCode: "IN-42" },
+      { behind: { day: "2026-12-18", except: ["IN-1"] } },
       { taskCode: "IN-42" },
       { clientSlug: "loja-aurora", taskCode: "IN-42" },
     ];
@@ -98,5 +106,16 @@ describe("the address of each screen (#166)", () => {
   it("drops who holds the task and where the list came from when they are unknown or there is no overdue list", () => {
     expect(read("/?atraso=todas&com=todos&de=outra").filter).toEqual({ ...EMPTY_WORKSPACE_FILTER, overdue: "todas" });
     expect(read("/?com=cliente&de=diretoria")).toEqual({ view: "today", filter: EMPTY_WORKSPACE_FILTER });
+  });
+
+  it("drops a list, a day or a code left out that does not exist, and one list never adds to the other", () => {
+    for (const query of ["lista=todas", "dia=2026-02-31", "dia=hoje", "exceto=IN-1"]) {
+      expect(read(`/?visao=tarefas&${query}`).filter, query).toEqual(EMPTY_WORKSPACE_FILTER);
+    }
+    expect(read("/?visao=tarefas&lista=atrasadas&dia=2026-12-18&exceto=in-1,IN-1,abc,").filter.behind).toEqual({
+      group: "overdue",
+      except: ["IN-1"],
+    });
+    expect(read("/?atraso=todas&lista=sem-prazo").filter).toEqual({ ...EMPTY_WORKSPACE_FILTER, overdue: "todas" });
   });
 });

@@ -237,7 +237,7 @@ describe("Phone layout", () => {
     expect(hoisted.replaced.at(-1)).toBe("/?visao=tarefas");
   });
 
-  it("titles the Hoje view with the day", async () => {
+  it("names the browser tab of Hoje with the day", async () => {
     // A Tuesday: "terça" is the only weekday with "ç", and the title must not depend on the day the suite runs
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-22T12:00:00-03:00"));
@@ -245,7 +245,7 @@ describe("Phone layout", () => {
       root!.render(workspaceElement());
     });
     await act(async () => tab("Hoje", host!.querySelector(".inout-dock-tabs")!)!.click());
-    expect(host!.querySelector("h1")?.textContent).toBe("Hoje, terça 22/12");
+    expect(document.title).toBe("Hoje, terça 22/12 · Inout");
   });
 
   it.each([true, false])("explains the director summary once, with the way back first (#123, phone: %s)", async (phone) => {

@@ -1,269 +1,233 @@
 "use client";
 
+import { useRef } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
+import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Heading } from "@astryxdesign/core/Heading";
-import { Icon } from "@astryxdesign/core/Icon";
 import { HStack, VStack } from "@astryxdesign/core/Layout";
+import { Link } from "@astryxdesign/core/Link";
 import { List, ListItem } from "@astryxdesign/core/List";
-import { StatusDot } from "@astryxdesign/core/StatusDot";
-import { Table, TableBody, TableCell, TableFooter, TableHeader, TableHeaderCell, TableRow } from "@astryxdesign/core/Table";
 import { Text } from "@astryxdesign/core/Text";
 import { VisuallyHidden } from "@astryxdesign/core/VisuallyHidden";
-import { formatDayKeyCompact, toAgentDayKey } from "@/agent/calendar";
-import type { AgentRun, TodayCounts, TodayOverview } from "@/data/types";
-import { AgentStatus } from "./AgentStatus";
-import { formatCount, plural } from "./labels";
-import { AGES, OverdueAges, type OverdueTarget } from "./OverdueAges";
-import { useElementWidth, useIsPhone } from "./useViewport";
+import type { PriorityTaskItem, TaskListSlice, TodayAgenda } from "@/data/types";
+import { weekdayOf } from "./dates";
+import { plural } from "./labels";
+import { StageMark } from "./StageMark";
+import { dayKind, deadlinesToday, dueWords, leftovers, nextFreeDay, startAction, startContext, startTitle } from "./todayCopy";
+import { useIsPhone } from "./useViewport";
 
-// The by-client table measures 612 px (audit #78, N-01); with both side panels open at
-// 1280x720 the content gets 597 px and the Alertas column falls out of the first view.
-// Below this width the phone list, which carries the same numbers and destinations, takes over.
-const TODAY_TABLE_MIN_WIDTH = 640;
-
-/** A table line or a phone list item: a client, the rest of them added up, or the alerts without a client. */
-interface Row {
-  key: string;
-  name: string;
-  counts: TodayCounts;
-  /** Opens the overdue tasks behind the line; absent when there is no task list to open. */
-  open?: () => void;
-}
-
-function AlertCount({ counts }: { counts: TodayCounts }) {
-  if (counts.alerts === 0) return <Text color="secondary">—</Text>;
+/** Monday to Sunday with the deadlines of each day. A day with any is a button that opens them. */
+function Week({ agenda, onOpenList }: { agenda: TodayAgenda; onOpenList: (slice: TaskListSlice) => void }) {
+  const { week, today, next } = agenda;
+  const free = nextFreeDay(agenda);
   return (
-    <HStack gap={1.5} vAlign="center">
-      {counts.criticalAlerts > 0 ? (
-        <StatusDot variant="error" label={plural(counts.criticalAlerts, "alerta crítico", "alertas críticos")} />
-      ) : null}
-      <Text hasTabularNumbers>{formatCount(counts.alerts)}</Text>
-    </HStack>
+    <Card className="inout-today-week" padding={0}>
+      <HStack as="ol" gap={0} role="list" aria-label="Prazos da semana">
+        {week.map(({ day, count }) => {
+          const isToday = day === today;
+          const weekday = weekdayOf(day).slice(0, 3);
+          const date = Number(day.slice(8));
+          const deadlines = plural(count, "prazo", "prazos");
+          const [, unit] = isToday || day === next?.day ? deadlines.split(" ") : [];
+          const cell = (
+            <VStack as="span" gap={1.5} hAlign="center">
+              <Text as="span" color="secondary">
+                {weekday}
+              </Text>{" "}
+              <Text as="span" className="inout-today-number" hasTabularNumbers>
+                {date}
+              </Text>{" "}
+              <Text as="span" className="inout-today-count" color="secondary">
+                {count > 0 ? (
+                  <>
+                    {count}
+                    {unit ? (
+                      <Text as="span" color="inherit" className="inout-today-unit">
+                        {` ${unit}`}
+                      </Text>
+                    ) : null}
+                  </>
+                ) : day === free ? (
+                  "livre"
+                ) : (
+                  <VisuallyHidden>sem prazo</VisuallyHidden>
+                )}
+              </Text>
+            </VStack>
+          );
+          return (
+            <VStack
+              as="li"
+              gap={0}
+              key={day}
+              aria-current={isToday ? "date" : undefined}
+              data-past={day < today || undefined}
+              data-next={day === next?.day || undefined}
+              data-busy={count > 0 || undefined}
+            >
+              {count > 0 ? (
+                <Button
+                  variant="ghost"
+                  width="100%"
+                  // Starts with the words on the screen, so asking for them by voice finds the button
+                  label={`${weekday} ${date}, ${deadlines}: abrir a lista`}
+                  onClick={() => onOpenList({ day })}
+                >
+                  {cell}
+                </Button>
+              ) : (
+                cell
+              )}
+            </VStack>
+          );
+        })}
+      </HStack>
+    </Card>
   );
 }
 
-function phoneDetail(counts: TodayCounts): string {
-  return [
-    `${formatCount(counts.upToWeek)} nos últimos 7 dias`,
-    counts.dueByWeekEnd > 0 ? `${formatCount(counts.dueByWeekEnd)} até domingo` : null,
-    counts.alerts > 0 ? plural(counts.alerts, "alerta", "alertas") : null,
-    counts.criticalAlerts > 0 ? plural(counts.criticalAlerts, "crítico", "críticos") : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-}
-
-/**
- * The "Hoje" view: how much is overdue and for how long, where it concentrates and what slipped last. Every
- * number is a database count (getTodayOverview), with no AI. It only counts and leads to the screens that
- * already exist; it is not another work queue ("Comece por aqui" is that one).
- */
-export function TodayView({
-  overview,
-  lastRun = null,
-  lastRunReadAt,
-  onOpenOverdue,
+/** One suggestion. The first has the action of the screen, and its whole row does the same thing. */
+function StartRow({
+  item,
+  today,
+  isFirst,
   onOpenTask,
 }: {
-  overview: TodayOverview;
-  lastRun?: AgentRun | null;
-  lastRunReadAt?: Date;
-  /** Opens the list behind a number, with the same scope and slice as the number. */
-  onOpenOverdue: (target: OverdueTarget) => void;
+  item: PriorityTaskItem;
+  today: string;
+  isFirst: boolean;
   onOpenTask: (code: string) => void;
 }) {
   const isPhone = useIsPhone();
-  const [containerRef, containerWidth] = useElementWidth<HTMLDivElement>();
-  const useList = isPhone || (containerWidth !== null && containerWidth < TODAY_TABLE_MIN_WIDTH);
-  const { totals, others, withoutClient, recent } = overview;
-  const dueDay = (date: Date) => formatDayKeyCompact(toAgentDayKey(new Date(date)), overview.today);
-
-  const rows: Row[] = [
-    ...overview.clients.map((client) => ({
-      key: client.clientId,
-      name: client.clientName,
-      counts: client,
-      open: () => onOpenOverdue({ slice: "todas", clientSlug: client.clientSlug }),
-    })),
-    ...(others
-      ? [
-          {
-            key: "others",
-            name:
-              others.clientCount === 1 ? "1 outro cliente" : `Outros ${formatCount(others.clientCount)} clientes`,
-            counts: others,
-            open: () => onOpenOverdue({ slice: "todas", otherClients: true }),
-          },
-        ]
-      : []),
-    ...(withoutClient ? [{ key: "no-client", name: "Sem cliente", counts: withoutClient }] : []),
-  ];
-
+  const actionRef = useRef<HTMLButtonElement | null>(null);
+  const due = dueWords(item.task.dueAt, today);
+  const open = () => onOpenTask(item.task.code);
+  const action = startAction(item);
   return (
-    <div ref={containerRef}>
-    <VStack gap={isPhone ? 4 : 5} paddingBlockEnd={6}>
-      {isPhone ? (
-        <HStack gap={1.5} vAlign="center" wrap="wrap">
-          <AgentStatus lastRun={lastRun} now={new Date()} readAt={lastRunReadAt} />
-        </HStack>
-      ) : null}
-
-      <HStack gap={3} vAlign="center" wrap="wrap">
-        <VStack gap={0}>
-          <Heading level={2}>
-            <Text type="display-1" hasTabularNumbers>
-              {formatCount(totals.overdue)}
-            </Text>
-            {totals.overdue === 1 ? " tarefa atrasada" : " tarefas atrasadas"}
-          </Heading>
-          <Text type="supporting" color="secondary">
-            {`${overview.isAgencyWide ? "na agência toda" : "atribuídas a você"}, contando subtarefas`}
-          </Text>
-        </VStack>
-        {totals.overdue > 0 ? (
-          <Button size={isPhone ? "lg" : "sm"} variant="secondary" label="Ver todas" onClick={() => onOpenOverdue({ slice: "todas" })} />
-        ) : null}
-      </HStack>
-
-      <OverdueAges counts={totals} onOpenOverdue={onOpenOverdue} />
-
-      <VStack gap={2}>
-        <Heading level={2}>{useList ? "Atrasadas por cliente" : "Por cliente"}</Heading>
-        {rows.length === 0 ? (
-          <Card padding={4}>
-            <Text color="secondary">Nada atrasado, nada vencendo até domingo e nenhum alerta aberto.</Text>
-          </Card>
-        ) : useList ? (
-          <Card padding={0}>
-            <List hasDividers edge="bleed" density="balanced">
-              {rows.map((row) => (
-                <ListItem
-                  key={row.key}
-                  label={row.name}
-                  description={
-                    <Text type="supporting" color="secondary">
-                      {/* The visible number is outside the row's button; the button has to say it too. */}
-                      <VisuallyHidden>{`${plural(row.counts.overdue, "atrasada", "atrasadas")} · `}</VisuallyHidden>
-                      {phoneDetail(row.counts)}
-                    </Text>
-                  }
-                  endContent={
-                    <HStack gap={2} vAlign="center">
-                      <Text weight="semibold" hasTabularNumbers aria-hidden="true">
-                        {formatCount(row.counts.overdue)}
-                      </Text>
-                      {row.open ? <Icon icon="chevronRight" color="secondary" /> : null}
-                    </HStack>
-                  }
-                  {...(row.open ? { onClick: row.open } : {})}
-                />
-              ))}
-            </List>
-          </Card>
-        ) : (
-          <Card padding={0}>
-            <Table className="inout-today-table" density="balanced" verticalAlign="middle">
-              <TableHeader>
-                <TableRow>
-                  <TableHeaderCell scope="col">Cliente</TableHeaderCell>
-                  {AGES.map((age) => (
-                    <TableHeaderCell key={age.key} scope="col">
-                      {age.column}
-                    </TableHeaderCell>
-                  ))}
-                  <TableHeaderCell scope="col">Atrasadas</TableHeaderCell>
-                  <TableHeaderCell scope="col">Até dom.</TableHeaderCell>
-                  <TableHeaderCell scope="col">Alertas</TableHeaderCell>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {rows.map((row) => (
-                  <TableRow key={row.key}>
-                    <TableCell scope="row">
-                      {row.open ? (
-                        <Button size="sm" variant="ghost" label={row.name} onClick={row.open} />
-                      ) : (
-                        <Text>{row.name}</Text>
-                      )}
-                    </TableCell>
-                    {AGES.map((age) => (
-                      <TableCell key={age.key}>
-                        <Text hasTabularNumbers color={age.key === "older" ? "secondary" : "primary"}>
-                          {formatCount(row.counts[age.key])}
-                        </Text>
-                      </TableCell>
-                    ))}
-                    <TableCell>
-                      <Text weight="semibold" hasTabularNumbers>
-                        {formatCount(row.counts.overdue)}
-                      </Text>
-                    </TableCell>
-                    <TableCell>
-                      <Text hasTabularNumbers>{formatCount(row.counts.dueByWeekEnd)}</Text>
-                    </TableCell>
-                    <TableCell>
-                      <AlertCount counts={row.counts} />
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-              <TableFooter>
-                <TableRow>
-                  <TableCell>
-                    <Text weight="semibold">Total</Text>
-                  </TableCell>
-                  {[...AGES.map((age) => age.key), "overdue" as const, "dueByWeekEnd" as const].map((key) => (
-                    <TableCell key={key}>
-                      <Text weight="semibold" hasTabularNumbers>
-                        {formatCount(totals[key])}
-                      </Text>
-                    </TableCell>
-                  ))}
-                  <TableCell>
-                    <AlertCount counts={totals} />
-                  </TableCell>
-                </TableRow>
-              </TableFooter>
-            </Table>
-          </Card>
-        )}
-      </VStack>
-
-      <Card padding={4}>
-        <VStack gap={2}>
-          <HStack hAlign="between" vAlign="center" gap={2} wrap="wrap">
-            <Heading level={2}>Atrasaram há pouco</Heading>
-            {totals.upToWeek > 0 ? (
+    <ListItem
+      className="inout-today-row"
+      startContent={<StageMark status={item.task.status} isHighlighted={isFirst} />}
+      label={
+        <Text size="lg" weight="bold">
+          {item.task.title}
+        </Text>
+      }
+      description={
+        <Text color="secondary">{[startContext(item, today), isPhone ? due : null].filter(Boolean).join(" · ")}</Text>
+      }
+      endContent={
+        isPhone && !isFirst ? undefined : (
+          <HStack className="inout-today-end" gap={4} vAlign="center">
+            {isPhone ? null : <Text color="secondary">{due}</Text>}
+            {isFirst ? (
               <Button
-                size={isPhone ? "lg" : "sm"}
-                variant="ghost"
-                label={totals.upToWeek === 1 ? "Ver 1" : `Ver as ${formatCount(totals.upToWeek)}`}
-                onClick={() => onOpenOverdue({ slice: "ate7" })}
+                ref={actionRef}
+                variant="primary"
+                size="lg"
+                label={action}
+                aria-label={`${action}: ${item.task.title}`}
+                onClick={open}
               />
             ) : null}
           </HStack>
-          {recent.length === 0 ? (
-            <Text type="supporting" color="secondary">
-              Nada atrasou nos últimos 7 dias.
-            </Text>
-          ) : (
-            <List density="balanced" edge="flush">
-              {recent.map((task) => (
-                <ListItem
-                  key={task.id}
-                  align="start"
-                  startContent={<StatusDot variant="error" label="Atrasada" />}
-                  label={task.title}
-                  description={`${task.clientName} · venceu ${dueDay(task.dueAt)} · ${task.code}`}
-                  onClick={() => onOpenTask(task.code)}
-                />
+        )
+      }
+      {...(isFirst ? { interactiveRef: actionRef } : { onClick: open })}
+    />
+  );
+}
+
+/**
+ * "Hoje" (#170): how the day stands, the week, what to start by and one quiet line with what is left. The title and
+ * the sentence under it are the header of the screen (todayCopy.ts). Late work is a date in neutral text.
+ */
+export function TodayView({
+  agenda,
+  onOpenTask,
+  onOpenList,
+  onOpenTasks,
+  onOpenDirector,
+}: {
+  agenda: TodayAgenda;
+  onOpenTask: (code: string) => void;
+  onOpenList: (slice: TaskListSlice) => void;
+  onOpenTasks: () => void;
+  onOpenDirector: () => void;
+}) {
+  const isPhone = useIsPhone();
+  const { today, tasks, total, isAgencyWide } = agenda;
+  if (total === 0) {
+    return (
+      <Card padding={6} elevation="high">
+        <EmptyState
+          headingLevel={2}
+          title={isAgencyWide ? "Nenhuma tarefa aberta" : "Nenhuma tarefa está com você"}
+          description={
+            isAgencyWide
+              ? 'Crie uma em "Nova tarefa" ou veja o que já foi concluído em Tarefas.'
+              : "Quando alguém escolher você como responsável, a tarefa aparece aqui. Enquanto isso, veja as da equipe em Tarefas."
+          }
+          actions={<Button variant="primary" size="lg" label="Ver tarefas" onClick={onOpenTasks} />}
+        />
+      </Card>
+    );
+  }
+
+  const isFull = dayKind(agenda) === "full";
+  const left = leftovers(agenda);
+  return (
+    <VStack gap={isPhone ? 5 : 6} paddingBlockEnd={6}>
+      <Week agenda={agenda} onOpenList={onOpenList} />
+
+      <VStack as="section" gap={3} aria-label={startTitle(agenda)}>
+        <Heading level={2} className="inout-today-heading" textWrap="balance">
+          {startTitle(agenda)}
+        </Heading>
+        <Card padding={0} elevation="high">
+          {tasks.length > 0 ? (
+            <List hasDividers edge="bleed" density="spacious">
+              {tasks.map((item, index) => (
+                <StartRow key={item.task.id} item={item} today={today} isFirst={index === 0} onOpenTask={onOpenTask} />
               ))}
             </List>
+          ) : (
+            <VStack gap={0} padding={5}>
+              <Text color="secondary">Nenhuma tarefa pede prioridade agora.</Text>
+            </VStack>
           )}
-        </VStack>
+        </Card>
+      </VStack>
+
+      <Card padding={isPhone ? 4 : 5}>
+        <HStack as="section" aria-label="O que sobra" hAlign="between" vAlign="center" gap={3} wrap="wrap">
+          <HStack gap={1} wrap="wrap" className="inout-today-left">
+            {left.map(({ label, slice }) => (
+              <Button key={label} variant="ghost" size={isPhone ? "lg" : "md"} label={label} onClick={() => onOpenList(slice)} />
+            ))}
+            {left.length === 0 ? (
+              <Text color="secondary">
+                {`Nada ${tasks.length > 0 ? "mais " : ""}atrasado, sem prazo ou com o cliente.`}
+              </Text>
+            ) : null}
+          </HStack>
+          <Button
+            variant="secondary"
+            size="lg"
+            width={isPhone ? "100%" : undefined}
+            label={isFull ? `Ver as ${deadlinesToday(agenda)} de hoje` : "Ver todas"}
+            onClick={isFull ? () => onOpenList({ day: today }) : onOpenTasks}
+          />
+        </HStack>
       </Card>
+
+      {isFull ? null : (
+        <HStack hAlign="end">
+          <Link className="inout-today-link" isStandalone hasUnderline onClick={onOpenDirector}>
+            Ver o atraso por cliente na Diretoria
+          </Link>
+        </HStack>
+      )}
     </VStack>
-    </div>
   );
 }

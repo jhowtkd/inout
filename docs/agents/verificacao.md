@@ -154,7 +154,7 @@ const telas = [
     nome: "login", rota: "/login", tamanhos: todos, pessoas: [null],
     visiveis: (pagina) => [...titulo("Inout")(pagina), pagina.getByRole("link", { name: "Entrar com Google" })],
   },
-  { nome: "hoje", rota: "/?visao=hoje", visiveis: titulo(/^Hoje/) },
+  { nome: "hoje", rota: "/?visao=hoje", visiveis: titulo(/hoje/i) },
   { nome: "tarefas", rota: "/?visao=tarefas", visiveis: titulo("Minhas Tarefas") },
   { nome: "alertas", rota: "/?visao=alertas", visiveis: titulo(/^Alertas/) },
   { nome: "diretoria", rota: "/?visao=diretoria", visiveis: titulo(/Diretoria$/) },

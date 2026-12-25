@@ -93,17 +93,19 @@ describe("what an address opens, with the session and the database", { timeout: 
   it("opens a member on Hoje, with only their own late tasks and no settings", async () => {
     await lateTasks((await signIn("member")).id);
     await open({});
-    expect(heading()).toMatch(/^Hoje, /);
+    expect(heading()).toBe("Nada vence hoje");
     expect(current()).toEqual(["Hoje"]);
-    expect(host.querySelector("h2")?.textContent).toBe("1 tarefa atrasada");
+    expect(host.textContent).toContain("Aqui aparecem só as suas tarefas.");
+    expect(host.textContent).toContain(`${fx.run} da pessoa`);
+    expect(host.textContent).not.toContain(`${fx.run} de ninguém`);
     expect(await profileItems()).toEqual(["Trocar tema", "Sair"]);
   });
 
   it("opens an administrator on Hoje, with the whole agency and the settings", async () => {
     await lateTasks((await signIn("admin")).id);
     await open({});
-    expect(heading()).toMatch(/^Hoje, /);
-    expect(parseInt(host.querySelector("h2")!.textContent!, 10)).toBeGreaterThanOrEqual(2);
+    expect(document.title).toMatch(/^Hoje, /);
+    expect(host.textContent).not.toContain("Aqui aparecem só as suas tarefas.");
     expect(await profileItems()).toEqual(["Trocar tema", "Tipos de atividade", "Sair"]);
   });
 

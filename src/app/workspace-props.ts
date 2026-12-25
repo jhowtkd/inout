@@ -8,12 +8,15 @@ import {
   getLatestAgentRunRequest,
   getOverdueOverview,
   getTaskByCode,
+  getTodayAgenda,
+  getWorstOpenAlert,
   isDataError,
   listActivityTypes,
   listAgentAlerts,
   listClients,
   listOverdueTasks,
   listPriorityQueue,
+  listTasksBehind,
   listWorkspaceTaskGroups,
   listWorkspaceTaskGroupsByDue,
   listWorkstreams,
@@ -32,11 +35,14 @@ import type {
   PriorityItem,
   PriorityViewer,
   TaskDueCounts,
+  TaskLine,
   TaskStatusCounts,
+  TodayAgenda,
   TodayOverview,
   WorkspaceTask,
   Workstream,
 } from "@/data/types";
+import { todayNotice, type AgentNotice } from "./_components/workspace/agentNotice";
 import type { TaskPanelData } from "./_components/workspace/TaskPanel";
 import { FILTER_PARAMS, parseWorkspaceFilter, parseWorkspaceView, type WorkspaceFilter, type WorkspaceView } from "./workspace-filter";
 
@@ -55,7 +61,13 @@ export interface WorkspaceProps {
   alerts: AgentAlertListItem[];
   /** Accounts of the director summary: month spend through yesterday, budget and pace. */
   director: DirectorSummaryData;
-  /** Numbers of the "Hoje" view, scoped to the viewer; null without one. */
+  /** The day of the viewer, for "Hoje"; null without one. */
+  agenda: TodayAgenda | null;
+  /** What the agent says in "Hoje"; null when no rule applies. */
+  todayNotice: AgentNotice | null;
+  /** The list behind a number of "Hoje" (?lista=, ?dia=); null on any other list. */
+  linesBehind: TaskLine[] | null;
+  /** Late work by age and by client, for Diretoria and its lists, scoped to the viewer; null without one. */
   todayOverview: TodayOverview | null;
   /** Overdue block of Diretoria, scoped to the viewer like "Hoje"; null without one. */
   directorOverdue: DirectorOverdue | null;
@@ -164,6 +176,9 @@ export async function getWorkspaceProps(
     taskPanel,
     overview,
     overdueList,
+    agenda,
+    worstAlert,
+    linesBehind,
   ] = await Promise.all([
       filter.groupBy === "due" ? Promise.resolve(null) : listWorkspaceTaskGroups(taskFilter),
       filter.groupBy === "due" ? listWorkspaceTaskGroupsByDue(taskFilter, {}, now) : Promise.resolve(null),
@@ -198,6 +213,9 @@ export async function getWorkspaceProps(
             ),
           )
         : null,
+      viewer ? getTodayAgenda(viewer, now) : null,
+      viewer ? getWorstOpenAlert(viewer) : null,
+      viewer && filter.behind ? listTasksBehind(viewer, filter.behind, now) : null,
     ]);
 
   const clientAlertSeverity = buildClientAlertSeverity(alerts);
@@ -216,6 +234,9 @@ export async function getWorkspaceProps(
     todayOverview: overview?.today ?? null,
     directorOverdue: overview?.overdue ?? null,
     overdueList,
+    agenda,
+    todayNotice: todayNotice(worstAlert),
+    linesBehind,
     agentRun,
     agentRunReadAt: new Date(),
     agentRunRequest,

@@ -1,9 +1,11 @@
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { once } from "node:events";
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { connect, createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
@@ -21,6 +23,9 @@ const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const MIGRATIONS = join(ROOT, "drizzle");
 const RUN = randomBytes(16).toString("hex");
 const MARK = `inout-verificacao:${RUN}`;
+// The port of the guide is in the range Linux hands out to outgoing connections, so any of them may be on it. One that
+// was just closed still holds it for 60 s (TIME_WAIT): the wait has to outlast that.
+const PORT_WAIT_MS = 90_000;
 
 const cookieJar = vi.hoisted(() => ({ name: "", value: "" }));
 vi.mock("next/headers", () => ({
@@ -89,6 +94,28 @@ async function rowsIn(pool: Pool): Promise<{ users: number; sessions: number }> 
 const setMark = (mark: string | null) =>
   admin.query(`COMMENT ON DATABASE ${EXPECTED.PGDATABASE} IS ${mark === null ? "NULL" : `'${mark}'`}`);
 
+/** Opens the relay on the port of the guide, trying again only while someone else is on it. */
+async function openRelay(): Promise<void> {
+  const deadline = Date.now() + PORT_WAIT_MS;
+  for (;;) {
+    try {
+      relay.listen(Number(EXPECTED.PGPORT), EXPECTED.PGHOST);
+      await once(relay, "listening");
+      return;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EADDRINUSE") throw error;
+      if (Date.now() >= deadline) {
+        throw new Error(
+          `a porta ${EXPECTED.PGHOST}:${EXPECTED.PGPORT} continuou ocupada por ${PORT_WAIT_MS / 1000} s, e este teste só roda nela; ` +
+            `veja quem a usa com: ss -tanp 'sport = :${EXPECTED.PGPORT}'`,
+          { cause: error },
+        );
+      }
+      await sleep(250);
+    }
+  }
+}
+
 async function expectNothingWritten(): Promise<void> {
   expect(await rowsIn(target)).toEqual({ users: 0, sessions: 0 });
   expect(await rowsIn(other.pool)).toEqual({ users: 0, sessions: 0 });
@@ -112,11 +139,8 @@ beforeAll(async () => {
     upstream.on("error", () => client.destroy());
     client.pipe(upstream).pipe(client);
   });
-  await new Promise<void>((resolve, reject) => {
-    relay.once("error", reject);
-    relay.listen(Number(EXPECTED.PGPORT), EXPECTED.PGHOST, resolve);
-  });
-}, 60_000);
+  await openRelay();
+}, 60_000 + PORT_WAIT_MS);
 
 beforeEach(async () => {
   folder = await mkdtemp(join(base, "saida-"));

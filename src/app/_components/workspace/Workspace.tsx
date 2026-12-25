@@ -30,6 +30,7 @@ import type {
   Client,
   ClientSummary,
   CompanionSummary,
+  DirectorOverdue,
   DirectorSummaryData,
   OverdueTask,
   PriorityItem,
@@ -49,6 +50,7 @@ import { CommandPalette } from "./CommandPalette";
 import { CompanionPanel } from "./CompanionPanel";
 import { DirectorSummary } from "./DirectorSummary";
 import { NoClientsState, NoResultsState, NoTasksState } from "./EmptyStates";
+import type { OverdueTarget } from "./OverdueAges";
 import { OverdueList, overdueSubtitle } from "./OverdueList";
 import { PhoneTabBar, type PhoneTab } from "./PhoneNav";
 import { PriorityBlock } from "./PriorityBlock";
@@ -71,7 +73,7 @@ import { TaskDueGroups } from "./TaskDueGroups";
 import { TaskGroups } from "./TaskGroups";
 import { useListExpansion } from "./useListExpansion";
 import { TaskPanel, type TaskPanelData, type TaskPanelView } from "./TaskPanel";
-import { TodayView, type OverdueTarget } from "./TodayView";
+import { TodayView } from "./TodayView";
 import type { AssistantQuota, Chat } from "@/assistant/history";
 import { useAssistant } from "./useAssistant";
 import { useToday } from "./useToday";
@@ -86,6 +88,8 @@ function withoutOverdue(filter: WorkspaceFilter): WorkspaceFilter {
   const next = { ...filter };
   delete next.overdue;
   delete next.otherClients;
+  delete next.holder;
+  delete next.fromDirector;
   return next;
 }
 
@@ -251,6 +255,7 @@ export function Workspace({
   workstreams,
   alerts = [],
   director,
+  directorOverdue = null,
   agentRun = null,
   agentRunReadAt,
   agentRunRequest = null,
@@ -280,6 +285,8 @@ export function Workspace({
   alerts?: AgentAlertListItem[];
   /** Director summary snapshot (accounts, spend through yesterday, budgets); defaulted for tests. */
   director?: DirectorSummaryData;
+  /** Overdue block of Diretoria; defaulted so tests focused elsewhere omit it. */
+  directorOverdue?: DirectorOverdue | null;
   /** Latest Meta Ads round; defaulted so tests focused elsewhere omit the agent. */
   agentRun?: AgentRun | null;
   /** When `agentRun` was read; defaulted for tests. */
@@ -588,9 +595,10 @@ export function Workspace({
     if (panelCode) setPanelOverride({ closed: true });
     if (base.overdue) {
       historyOriginRef.current = mode === "push" ? screenKey(navView, base) : null;
-      // Its client was picked by the number clicked, so it does not survive the way back to "Hoje"; a client
-      // that is gone does not survive the way out at all.
-      const keepsClient = view !== "today" && clients.some((client) => client.slug === base.clientSlug);
+      // Its client was picked by the number clicked, so it does not survive the way back to the screen of that
+      // number; a client that is gone does not survive the way out at all.
+      const isWayBack = view === "today" || (view === "director" && base.fromDirector);
+      const keepsClient = !isWayBack && clients.some((client) => client.slug === base.clientSlug);
       const next = { ...withoutOverdue(base), ...(keepsClient ? {} : { clientSlug: null }), taskCode: null };
       if (view === "tasks") navigate(next, mode);
       else navigatePanel(next, view, mode);
@@ -625,8 +633,8 @@ export function Workspace({
     showView(view);
   };
 
-  // A number of the "Hoje" view: the list behind it, with no other filter.
-  const openOverdue = ({ slice, clientSlug, otherClients }: OverdueTarget) => {
+  // A number of "Hoje" or of Diretoria: the list behind it, with no other filter.
+  const openOverdue = ({ slice, clientSlug, otherClients, holder }: OverdueTarget) => {
     setFocusedAlert(null);
     // A task still loading would otherwise keep the panel waiting for an answer that never comes.
     if (panelCode) setPanelOverride({ closed: true });
@@ -641,10 +649,12 @@ export function Workspace({
       taskCode: null,
       overdue: slice,
       ...(otherClients ? { otherClients: true } : {}),
+      ...(holder ? { holder } : {}),
+      ...(navView === "director" ? { fromDirector: true } : {}),
     }, "push");
   };
 
-  // An in-app back button ("Voltar para Hoje", "Voltar às tarefas"): when the entry behind is exactly
+  // An in-app back button ("Voltar para Hoje", "Voltar para Diretoria", "Voltar às tarefas"): when the entry behind is exactly
   // the screen it names (it was pushed from there in-app), walk back to it — no duplicate entry, and
   // Forward still restores this screen. Otherwise (sibling view behind, direct link) replace wins.
   // shortcut: router doubles in tests may omit back; the real router always has it, then replace.
@@ -665,10 +675,11 @@ export function Workspace({
     navView === "tasks" && !filter.overdue && Boolean(navigationBase(filterSync, filter).overdue);
   const overdueScope = selectedClient?.name ?? (filter.otherClients ? "outros clientes" : null);
 
-  // "Hoje" and the list behind it are counted on the server: once the day turns (or the tab comes back on
+  // "Hoje", Diretoria and the list behind their numbers are counted on the server: once the day turns (or the tab comes back on
   // another day) they are yesterday's.
   const dataDay = todayOverview?.today;
-  const showsDayCounts = navView === "today" || (navView === "tasks" && Boolean(filter.overdue));
+  const showsDayCounts =
+    navView === "today" || navView === "director" || (navView === "tasks" && Boolean(filter.overdue));
   const refreshedDay = useRef<string | null>(null);
   useEffect(() => {
     if (!showsDayCounts || !dataDay || dataDay === today || refreshedDay.current === today) return;
@@ -742,7 +753,7 @@ export function Workspace({
     : isMissingClient
       ? "Cliente não encontrado ou arquivado"
     : isOverdueList && filter.overdue
-      ? overdueSubtitle(overdueList!.length, filter.overdue, isAgencyWide, overdueScope !== null)
+      ? overdueSubtitle(overdueList!.length, filter.overdue, isAgencyWide, overdueScope !== null, filter.holder)
       : listSubtitle;
 
   const front = activeWorkstreams.find(f => f.id === filter.workstreamId);
@@ -1038,6 +1049,8 @@ export function Workspace({
         <DirectorSummary
           clients={clients}
           director={director}
+          overdue={directorOverdue}
+          onOpenOverdue={openOverdue}
           alerts={openAlerts}
           onBack={() => backToView("tasks")}
           onManageAccounts={(client) => openAccounts(client)}
@@ -1057,7 +1070,13 @@ export function Workspace({
           onRunFinished={() => router.refresh()}
         />
       ) : isOverdueList ? (
-        <OverdueList tasks={overdueList!} today={today} onOpenTask={openTaskPanel} onBack={() => backToView("today")} />
+        <OverdueList
+          tasks={overdueList!}
+          today={today}
+          onOpenTask={openTaskPanel}
+          backLabel={filter.fromDirector ? "Voltar para Diretoria" : "Voltar para Hoje"}
+          onBack={() => backToView(filter.fromDirector ? "director" : "today")}
+        />
       ) : isOpeningOverdue ? (
         <Spinner size="sm" aria-label="Carregando atrasadas" />
       ) : (

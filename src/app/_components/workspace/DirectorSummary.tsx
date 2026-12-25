@@ -14,10 +14,12 @@ import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { Table, TableBody, TableCell, TableFooter, TableHeader, TableHeaderCell, TableRow } from "@astryxdesign/core/Table";
 import { Text } from "@astryxdesign/core/Text";
-import type { AgentAlertListItem, ClientSummary, DirectorSummaryData } from "@/data/types";
+import type { AgentAlertListItem, ClientSummary, DirectorOverdue as DirectorOverdueData, DirectorSummaryData } from "@/data/types";
 import { formatDayKeyShort, toDayKey } from "./dates";
+import { DirectorOverdue } from "./DirectorOverdue";
 import { BUDGET_NOT_INFORMED, directorAccountSituation, directorTotals, type DirectorSituation } from "./directorTable";
 import { CHANNEL_LABELS, formatCount } from "./labels";
+import type { OverdueTarget } from "./OverdueAges";
 import { ResponsiveDialog } from "./ResponsiveDialog";
 import { useElementWidth, useIsPhone } from "./useViewport";
 
@@ -142,16 +144,22 @@ function SituationCell({ situation }: { situation: DirectorSituation }) {
 export function DirectorSummary({
   clients,
   director,
+  overdue = null,
   alerts = [],
   onBack,
+  onOpenOverdue,
   onManageAccounts,
 }: {
   clients: ClientSummary[];
   /** Accounts, month spend through yesterday and budgets; omitted in tests focused on the CTA. */
   director?: DirectorSummaryData;
+  /** Overdue tasks by age, holder and client; omitted in tests focused on the accounts. */
+  overdue?: DirectorOverdueData | null;
   /** Open alerts, critical first: the situation column gives them priority over the pace reading. */
   alerts?: AgentAlertListItem[];
   onBack: () => void;
+  /** Opens the list behind an overdue number, with the same scope as the number. */
+  onOpenOverdue?: (target: OverdueTarget) => void;
   onManageAccounts?: (client: ClientSummary) => void;
 }) {
   const isPhone = useIsPhone();
@@ -248,6 +256,10 @@ export function DirectorSummary({
             ))}
           </List>
         </ResponsiveDialog>
+      ) : null}
+
+      {overdue && onOpenOverdue ? (
+        <DirectorOverdue data={overdue} useList={useList} isPhone={isPhone} onOpenOverdue={onOpenOverdue} />
       ) : null}
 
       <VStack gap={2}>

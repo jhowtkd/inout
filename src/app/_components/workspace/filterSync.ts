@@ -22,6 +22,8 @@ export function sameWorkspaceFilter(a: WorkspaceFilter, b: WorkspaceFilter): boo
     a.taskCode === b.taskCode &&
     a.overdue === b.overdue &&
     Boolean(a.otherClients) === Boolean(b.otherClients) &&
+    a.holder === b.holder &&
+    Boolean(a.fromDirector) === Boolean(b.fromDirector) &&
     (a.groupBy ?? "status") === (b.groupBy ?? "status")
   );
 }

@@ -486,6 +486,10 @@ export interface ListWorkstreamsOptions {
 export const OVERDUE_SLICES = ["todas", "ate7", "8a30", "mais30"] as const;
 export type OverdueSlice = (typeof OVERDUE_SLICES)[number];
 
+/** Who an overdue task waits on: the agency, or the client (CLIENT_WAITING_STATUSES). */
+export const OVERDUE_HOLDERS = ["agency", "client"] as const;
+export type OverdueHolder = (typeof OVERDUE_HOLDERS)[number];
+
 /** One line of the overdue list opened from "Hoje": a task or subtask, with the task it sits under. */
 export interface OverdueTask {
   id: string;
@@ -570,6 +574,20 @@ export interface ClientOverdueSplit extends OverdueSplit {
   clientSlug: string;
   /** Oldest deadline among the overdue tasks that are with the client; null when there is none. */
   oldestDueWithClient: Date | null;
+}
+
+/** The overdue block of Diretoria: how long, with whom and of which client. Each part adds up to the total of "Hoje". */
+export interface DirectorOverdue {
+  /** True for an admin (every active client); false when the numbers are the viewer's own. */
+  isAgencyWide: boolean;
+  /** Every open task in the same scope, late or not. */
+  openTasks: number;
+  ages: Pick<TodayCounts, "upToWeek" | "upToMonth" | "older">;
+  totals: OverdueSplit;
+  /** The clients the table of "Hoje" names, without the ones that have nothing late. */
+  clients: (OverdueSplit & Pick<TodayClientRow, "clientId" | "clientName" | "clientSlug">)[];
+  /** The remaining clients with late tasks added up; null when there are none. */
+  others: (OverdueSplit & { clientCount: number }) | null;
 }
 
 /** How the topics can be sorted: more tasks first (the initial suggestion is its first three) or oldest first. */

@@ -13,6 +13,7 @@ import {
   type OverdueSlice,
   type OverdueTask,
   type PriorityViewer,
+  type TaskLine,
   type TodayClientRow,
   type TodayCounts,
   type TodayOverview,
@@ -202,7 +203,26 @@ export async function listOverdueTasks(
   const top = !filter.otherClients
     ? []
     : [...(filter.namedClientIds ?? (await getTodayOverview(viewer, now)).clients.map((row) => row.clientId))];
-  const { db } = getDb();
+  const lines = await selectTaskLines(
+    getDb().db,
+    and(
+      openWork,
+      late[filter.slice],
+      filter.holder ? holder[filter.holder] : undefined,
+      clientId ? eq(tasks.clientId, clientId) : undefined,
+      top.length > 0 ? notInArray(tasks.clientId, top) : undefined,
+    ),
+    desc(tasks.dueAt),
+  );
+  return lines.map((line) => ({ ...line, dueAt: line.dueAt! }));
+}
+
+/** The lines of a list behind a number, for a condition built on todayScope; a tie falls to the task number. */
+export async function selectTaskLines(
+  db: Pick<Database, "select">,
+  condition: SQL | undefined,
+  order: SQL,
+): Promise<TaskLine[]> {
   const rows = await db
     .select({
       id: tasks.id,
@@ -218,19 +238,7 @@ export async function listOverdueTasks(
     .from(tasks)
     .innerJoin(clients, eq(tasks.clientId, clients.id))
     .leftJoin(activityTypes, eq(tasks.activityTypeId, activityTypes.id))
-    .where(
-      and(
-        openWork,
-        late[filter.slice],
-        filter.holder ? holder[filter.holder] : undefined,
-        clientId ? eq(tasks.clientId, clientId) : undefined,
-        top.length > 0 ? notInArray(tasks.clientId, top) : undefined,
-      ),
-    )
-    .orderBy(desc(tasks.dueAt), asc(tasks.number));
-  return rows.map(({ isUmbrella, ...row }) => ({
-    ...row,
-    status: isUmbrella ? childlessUmbrellaStatus() : row.status,
-    dueAt: row.dueAt!,
-  }));
+    .where(condition)
+    .orderBy(order, asc(tasks.number));
+  return rows.map(({ isUmbrella, ...row }) => ({ ...row, status: isUmbrella ? childlessUmbrellaStatus() : row.status }));
 }

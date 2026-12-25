@@ -13,6 +13,7 @@ export * from "./task-counts";
 export * from "./task-events";
 export * from "./tasks";
 export * from "./today";
+export * from "./today-agenda";
 export * from "./transitions";
 export * from "./types";
 export * from "./workstreams";

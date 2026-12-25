@@ -11,7 +11,7 @@ export function NoClientsState({ onCreateClient }: { onCreateClient: () => void 
   return (
     <EmptyState
       title="Cadastre o primeiro cliente"
-      description="Cada cliente é um espaço com as próprias tarefas. Depois do cadastro, crie a primeira tarefa na barra acima da lista."
+      description='Cada cliente é um espaço com as próprias tarefas. Depois do cadastro, crie a primeira em "Nova tarefa".'
       actions={<Button variant="primary" label="Cadastrar cliente" onClick={onCreateClient} />}
     />
   );
@@ -22,7 +22,7 @@ export function NoTasksState() {
   return (
     <EmptyState
       title="Crie a primeira tarefa"
-      description='Escreva o título e tecle Enter para criar a tarefa em "Não iniciado". Se a barra mostrar o campo Cliente, confira a escolha ou preencha o campo se estiver vazio. Sem esse campo, vale o cliente da página.'
+      description='Em "Nova tarefa", escreva o título e tecle Enter para criar a tarefa em "Não iniciado". Se aparecer o campo Cliente, confira a escolha ou preencha o campo se estiver vazio. Sem esse campo, vale o cliente da página.'
     />
   );
 }

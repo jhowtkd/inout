@@ -10,6 +10,8 @@ const actions = vi.hoisted(() => ({
 vi.mock("@/app/actions", () => actions);
 
 import { ClientFormDialog } from "@/app/_components/workspace/ClientFormDialog";
+import { Providers } from "@/app/providers";
+import type { Client } from "@/data/types";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -216,5 +218,66 @@ describe("ClientFormDialog validation", () => {
     expect(actions.createClientAction).toHaveBeenLastCalledWith(
       expect.objectContaining({ name: "Cliente Teste", slaTargetMinutes: null }),
     );
+  });
+});
+
+describe.each([
+  { mode: "edição", save: "Salvar alterações", action: actions.updateClientAction, isNew: false },
+  { mode: "cadastro", save: "Cadastrar cliente", action: actions.createClientAction, isNew: true },
+])("ClientFormDialog: meta de SLA recusada ($mode)", ({ save, action, isNew }) => {
+  const message = "Use minutos inteiros (ex.: 120).";
+  const onSaved = vi.fn();
+
+  async function open() {
+    const client = { id: "cliente-1", name: "Loja", slug: "loja", channel: "other", healthStatus: "ok", slaTargetMinutes: null } as Client;
+    action.mockResolvedValue({ ok: true, data: client });
+    await act(async () =>
+      root.render(
+        createElement(Providers, null, createElement(ClientFormDialog, { client: isNew ? undefined : client, onClose: vi.fn(), onSaved })),
+      ),
+    );
+    await type(field("Nome"), "Loja Vento Sul");
+  }
+
+  /** A mouse press as the browser does it: the button takes the focus unless the press is cancelled, then the click. */
+  async function press() {
+    const target = [...container.querySelectorAll<HTMLElement>("button")].find((item) => item.textContent?.trim() === save)!;
+    await act(async () => {
+      if (target.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }))) target.focus();
+    });
+    await act(async () => target.click());
+  }
+
+  it.each(["2h", "1h30", "90 min", "1,5"])("%j não grava nada, explica no campo e fica no campo", async (text) => {
+    await open();
+    const sla = field("Meta de SLA");
+    await type(sla, text);
+
+    await press();
+
+    expect(action).not.toHaveBeenCalled();
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(sla.value).toBe(text);
+    expect(sla.getAttribute("aria-invalid")).toBe("true");
+    const description = (sla.getAttribute("aria-describedby") ?? "").split(/\s+/).map((id) => document.getElementById(id)?.textContent);
+    expect(description).toContain(message);
+    expect(document.activeElement).toBe(sla);
+  });
+
+  it("com Enter em Nome também não grava, e corrigida grava", async () => {
+    await open();
+    const sla = field("Meta de SLA");
+    await type(sla, "2h");
+    await blur(sla);
+    expect(container.textContent).toContain(message);
+    await pressEnter(field("Nome"));
+    expect(action).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(sla);
+
+    await type(sla, "120");
+    expect(container.textContent).not.toContain(message);
+    await press();
+    expect(action.mock.lastCall!.at(-1)).toMatchObject({ slaTargetMinutes: 120 });
+    expect(onSaved).toHaveBeenCalledTimes(1);
   });
 });

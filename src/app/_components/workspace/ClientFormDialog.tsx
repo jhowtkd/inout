@@ -1,6 +1,7 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Button } from "@astryxdesign/core/Button";
 import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { NumberInput } from "@astryxdesign/core/NumberInput";
@@ -12,6 +13,8 @@ import { CHANNEL_OPTIONS, HEALTH_OPTIONS, isClientChannel, isClientHealthStatus 
 import { ResponsiveDialog } from "./ResponsiveDialog";
 import { errorStatus, withoutError } from "./fieldErrors";
 import { useActionFeedback } from "./useActionFeedback";
+
+const SLA_REFUSED = "Use minutos inteiros (ex.: 120).";
 
 /** Create a client, or edit the one given. Mounted only while open, so every opening starts from fresh fields. */
 export function ClientFormDialog({
@@ -30,6 +33,8 @@ export function ClientFormDialog({
   const [channel, setChannel] = useState<ClientChannel>(client?.channel ?? "other");
   const [healthStatus, setHealthStatus] = useState<ClientHealthStatus>(client?.healthStatus ?? "ok");
   const [slaTargetMinutes, setSlaTargetMinutes] = useState<number | null>(client?.slaTargetMinutes ?? null);
+  // The SLA field holds text that is not a whole number: the state above still has the value from before it.
+  const [isSlaRefused, setIsSlaRefused] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [isSaving, setIsSaving] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
@@ -41,6 +46,10 @@ export function ClientFormDialog({
 
   const save = async () => {
     if (isSaving) return;
+    if (isSlaRefused) {
+      slaRef.current?.focus();
+      return;
+    }
     setIsSaving(true);
     typedSinceSubmit.current = false;
     let action;
@@ -82,6 +91,11 @@ export function ClientFormDialog({
     ] as const;
     firstInvalid.find(([key]) => result.fieldErrors[key])?.[1].current?.focus();
   };
+  // The click on save settles the field that had the focus: what is sent is what came out of it, not of the render before.
+  const latestSave = useRef(save);
+  useLayoutEffect(() => {
+    latestSave.current = save;
+  });
 
   return (
     <ResponsiveDialog
@@ -92,13 +106,18 @@ export function ClientFormDialog({
       title={isNew ? "Novo cliente" : "Editar cliente"}
       subtitle={isNew ? "Cada cliente é um espaço com as próprias tarefas." : client.name}
       footer={
-        <HStack gap={2} hAlign="end" wrap="wrap">
+        // The SLA field only refuses its text when it loses the focus, and its message would push the buttons from
+        // under the pointer, losing the click. So the press leaves the focus alone, and the click on save takes it.
+        <HStack gap={2} hAlign="end" wrap="wrap" onMouseDown={(event) => event.preventDefault()}>
           <Button label="Cancelar" variant="secondary" onClick={onClose} />
           <Button
             label={isNew ? "Cadastrar cliente" : "Salvar alterações"}
             variant="primary"
             isLoading={isSaving}
-            onClick={save}
+            onClick={(event) => {
+              flushSync(() => event.currentTarget.focus());
+              void latestSave.current();
+            }}
           />
         </HStack>
       }
@@ -175,7 +194,8 @@ export function ClientFormDialog({
           isIntegerOnly
           isOptional
           hasClear
-          status={errorStatus(fieldErrors.slaTargetMinutes)}
+          onEntryErrorChange={(refused) => setIsSlaRefused(refused !== null)}
+          status={errorStatus(isSlaRefused ? SLA_REFUSED : fieldErrors.slaTargetMinutes)}
         />
       </VStack>
     </ResponsiveDialog>

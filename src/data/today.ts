@@ -1,12 +1,15 @@
-import { and, asc, desc, eq, isNull, ne, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, not, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { addDaysKey, toAgentDayKey } from "@/agent/calendar";
-import { getDb } from "@/db/client";
+import { getDb, type Database } from "@/db/client";
 import { activityTypes, agentAlerts, clients, tasks } from "@/db/schema";
 import { DataError } from "./errors";
 import { alertScopeFor } from "./priorities";
 import { childlessUmbrellaStatus } from "./tasks";
 import {
+  CLIENT_WAITING_STATUSES,
+  OVERDUE_HOLDERS,
   OVERDUE_SLICES,
+  type OverdueHolder,
   type OverdueSlice,
   type OverdueTask,
   type PriorityViewer,
@@ -68,7 +71,12 @@ export function todayScope(viewer: PriorityViewer, now: Date) {
     "8a30": sql`${dueDay} < ${weekAgo}::date and ${dueDay} >= ${monthAgo}::date`,
     mais30: sql`${dueDay} < ${monthAgo}::date`,
   };
-  return { userId, today, sunday, dueDay, openWork, late };
+  // The only umbrella in scope has no children, so it shows childlessUmbrellaStatus whatever is stored.
+  const status = sql`(case when ${activityTypes.isUmbrella} is true
+    then ${childlessUmbrellaStatus()}::"public"."task_status" else ${tasks.status} end)`;
+  const withClient = inArray(status, [...CLIENT_WAITING_STATUSES]);
+  const holder: Record<OverdueHolder, SQL> = { agency: not(withClient), client: withClient };
+  return { userId, today, sunday, dueDay, openWork, late, holder };
 }
 
 /**
@@ -76,12 +84,17 @@ export function todayScope(viewer: PriorityViewer, now: Date) {
  * Sunday and the open agent alerts. Plain database counting, no AI and nothing leaves the server.
  *
  * Every level of task counts (a subtask is work like any other); see todayScope for umbrella tasks. Scope is the one of "Comece por aqui": an admin sees every active client, anyone else
- * their own tasks and the alerts of the clients where they hold one. `now` is a parameter so tests can fix it.
+ * their own tasks and the alerts of the clients where they hold one. `now` is a parameter so tests can fix it;
+ * `db` lets a caller read it in the same snapshot as other counts.
  */
-export async function getTodayOverview(viewer: PriorityViewer, now: Date = new Date()): Promise<TodayOverview> {
+export async function getTodayOverview(
+  viewer: PriorityViewer,
+  now: Date = new Date(),
+  db: Pick<Database, "transaction"> = getDb().db,
+): Promise<TodayOverview> {
   const { userId, today, sunday, dueDay, openWork, late } = todayScope(viewer, now);
   // One snapshot: an edit landing between the queries must not leave a count and its list disagreeing.
-  return getDb().db.transaction(
+  return db.transaction(
     async (tx) => {
     const count = (condition: ReturnType<typeof sql>) => sql<number>`(count(*) filter (where ${condition}))::int`;
 
@@ -163,6 +176,8 @@ export async function getTodayOverview(viewer: PriorityViewer, now: Date = new D
 export interface OverdueListFilter {
   slice: OverdueSlice;
   clientId?: string;
+  /** Only the tasks that wait on the agency, or on the client. */
+  holder?: OverdueHolder;
   /** Only the clients the "Hoje" table adds up as "Outros N clientes". */
   otherClients?: boolean;
   /** With `otherClients`: the clients the table names, when the caller already has them. */
@@ -179,8 +194,11 @@ export async function listOverdueTasks(
   now: Date = new Date(),
 ): Promise<OverdueTask[]> {
   if (!OVERDUE_SLICES.includes(filter.slice)) throw new DataError("invalid_input", "Recorte inválido.");
+  if (filter.holder !== undefined && !OVERDUE_HOLDERS.includes(filter.holder)) {
+    throw new DataError("invalid_input", "Recorte inválido.");
+  }
   const clientId = filter.clientId === undefined ? undefined : parseId(filter.clientId, "Cliente");
-  const { openWork, late } = todayScope(viewer, now);
+  const { openWork, late, holder } = todayScope(viewer, now);
   const top = !filter.otherClients
     ? []
     : [...(filter.namedClientIds ?? (await getTodayOverview(viewer, now)).clients.map((row) => row.clientId))];
@@ -204,6 +222,7 @@ export async function listOverdueTasks(
       and(
         openWork,
         late[filter.slice],
+        filter.holder ? holder[filter.holder] : undefined,
         clientId ? eq(tasks.clientId, clientId) : undefined,
         top.length > 0 ? notInArray(tasks.clientId, top) : undefined,
       ),

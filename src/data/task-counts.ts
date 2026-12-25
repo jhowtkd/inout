@@ -1,19 +1,19 @@
-import { and, asc, desc, eq, inArray, not, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { getDb, type Database } from "@/db/client";
 import { activityTypes, clients, tasks } from "@/db/schema";
 import { DataError } from "./errors";
-import { childlessUmbrellaStatus } from "./tasks";
-import { todayScope } from "./today";
+import { getTodayOverview, todayScope } from "./today";
 import {
-  CLIENT_WAITING_STATUSES,
   TASK_COUNT_GROUPS,
   TOPIC_ORDERS,
   type ClientOverdueSplit,
   type CollectionTopic,
+  type DirectorOverdue,
   type PriorityViewer,
   type TaskCountGroup,
   type TaskGroupCounts,
+  type TodayOverview,
   type TopicOrder,
 } from "./types";
 
@@ -28,12 +28,8 @@ const count = (condition?: SQL) =>
  * split by deadline. Needs the same joins as todayScope: `clients`, and `activityTypes` on the left.
  */
 function taskGroupScope(viewer: PriorityViewer, now: Date) {
-  const { openWork, late, dueDay, today } = todayScope(viewer, now);
-  // The only umbrella in scope has no children, so it shows childlessUmbrellaStatus whatever is stored.
-  const status = sql`(case when ${activityTypes.isUmbrella} is true
-    then ${childlessUmbrellaStatus()}::"public"."task_status" else ${tasks.status} end)`;
-  const withClient = inArray(status, [...CLIENT_WAITING_STATUSES]);
-  const withAgency = not(withClient);
+  const { openWork, late, dueDay, today, holder } = todayScope(viewer, now);
+  const { agency: withAgency, client: withClient } = holder;
   const groups: Record<TaskCountGroup, SQL> = {
     overdue: sql`${withAgency} and ${late.todas}`,
     upcoming: sql`${withAgency} and ${dueDay} >= ${today}::date`,
@@ -47,9 +43,13 @@ function taskGroupScope(viewer: PriorityViewer, now: Date) {
  * How many open tasks are in each group, the total, and the overdue ones split by who holds them. An admin
  * sees every active client, anyone else their own tasks. `now` is a parameter so tests can fix it.
  */
-export async function getTaskGroupCounts(viewer: PriorityViewer, now: Date = new Date()): Promise<TaskGroupCounts> {
+export async function getTaskGroupCounts(
+  viewer: PriorityViewer,
+  now: Date = new Date(),
+  db: Pick<Database, "transaction"> = getDb().db,
+): Promise<TaskGroupCounts> {
   const { openWork, overdueWithClient, groups } = taskGroupScope(viewer, now);
-  return getDb().db.transaction(async (tx) => {
+  return db.transaction(async (tx) => {
     const [row] = await tx
       .select({
         overdue: count(groups.overdue),
@@ -93,9 +93,10 @@ export async function listTaskIdsInGroup(
 export async function getClientOverdueSplit(
   viewer: PriorityViewer,
   now: Date = new Date(),
+  db: Pick<Database, "transaction"> = getDb().db,
 ): Promise<ClientOverdueSplit[]> {
   const { openWork, overdue, overdueWithClient, groups } = taskGroupScope(viewer, now);
-  return getDb().db.transaction(
+  return db.transaction(
     (tx) =>
       tx
         .select({
@@ -116,6 +117,51 @@ export async function getClientOverdueSplit(
         .orderBy(asc(clients.name), asc(clients.id)),
     SNAPSHOT,
   );
+}
+
+/**
+ * The numbers of "Hoje" and the overdue block of Diretoria, read in one snapshot so an edit landing in between
+ * never makes the two screens disagree. It counts nothing itself: it only puts the counts above together. The
+ * clients named are the ones "Hoje" names, so "Outros N clientes" is the same group in both and in the list it opens.
+ */
+export async function getOverdueOverview(
+  viewer: PriorityViewer,
+  now: Date = new Date(),
+): Promise<{ today: TodayOverview; overdue: DirectorOverdue }> {
+  return getDb().db.transaction(async (tx) => {
+    const today = await getTodayOverview(viewer, now, tx);
+    const { total, overdue: totals } = await getTaskGroupCounts(viewer, now, tx);
+    const split = new Map((await getClientOverdueSplit(viewer, now, tx)).map((row) => [row.clientId, row]));
+
+    const named = today.clients.flatMap(({ clientId }) => split.get(clientId) ?? []);
+    for (const { clientId } of named) split.delete(clientId);
+    const rest = [...split.values()];
+    const { upToWeek, upToMonth, older } = today.totals;
+    return {
+      today,
+      overdue: {
+        isAgencyWide: today.isAgencyWide,
+        openTasks: total,
+        ages: { upToWeek, upToMonth, older },
+        totals,
+        clients: named.map(({ clientId, clientName, clientSlug, withAgency, withClient }) => ({
+          clientId,
+          clientName,
+          clientSlug,
+          withAgency,
+          withClient,
+        })),
+        others:
+          rest.length > 0
+            ? {
+                clientCount: rest.length,
+                withAgency: rest.reduce((sum, row) => sum + row.withAgency, 0),
+                withClient: rest.reduce((sum, row) => sum + row.withClient, 0),
+              }
+            : null,
+      },
+    };
+  }, SNAPSHOT);
 }
 
 export const parentTask = alias(tasks, "parent");

@@ -2,8 +2,6 @@
 
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
-import { ClickableCard } from "@astryxdesign/core/ClickableCard";
-import { Grid } from "@astryxdesign/core/Grid";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Icon } from "@astryxdesign/core/Icon";
 import { HStack, VStack } from "@astryxdesign/core/Layout";
@@ -13,28 +11,16 @@ import { Table, TableBody, TableCell, TableFooter, TableHeader, TableHeaderCell,
 import { Text } from "@astryxdesign/core/Text";
 import { VisuallyHidden } from "@astryxdesign/core/VisuallyHidden";
 import { formatDayKeyCompact, toAgentDayKey } from "@/agent/calendar";
-import type { AgentRun, OverdueSlice, TodayCounts, TodayOverview } from "@/data/types";
+import type { AgentRun, TodayCounts, TodayOverview } from "@/data/types";
 import { AgentStatus } from "./AgentStatus";
 import { formatCount, plural } from "./labels";
+import { AGES, OverdueAges, type OverdueTarget } from "./OverdueAges";
 import { useElementWidth, useIsPhone } from "./useViewport";
 
 // The by-client table measures 612 px (audit #78, N-01); with both side panels open at
 // 1280x720 the content gets 597 px and the Alertas column falls out of the first view.
 // Below this width the phone list, which carries the same numbers and destinations, takes over.
 const TODAY_TABLE_MIN_WIDTH = 640;
-
-const AGES = [
-  { key: "upToWeek", slice: "ate7", label: "há até 7 dias", column: "até 7 d" },
-  { key: "upToMonth", slice: "8a30", label: "de 8 a 30 dias", column: "8–30 d" },
-  { key: "older", slice: "mais30", label: "há mais de 30 dias", column: "+30 d" },
-] as const;
-
-/** What a click on the view asks to see: an age slice, of one client, of the "Outros" line or of everyone. */
-export interface OverdueTarget {
-  slice: OverdueSlice;
-  clientSlug?: string;
-  otherClients?: boolean;
-}
 
 /** A table line or a phone list item: a client, the rest of them added up, or the alerts without a client. */
 interface Row {
@@ -140,27 +126,7 @@ export function TodayView({
         ) : null}
       </HStack>
 
-      <Grid columns={3} gap={2}>
-        {AGES.map((age) => (
-          <ClickableCard
-            key={age.key}
-            padding={3}
-            label={`${formatCount(totals[age.key])} ${age.label}: abrir a lista de atrasadas`}
-            isDisabled={totals[age.key] === 0}
-            onClick={() => onOpenOverdue({ slice: age.slice })}
-          >
-            {/* The card's button already says the number with its metric; read alone, the number says nothing. */}
-            <VStack gap={0.5} aria-hidden="true">
-              <Text type="large" weight="semibold" hasTabularNumbers>
-                {formatCount(totals[age.key])}
-              </Text>
-              <Text type="supporting" color="secondary">
-                {age.label}
-              </Text>
-            </VStack>
-          </ClickableCard>
-        ))}
-      </Grid>
+      <OverdueAges counts={totals} onOpenOverdue={onOpenOverdue} />
 
       <VStack gap={2}>
         <Heading level={2}>{useList ? "Atrasadas por cliente" : "Por cliente"}</Heading>

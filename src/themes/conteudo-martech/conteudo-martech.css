@@ -740,13 +740,13 @@
   }
 
   .astryx-card[data-variant="default"]:has(.astryx-table) {
+    --glass-edge: 0 0 transparent;
     background-color: var(--color-background-card);
-    box-shadow: 0 0 0 1px var(--color-border), var(--shadow-low);
   }
 
   .astryx-card[data-variant="default"]:is(.astryx-card *, .astryx-layout-panel *, .astryx-drawer *, .astryx-dialog *, .astryx-bottom-sheet *, .astryx-popover *) {
     background-color: var(--color-background-surface);
-    box-shadow: inset 0 0 0 1px var(--color-border);
+    box-shadow: none;
   }
 
   .astryx-section {

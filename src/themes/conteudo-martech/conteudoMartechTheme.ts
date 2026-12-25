@@ -322,15 +322,16 @@ export const conteudoMartechTheme = defineTheme({
         // there would cost scrolling and change nothing.
         backgroundColor: "var(--glass-card)",
         // Pinned table columns paint an opaque card color: it would show as a stripe on the glass and
-        // cover the lit edge, so a card with a table is solid, with its line outside.
+        // cover the lit edge, so a card with a table is solid, without that edge.
         ":has(.astryx-table)": {
+          "--glass-edge": "0 0 transparent",
           backgroundColor: "var(--color-background-card)",
-          boxShadow: "0 0 0 1px var(--color-border), var(--shadow-low)",
         },
-        // Glass is never nested: inside any other box, a card is a flat solid surface with a line.
+        // Glass is never nested: inside any other box, a card is a flat solid surface. Its line is the
+        // border every Astryx card already has.
         [NESTED_IN_A_BOX]: {
           backgroundColor: "var(--color-background-surface)",
-          boxShadow: "inset 0 0 0 1px var(--color-border)",
+          boxShadow: "none",
         },
       },
     },

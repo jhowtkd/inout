@@ -600,12 +600,12 @@ export const conteudoMartechTheme = {
       "variant:default": {
         "backgroundColor": "var(--glass-card)",
         ":has(.astryx-table)": {
-          "backgroundColor": "var(--color-background-card)",
-          "boxShadow": "0 0 0 1px var(--color-border), var(--shadow-low)"
+          "--glass-edge": "0 0 transparent",
+          "backgroundColor": "var(--color-background-card)"
         },
         ":is(.astryx-card *, .astryx-layout-panel *, .astryx-drawer *, .astryx-dialog *, .astryx-bottom-sheet *, .astryx-popover *)": {
           "backgroundColor": "var(--color-background-surface)",
-          "boxShadow": "inset 0 0 0 1px var(--color-border)"
+          "boxShadow": "none"
         }
       }
     },

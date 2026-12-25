@@ -39,8 +39,12 @@ export const PATHS = [
           await until(`Hoje diz de quem são as tarefas de ${person}`, async () => (await page.getByText(ownOnly, { exact: true }).count()) === (person === "admin" ? 0 : 1));
         };
         const tasks = async () => {
-          await page.getByRole("heading", { level: 1, name: "Minhas Tarefas" }).waitFor();
-          await page.locator("[data-task-row-id]").first().waitFor();
+          await page.getByRole("heading", { level: 1, name: "Tarefas", exact: true }).waitFor();
+          // The groups show a member only their own tasks: none in the seed, or the one path 2 creates meanwhile
+          const row = page.locator("[data-task-row-id]").first();
+          if (person === "admin") await row.waitFor();
+          else await row.or(page.getByRole("heading", { name: "Nenhuma tarefa está com você" })).waitFor();
+          await until(`Tarefas diz de quem são as tarefas de ${person}`, async () => (await page.getByText(ownOnly, { exact: true }).count()) === (person === "admin" ? 0 : 1));
         };
         const menu = page.getByRole("navigation", { name: "Principal" });
         await today();
@@ -67,7 +71,8 @@ export const PATHS = [
   {
     name: "Criar uma tarefa e concluí-la",
     async walk({ open, reload, until }) {
-      const page = await open("membro", "/?visao=tarefas");
+      // Only the list by stage has the checkbox and the completed tasks
+      const page = await open("membro", "/?visao=tarefas&grupo=etapa");
       const title = `Tarefa da verify ${Date.now()}`;
       const row = page.locator("[data-task-row-id]").filter({ hasText: title });
 
@@ -85,7 +90,7 @@ export const PATHS = [
       // First step on the list's checkbox, the others on the panel, which needs a type to leave Briefing
       await row.getByRole("checkbox").click();
       await notice(page, `${code} → Briefing`);
-      await page.goto(`/?visao=tarefas&tarefa=${code}`, { waitUntil: "networkidle" });
+      await page.goto(`/?visao=tarefas&grupo=etapa&tarefa=${code}`, { waitUntil: "networkidle" });
       const panel = panelOf(page, code);
       await panel.getByRole("button", { name: /^Tipo de atividade/ }).click();
       await page.getByRole("option", { name: "Design", exact: true }).click();
@@ -105,15 +110,16 @@ export const PATHS = [
     name: "Abrir uma tarefa, editar, salvar, recarregar e ver o valor gravado",
     async walk({ open, reload, until }) {
       const page = await open("admin", "/?visao=tarefas");
-      const first = page.getByRole("button", { name: /^Abrir: IN-\d+ — / }).first();
-      const code = codeIn(await first.getAttribute("aria-label"));
+      const row = page.locator("[data-task-row-id]");
+      await row.first().getByRole("button").click();
+      await page.waitForURL(/tarefa=IN-\d+/);
+      const code = codeIn(page.url());
       const panel = panelOf(page, code);
       const title = panel.getByRole("textbox", { name: "Título" });
       const description = panel.getByRole("textbox", { name: /^Descrição/ });
       const newTitle = `Título da verify ${Date.now()}`;
       const newDescription = `Descrição da verify\n${Date.now()}`;
 
-      await first.click();
       await title.fill(newTitle);
       await description.fill(newDescription);
       await panel.getByRole("button", { name: "Salvar" }).click();
@@ -122,7 +128,7 @@ export const PATHS = [
       await reload(page);
       await until("o título gravado volta no painel", async () => (await title.inputValue()) === newTitle);
       await until("a descrição gravada volta no painel", async () => (await description.inputValue()) === newDescription);
-      await page.getByRole("button", { name: `Abrir: ${code} — ${newTitle}` }).waitFor();
+      await row.filter({ hasText: newTitle }).waitFor();
     },
   },
 ];

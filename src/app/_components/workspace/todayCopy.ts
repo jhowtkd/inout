@@ -122,7 +122,7 @@ export function leftovers(agenda: TodayAgenda): { label: string; slice: TaskList
   ].filter(({ count }) => count > 0);
 }
 
-const GROUP_TITLES: Record<TaskCountGroup, string> = {
+export const GROUP_TITLES: Record<TaskCountGroup, string> = {
   overdue: "Atrasadas",
   upcoming: "A vencer",
   undated: "Sem prazo",

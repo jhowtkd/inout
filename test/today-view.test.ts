@@ -110,8 +110,9 @@ describe("Hoje", { timeout: 60_000 }, () => {
     for (const name of names) {
       await open("/", who);
       router.push.mockClear();
-      const { linesBehind } = await read(await click(name), who);
-      expect(linesBehind, name).toHaveLength(Number((/(\d+) prazo/.exec(name) ?? /(\d+)/.exec(name))![1]));
+      // A whole group is a tab of Tarefas (#171); a part of one is a list of its own.
+      const { linesBehind, taskGroupList } = await read(await click(name), who);
+      expect(linesBehind?.length ?? taskGroupList?.counts[taskGroupList.group], name).toBe(Number((/(\d+) prazo/.exec(name) ?? /(\d+)/.exec(name))![1]));
     }
     return names;
   }
@@ -274,7 +275,9 @@ describe("Hoje", { timeout: 60_000 }, () => {
     expect(main().textContent).toContain("Nenhuma tarefa aberta está com você.");
     expect(main().querySelector("h2")?.textContent).toBe("Nenhuma tarefa está com você");
     expect(week()).toEqual([]);
-    expect(await click("Ver tarefas")).toBe("/?visao=tarefas");
+    // The groups would be just as empty: the list by stage has the team's.
+    expect(main().textContent).toContain("veja as da equipe na lista por etapa");
+    expect(await click("Ver tarefas")).toBe("/?grupo=etapa");
   });
 
   it("opens the list of a number with its own title, back to Hoje, without the late work in red", async () => {
@@ -299,6 +302,18 @@ describe("Hoje", { timeout: 60_000 }, () => {
     router.push.mockClear();
     expect(await click("Voltar para Hoje")).toBe("/?visao=hoje");
     expect(router.replace).toHaveBeenLastCalledWith("/?visao=hoje", { scroll: false });
+  });
+
+  it("shows a long list 50 at a time, with the focus on the first new line and the count announced", async () => {
+    await times(55, "Atrasada", "2026-12-01");
+    const admin = await person(true);
+    await open("/?atraso=todas", admin);
+    expect(rows()).toHaveLength(50);
+    await click("Mostrar mais (5)");
+    expect(rows()).toHaveLength(55);
+    expect(main().querySelectorAll("ul li")[50].contains(document.activeElement)).toBe(true);
+    expect(main().textContent).toContain("5 tarefas carregadas");
+    expect(button(/^Mostrar mais/)).toBeUndefined();
   });
 
   it("asks for the day again when it turns with Hoje open, and then shows the new one", async () => {

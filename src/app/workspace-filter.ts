@@ -14,8 +14,6 @@ import {
  * filtered view can be reloaded and shared. Invalid values are dropped, never passed on to the data layer.
  */
 export type WorkspaceView = "tasks" | "today" | "alerts" | "director";
-/** How the task list groups rows: by pipeline status (default, "etapa") or by due bucket ("prazo"). */
-export type WorkspaceGroup = "status" | "due";
 
 export interface WorkspaceFilter {
   clientSlug: string | null;
@@ -24,8 +22,10 @@ export interface WorkspaceFilter {
   search: string;
   /** Code of the task open in the detail panel (?tarefa=IN-123); null when the panel is closed. */
   taskCode: string | null;
-  /** Due grouping requested in the address (?grupo=prazo); omitted means the default status grouping. */
-  groupBy?: WorkspaceGroup;
+  /** The group of Tarefas that is open (?lista=atrasadas|a-vencer|sem-prazo|com-cliente); without it, the first with tasks. */
+  group?: TaskCountGroup;
+  /** Tarefas as the list by stage, with the completed ones (?grupo=etapa), instead of the groups. */
+  byStage?: boolean;
   /** The overdue list opened from "Hoje" (?atraso=todas|ate7|8a30|mais30); it replaces the task list. */
   overdue?: OverdueSlice;
   /** With `overdue`: only the clients "Hoje" adds up as "Outros N clientes" (?clientes=outros). */
@@ -34,7 +34,7 @@ export interface WorkspaceFilter {
   holder?: OverdueHolder;
   /** With `overdue`: the list was opened from Diretoria, so its back button leads there (?de=diretoria). */
   fromDirector?: boolean;
-  /** The list behind a number of "Hoje" (?lista=atrasadas…, ?dia=2026-12-18, ?exceto=IN-1,IN-2); it replaces the task list. */
+  /** The list behind a number of "Hoje": a day (?dia=2026-12-18), or a group without the tasks "Hoje" shows (?exceto=IN-1,IN-2). */
   behind?: TaskListSlice;
 }
 
@@ -126,14 +126,19 @@ export function opensPlainList(filter: WorkspaceFilter): boolean {
   return Boolean(filter.overdue || filter.behind);
 }
 
-function parseBehind(params: SearchParams): TaskListSlice | undefined {
+/** What a number of "Hoje" opens: a whole group is a tab of Tarefas; anything else, a plain list. */
+export function listBehind(slice: TaskListSlice): Pick<WorkspaceFilter, "group" | "behind"> {
+  return slice.group && !slice.except?.length ? { group: slice.group } : { behind: slice };
+}
+
+function parseListBehind(params: SearchParams): Pick<WorkspaceFilter, "group" | "behind"> {
   const asked = first(params[GROUP_LIST_PARAM])?.trim();
   const group = (Object.keys(GROUP_VALUES) as TaskCountGroup[]).find((key) => GROUP_VALUES[key] === asked);
   const day = first(params[DAY_PARAM])?.trim() ?? "";
-  if (!group && !isDayKey(day)) return undefined;
+  if (!group && !isDayKey(day)) return {};
   const codes = (first(params[EXCEPT_PARAM]) ?? "").split(",").map((code) => code.trim().toUpperCase());
   const except = [...new Set(codes)].filter((code) => TASK_CODE.test(code)).slice(0, MAX_EXCEPT);
-  return { ...(group ? { group } : { day }), ...(except.length > 0 ? { except } : {}) };
+  return listBehind({ ...(group ? { group } : { day }), ...(except.length > 0 ? { except } : {}) });
 }
 
 export function parseWorkspaceFilter(params: SearchParams): WorkspaceFilter {
@@ -142,12 +147,11 @@ export function parseWorkspaceFilter(params: SearchParams): WorkspaceFilter {
   const workstreamId = first(params[FILTER_PARAMS.workstream]);
   const search = normalizeSearch(first(params[FILTER_PARAMS.search]) ?? "");
   const taskCode = first(params[TASK_PARAM])?.trim();
-  const group = first(params[GROUP_PARAM])?.trim();
+  const byStage = first(params[GROUP_PARAM])?.trim() === "etapa";
   const overdue = OVERDUE_SLICES.find((slice) => slice === first(params[OVERDUE_PARAM])?.trim());
   const otherClients = !clientSlug && first(params[OTHER_CLIENTS_PARAM])?.trim() === "outros";
   const askedHolder = first(params[HOLDER_PARAM])?.trim();
   const holder = (Object.keys(HOLDER_VALUES) as OverdueHolder[]).find((key) => HOLDER_VALUES[key] === askedHolder);
-  const behind = overdue ? undefined : parseBehind(params);
   const fromDirector = first(params[ORIGIN_PARAM])?.trim() === VIEW_VALUES.director;
   return {
     clientSlug: clientSlug && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(clientSlug) ? clientSlug : null,
@@ -155,7 +159,7 @@ export function parseWorkspaceFilter(params: SearchParams): WorkspaceFilter {
     workstreamId: workstreamId && UUID.test(workstreamId) ? workstreamId.toLowerCase() : null,
     search,
     taskCode: taskCode && TASK_CODE.test(taskCode) ? taskCode.toUpperCase() : null,
-    ...(group === "prazo" ? { groupBy: "due" as const } : {}),
+    ...(byStage ? { byStage: true } : {}),
     ...(overdue
       ? {
           overdue,
@@ -164,7 +168,7 @@ export function parseWorkspaceFilter(params: SearchParams): WorkspaceFilter {
           ...(fromDirector ? { fromDirector: true } : {}),
         }
       : {}),
-    ...(behind ? { behind } : {}),
+    ...(overdue ? {} : parseListBehind(params)),
   };
 }
 
@@ -175,7 +179,8 @@ export function workspaceFilterQuery(filter: WorkspaceFilter): string {
   if (filter.status) query.set(FILTER_PARAMS.status, filter.status);
   if (filter.workstreamId) query.set(FILTER_PARAMS.workstream, filter.workstreamId);
   if (filter.search) query.set(FILTER_PARAMS.search, filter.search);
-  if (filter.groupBy === "due") query.set(GROUP_PARAM, "prazo");
+  if (filter.byStage) query.set(GROUP_PARAM, "etapa");
+  if (filter.group) query.set(GROUP_LIST_PARAM, GROUP_VALUES[filter.group]);
   if (filter.overdue) {
     query.set(OVERDUE_PARAM, filter.overdue);
     if (filter.otherClients) query.set(OTHER_CLIENTS_PARAM, "outros");

@@ -37,7 +37,7 @@ import { Workspace } from "@/app/_components/workspace/Workspace";
 import type { AuthUser } from "@/auth/users";
 import type { ClientSummary, CompanionSummary, TaskLine, TodayAgenda, Workstream } from "@/data/types";
 import type { WorkspaceFilter } from "@/app/workspace-filter";
-import { agendaOf } from "./agenda-fixture";
+import { agendaOf, lateTask } from "./agenda-fixture";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -88,8 +88,8 @@ const FRONTS = [front(FRONT_A_ID, CLIENT_A.id), front(FRONT_B_ID, CLIENT_B.id)];
 
 const summary: CompanionSummary = { openTaskCount: 0, warnings: [], warningCount: 0 };
 
-const AGENDA = agendaOf({ today: "2027-01-10" });
-const LATE: WorkspaceFilter["behind"] = { group: "overdue" };
+const AGENDA = agendaOf({ today: "2027-01-10", tasks: [lateTask("IN-310", "Revisar criativos", "2027-01-05T15:00:00Z")] });
+const LATE: WorkspaceFilter["behind"] = { group: "overdue", except: ["IN-310"] };
 
 const baseFilter: WorkspaceFilter = { clientSlug: null, status: null, workstreamId: null, search: "", taskCode: null };
 
@@ -169,11 +169,11 @@ describe("Workspace history, tab title and front filter context (#116)", () => {
     router.push.mockClear();
 
     const late = [...host.querySelectorAll<HTMLElement>("button")].find(
-      (element) => element.textContent?.trim() === "5 atrasadas",
+      (element) => element.textContent?.trim() === "5 outras atrasadas",
     );
-    expect(late, "5 atrasadas").toBeDefined();
+    expect(late, "5 outras atrasadas").toBeDefined();
     await act(async () => late!.click());
-    expect(router.push).toHaveBeenLastCalledWith("/?lista=atrasadas&visao=tarefas", { scroll: false });
+    expect(router.push).toHaveBeenLastCalledWith("/?lista=atrasadas&exceto=IN-310&visao=tarefas", { scroll: false });
   });
 
   it("follows the address on Back/Forward: view, heading and tab title track the landed URL", async () => {
@@ -181,7 +181,7 @@ describe("Workspace history, tab title and front filter context (#116)", () => {
     expect(host.querySelector("h1")?.textContent?.trim()).toBe("Nada vence hoje");
     expect(document.title).toBe("Hoje, domingo 10/01 · Inout");
 
-    // Voltar para a lista de atrasadas (?lista=atrasadas).
+    // Voltar para a lista de atrasadas (?lista=atrasadas&exceto=IN-310).
     await renderWorkspace({
       filter: { ...baseFilter, behind: LATE },
       linesBehind: [],
@@ -205,10 +205,10 @@ describe("Workspace history, tab title and front filter context (#116)", () => {
   it("walks the history back from the overdue list opened in-app, instead of duplicating the Hoje entry", async () => {
     await renderWorkspace({ initialView: "today", agenda: AGENDA });
     const late = [...host.querySelectorAll<HTMLElement>("button")].find(
-      (element) => element.textContent?.trim() === "5 atrasadas",
+      (element) => element.textContent?.trim() === "5 outras atrasadas",
     );
     await act(async () => late!.click());
-    expect(router.push).toHaveBeenLastCalledWith("/?lista=atrasadas&visao=tarefas", { scroll: false });
+    expect(router.push).toHaveBeenLastCalledWith("/?lista=atrasadas&exceto=IN-310&visao=tarefas", { scroll: false });
 
     // The pushed address lands on the overdue list.
     await renderWorkspace({ filter: { ...baseFilter, behind: LATE }, linesBehind: [], agenda: AGENDA });
@@ -254,7 +254,7 @@ describe("Workspace history, tab title and front filter context (#116)", () => {
   it("does not walk back to the overdue slice when the button names the tasks", async () => {
     await renderWorkspace({ initialView: "today", agenda: AGENDA });
     const late = [...host.querySelectorAll<HTMLElement>("button")].find(
-      (element) => element.textContent?.trim() === "5 atrasadas",
+      (element) => element.textContent?.trim() === "5 outras atrasadas",
     );
     await act(async () => late!.click());
     await renderWorkspace({ filter: { ...baseFilter, behind: LATE }, linesBehind: [], agenda: AGENDA });
@@ -291,7 +291,7 @@ describe("Workspace history, tab title and front filter context (#116)", () => {
     };
     await renderWorkspace({ initialView: "today", agenda: AGENDA });
     const late = [...host.querySelectorAll<HTMLElement>("button")].find(
-      (element) => element.textContent?.trim() === "5 atrasadas",
+      (element) => element.textContent?.trim() === "5 outras atrasadas",
     );
     await act(async () => late!.click());
     await renderWorkspace({

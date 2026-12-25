@@ -17,9 +17,9 @@ import {
   listClients,
   listOverdueTasks,
   listPriorityQueue,
+  listTaskGroupLines,
   listTasksBehind,
   listWorkspaceTaskGroups,
-  listWorkspaceTaskGroupsByDue,
   listWorkstreams,
 } from "@/data";
 import type {
@@ -36,7 +36,7 @@ import type {
   PriorityItem,
   PriorityViewer,
   ResolvedAlerts,
-  TaskDueCounts,
+  TaskGroupList,
   TaskLine,
   TaskStatusCounts,
   TodayAgenda,
@@ -52,9 +52,10 @@ import { FILTER_PARAMS, parseWorkspaceFilter, parseWorkspaceView, type Workspace
 export interface WorkspaceProps {
   clients: ClientSummary[];
   tasks: WorkspaceTask[];
-  statusCounts: TaskStatusCounts;
-  /** Due bucket counts when the list is grouped by deadline (?grupo=prazo). */
-  dueCounts?: TaskDueCounts;
+  /** Counts of the list by stage; left out, like its tasks, when Tarefas shows the groups. */
+  statusCounts?: TaskStatusCounts;
+  /** The open group of Tarefas and the count of all four; null when Tarefas is the list by stage. */
+  taskGroupList: TaskGroupList | null;
   summary: CompanionSummary;
   activityTypes: ActivityType[];
   /** Every front, including archived ones (the client menu offers to unarchive them). */
@@ -140,7 +141,7 @@ export async function getWorkspaceProps(
   const clients = await listClients();
   const selectedClient = filter.clientSlug ? (clients.find((client) => client.slug === filter.clientSlug) ?? null) : null;
 
-  const wantsPriorities = viewer !== null && !filter.status && !filter.workstreamId && !filter.search;
+  const wantsPriorities = viewer !== null && selectedClient !== null && !filter.status && !filter.workstreamId && !filter.search;
 
   const taskCode = filter.taskCode;
   const taskPanelPromise: Promise<TaskPanelData | null> = taskCode
@@ -162,14 +163,16 @@ export async function getWorkspaceProps(
     ...(filter.workstreamId ? { workstreamId: filter.workstreamId } : {}),
     ...(filter.search ? { search: filter.search } : {}),
   };
+  // The groups hold open work only, so the completed ones always come by stage.
+  const isByStage = viewer === null || filter.byStage || filter.status === "done";
   const overviewPromise = viewer ? getOverdueOverview(viewer, now) : Promise.resolve(null);
   // A client the address asked for in a shape no slug has is a missing one too, not "every client".
   const askedClient = searchParams[FILTER_PARAMS.client];
   const rejectedClient =
     filter.overdue && !filter.clientSlug ? (Array.isArray(askedClient) ? askedClient[0] : askedClient)?.trim() : undefined;
   const [
-    taskGroups,
-    dueGroups,
+    stageGroups,
+    taskGroupList,
     summary,
     activityTypes,
     workstreams,
@@ -187,8 +190,8 @@ export async function getWorkspaceProps(
     linesBehind,
     resolvedAlerts,
   ] = await Promise.all([
-      filter.groupBy === "due" ? Promise.resolve(null) : listWorkspaceTaskGroups(taskFilter),
-      filter.groupBy === "due" ? listWorkspaceTaskGroupsByDue(taskFilter, {}, now) : Promise.resolve(null),
+      isByStage ? listWorkspaceTaskGroups(taskFilter) : null,
+      isByStage ? null : listTaskGroupLines(viewer, { ...taskFilter, ...(filter.group ? { group: filter.group } : {}) }, now),
       // Only the open count and the first deadline warnings: the open tasks themselves stay on the server
       getCompanionSummary(now),
       listActivityTypes(),
@@ -198,7 +201,7 @@ export async function getWorkspaceProps(
       getLastAgentRun("meta_ads"),
       getLatestAgentRunRequest("meta_ads"),
       getLastAgentSync("meta_ads"),
-      wantsPriorities ? listPriorityQueue(viewer, selectedClient ? { clientId: selectedClient.id } : {}, now) : [],
+      wantsPriorities ? listPriorityQueue(viewer, { clientId: selectedClient.id }, now) : [],
       taskPanelPromise,
       overviewPromise,
       // A client in the address that is gone (archived, unknown) must not widen the list to every client.
@@ -227,13 +230,12 @@ export async function getWorkspaceProps(
     ]);
 
   const clientAlertSeverity = buildClientAlertSeverity(alerts);
-  const groups = dueGroups ?? taskGroups!;
 
   return {
     clients,
-    tasks: groups.tasks,
-    statusCounts: groups.statusCounts,
-    ...(dueGroups ? { dueCounts: dueGroups.dueCounts } : {}),
+    tasks: stageGroups?.tasks ?? [],
+    ...(stageGroups ? { statusCounts: stageGroups.statusCounts } : {}),
+    taskGroupList,
     summary,
     activityTypes,
     workstreams,

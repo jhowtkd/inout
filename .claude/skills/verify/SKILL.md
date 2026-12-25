@@ -51,10 +51,11 @@ As ferramentas estão no alto de `caminhos.mjs`. Clique de verdade e confira o r
 
 ```js
 export default async ({ open, reload, until }) => {
-  const page = await open("membro", "/", { viewport: { width: 390, height: 844 } });
-  await page.getByRole("radio", { name: "Prazo" }).click();
-  await page.waitForURL(/grupo=prazo/);
+  const page = await open("admin", "/?visao=tarefas", { viewport: { width: 390, height: 844 } });
+  const tab = page.getByRole("button", { name: /^Sem prazo/ });
+  await tab.click();
+  await page.waitForURL(/lista=sem-prazo/);
   await reload(page);
-  await until("Prazo continua escolhido", () => page.getByRole("radio", { name: "Prazo" }).isChecked());
+  await until("Sem prazo continua escolhido", async () => (await tab.getAttribute("aria-current")) !== null);
 };
 ```

@@ -166,7 +166,7 @@ export function TodayView({
           description={
             isAgencyWide
               ? 'Crie uma em "Nova tarefa" ou veja o que já foi concluído em Tarefas.'
-              : "Quando alguém escolher você como responsável, a tarefa aparece aqui. Enquanto isso, veja as da equipe em Tarefas."
+              : "Quando alguém escolher você como responsável, a tarefa aparece aqui. Enquanto isso, veja as da equipe na lista por etapa."
           }
           actions={<Button variant="primary" size="lg" label="Ver tarefas" onClick={onOpenTasks} />}
         />

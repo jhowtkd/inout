@@ -35,8 +35,8 @@ afterEach(() => {
 });
 
 describe("home page tab title from the address (#116 UX-22)", () => {
-  it("names the view from ?visao=, so a reload or a new tab does not open as Minhas Tarefas", async () => {
-    expect(await titleFor({ visao: "tarefas" })).toBe("Minhas Tarefas · Inout");
+  it("names the view from ?visao=, so a reload or a new tab does not open as Tarefas", async () => {
+    expect(await titleFor({ visao: "tarefas" })).toBe("Tarefas · Inout");
     expect(String(await titleFor({}))).toMatch(/^Hoje, .* · Inout$/);
     expect(await titleFor({ visao: "alertas" })).toBe("Alertas Preventivos do Agente · Inout");
     expect(await titleFor({ visao: "diretoria" })).toBe("Resumo Executivo · Diretoria · Inout");
@@ -50,6 +50,6 @@ describe("home page tab title from the address (#116 UX-22)", () => {
 
   it("sem sessão, usa o título padrão", async () => {
     auth.session = null;
-    expect(await titleFor({ cliente: "loja-vento-sul" })).toBe("Minhas Tarefas · Inout");
+    expect(await titleFor({ cliente: "loja-vento-sul" })).toBe("Tarefas · Inout");
   });
 });

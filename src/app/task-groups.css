@@ -1,0 +1,41 @@
+/*
+ * Tarefas by group (#171), with the measures of the approved prototype (docs/prototipo-calmo/estilo.css, .abas-tarefas
+ * and .linhas.baixas). Unlayered, like frame.css; every color is a token.
+ */
+.inout-group-row {
+  min-height: 4.25rem;
+  padding-block: var(--spacing-2);
+  flex-wrap: wrap;
+}
+
+/* The title keeps a readable width: in a narrow row, or with a large font, the date goes under it. */
+.inout-group-row > button {
+  flex: 1 1 min(7rem, 100% - 3rem);
+}
+
+/* The first word lines up with the title and the boxes, not with the edge of its target. */
+.inout-group-tabs {
+  margin-inline: calc(-1 * var(--spacing-3));
+}
+
+.inout-group-foot {
+  min-height: 2.75rem;
+}
+
+@media (max-width: 767px) {
+  /* The tabs slide up to the edge of the screen, so the one cut there says there is more. */
+  .inout-group-tabs {
+    margin-inline: calc(-1 * var(--spacing-4));
+    padding-inline: var(--spacing-1);
+  }
+
+  .inout-group-foot {
+    min-height: 0;
+  }
+}
+
+/* The list of the tab before stays, dimmed, until the one that was asked for comes. */
+.inout-group-body[aria-busy] {
+  opacity: 0.55;
+  pointer-events: none;
+}

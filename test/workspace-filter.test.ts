@@ -56,12 +56,12 @@ describe("parseWorkspaceFilter", () => {
     expect(parseWorkspaceFilter(params)).toEqual(EMPTY);
   });
 
-  it("reads the due grouping from grupo=prazo and drops other values", () => {
-    expect(parseWorkspaceFilter({ grupo: "prazo" })).toEqual({ ...EMPTY, groupBy: "due" });
-    expect(parseWorkspaceFilter({ grupo: ["prazo", "etapa"] })).toEqual({ ...EMPTY, groupBy: "due" });
-    expect(parseWorkspaceFilter({ grupo: "Prazo" })).toEqual(EMPTY);
-    expect(parseWorkspaceFilter({ grupo: "etapa" })).toEqual(EMPTY);
-    expect(parseWorkspaceFilter({ group: "prazo" })).toEqual(EMPTY);
+  it("reads the list by stage from grupo=etapa and drops other values, the old grupo=prazo included", () => {
+    expect(parseWorkspaceFilter({ grupo: "etapa" })).toEqual({ ...EMPTY, byStage: true });
+    expect(parseWorkspaceFilter({ grupo: ["etapa", "prazo"] })).toEqual({ ...EMPTY, byStage: true });
+    expect(parseWorkspaceFilter({ grupo: "Etapa" })).toEqual(EMPTY);
+    expect(parseWorkspaceFilter({ grupo: "prazo" })).toEqual(EMPTY);
+    expect(parseWorkspaceFilter({ group: "etapa" })).toEqual(EMPTY);
   });
 
   it("uses the first value of a repeated parameter", () => {
@@ -141,11 +141,12 @@ describe("workspaceFilterQuery", () => {
     expect(fromQuery(workspaceFilterQuery(parsed))).toEqual(parsed);
   });
 
-  it("writes grupo=prazo only for the due grouping and round-trips", () => {
-    const due: WorkspaceFilter = { ...EMPTY, clientSlug: "demo-x", search: "campanha", groupBy: "due" };
-    const query = workspaceFilterQuery(due);
-    expect(query).toContain("grupo=prazo");
-    expect(fromQuery(query.slice(1))).toEqual(due);
-    expect(workspaceFilterQuery({ ...EMPTY, groupBy: "status" })).toBe("");
+  it("writes grupo=etapa and the open tab, and round-trips", () => {
+    const byStage: WorkspaceFilter = { ...EMPTY, clientSlug: "demo-x", search: "campanha", group: "undated", byStage: true };
+    const query = workspaceFilterQuery(byStage);
+    expect(query).toContain("grupo=etapa");
+    expect(query).toContain("lista=sem-prazo");
+    expect(fromQuery(query.slice(1))).toEqual(byStage);
+    expect(workspaceFilterQuery({ ...EMPTY, byStage: false })).toBe("");
   });
 });

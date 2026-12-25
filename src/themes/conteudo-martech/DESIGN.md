@@ -1,240 +1,198 @@
 ---
-version: alpha
+version: beta
 name: Conteúdo Martech
-description: A graphite system where color only signals state, with solid ink primary actions, a blue agent accent, and Inter typography.
+description: The Sintaxe theme. Calm glass boxes over a softly stained page, one highlighted action per screen, late work in neutral text, and Montserrat everywhere.
 colors:
-  primary: "#07080A"
-  primary-60: "#2F3031"
-  secondary: "#56C2FF"
-  accent-text: "#0B6FA8"
-  accent-surface: "#E3F3FC"
-  tertiary: "#EAEAEB"
-  neutral: "#F2F2F3"
+  background: "#F7F7F9"
   surface: "#FFFFFF"
-  on-surface: "#07080A"
-  text: "#545454"
-  muted: "#6A6B6C"
-  border: "#DCDCDE"
-  dark-surface: "#07080A"
-  dark-elevated: "#111214"
-  dark-overlay: "#1B1C1E"
-  dark-border: "#262626"
-  dark-text: "#FFFFFF"
-  dark-text-secondary: "#9C9C9D"
+  text: "#101426"
+  title: "#21274F"
+  text-supporting: "#5C5E6B"
+  action: "#21274F"
+  on-action: "#FFFFFF"
+  action-secondary: "#E2E8EB"
+  on-action-secondary: "#21274F"
+  accent: "#8139DE"
+  brand: "#B479FF"
+  link: "#6B2BB8"
+  focus: "#8139DE"
+  border: "#E3E4EA"
+  border-control: "#7C7E8D"
+  selected: "#ECEDF1"
+  field: "#E3EDF1"
+  error: "#B8193A"
+  warning: "#9A5B00"
   success: "#177245"
-  success-dark: "#59D499"
-  error: "#C42323"
-  error-dark: "#FF6363"
-  warning: "#FFC531"
-  warning-text: "#8A6100"
   info: "#0B6FA8"
+  dark-background: "#101426"
+  dark-surface: "#1B2145"
+  dark-text: "#F4F5FA"
+  dark-title: "#FFFFFF"
+  dark-text-supporting: "#C5C9DF"
+  dark-action: "#45FFFF"
+  dark-on-action: "#101426"
+  dark-action-secondary: "#1A334C"
+  dark-on-action-secondary: "#45FFFF"
+  dark-accent: "#45FFFF"
+  dark-border: "#313656"
+  dark-border-control: "#8289AE"
+  dark-selected: "#2D3251"
+  dark-field: "#29344F"
+  dark-error: "#FF8299"
+  dark-warning: "#FFC766"
+  dark-success: "#59D499"
+  dark-info: "#56C2FF"
 typography:
-  headline-display:
-    fontFamily: Inter
-    fontSize: 56px
-    fontWeight: 600
-    lineHeight: 1.05
-    letterSpacing: -0.1px
-  headline-lg:
-    fontFamily: Inter
-    fontSize: 45px
-    fontWeight: 600
-    lineHeight: 49.5px
-    letterSpacing: -0.1px
-  headline-md:
-    fontFamily: Inter
-    fontSize: 35px
-    fontWeight: 400
-    lineHeight: 42px
-    letterSpacing: 0px
-  headline-sm:
-    fontFamily: Inter
-    fontSize: 27px
-    fontWeight: 400
-    lineHeight: 32px
-    letterSpacing: 0px
-  title-md:
-    fontFamily: Inter
-    fontSize: 21px
-    fontWeight: 300
-    lineHeight: 25px
-    letterSpacing: 0px
-  body-lg:
-    fontFamily: Inter
-    fontSize: 18px
-    fontWeight: 300
-    lineHeight: 28px
-    letterSpacing: 0px
-  body-md:
-    fontFamily: Inter
-    fontSize: 16px
-    fontWeight: 300
-    lineHeight: 24px
-    letterSpacing: 0px
-  body-sm:
-    fontFamily: Inter
+  heading-1:
+    fontFamily: Montserrat
+    fontSize: 24px
+    fontWeight: 800
+    letterSpacing: -0.02em
+  heading-2:
+    fontFamily: Montserrat
+    fontSize: 20px
+    fontWeight: 800
+  heading-3:
+    fontFamily: Montserrat
+    fontSize: 17px
+    fontWeight: 800
+  body:
+    fontFamily: Montserrat
     fontSize: 14px
-    fontWeight: 300
-    lineHeight: 20px
-    letterSpacing: 0px
-  label-lg:
-    fontFamily: Inter
-    fontSize: 16px
+    fontWeight: 400
+  label:
+    fontFamily: Montserrat
+    fontSize: 14px
     fontWeight: 500
-    lineHeight: 22px
-    letterSpacing: 0px
-  label-md:
-    fontFamily: Inter
-    fontSize: 15px
-    fontWeight: 500
-    lineHeight: 20px
-    letterSpacing: 0px
-  label-sm:
-    fontFamily: Inter
-    fontSize: 13px
-    fontWeight: 500
-    lineHeight: 16px
-    letterSpacing: 0px
-  overline:
-    fontFamily: Inter
-    fontSize: 12px
-    fontWeight: 500
-    lineHeight: 16px
-    letterSpacing: 0.08em
+  button:
+    fontFamily: Montserrat
+    fontSize: 14px
+    fontWeight: 800
 rounded:
   none: 0px
-  sm: 4px
-  md: 8px
-  lg: 12px
-  xl: 16px
+  inner: 4px
+  element: 10px
+  chat: 14px
+  container: 16px
+  dock: 24px
   full: 9999px
 spacing:
   xs: 8px
-  sm: 16px
-  md: 32px
-  lg: 40px
-  xl: 80px
+  sm: 12px
+  md: 16px
+  lg: 20px
 components:
   button-primary:
-    backgroundColor: "{colors.primary}"
-    textColor: "{colors.surface}"
-    typography: "{typography.label-md}"
-    rounded: "{rounded.sm}"
-    padding: "9px 20px"
+    backgroundColor: "{colors.action}"
+    textColor: "{colors.on-action}"
+    typography: "{typography.button}"
+    rounded: "{rounded.element}"
     height: "36px"
-  button-primary-hover:
-    backgroundColor: "{colors.primary-60}"
-    textColor: "{colors.surface}"
-    rounded: "{rounded.sm}"
   button-secondary:
-    backgroundColor: "{colors.tertiary}"
-    textColor: "{colors.on-surface}"
-    typography: "{typography.label-md}"
-    rounded: "{rounded.sm}"
-    padding: "9px 20px"
+    backgroundColor: "{colors.action-secondary}"
+    textColor: "{colors.on-action-secondary}"
+    typography: "{typography.button}"
+    rounded: "{rounded.element}"
     height: "36px"
-  button-secondary-outline:
-    backgroundColor: "transparent"
-    textColor: "{colors.surface}"
-    typography: "{typography.label-md}"
-    rounded: "{rounded.sm}"
-    padding: "9px 20px"
-    height: "36px"
-  button-link:
-    backgroundColor: "transparent"
-    textColor: "{colors.accent-text}"
-    typography: "{typography.body-sm}"
-    rounded: "{rounded.none}"
-    padding: "0px"
+  button-disabled:
+    backgroundColor: "#EDEEF2"
+    textColor: "{colors.text-supporting}"
   card:
-    backgroundColor: "{colors.surface}"
-    textColor: "{colors.on-surface}"
-    rounded: "{rounded.xl}"
-    padding: "40px"
+    backgroundColor: "rgb(255 255 255 / 0.74)"
+    textColor: "{colors.text}"
+    rounded: "{rounded.container}"
+    padding: "20px"
   input:
     backgroundColor: "{colors.surface}"
-    textColor: "{colors.on-surface}"
-    typography: "{typography.body-sm}"
-    rounded: "{rounded.sm}"
-    padding: "11px 14px"
-  chip:
-    backgroundColor: "{colors.accent-surface}"
-    textColor: "{colors.accent-text}"
-    typography: "{typography.label-sm}"
-    rounded: "{rounded.full}"
-    padding: "6px 10px"
-  nav-link:
-    textColor: "{colors.surface}"
-    typography: "{typography.label-md}"
-    rounded: "{rounded.none}"
-    padding: "0px"
-  section-label:
-    textColor: "{colors.accent-text}"
-    typography: "{typography.overline}"
-    rounded: "{rounded.none}"
-    padding: "0px"
+    textColor: "{colors.text}"
+    rounded: "{rounded.element}"
+  link:
+    textColor: "{colors.link}"
 ---
 
 # Conteúdo Martech
 
 ## Overview
-Conteúdo Martech is a graphite, high-contrast system: gray for everything, color only to name the state of something. Light mode layers white surfaces over a neutral #F2F2F3 background; dark mode layers #111214 panels over a #07080A base. Typography and spacing stay generous overall, while forms and result blocks become denser to support efficient action.
+The Sintaxe theme gives Inout the visual identity of Conteúdo Martech in light and dark. A screen is a quiet page with two soft stains, lilac and cyan, and translucent boxes over it. One button stands out; everything else waits. Late work informs, it does not alarm.
+
+The reference is the approved prototype in `docs/prototipo-calmo` (its Fundamentos page lists every value), and the roles come from the "Tema Sintaxe" table of issue #160. Where the two disagree, roles, contrast and accessibility follow #160, and looks follow the prototype.
+
+Values live in `conteudoMartechTheme.ts`. Run `pnpm theme:build` after changing it; `test/theme.test.ts` recomputes every contrast from the built CSS and fails when the generated files are stale.
 
 ## Colors
-- **Primary (#07080A):** the ink used for the main action fill and for primary text in light mode. It is also the base dark background. The primary button is solid ink, with no brand color.
-- **Primary hover (#2F3031):** hover tone for the solid ink primary button in light mode; also the dark hover tone for secondary buttons.
-- **Surface (#FFFFFF):** the main card and page surface in light mode. It keeps forms, metrics, and supporting content highly legible.
-- **Neutral (#F2F2F3):** the page background in light mode.
-- **Secondary button (#EAEAEB):** soft light gray fill for the secondary button, with ink text.
-- **Text (#545454):** the secondary body-copy gray for supporting content and descriptions (6.8:1 on #F2F2F3, 7.6:1 on white). It stays readable for long-form explanatory text.
-- **Muted (#6A6B6C):** restricted to disabled text and control borders. It does not reach reading contrast on the dark panel (3.5:1), so supporting text in dark mode uses #9C9C9D instead.
-- **Border (#DCDCDE):** a light neutral line for input outlines, dividers, and subtle separation.
-- **Accent (#56C2FF) and accent text (#0B6FA8):** blue belongs to the agent — its dot, cursor, suggested questions, and tasks it created. #56C2FF is the accent on dark surfaces and fills; #0B6FA8 is its readable form on light surfaces (5.4:1 on white).
-- **Accent surface (#E3F3FC):** soft blue tint for cyan and agent chips and badges in light mode.
-- **Success (#177245 light, #59D499 dark):** completed or on plan.
-- **Warning (#FFC531; #8A6100 in light mode):** attention, still time — high priority, paused account. #8A6100 reaches 5.5:1 on white.
-- **Error (#C42323 light, #FF6363 dark):** needs you now — overdue task, critical alert, failure.
-- **Dark surfaces (#07080A body, #111214 panel, #1B1C1E elevated, #262626 border):** dark mode uses the graphite scale. Primary text is #FFFFFF and supporting text is #9C9C9D.
-- **No decorative color:** if an element has color, it is saying what state it is in. Red needs you now, yellow needs attention while there is still time, green is done or on plan, and blue is the agent.
+Each role is a token with a light and a dark value. Components and screens name the role, never the color.
+
+| Role | Token | Light | Dark |
+| --- | --- | --- | --- |
+| Page | `--color-background-body` + `--backdrop-image` | #F7F7F9 | #101426 |
+| Solid box | `--color-background-surface` | #FFFFFF | #1B2145 |
+| Text | `--color-text-primary` | #101426 | #F4F5FA |
+| Title | `--color-title` | #21274F | #FFFFFF |
+| Supporting text | `--color-text-secondary` | #5C5E6B | #C5C9DF |
+| Main action | `--color-action`, `--color-on-action` | #21274F, #FFFFFF | #45FFFF, #101426 |
+| Second action | `--color-action-secondary`, `--color-on-action-secondary` | #E2E8EB, #21274F | #1A334C, #45FFFF |
+| Brand accent, only to decorate | `--color-brand`, `--color-on-brand` | #B479FF, #101426 | #45FFFF, #101426 |
+| Avatar | `--color-avatar`, `--color-on-brand` | #B479FF, #101426 | #B479FF, #101426 |
+| Accent that means something | `--color-accent`, `--color-on-accent` | #8139DE, #FFFFFF | #45FFFF, #101426 |
+| Link | `--color-text-accent` | #6B2BB8 | #45FFFF |
+| Focus | `--focus-outline-color` | #8139DE | #45FFFF |
+| Line | `--color-border` | #E3E4EA | #313656 |
+| Field border | `--color-border-control` | #7C7E8D | #8289AE |
+| Chosen row or item | `--color-background-muted` | #ECEDF1 | #2D3251 |
+| Quiet field | `--color-background-field` | #E3EDF1 | #29344F |
+| Error | `--color-error`, `--color-text-error` | #B8193A | #FF8299 |
+| Attention | `--color-warning`, `--color-text-warning` | #9A5B00 | #FFC766 |
+| Success | `--color-success`, `--color-text-success` | #177245 | #59D499 |
+| Information | `--color-info`, `--color-text-info` | #0B6FA8 | #56C2FF |
+
+- **One highlighted action per screen.** The main action color belongs to the next step. Any other button is secondary or ghost.
+- **Late is not an error.** A late task shows its date in neutral text. Error red is for a form or a system failure, so it still means "something broke". Attention amber is for what deserves a look while there is time.
+- **The brand accent decorates.** #B479FF reaches only 2.95:1 on white: current menu mark, avatar (lilac in both modes), gradient. Never text in light mode, and never the only sign of a state. For a chosen, active or filled part use `--color-accent`; for text use the link color.
+- **The brand colors belong to the whole product, not only to the agent.** The agent is known by its symbol and name. Its badge uses the `purple` variant.
+- **Attention and information go inside a box.** On the light page itself, at the center of the stains, they stay near 4.3:1. On glass and solid boxes they pass 4.5:1.
 
 ## Typography
-The system is built on Inter in every interface, as in the previous theme, with system monospace only for codes. Headlines are semibold at the top level and become progressively lighter in subordinate levels, which gives the interface a refined editorial feel rather than a heavy corporate one. Body text stays light and readable, while labels use a modest semibold weight to support forms and navigation.
+Montserrat is self-hosted (`@fontsource-variable/montserrat`, SIL Open Font License) and used for everything; only codes use the system monospace. Titles, buttons and strong text are 800; body is 400; labels are 500. Issue #160 asked for 600 in titles, but the approved prototype settled on 800.
 
-Use `headline-display` and `headline-lg` for hero statements and major page titles, with tight negative letter spacing for impact. `headline-md` and `headline-sm` work for section titles and supporting copy. `body-md` is the default reading size, while `body-sm` is ideal for legal text, helper text, and small UI explanations. `label-md` and `label-sm` should be used for buttons, nav items, and form labels. The `overline` style supports the small uppercase-feeling kicker labels. Avoid heavy tracking except for the smallest labels and overlines.
+Noir Pro is not in the app: it waits for a confirmed license.
+
+The type scale (14px base, ratio 1.2) is the one the screens were built with. The larger titles of the prototype (44px on a screen, 28px on a task) arrive with each redesigned screen.
 
 ## Layout
-The layout uses a broad desktop canvas with a calm, centered reading rhythm rather than stretching edge-to-edge, with substantial outer padding and large breathing room between sections. The spacing scale is straightforward: 8px for fine tuning, 16px for local grouping, 32px and 40px for structural separation, and 80px for major section breaks.
-
-Cards and form panels are padded generously at 40px, which suits the premium, spacious feel of the page. Form controls sit in a compact grid to maximize completion efficiency, while supporting sections below the fold become more open and editorial. Use a fluid responsive container, but preserve the strong left/right balance on large screens and stack content vertically on smaller ones.
+Padding and gaps come from the `--spacing-*` tokens and belong to each screen: the theme does not change them. The page color and stains stay fixed while the content scrolls.
 
 ## Elevation & Depth
-Depth is created mostly through contrast, layering, and soft shadows rather than complex 3D effects. Light-mode shadows use an ink tint (rgba(7, 8, 10, …)); dark-mode shadows use black. Cards separate from the page through a subtle shadow and tonal contrast. The brand leans more toward clean surfaces and soft elevation than dense shadow stacks.
+**Glass.** An outer box is translucent, with a lit top edge (`--glass-edge`) and one of three shadows. `--glass-panel` with `--glass-filter` (28px blur, 1.5 saturation) is for a box that things can pass behind, as the agent panel. `--glass-card` is for a box that scrolls with the content: it has no filter, because only the page's own smooth stains are behind it, and a blur there costs scrolling and changes nothing. `--glass-dock` is for the phone dock.
 
-Borders are light and restrained, especially for inputs and dividing lines (#DCDCDE in light mode, #262626 in dark mode). Keep elevation simple and functional: one soft shadow for cards, minimal or no shadow for controls.
+**Glass is never nested.** A card inside a card, side panel, drawer, dialog, sheet or popover becomes a solid surface with a line. The theme does this on its own; do not add glass to a part inside a box.
+
+**A card with a table is solid.** Pinned table columns paint an opaque card color, which would show as a stripe on glass. The theme does this on its own too.
+
+**Glass turns solid** when the browser has no `backdrop-filter` and when the person reduces transparency (`src/app/glass.css`), and when the person asks for more contrast (an adaptation in the theme, which also strengthens the lines).
+
+**Three shadows.** `--shadow-low` for a box, `--shadow-med` for a box over others, `--shadow-high` for the main box of the screen, dialogs and sheets. On a card, use `elevation="med"` or `elevation="high"`.
 
 ## Shapes
-The shape language is clean and slightly rounded, with 4px radii on buttons and inputs and 16px on larger cards. This creates a balanced feel: precise enough for a B2B/education audience, but soft enough to feel approachable. Full rounding is reserved for pills, chips, and badge-like treatments.
-
-Overall, the system prefers geometric rectangles with mild softness over playful curves. Interactive UI remains disciplined and consistent. Do not introduce exaggerated rounding on standard controls.
+10px on buttons and fields, 16px on boxes, 24px on the phone dock (`--radius-dock`), full pills for badges and segmented controls, 4px on checkboxes.
 
 ## Components
-Buttons use a compact, conversion-oriented size. `button-primary` is the main action style: solid ink fill in light mode (#07080A with white text), inverting to a light gray fill in dark mode (#E6E6E6 with #07080A text), with 9px vertical padding, 20px horizontal padding, 36px minimum height, and 4px radius. Hover uses #2F3031 in light mode and #FFFFFF in dark mode. Use it for submit actions and high-value CTAs. `button-secondary` is the quieter solid button: #EAEAEB in light mode and #262626 in dark mode, with primary text and #DCDCDE / #2F3031 hover. The hierarchy reads primary, secondary, ghost. `button-secondary-outline` remains the inverse style for dark backgrounds, with a transparent fill and white text. `button-link` is for inline actions and uses accent text (#0B6FA8 in light mode, #56C2FF in dark mode) with no border or background.
+- **Button.** `primary` is the main action, `secondary` the soft fill, `ghost` plain text. Hover underlines the label, press changes the fill. Disabled keeps its label readable on `--color-background-disabled`, without fading; a busy button keeps its colors under the spinner.
+- **Card.** The outer box. Padding 0 for lists, 16 to 20px for content.
+- **Input.** Solid surface with a 3:1 border; focus turns the border to the accent. The chat composer uses the quiet field color.
+- **Link.** Always underlined, 3px below the text, in the link color.
+- **Checkbox.** Filled with the main action color when checked.
+- **Segmented control.** A pill track with the chosen segment raised in color.
+- **Menu item.** The current page has the chosen fill, title color and a 3px brand mark at its start.
+- **Agent symbol.** The only place for `--gradient-brand`, once per screen. No component of the theme uses it.
 
-Cards should use `card` with white background, 16px radius, 40px padding, and a soft shadow. Keep card content structured and readable, especially for forms and testimonial panels. Avoid adding decorative borders unless needed for grouping.
-
-Inputs use `input`: white background, light border, small radius, and comfortable internal padding. The visual treatment should remain understated so labels and placeholder text stay readable. For selects or text fields, keep height consistent and avoid over-styling the focus state beyond a clear accent outline or border shift.
-
-Chips and badges should be pill-shaped using `chip`, with soft blue-tinted backgrounds (#E3F3FC in light mode, translucent #56C2FF in dark mode) and compact padding. Use these for tags, testimonial headers, or quick status labels. Navigation links should follow `nav-link`, staying white on dark backgrounds with minimal decoration.
-
-Section kicker labels should use `section-label` in the accent text color and may be rendered in uppercase or small-caps-like styling. Reassurance markers, such as the security indicator, should use the success green sparingly and never compete with the primary action.
+Focus is a 3px ring, 2px away from the control, on everything that takes the keyboard. Motion keeps the durations and curves of the app (see "Movimento" in `AGENTS.md`), and nothing moves with reduced motion.
 
 ## Do's and Don'ts
-- Do use Inter consistently across headings, body copy, labels, and controls.
-- Do keep primary actions solid ink and secondary actions soft gray; color only to name a state.
-- Do reserve blue for the agent and the status colors for their states.
-- Do keep form fields compact and orderly, with clear labels and minimal decoration.
-- Don't introduce heavy shadows, glossy effects, or skeuomorphic treatments.
-- Don't use large border radii on standard buttons, inputs, or cards.
-- Don't let body text become too dark or too bold; the current light-weight hierarchy is part of the brand.
-- Don't use #6A6B6C for supporting text on dark panels; use #9C9C9D instead.
-- Don't mix unrelated accent colors; blue is reserved for the agent.
+- Do name a role token; don't write a color, a size or a shadow in a screen.
+- Do keep one primary button on the screen.
+- Do show a date for late work, in neutral text.
+- Do check the contrast where the text appears, on the glass and not only on white.
+- Don't use the brand accent as text in light mode.
+- Don't nest glass, and don't add a blur to a box that scrolls.
+- Don't use the gradient for a button, a bar or a background.
+- Don't fade text to show it is secondary or disabled; use its token.

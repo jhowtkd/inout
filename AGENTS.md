@@ -50,6 +50,14 @@ Sem alguma dessas variáveis, ou com um `GOOGLE_ALLOWED_DOMAIN` inválido, ningu
 
 O que o login cobre: a página `/` redireciona para `/login` sem sessão válida; cada Server Action de `src/app/actions.ts` verifica a sessão no próprio corpo antes de gravar; a sessão (token aleatório no cookie HttpOnly, só o hash no Postgres, validade fixa de 7 dias) é conferida no banco a cada uso; o claim `hd` do ID token é comparado exatamente com um dos domínios de `GOOGLE_ALLOWED_DOMAIN`. O que ele não cobre: `GET /api/health` é público de propósito; worker, seed, migrações e scripts falam com o banco direto, sem sessão; não há papéis nem permissões — qualquer conta do Workspace entra com acesso total — e "Minhas Tarefas" continua mostrando tudo, sem filtro por responsável.
 
+### Limite de tentativas no login
+
+O retorno do Google aceita até 30 tentativas sem sucesso por endereço e 600 no total, em 10 minutos (`src/auth/login-limit.ts`). A tentativa é reservada antes de chamar o Google e devolvida quando ele aceita o código, então quem entra não gasta o limite. No limite, a pessoa volta para `/login?error=limit`; quem já tem sessão não é afetado.
+
+- O endereço é o último valor de `X-Forwarded-For`, com IPv6 agrupado por /64; sem endereço válido, vale um grupo comum. Ele fica só na memória: nunca vai para o banco nem para o log.
+- O contador zera quando a web reinicia. Com mais de uma réplica da web, ele precisaria de uma tabela.
+- Testes: `test/login-limit.test.ts`.
+
 ### Mais de um domínio do mesmo Workspace
 
 `GOOGLE_ALLOWED_DOMAIN` aceita um domínio (`example.com`, o valor de sempre) ou uma lista explícita separada por vírgulas (`example.com,example.org`). Espaços e maiúsculas são normalizados e repetições somem. Valor vazio, item vazio (vírgula sobrando), curinga (`*`, `*.example.com`) ou item que não é um nome de domínio simples (`@example.com`, `https://example.com`, acento: use a forma punycode) deixam o login desligado, como uma variável faltando.

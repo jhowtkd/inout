@@ -6,6 +6,7 @@ import { getAuthConfig, type AuthConfig } from "./config";
 import { timingSafeEqualString } from "./crypto";
 import { decodeOAuthState, exchangeCodeForTokens, validateIdToken } from "./google";
 import type { LoginErrorCode } from "./login-errors";
+import { loginClient, loginLimit, type LoginLimit } from "./login-limit";
 import { createSession, deleteExpiredSessionsForUser } from "./session";
 import { findOrCreateUserByGoogleLogin } from "./users";
 
@@ -25,6 +26,8 @@ export async function completeGoogleLogin({
   oauthCookie,
   config = getAuthConfig(),
   exchangeCode = defaultExchangeCode,
+  forwardedFor,
+  limit = loginLimit,
   now,
 }: {
   /** The full callback URL the user landed on, carrying Google's code and state. */
@@ -33,6 +36,9 @@ export async function completeGoogleLogin({
   oauthCookie: string | undefined;
   config?: AuthConfig | null;
   exchangeCode?: ExchangeCode;
+  /** The X-Forwarded-For header of the callback; it only decides which address the attempt counts for. */
+  forwardedFor?: string | null;
+  limit?: LoginLimit;
   /** Fixed clock for tests; production reads the clock after the token exchange below. */
   now?: Date;
 }): Promise<GoogleLoginResult> {
@@ -47,9 +53,15 @@ export async function completeGoogleLogin({
     return { ok: false, code: "expired" };
   }
 
+  // Taken before calling Google and given back once the code is accepted, so only failures add up and a whole
+  // team behind one address signs in freely
+  const giveBack = limit.reserve(loginClient(forwardedFor), (now ?? new Date()).getTime());
+  if (!giveBack) return { ok: false, code: "limit" };
+
   let idToken: string;
   try {
     idToken = await exchangeCode({ config, code, codeVerifier: stored.codeVerifier });
+    giveBack();
   } catch {
     return { ok: false, code: "failed" };
   }

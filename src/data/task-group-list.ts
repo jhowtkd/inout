@@ -84,12 +84,13 @@ export async function listTaskGroupLines(
       .where(scope);
 
     const group = asked ?? TASK_COUNT_GROUPS.find((key) => counts[key] > 0) ?? "overdue";
+    const lines = await selectTaskLines(tx, and(scope, groups[group]), ORDERS[group], shown);
     return {
       today,
       counts,
       group,
-      lines: await selectTaskLines(tx, and(scope, groups[group]), ORDERS[group], shown),
-      urgentOnTop: group === "overdue" ? Math.min(urgent, URGENT_ON_TOP) : 0,
+      lines,
+      urgentOnTop: group === "overdue" ? Math.min(urgent, URGENT_ON_TOP, lines.length) : 0,
     };
   }, SNAPSHOT);
 }

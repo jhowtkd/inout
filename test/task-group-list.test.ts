@@ -99,6 +99,10 @@ describe("listTaskGroupLines: what each group holds, and in which order", () => 
     expect(await listTaskGroupLines(me, { group: "overdue" }, NOW)).toMatchObject({ urgentOnTop: 1 });
     expect(await titles(me, { group: "overdue" })).toEqual(["Urgente", "Normal"]);
     expect(await listTaskGroupLines(me, { group: "upcoming" }, NOW)).toMatchObject({ urgentOnTop: 0 });
+
+    // Never more than the lines that came.
+    await task(id, "Outra urgente", noon("2026-12-02"), { priority: "urgent" });
+    expect(await listTaskGroupLines(me, { group: "overdue", shown: 1 }, NOW)).toMatchObject({ urgentOnTop: 1 });
   });
 
   it("orders the other groups: nearest deadline, urgent then newest, oldest deadline with none at the end", async () => {

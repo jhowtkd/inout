@@ -275,6 +275,6 @@ describe("ActivityTypesShell and non-truncating table actions (F-05, F-06)", () 
         }),
       );
     });
-    expect(host!.textContent).toContain("Alertas Preventivos do Agente");
+    expect(host!.querySelector("h1")?.textContent).toBe("Nenhum alerta aberto");
   });
 });

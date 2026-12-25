@@ -109,14 +109,14 @@ function isDisabled(button: HTMLButtonElement): boolean {
   return button.disabled || button.getAttribute("aria-disabled") === "true";
 }
 
-describe("Rodar agora (D4)", () => {
+describe("Verificar agora (D4)", () => {
   it("shows the button and the result only for admins", async () => {
     await render({
       lastRun: run(),
       isAdmin: false,
       runRequest: request({ status: "done", runId: "run-1", run: run({ alertsOpened: 2 }) }),
     });
-    expect(buttonByText("Rodar agora")).toBeUndefined();
+    expect(buttonByText("Verificar agora")).toBeUndefined();
     expect(host!.textContent).not.toContain("Rodada concluída");
 
     await render({
@@ -124,7 +124,7 @@ describe("Rodar agora (D4)", () => {
       isAdmin: true,
       runRequest: request({ status: "done", runId: "run-1", run: run({ alertsOpened: 1 }) }),
     });
-    expect(buttonByText("Rodar agora")).toBeTruthy();
+    expect(buttonByText("Verificar agora")).toBeTruthy();
     expect(host!.textContent).toContain("Rodada concluída: 1 aviso novo");
 
     await render({
@@ -155,7 +155,7 @@ describe("Rodar agora (D4)", () => {
     });
     await render({ isAdmin: true, runRequest: null });
     await act(async () => {
-      buttonByText("Rodar agora")!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      buttonByText("Verificar agora")!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
     expect(hoisted.requestAgentRunAction).toHaveBeenCalledTimes(1);
     expect(host!.textContent).toContain("Pedido enviado às 14:10. Aguardando o worker rodar.");
@@ -205,8 +205,8 @@ describe("Rodar agora (D4)", () => {
     });
     expect(host!.textContent).toContain("Rodada concluída: 1 aviso novo");
     expect(finished).toHaveBeenCalledTimes(1);
-    expect(buttonByText("Rodar agora")).toBeTruthy();
-    expect(isDisabled(buttonByText("Rodar agora")!)).toBe(false);
+    expect(buttonByText("Verificar agora")).toBeTruthy();
+    expect(isDisabled(buttonByText("Verificar agora")!)).toBe(false);
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(10000);
@@ -224,7 +224,7 @@ describe("Rodar agora (D4)", () => {
       }),
     });
     expect(host!.textContent).toContain("Falha na rodada: Chave da Nekt não configurada.");
-    expect(isDisabled(buttonByText("Rodar agora")!)).toBe(false);
+    expect(isDisabled(buttonByText("Verificar agora")!)).toBe(false);
   });
 
   it("trusts the linked run when it already ended before the worker updated the request row", async () => {
@@ -237,7 +237,7 @@ describe("Rodar agora (D4)", () => {
       }),
     });
     expect(host!.textContent).toContain("Falha na rodada: Rodada travada há mais de 30 minutos.");
-    expect(buttonByText("Rodar agora")).toBeTruthy();
+    expect(buttonByText("Verificar agora")).toBeTruthy();
     expect(hoisted.getAgentRunRequestAction).not.toHaveBeenCalled();
   });
 });

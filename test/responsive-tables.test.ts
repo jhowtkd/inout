@@ -169,68 +169,22 @@ describe("Responsive tables on desktop and phone", () => {
       onOpenAccount: vi.fn(),
     });
 
-    it("renders 3 consolidated columns on desktop and preserves SSR rendering", async () => {
-      const html = renderToStaticMarkup(view);
-      expect(html).toContain("<table");
-
-      const host = await mount(view, false);
-      const table = host.querySelector("table");
-      expect(table).not.toBeNull();
-      const headers = [...table!.querySelectorAll("th")].map((th) => (th.textContent ?? "").trim());
-      expect(headers).toEqual(["Aviso", "Cliente e estado", "Ações"]);
-      expect(table!.textContent).toContain("Meta Ads · 9 de jan.");
-      expect(table!.textContent).toContain("Aberto");
-      expect(table!.textContent).toContain("Criar tarefa corretiva");
-    });
-
-    it("fits all alert columns at 1280px with the desktop agent open", async () => {
-      const host = await mount(view, false);
-      const table = host.querySelector("table")!;
-      // The content box of src/app/frame.css, the same from 1280 px on, less the card borders.
-      const available = 680 - 2;
-      expect(parseFloat(table.style.minWidth)).toBeLessThanOrEqual(available);
-      for (const header of table.querySelectorAll("th")) {
-        expect(header.style.width).toMatch(/%$/);
-        const allocated = available * parseFloat(header.style.width) / 100;
-        expect(allocated, header.textContent).toBeGreaterThanOrEqual(parseFloat(header.style.minWidth));
-        if (header.dataset.columnKey === "actions") {
-          // Widest button in Chrome ("Criar tarefa corretiva") plus cell padding.
-          expect(allocated).toBeGreaterThanOrEqual(164 + 2 * 12);
-        }
+    it.each([false, true])("is never a table and keeps the same information and actions (phone: %s)", async (isPhone) => {
+      expect(renderToStaticMarkup(view)).toContain("Criar tarefa corretiva");
+      const host = await mount(view, isPhone);
+      expect(host.querySelector("table")).toBeNull();
+      const text = host.textContent ?? "";
+      for (const words of [
+        "Gasto acima do planejado",
+        "A conta gastou acima do limite mensal previsto.",
+        "Cliente Aurora · Aurora · Meta Principal",
+        "Meta Ads · 9 de jan.",
+        "Criar tarefa corretiva",
+        "Marcar como visto",
+        "Abrir conta",
+      ]) {
+        expect(text).toContain(words);
       }
-    });
-
-    it("switches to the list when the container leaves less than the table minimum (458 px at 768 px viewport)", async () => {
-      containerWidth = 458;
-      const host = await mount(view, false);
-      expect(host.querySelector("table")).toBeNull();
-      const text = host.textContent ?? "";
-      expect(text).toContain("Cliente Aurora");
-      expect(text).toContain("Aurora · Meta Principal");
-      expect(text).toContain("Aberto");
-      expect(text).toContain("Criar tarefa corretiva");
-      expect(text).toContain("Abrir conta");
-    });
-
-    it("keeps the table when the container fits it", async () => {
-      containerWidth = 900;
-      const host = await mount(view, false);
-      expect(host.querySelector("table")).not.toBeNull();
-    });
-
-    it("renders a vertical list without table on phone while preserving alert info and actions", async () => {
-      const host = await mount(view, true);
-      expect(host.querySelector("table")).toBeNull();
-      const text = host.textContent ?? "";
-      expect(text).toContain("Gasto acima do planejado");
-      expect(text).toContain("A conta gastou acima do limite mensal previsto.");
-      expect(text).toContain("Cliente Aurora");
-      expect(text).toContain("Aurora · Meta Principal");
-      expect(text).toContain("Meta Ads · 9 de jan.");
-      expect(text).toContain("Aberto");
-      expect(text).toContain("Criar tarefa corretiva");
-      expect(text).toContain("Marcar como visto");
-      expect(text).toContain("Abrir conta");
     });
   });
 

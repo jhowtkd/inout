@@ -40,11 +40,12 @@ export function NoResultsState({ onClear }: { onClear: () => void }) {
 
 /** "Alertas do Agente" view without alerts: the quiet story matching the latest round. */
 export function AgentAlertsEmptyState({ lastRun, onBack }: { lastRun: AgentRun | null; onBack: () => void }) {
-  const back = <Button size="sm" variant="secondary" label="Voltar às tarefas" onClick={onBack} />;
+  const back = <Button size="lg" variant="secondary" label="Voltar às tarefas" onClick={onBack} />;
   switch (quietState(lastRun, new Date())) {
     case "never":
       return (
         <EmptyState
+          headingLevel={2}
           title="O agente ainda não rodou"
           description="A primeira rodada acontece em dia útil às 8h30. Quando ela terminar, os avisos preventivos aparecem aqui."
           actions={back}
@@ -53,6 +54,7 @@ export function AgentAlertsEmptyState({ lastRun, onBack }: { lastRun: AgentRun |
     case "running":
       return (
         <EmptyState
+          headingLevel={2}
           title="Rodada em andamento"
           description="A coleta está rodando agora e ainda não há avisos abertos. Os números podem estar desatualizados até ela terminar."
           actions={back}
@@ -61,6 +63,7 @@ export function AgentAlertsEmptyState({ lastRun, onBack }: { lastRun: AgentRun |
     case "failed":
       return (
         <EmptyState
+          headingLevel={2}
           title={COLLECTION_FAILED_TITLE}
           description={COLLECTION_FAILED_DESCRIPTION}
           actions={back}
@@ -69,6 +72,7 @@ export function AgentAlertsEmptyState({ lastRun, onBack }: { lastRun: AgentRun |
     case "stale":
       return (
         <EmptyState
+          headingLevel={2}
           title="Rodada atrasada"
           description="A última rodada bem-sucedida não cobriu o horário de hoje, então os dados podem estar desatualizados."
           actions={back}
@@ -77,6 +81,7 @@ export function AgentAlertsEmptyState({ lastRun, onBack }: { lastRun: AgentRun |
     case "ok":
       return (
         <EmptyState
+          headingLevel={2}
           title="Nada em aberto por aqui"
           description="Você concluiu tudo desta lista. O agente segue conferindo as contas."
           actions={back}

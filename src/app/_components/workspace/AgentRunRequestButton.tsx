@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@astryxdesign/core/Button";
-import { HStack } from "@astryxdesign/core/Layout";
+import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { Text } from "@astryxdesign/core/Text";
 import { useToast } from "@astryxdesign/core/Toast";
 import { getAgentRunRequestAction, requestAgentRunAction } from "@/app/actions";
@@ -45,7 +45,7 @@ export function agentRunRequestMessage(request: AgentRunRequestWithRun): string 
 }
 
 /**
- * "Rodar agora" (D4): only the alerts view, for admins, shows it. The click only records a request;
+ * "Verificar agora" (D4): only the alerts view, for admins, shows it. The click only records a request;
  * the worker runs the manual round on its next beat. While the request is live the button says
  * "Rodando…" and a status line tells pending from running; polling brings the result and refreshes
  * the alerts when the round ends.
@@ -147,11 +147,11 @@ export function AgentRunRequestButton({
   const failed = effective === "failed";
 
   return (
-    <HStack gap={2} vAlign="center" wrap="wrap">
+    <VStack className="inout-alert-check" gap={2} hAlign="end">
       <Button
-        size="sm"
+        size="lg"
         variant="secondary"
-        label={busy ? "Rodando…" : "Rodar agora"}
+        label={busy ? "Rodando…" : "Verificar agora"}
         isDisabled={busy}
         isLoading={isSubmitting}
         onClick={requestRun}
@@ -163,6 +163,6 @@ export function AgentRunRequestButton({
           </Text>
         </HStack>
       ) : null}
-    </HStack>
+    </VStack>
   );
 }

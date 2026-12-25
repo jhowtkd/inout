@@ -54,12 +54,6 @@ export function formatWorkspaceSubtitle({
   if (navView === "director") {
     return "Consolidado por cliente · inclui tarefas principais, entregas e etapas";
   }
-  if (navView === "alerts") {
-    return openAlertCount === 0
-      ? "Nenhum alerta aberto em mídia paga"
-      : `${formatCount(openAlertCount)} ${openAlertCount === 1 ? "alerta aberto" : "alertas abertos"} em mídia paga`;
-  }
-
   const clientPrefix = selectedClient
     ? [
         CHANNEL_LABELS[selectedClient.channel],

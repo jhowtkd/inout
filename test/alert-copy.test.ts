@@ -320,7 +320,7 @@ describe("Plain-language alerts and collapsible technical details (F-11)", () =>
     expect(`${summary} ${action ?? ""}`).not.toMatch(/d(?:a|esta) conta/);
   });
 
-  it.each([false, true])("keeps an old failure in the past under \"Mostrar todos\" after a newer sync (phone: %s)", async (isPhone) => {
+  it.each([false, true])("keeps an old failure in the past under the list of every state after a newer sync (phone: %s)", async (isPhone) => {
     vi.mocked(listAgentAlertsAction).mockResolvedValueOnce({
       ok: true,
       data: [makeAlert({ id: "novo" }), makeAlert({ ...failedCollection, id: "antigo", state: "resolved" })],
@@ -339,7 +339,7 @@ describe("Plain-language alerts and collapsible technical details (F-11)", () =>
       );
     });
     await act(async () => {
-      [...container!.querySelectorAll("button")].find((button) => button.textContent === "Mostrar todos")!.click();
+      [...container!.querySelectorAll("button")].find((button) => button.textContent === "Ver todos, inclusive os vistos")!.click();
     });
     const text = container!.textContent ?? "";
     expect(text).toContain("Fonte: Nekt, sincronizado em 19/12 às 06:05");
@@ -348,13 +348,12 @@ describe("Plain-language alerts and collapsible technical details (F-11)", () =>
     expect(text).not.toContain("na última rodada");
   });
 
-  it("renders collapsed technical details after guidance on desktop and after action buttons on phone", async () => {
-    const sampleAlert = makeAlert();
-
+  it.each([false, true])("keeps the technical details folded under the guidance and the actions (phone: %s)", async (isPhone) => {
+    await mountFresh(isPhone);
     await act(async () => {
       root!.render(
         createElement(AgentAlertsView, {
-          alerts: [sampleAlert],
+          alerts: [makeAlert()],
           lastRun: null,
           onBack: vi.fn(),
           onOpenClient: vi.fn(),
@@ -362,54 +361,13 @@ describe("Plain-language alerts and collapsible technical details (F-11)", () =>
         }),
       );
     });
-
-    expect(container!.textContent).toContain("Conta sem gasto há 12 dias");
-    const firstCell = container!.querySelector("tbody td");
-    expect(firstCell).not.toBeNull();
-    const firstCellText = firstCell!.textContent ?? "";
-    expect(firstCellText.indexOf("Confira se as campanhas")).toBeGreaterThan(-1);
-    expect(firstCellText.indexOf("Ver detalhes técnicos")).toBeGreaterThan(
-      firstCellText.indexOf("Confira se as campanhas"),
-    );
-
-    const tableTrigger = [...container!.querySelectorAll("button")].find((btn) =>
-      (btn.textContent ?? "").includes("Ver detalhes técnicos"),
-    );
-    expect(tableTrigger).toBeDefined();
-    expect(tableTrigger!.getAttribute("aria-expanded")).toBe("false");
-
-    await act(async () => {
-      tableTrigger!.click();
-    });
-    expect(tableTrigger!.getAttribute("aria-expanded")).toBe("true");
-
-    await mountFresh(true);
-    await act(async () => {
-      root!.render(
-        createElement(AgentAlertsView, {
-          alerts: [sampleAlert],
-          lastRun: null,
-          onBack: vi.fn(),
-          onOpenClient: vi.fn(),
-          onOpenAccount: vi.fn(),
-        }),
-      );
-    });
-    expect(container!.querySelector("table")).toBeNull();
-    const phoneAction = [...container!.querySelectorAll("button")].find((btn) =>
-      (btn.textContent ?? "").includes("Criar tarefa corretiva"),
-    );
-    const phoneTrigger = [...container!.querySelectorAll("button")].find((btn) =>
-      (btn.textContent ?? "").includes("Ver detalhes técnicos"),
-    );
-    expect(phoneAction).toBeDefined();
-    expect(phoneTrigger).toBeDefined();
-    expect(phoneTrigger!.getAttribute("aria-expanded")).toBe("false");
-    expect(Boolean(phoneAction!.compareDocumentPosition(phoneTrigger!) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
-
-    await act(async () => {
-      phoneTrigger!.click();
-    });
-    expect(phoneTrigger!.getAttribute("aria-expanded")).toBe("true");
+    const text = container!.textContent ?? "";
+    const order = ["Conta sem gasto há 12 dias", "Confira se as campanhas", "Criar tarefa corretiva", "Ver detalhes técnicos"];
+    expect(order.map((words) => text.indexOf(words))).toEqual(order.map((words) => text.indexOf(words)).toSorted((a, b) => a - b));
+    expect(text.indexOf(order[0]!)).toBeGreaterThan(-1);
+    const trigger = [...container!.querySelectorAll("button")].find((button) => button.textContent?.includes("Ver detalhes técnicos"));
+    expect(trigger!.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => trigger!.click());
+    expect(trigger!.getAttribute("aria-expanded")).toBe("true");
   });
 });

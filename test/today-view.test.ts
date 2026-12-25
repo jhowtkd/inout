@@ -333,8 +333,8 @@ describe("Hoje", { timeout: 60_000 }, () => {
       expect(host.textContent).toContain("Assistente não configurado");
       await act(async () => notices()[0].querySelector("button")!.click());
       expect(router.push).toHaveBeenLastCalledWith("/?visao=alertas", { scroll: false });
-      // The rules of the other screens come with each of them.
-      expect(notices()).toEqual([]);
+      // Each screen has a rule of its own: the alerts say what they have in common, with nothing to click.
+      expect(notices().map((item) => item.textContent)).toEqual([expect.stringMatching(/^Os dois alertas abertos são do mesmo cliente, Padaria Fictícia\./)]);
     });
 
     it("says it in the dock on a phone, and invites to ask when there is nothing to say", async () => {

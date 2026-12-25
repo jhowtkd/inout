@@ -224,7 +224,7 @@ describe.each([
   it("keeps the alert filter and returns focus when the dialog closes", async () => {
     vi.mocked(listAgentAlertsAction).mockResolvedValue({ ok: true, data: [alert({ state: "acknowledged" })] });
     await renderAlerts([alert()]);
-    await press("Mostrar todos");
+    await press("Ver todos, inclusive os vistos");
     expect(listAgentAlertsAction).toHaveBeenCalledTimes(1);
 
     const opener = button("Abrir conta")!;
@@ -253,7 +253,7 @@ describe.each([
       .mockResolvedValueOnce({ ok: true, data: [alert()] })
       .mockResolvedValue({ ok: true, data: [alert({ state: "resolved" })] });
     await renderAlerts([alert()]);
-    await press("Mostrar todos");
+    await press("Ver todos, inclusive os vistos");
     await press("Abrir conta");
     await pressNamed(`Desativar conta ${ACCOUNTS[1].name}`);
     await press("Fechar");
@@ -378,7 +378,7 @@ describe.each([
   /** Loads both pages (queries 1 and 2) and opens the account of one row. */
   async function openAccountOfRow(index: number): Promise<HTMLButtonElement> {
     await renderAlerts([]);
-    await press("Mostrar todos");
+    await press("Ver todos, inclusive os vistos");
     await press("Carregar mais");
     const opener = openAccountButtons()[index];
     await act(async () => {
@@ -436,7 +436,7 @@ describe.each([
     const after = [incoming(), ...history];
     serveHistory((query) => (query < 2 ? history : after));
     await renderAlerts([]);
-    await press("Mostrar todos");
+    await press("Ver todos, inclusive os vistos");
     await press("Carregar mais");
 
     expect(rowIds()).toEqual(idsOf(after));

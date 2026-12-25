@@ -275,7 +275,7 @@ describe("Phone layout", () => {
     await act(async () => {
       host!.querySelector<HTMLElement>('[role="option"][data-value="action:new-task"]')!.click();
     });
-    expect(host!.querySelector("h1")?.textContent).toBe("Alertas Preventivos do Agente");
+    expect(host!.querySelector("h1")?.textContent).toBe("Dois alertas abertos");
     expect(hoisted.replaced).toEqual([]);
     expect(document.activeElement?.getAttribute("placeholder")).toBe("Nova tarefa");
   });

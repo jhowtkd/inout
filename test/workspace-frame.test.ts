@@ -22,7 +22,7 @@ vi.mock("@/app/actions", () => ({
 import { Providers } from "@/app/providers";
 import { Workspace } from "@/app/_components/workspace/Workspace";
 import { ActivityTypesShell } from "@/app/configuracoes/tipos-de-atividade/ActivityTypesShell";
-import { EMPTY_WORKSPACE_FILTER, type WorkspaceView } from "@/app/workspace-filter";
+import { EMPTY_WORKSPACE_FILTER, type WorkspaceFilter, type WorkspaceView } from "@/app/workspace-filter";
 import type { AuthUser } from "@/auth/users";
 import type { AgentAlertListItem, ClientSummary, CompanionSummary } from "@/data/types";
 
@@ -139,7 +139,8 @@ describe("three box frame (#166)", { timeout: 20_000 }, () => {
     user = member,
     view = "tasks",
     clientSlug = null,
-  }: { user?: AuthUser; view?: WorkspaceView; clientSlug?: string | null } = {}) {
+    filter = {},
+  }: { user?: AuthUser; view?: WorkspaceView; clientSlug?: string | null; filter?: Partial<WorkspaceFilter> } = {}) {
     const workspace = createElement(Workspace, {
       user,
       clients: [aurora, vento],
@@ -148,7 +149,7 @@ describe("three box frame (#166)", { timeout: 20_000 }, () => {
       activityTypes: [],
       workstreams: [],
       alerts: [openAlert("a1"), openAlert("a2")],
-      filter: { ...EMPTY_WORKSPACE_FILTER, clientSlug },
+      filter: { ...EMPTY_WORKSPACE_FILTER, clientSlug, ...filter },
       pageClientSlug: clientSlug,
       initialView: view,
     });
@@ -483,6 +484,12 @@ describe("three box frame (#166)", { timeout: 20_000 }, () => {
       await render({ view: "alerts", clientSlug: aurora.slug });
       await click(tab("Tarefas"));
       expect(addresses().at(-1)).toBe("/?cliente=loja-aurora");
+      await click(tab("Tarefas"));
+      expect(addresses().at(-1)).toBe("/?visao=tarefas");
+    });
+
+    it("drops the status and the search too when Tarefas is pressed on the list", async () => {
+      await render({ clientSlug: aurora.slug, filter: { status: "todo", search: "natal" } });
       await click(tab("Tarefas"));
       expect(addresses().at(-1)).toBe("/?visao=tarefas");
     });

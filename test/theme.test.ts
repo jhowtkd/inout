@@ -401,6 +401,7 @@ describe("Conteúdo Martech Astryx theme", () => {
         expect(nested[1]).toContain(`.astryx-${box} *`);
       }
       expect(nested[2]).toContain("background-color: var(--color-background-surface);");
+      expect(nested[2]).toContain("box-shadow: none;");
       const filters = [...css.matchAll(/^\s*([^\n{]+) \{[^}]*\bbackdrop-filter: var\(--glass-filter\)/gm)];
       expect(filters.map((match) => match[1])).toEqual([".astryx-layout-panel"]);
     });
@@ -408,7 +409,15 @@ describe("Conteúdo Martech Astryx theme", () => {
     it("keeps a card with a table solid, because pinned columns paint an opaque card color", () => {
       const withTable = rule('.astryx-card[data-variant="default"]:has(.astryx-table)');
       expect(withTable).toContain("background-color: var(--color-background-card);");
-      expect(withTable).toContain("box-shadow: 0 0 0 1px var(--color-border), var(--shadow-low);");
+      // The lit edge would be cut by those columns. The shadow stays with the elevation of the card.
+      expect(withTable).toContain("--glass-edge: 0 0 transparent;");
+      expect(withTable).not.toContain("box-shadow");
+    });
+
+    it("draws one line around a card: Astryx already gives it a 1px border", () => {
+      const lines = [...css.matchAll(/^\s*(\.astryx-card[^\n{]*) \{[^}]*box-shadow: ([^;]*);/gm)];
+      expect(lines.length).toBeGreaterThan(3);
+      for (const [, selector, shadow] of lines) expect(`${selector} ${shadow}`).not.toContain("0 0 0 1px");
     });
 
     it("clears a section only inside the glass panel: the sticky footer of the task panel keeps its fill", () => {

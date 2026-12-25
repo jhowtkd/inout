@@ -1,8 +1,15 @@
-import { and, asc, desc, eq, isNull, or, sql, type SQL } from "drizzle-orm";
-import { getDb } from "@/db/client";
+import { and, asc, desc, eq, inArray, isNull, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { getDb, type Database } from "@/db/client";
 import { activityTypes, agentAlerts, clients, tasks } from "@/db/schema";
 import { taskOpenCondition } from "./tasks";
-import type { PriorityItem, PriorityReason, PriorityViewer } from "./types";
+import {
+  CLIENT_WAITING_STATUSES,
+  UNDERWAY_STATUSES,
+  type PriorityItem,
+  type PriorityReason,
+  type PriorityTaskItem,
+  type PriorityViewer,
+} from "./types";
 import { parseId } from "./validation";
 
 /**
@@ -58,27 +65,23 @@ export function alertScopeFor({ userId, isAdmin }: PriorityViewer): SQL | undefi
       );
 }
 
-/**
- * The first things to act on, best first: open tasks scored by deadline, priority, the alerts of their client
- * and who waits for whom, mixed with open agent alerts that nobody turned into a task yet. Each item carries
- * the reasons that applied, so the interface can say why it is there.
- *
- * Scope mirrors the daily overview: an admin sees every active client and the alerts without a client; anyone
- * else sees the tasks assigned to them and the alerts of the clients where they hold a task. Umbrella tasks
- * are left out (the work is in their children). Days are compared in São Paulo time; `now` is a parameter so
- * tests can fix it.
- */
-export async function listPriorityQueue(
-  viewer: PriorityViewer,
-  options: PriorityQueueOptions = {},
-  now: Date = new Date(),
-): Promise<PriorityItem[]> {
-  const userId = parseId(viewer.userId, "Usuário");
-  const clientId = options.clientId === undefined ? undefined : parseId(options.clientId, "Cliente");
-  const limit = Math.min(Math.max(Math.trunc(options.limit ?? PRIORITY_QUEUE_SIZE), 1), 20);
-  const { db } = getDb();
-  const W = PRIORITY_WEIGHTS;
+interface RankedTasksOptions {
+  clientId?: string;
+  limit: number;
+  /** On a tie, what somebody already started comes before the oldest deadline. */
+  underwayFirst?: boolean;
+  /** Only what is due today and with the agency, whatever its score. */
+  onlyToday?: boolean;
+}
 
+/** The tasks of the queue, best first: the one place that scores them. */
+async function rankTasks(
+  { userId, isAdmin }: PriorityViewer,
+  { clientId, limit, underwayFirst = false, onlyToday = false }: RankedTasksOptions,
+  now: Date,
+  db: Pick<Database, "select">,
+): Promise<PriorityTaskItem[]> {
+  const W = PRIORITY_WEIGHTS;
   const dueDay = sql`(${tasks.dueAt} at time zone ${PRIORITY_TIME_ZONE})::date`;
   const today = sql`(${now.toISOString()}::timestamptz at time zone ${PRIORITY_TIME_ZONE})::date`;
   // 0 critical, 1 warning, 2 info, null when the client has no unresolved alert (open or seen)
@@ -107,8 +110,10 @@ export async function listPriorityQueue(
     taskOpenCondition(),
     isNull(clients.archivedAt),
     sql`${activityTypes.isUmbrella} is distinct from true`,
-    sql`${taskScore} >= ${weight(PRIORITY_MIN_SCORE)}`,
-    viewer.isAdmin ? undefined : eq(tasks.assigneeId, userId),
+    onlyToday
+      ? and(sql`${dueDay} = ${today}`, notInArray(tasks.status, [...CLIENT_WAITING_STATUSES]))
+      : sql`${taskScore} >= ${weight(PRIORITY_MIN_SCORE)}`,
+    isAdmin ? undefined : eq(tasks.assigneeId, userId),
     clientId ? eq(tasks.clientId, clientId) : undefined,
   ];
   const taskRows = await db
@@ -132,36 +137,15 @@ export async function listPriorityQueue(
     .innerJoin(clients, eq(tasks.clientId, clients.id))
     .leftJoin(activityTypes, eq(tasks.activityTypeId, activityTypes.id))
     .where(and(...taskConditions))
-    .orderBy(desc(taskScore), sql`${tasks.dueAt} asc nulls last`, asc(tasks.number))
-    .limit(limit);
-
-  const alertScore = sql<number>`(case ${agentAlerts.severity} when 'critical' then ${weight(W.alertCritical)} when 'warning' then ${weight(W.alertWarning)} else ${weight(W.alertInfo)} end)`;
-  const alertScope = alertScopeFor({ userId, isAdmin: viewer.isAdmin });
-  const alertRows = await db
-    .select({
-      id: agentAlerts.id,
-      title: agentAlerts.title,
-      severity: agentAlerts.severity,
-      clientId: agentAlerts.clientId,
-      clientName: clients.name,
-      clientSlug: clients.slug,
-      score: alertScore,
-    })
-    .from(agentAlerts)
-    .leftJoin(clients, eq(agentAlerts.clientId, clients.id))
-    .where(
-      and(
-        eq(agentAlerts.state, "open"),
-        isNull(agentAlerts.createdTaskId),
-        sql`${alertScore} >= ${weight(PRIORITY_MIN_SCORE)}`,
-        alertScope,
-        clientId ? eq(agentAlerts.clientId, clientId) : undefined,
-      ),
+    .orderBy(
+      desc(taskScore),
+      ...(underwayFirst ? [desc(inArray(tasks.status, [...UNDERWAY_STATUSES]))] : []),
+      sql`${tasks.dueAt} asc nulls last`,
+      asc(tasks.number),
     )
-    .orderBy(desc(alertScore), desc(agentAlerts.lastNotifiedAt), asc(agentAlerts.id))
     .limit(limit);
 
-  const taskItems: PriorityItem[] = taskRows.map((row) => {
+  return taskRows.map((row) => {
     const reasons: PriorityReason[] = [];
     if (row.deadline === "overdue") reasons.push("overdue");
     else if (row.deadline === "today") reasons.push("due_today");
@@ -189,6 +173,57 @@ export async function listPriorityQueue(
       },
     };
   });
+}
+
+/**
+ * The first things to act on, best first: open tasks scored by deadline, priority, the alerts of their client
+ * and who waits for whom, mixed with open agent alerts that nobody turned into a task yet. Each item carries
+ * the reasons that applied, so the interface can say why it is there.
+ *
+ * Scope mirrors the daily overview: an admin sees every active client and the alerts without a client; anyone
+ * else sees the tasks assigned to them and the alerts of the clients where they hold a task. Umbrella tasks
+ * are left out (the work is in their children). Days are compared in São Paulo time; `now` is a parameter so
+ * tests can fix it.
+ */
+export async function listPriorityQueue(
+  viewer: PriorityViewer,
+  options: PriorityQueueOptions = {},
+  now: Date = new Date(),
+): Promise<PriorityItem[]> {
+  const userId = parseId(viewer.userId, "Usuário");
+  const clientId = options.clientId === undefined ? undefined : parseId(options.clientId, "Cliente");
+  const limit = Math.min(Math.max(Math.trunc(options.limit ?? PRIORITY_QUEUE_SIZE), 1), 20);
+  const { db } = getDb();
+  const W = PRIORITY_WEIGHTS;
+
+  const taskItems = await rankTasks({ userId, isAdmin: viewer.isAdmin }, { clientId, limit }, now, db);
+
+  const alertScore = sql<number>`(case ${agentAlerts.severity} when 'critical' then ${weight(W.alertCritical)} when 'warning' then ${weight(W.alertWarning)} else ${weight(W.alertInfo)} end)`;
+  const alertScope = alertScopeFor({ userId, isAdmin: viewer.isAdmin });
+  const alertRows = await db
+    .select({
+      id: agentAlerts.id,
+      title: agentAlerts.title,
+      severity: agentAlerts.severity,
+      clientId: agentAlerts.clientId,
+      clientName: clients.name,
+      clientSlug: clients.slug,
+      score: alertScore,
+    })
+    .from(agentAlerts)
+    .leftJoin(clients, eq(agentAlerts.clientId, clients.id))
+    .where(
+      and(
+        eq(agentAlerts.state, "open"),
+        isNull(agentAlerts.createdTaskId),
+        sql`${alertScore} >= ${weight(PRIORITY_MIN_SCORE)}`,
+        alertScope,
+        clientId ? eq(agentAlerts.clientId, clientId) : undefined,
+      ),
+    )
+    .orderBy(desc(alertScore), desc(agentAlerts.lastNotifiedAt), asc(agentAlerts.id))
+    .limit(limit);
+
   const alertItems: PriorityItem[] = alertRows.map((row) => ({
     kind: "alert",
     score: row.score,
@@ -206,4 +241,19 @@ export async function listPriorityQueue(
   // Both lists arrive ordered; on a tie the task comes first (it already has an owner and a next step).
   // Array.prototype.sort is stable, so the database order survives inside each score.
   return [...taskItems, ...alertItems].sort((a, b) => b.score - a.score).slice(0, limit);
+}
+
+/**
+ * What "Hoje" suggests to start by: the same tasks, points and reasons as "Comece por aqui", without the alerts,
+ * which have a place of their own. On a full day only what is due today is in, however low it scores.
+ */
+export function listTasksToStart(
+  viewer: PriorityViewer,
+  isFullDay: boolean,
+  now: Date = new Date(),
+  db: Pick<Database, "select"> = getDb().db,
+): Promise<PriorityTaskItem[]> {
+  const userId = parseId(viewer.userId, "Usuário");
+  const options = { limit: PRIORITY_QUEUE_SIZE, underwayFirst: true, onlyToday: isFullDay };
+  return rankTasks({ userId, isAdmin: viewer.isAdmin }, options, now, db);
 }

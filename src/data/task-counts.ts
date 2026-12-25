@@ -17,9 +17,9 @@ import {
   type TopicOrder,
 } from "./types";
 
-const SNAPSHOT = { isolationLevel: "repeatable read", accessMode: "read only" } as const;
+export const SNAPSHOT = { isolationLevel: "repeatable read", accessMode: "read only" } as const;
 
-const count = (condition?: SQL) =>
+export const count = (condition?: SQL) =>
   condition ? sql<number>`(count(*) filter (where ${condition}))::int` : sql<number>`count(*)::int`;
 
 /**
@@ -27,7 +27,7 @@ const count = (condition?: SQL) =>
  * four groups that never overlap. What waits on the client leaves first, whatever its deadline; the rest is
  * split by deadline. Needs the same joins as todayScope: `clients`, and `activityTypes` on the left.
  */
-function taskGroupScope(viewer: PriorityViewer, now: Date) {
+export function taskGroupScope(viewer: PriorityViewer, now: Date) {
   const { openWork, late, dueDay, today, holder } = todayScope(viewer, now);
   const { agency: withAgency, client: withClient } = holder;
   const groups: Record<TaskCountGroup, SQL> = {
@@ -36,7 +36,7 @@ function taskGroupScope(viewer: PriorityViewer, now: Date) {
     undated: sql`${withAgency} and ${tasks.dueAt} is null`,
     with_client: withClient,
   };
-  return { openWork, dueDay, overdue: late.todas, overdueWithClient: sql`${withClient} and ${late.todas}`, groups };
+  return { today, withAgency, openWork, dueDay, overdue: late.todas, overdueWithClient: sql`${withClient} and ${late.todas}`, groups };
 }
 
 /**

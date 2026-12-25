@@ -2,6 +2,7 @@ import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { getDb, type Database, type DbTransaction } from "@/db/client";
 import { adAccounts, agentAlerts, agentRuns, clients, tasks, users } from "@/db/schema";
 import { DataError } from "./errors";
+import { alertScopeFor } from "./priorities";
 import { createTask, lockStatusGroup } from "./tasks";
 import {
   AGENT_ALERT_STATES,
@@ -11,8 +12,10 @@ import {
   type AgentName,
   type AgentRun,
   type AgentRunTrigger,
+  type PriorityViewer,
   type Task,
   type TaskPriority,
+  type WorstAlert,
 } from "./types";
 import { InputReader, parseId } from "./validation";
 
@@ -78,6 +81,18 @@ export async function listAgentAlerts(
     accountName: row.accountName,
     createdTaskCode: row.createdTaskCode ?? null,
   }));
+}
+
+/** The first open alert in the order of listAgentAlerts, among the ones the person answers for (alertScopeFor). */
+export async function getWorstOpenAlert({ userId, isAdmin }: PriorityViewer): Promise<WorstAlert | null> {
+  const [row] = await getDb()
+    .db.select({ title: agentAlerts.title, severity: agentAlerts.severity, clientName: clients.name })
+    .from(agentAlerts)
+    .leftJoin(clients, eq(agentAlerts.clientId, clients.id))
+    .where(and(eq(agentAlerts.state, "open"), alertScopeFor({ userId: parseId(userId, "Usuário"), isAdmin })))
+    .orderBy(SEVERITY_RANK, desc(agentAlerts.lastNotifiedAt), desc(agentAlerts.createdAt), asc(agentAlerts.id))
+    .limit(1);
+  return row ?? null;
 }
 
 /**

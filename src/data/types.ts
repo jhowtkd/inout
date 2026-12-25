@@ -240,6 +240,9 @@ export const OPEN_TASK_STATUSES: readonly TaskStatus[] = TASK_STATUSES.filter(is
 /** Stages where the next move is the client's. The only definition of "com o cliente": every other open stage is with the agency. */
 export const CLIENT_WAITING_STATUSES: readonly TaskStatus[] = ["client_review", "awaiting_client"];
 
+/** Stages of a task somebody already started and that is not done yet: from "Fazendo" on. */
+export const UNDERWAY_STATUSES: readonly TaskStatus[] = TASK_STATUSES.slice(TASK_STATUSES.indexOf("in_progress")).filter(isOpenStatus);
+
 /** Whether a task is with the client, by the status it shows (an umbrella task shows a derived one). */
 export function isWithClient(status: TaskStatus): boolean {
   return CLIENT_WAITING_STATUSES.includes(status);
@@ -490,15 +493,20 @@ export type OverdueSlice = (typeof OVERDUE_SLICES)[number];
 export const OVERDUE_HOLDERS = ["agency", "client"] as const;
 export type OverdueHolder = (typeof OVERDUE_HOLDERS)[number];
 
-/** One line of the overdue list opened from "Hoje": a task or subtask, with the task it sits under. */
-export interface OverdueTask {
+/** One line of the list behind a number: a task or subtask, with the task it sits under. */
+export interface TaskLine {
   id: string;
   code: string;
   title: string;
   status: TaskStatus;
   clientName: string;
-  dueAt: Date;
+  dueAt: Date | null;
   parentTitle: string | null;
+}
+
+/** A line of the overdue list (?atraso=): it always has a deadline. */
+export interface OverdueTask extends TaskLine {
+  dueAt: Date;
 }
 
 /** Counts of the "Hoje" view. Overdue tasks split by how many calendar days (São Paulo) they are late. */
@@ -554,6 +562,51 @@ export interface TodayOverview {
  */
 export const TASK_COUNT_GROUPS = ["overdue", "upcoming", "undated", "with_client"] as const;
 export type TaskCountGroup = (typeof TASK_COUNT_GROUPS)[number];
+
+/** From this many deadlines on, "Hoje" is a full day and suggests only what is due today. */
+export const FULL_DAY_DEADLINES = 4;
+
+/** Whether a text is a day that exists, as "YYYY-MM-DD". */
+export function isDayKey(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const day = new Date(`${value}T12:00:00Z`);
+  return !Number.isNaN(day.getTime()) && day.toISOString().startsWith(value);
+}
+
+/** What the list behind a number of "Hoje" shows: a group, or a day of the week. */
+export interface TaskListSlice {
+  group?: TaskCountGroup;
+  /** Tasks with the agency due on this day (YYYY-MM-DD, São Paulo). */
+  day?: string;
+  /** Codes left out: the tasks "Hoje" already shows. */
+  except?: readonly string[];
+}
+
+/** The day of whoever is looking. Deadlines count only what is with the agency. */
+export interface TodayAgenda {
+  /** The day the numbers refer to, in São Paulo (YYYY-MM-DD). */
+  today: string;
+  /** True for an admin (every active client); false when it is the viewer's own work. */
+  isAgencyWide: boolean;
+  /** Monday to Sunday of the week of `today`, with the open deadlines of each day. */
+  week: { day: string; count: number }[];
+  /** The first deadline after today. */
+  next: { day: string; title: string; clientName: string } | null;
+  /** What to start by: at most three, from the priority queue without the alerts. */
+  tasks: PriorityTaskItem[];
+  /** What is left in each group, and due today, once `tasks` are taken out. */
+  rest: Record<TaskCountGroup | "today", number>;
+  /** Every open task in scope, `tasks` included. */
+  total: number;
+}
+
+/** The open alert that matters most to whoever is looking. */
+export interface WorstAlert {
+  title: string;
+  severity: AgentAlertSeverity;
+  /** Null for an alert that belongs to no client. */
+  clientName: string | null;
+}
 
 /** Overdue tasks by who holds them: the two add up to `overdue` of the "Hoje" view. */
 export interface OverdueSplit {

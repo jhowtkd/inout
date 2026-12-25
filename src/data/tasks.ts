@@ -61,7 +61,7 @@ const TASK_GROUP_PAGE_MAX = 100;
 const TASK_GROUP_OFFSET_MAX = 1_000_000;
 const TITLE_MAX = 200;
 const DESCRIPTION_MAX = 25_000;
-const SEARCH_MAX = 200;
+export const SEARCH_MAX = 200;
 /** How deep a task may sit: a top task (0), a delivery (1) or a step (2). */
 const MAX_TASK_DEPTH = 2;
 
@@ -175,8 +175,8 @@ function readList<T>(search: string | null | undefined, read: (db: ListReader) =
  * (foldForSearch). Only active clients, narrowed to the selected client and front, which descendants inherit
  * from their root; the status filter applies to the root alone.
  */
-async function findSearchMatches(
-  db: ListReader, search: string, clientId?: string, workstreamId?: string,
+export async function findSearchMatches(
+  db: Pick<Database, "select">, search: string, clientId?: string, workstreamId?: string,
 ): Promise<SearchMatches> {
   const needle = foldForSearch(search);
   const rows = await db

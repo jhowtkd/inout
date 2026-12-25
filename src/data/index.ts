@@ -11,6 +11,7 @@ export * from "./errors";
 export * from "./priorities";
 export * from "./task-counts";
 export * from "./task-events";
+export * from "./task-group-list";
 export * from "./tasks";
 export * from "./today";
 export * from "./today-agenda";

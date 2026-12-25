@@ -77,7 +77,7 @@ export function todayScope(viewer: PriorityViewer, now: Date) {
     then ${childlessUmbrellaStatus()}::"public"."task_status" else ${tasks.status} end)`;
   const withClient = inArray(status, [...CLIENT_WAITING_STATUSES]);
   const holder: Record<OverdueHolder, SQL> = { agency: not(withClient), client: withClient };
-  return { userId, today, sunday, dueDay, openWork, late, holder };
+  return { userId, today, sunday, dueDay, openWork, late, status, holder };
 }
 
 /**
@@ -221,9 +221,10 @@ export async function listOverdueTasks(
 export async function selectTaskLines(
   db: Pick<Database, "select">,
   condition: SQL | undefined,
-  order: SQL,
+  order: SQL | SQL[],
+  limit?: number,
 ): Promise<TaskLine[]> {
-  const rows = await db
+  const query = db
     .select({
       id: tasks.id,
       code: tasks.code,
@@ -239,6 +240,8 @@ export async function selectTaskLines(
     .innerJoin(clients, eq(tasks.clientId, clients.id))
     .leftJoin(activityTypes, eq(tasks.activityTypeId, activityTypes.id))
     .where(condition)
-    .orderBy(order, asc(tasks.number));
+    .orderBy(...[order].flat(), asc(tasks.number))
+    .$dynamic();
+  const rows = await (limit === undefined ? query : query.limit(limit));
   return rows.map(({ isUmbrella, ...row }) => ({ ...row, status: isUmbrella ? childlessUmbrellaStatus() : row.status }));
 }

@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { inArray, like } from "drizzle-orm";
+import { eq, inArray, like } from "drizzle-orm";
 import { refresh } from "next/cache";
 import * as actions from "@/app/actions";
 import type { ActionResult } from "@/app/action-result";
@@ -93,6 +93,7 @@ describe("server actions without a session", () => {
       "setTaskStatusAction",
       "revertTaskStatusAction",
       "listTaskDueGroupAction",
+      "listTaskGroupLinesAction",
       "searchTasksAction",
       "deleteTaskAction",
       "createActivityTypeAction",
@@ -237,6 +238,26 @@ describe("server actions with a session", () => {
     await expect(
       actions.listTaskDueGroupAction({ group: "invalid" } as unknown as Parameters<typeof actions.listTaskDueGroupAction>[0]),
     ).resolves.toMatchObject({ ok: false, fieldErrors: { group: expect.any(String) } });
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("lists a group of Tarefas for the person of the session, read-only, whatever the input says", async () => {
+    const [user, other] = [await fx.createUser(), await fx.createUser()];
+    cookieJar.sessionToken = await fx.createSession(user.id);
+    const client = await createClient({ name: fx.name(), slug: fx.slug() });
+    for (const [title, assigneeId] of [["Minha", user.id], ["De outra pessoa", other.id]] as const) {
+      const row = await insertTaskRow({ clientId: client.id, title });
+      await getDb().db.update(tasks).set({ assigneeId }).where(eq(tasks.id, row.id));
+    }
+
+    const result = await actions.listTaskGroupLinesAction({ clientId: client.id, group: "undated" });
+    expect(result).toMatchObject({ ok: true, data: { group: "undated", counts: { undated: 1 }, lines: [{ title: "Minha" }] } });
+
+    const forged = { group: "undated", isAdmin: true } as Parameters<typeof actions.listTaskGroupLinesAction>[0];
+    await expect(actions.listTaskGroupLinesAction(forged)).resolves.toMatchObject({
+      ok: false,
+      fieldErrors: { isAdmin: expect.any(String) },
+    });
     expect(refresh).not.toHaveBeenCalled();
   });
 });

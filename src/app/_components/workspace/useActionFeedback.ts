@@ -1,6 +1,7 @@
 "use client";
 
 import { createElement, createRef, useCallback, type RefObject } from "react";
+import { flushSync } from "react-dom";
 import { useToast, type ShowToastFn, type ToastDismissFn } from "@astryxdesign/core/Toast";
 import type { ActionResult } from "@/app/action-result";
 
@@ -14,25 +15,48 @@ type OpenError = {
 const errorToasts = new Map<string, OpenError>();
 let nextAttempt = 0;
 
+function rowOf(error: OpenError) {
+  return error.marker.current?.closest<HTMLElement>("[data-toast-id]");
+}
+
+function openError(showToast: ShowToastFn, id: string, attempt: number, body: string) {
+  // Astryx announces plain text on dispatch, but announces an element again on remount.
+  const marker = createRef<HTMLSpanElement>();
+  // Render now, so the marker says where the error is even when another failure arrives right after this one.
+  const dismiss = flushSync(() =>
+    showToast({
+      body,
+      endContent: createElement("span", { ref: marker, hidden: true }),
+      type: "error",
+      uniqueID: id,
+      onHide: () => {
+        if (errorToasts.get(id)?.attempt === attempt) errorToasts.delete(id);
+      },
+    }),
+  );
+  const error = { attempt, marker, dismiss };
+  errorToasts.set(id, error);
+  return error;
+}
+
 function showError(showToast: ShowToastFn, id: string, attempt: number, body: string) {
   const previous = errorToasts.get(id);
   if (previous && previous.attempt > attempt) return;
 
-  // Astryx overwrites in place. Only remove an off-screen entry so it rejoins at the end.
-  if (previous && !previous.marker.current) previous.dismiss();
+  // Astryx overwrites in place. An entry with no row is past the visible five: remove it so it rejoins at the end.
+  const wasVisible = Boolean(previous?.marker.current);
+  if (previous && !wasVisible) previous.dismiss();
+  const error = openError(showToast, id, attempt, body);
+  if (!wasVisible) return;
 
-  // Astryx announces plain text on dispatch, but announces an element again on remount.
-  const marker = createRef<HTMLSpanElement>();
-  const dismiss = showToast({
-    body,
-    endContent: createElement("span", { ref: marker, hidden: true }),
-    type: "error",
-    uniqueID: id,
-    onHide: () => {
-      if (errorToasts.get(id)?.attempt === attempt) errorToasts.delete(id);
-    },
-  });
-  errorToasts.set(id, { attempt, marker, dismiss });
+  // Its place may no longer do: another toast rendered along with it can push it out of the five, and the stack has no
+  // height limit, so tall rows are cut off above a short screen. Take it out at once and open it again at the end.
+  // The two announcements fall in the same frame, where Astryx says the same text only once.
+  const row = rowOf(error);
+  if (row && row.getBoundingClientRect().top >= 0) return;
+  if (row) row.style.transition = "none";
+  flushSync(error.dismiss);
+  openError(showToast, id, attempt, body);
 }
 
 /**
@@ -68,7 +92,7 @@ export function useActionFeedback() {
           const previous = errorToasts.get(errorToastId);
           if (previous && previous.attempt < attempt) {
             // Moving out of a closing dialog can cancel the collapse before Astryx sees transitionend.
-            const row = previous.marker.current?.closest<HTMLElement>("[data-toast-id]");
+            const row = rowOf(previous);
             if (row?.closest("dialog")) row.style.transition = "none";
             previous.dismiss();
             errorToasts.delete(errorToastId);

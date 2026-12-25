@@ -240,6 +240,44 @@ describe("action feedback", () => {
     expect(messages()).toEqual(["B"]);
   });
 
+  it.each([
+    ["failure", { ...failure, error: "F" }, { errorToastId: "F" }],
+    ["success", { ok: true as const, data: null }, { success: "F" }],
+  ])("keeps a repeated error in view when another %s lands before React renders", async (_, other, options) => {
+    for (const id of ["A", "B", "C", "D", "E"]) await failActivity(id);
+    expect(messages()).toEqual(["A", "B", "C", "D", "E"]);
+    function TwoAnswers() {
+      const run = useActionFeedback();
+      const answer = () => {
+        void run(Promise.resolve(other), options);
+        void run(Promise.resolve({ ...failure, error: "A2" }), { errorToastId: "task:activity:A" });
+      };
+      return createElement("button", { onClick: answer }, "Responder");
+    }
+    await render(createElement(TwoAnswers));
+    await press("Responder");
+    expect(messages()).toEqual(["C", "D", "E", "F", "A2"]);
+    await closeVisibleErrors();
+    expect(messages()).toEqual(["B"]);
+  });
+
+  it.each([
+    ["cut off above the screen", -24, ["B", "C", "D", "E", "A2"]],
+    ["whole on the screen", 0, ["A2", "B", "C", "D", "E"]],
+  ])("repeats an error whose row is %s", async (_, top, expected) => {
+    for (const id of ["A", "B", "C", "D", "E"]) await failActivity(id);
+    expect(messages()).toEqual(["A", "B", "C", "D", "E"]);
+    // happy-dom has no layout: give the first row the place the browser measures on a short phone.
+    const [row] = toastRows();
+    Object.assign(row, {
+      getBoundingClientRect: () => new DOMRect(0, top, 328, 112),
+      getAnimations: () => (row.style.transition === "none" ? [] : [{ transitionProperty: "grid-template-rows" }]),
+    });
+    await failActivity("A", "A2");
+    expect(toastRows().map((item) => item.textContent)).toEqual(expected);
+    expect(row.isConnected).toBe(top === 0);
+  });
+
   it("shows another failure after manual dismissal", async () => {
     await failActivity("A");
     expect(messages()).toEqual(["A"]);

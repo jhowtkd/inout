@@ -156,15 +156,14 @@ describe("CommandPalette UI", () => {
     });
   }
 
-  it("shows the header trigger with Kbd and opens locally with clients and actions, without a server call", async () => {
+  it("shows Buscar and opens locally with clients and actions, without a server call", async () => {
     await act(async () => {
       root.render(render());
     });
 
     const trigger = host.querySelector<HTMLButtonElement>('button[aria-label="Buscar ou executar um comando"]');
     expect(trigger).not.toBeNull();
-    expect(trigger!.textContent).toContain("Buscar ou executar…");
-    expect(trigger!.querySelector("kbd")).not.toBeNull();
+    expect(trigger!.textContent?.trim()).toBe("Buscar");
     expect(isOpen()).toBe(false);
 
     await openWithClick();

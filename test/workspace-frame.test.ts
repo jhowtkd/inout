@@ -161,7 +161,6 @@ describe("three box frame (#166)", { timeout: 20_000 }, () => {
       types: [],
       clients: [aurora, vento],
       workstreams: [],
-      openTaskCount: 4,
       alertCount: 2,
       clientAlertSeverity: {},
       agentRun: null,
@@ -423,41 +422,177 @@ describe("three box frame (#166)", { timeout: 20_000 }, () => {
     }
   });
 
-  describe("below 1280 px", () => {
-    it.each([1279, 1024, 768])("keeps the previous layout at %d px", async (width) => {
+  describe("below 1280 px: top, content and dock (#168)", () => {
+    const banner = () => host.querySelector<HTMLElement>('[role="banner"]')!;
+    const dock = () => host.querySelector<HTMLElement>(".inout-dock")!;
+    const tabs = () => [...menu().querySelectorAll<HTMLElement>("button")];
+    const tab = (label: string) => tabs().find((element) => element.textContent?.includes(label));
+    const opener = () => control("Abrir o agente", dock())!;
+    const agentSheet = () => document.querySelector<HTMLElement>('dialog[open][aria-label="Seu agente"]');
+    const drawer = () => document.querySelector<HTMLElement>("dialog[open].astryx-mobile-nav");
+    const addresses = () => [...router.push.mock.calls, ...router.replace.mock.calls].map(([url]) => url);
+
+    beforeEach(async () => resize(390));
+
+    it.each([1279, 768, 390, 320])("draws the same frame at %d px", async (width) => {
       await resize(width);
       await render({ user: admin });
-      expect(host.querySelector('nav[aria-label="Principal"]')).toBeNull();
+      expect(tabs().map((element) => element.dataset.tabValue)).toEqual(["today", "tasks", "alerts", "director"]);
+      expect(dock().contains(menu())).toBe(true);
       expect(host.querySelector('[role="complementary"]')).toBeNull();
-      expect(host.querySelector("header")).toBeNull();
-      for (const label of ["Minhas Tarefas", "Alertas do Agente", "Resumo Diretoria", "Tipos de atividade", "Sair", "+ Cliente"]) {
-        expect(control(label), label).toBeDefined();
-      }
-      expect(control("Abrir assistente")).toBeDefined();
-      expect(control("Buscar ou executar um comando")?.textContent).toContain("Buscar ou executar…");
-      expect(control("Nova tarefa", main())?.getAttribute("aria-expanded")).toBe("false");
+      expect([...banner().querySelectorAll("button")].map(nameOf)).toEqual([
+        "Clientes",
+        "Buscar ou executar um comando",
+        "Nova tarefa",
+        "Perfil de Pessoa Admin",
+      ]);
+      expect(banner().textContent).toContain("Inout");
+      // The keyboard goes through the top, the content and the dock.
+      expect(banner().compareDocumentPosition(main()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(main().compareDocumentPosition(dock()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(main().contains(dock())).toBe(false);
+      expect(host.querySelectorAll('[role="main"]')).toHaveLength(1);
     });
 
-    it("shows no agent and no top bar on the activity types page", async () => {
-      await resize(1024);
+    it.each([
+      ["today", "Hoje"],
+      ["tasks", "Tarefas"],
+      ["alerts", "Alertas"],
+      ["director", "Diretoria"],
+    ] as const)("on %s the only current tab is %s", async (view, label) => {
+      await render({ view });
+      expect(tabs().filter((element) => element.hasAttribute("aria-current"))).toEqual([tab(label)]);
+    });
+
+    it("writes the address of each tab and counts the open alerts", async () => {
+      await render({ view: "today" });
+      expect(tab("Alertas")!.textContent).toMatch(/2 abertos$/);
+      for (const [label, address] of [
+        ["Tarefas", "/?visao=tarefas"],
+        ["Alertas", "/?visao=alertas"],
+        ["Diretoria", "/?visao=diretoria"],
+        ["Hoje", "/?visao=hoje"],
+      ]) {
+        await click(tab(label));
+        expect(addresses()).toContain(address);
+        expect(tab(label)!.getAttribute("aria-current")).toBe("true");
+      }
+    });
+
+    it("keeps the client when Tarefas brings the list back, and leaves it on a second press", async () => {
+      await render({ view: "alerts", clientSlug: aurora.slug });
+      await click(tab("Tarefas"));
+      expect(addresses().at(-1)).toBe("/?cliente=loja-aurora");
+      await click(tab("Tarefas"));
+      expect(addresses().at(-1)).toBe("/?visao=tarefas");
+    });
+
+    it("opens the conversation from the line of the agent, asks nothing and gives the focus back", async () => {
+      await render({ view: "director" });
+      expect(opener().textContent).toContain("Nunca rodou");
+      expect(opener().textContent).toContain("Pergunte ao agente");
+      expect(nameOf(opener())).toBe("Abrir o agente: Nunca rodou. Pergunte ao agente");
+      // What is read on it is in its name, so a voice command by the words finds it.
+      expect(opener().textContent).toContain("Nunca rodou Pergunte ao agente");
+      expect(opener().getAttribute("aria-expanded")).toBe("false");
+      expect(agentSheet()).toBeNull();
+
+      await click(opener());
+      expect(opener().getAttribute("aria-expanded")).toBe("true");
+      expect(agentSheet()!.querySelector("h2")?.textContent).toBe("Seu agente");
+      expect(agentSheet()!.contains(document.activeElement)).toBe(true);
+      expect(tab("Diretoria")!.getAttribute("aria-current")).toBe("true");
+
+      await click(control("Fechar agente", agentSheet()!));
+      expect(agentSheet()).toBeNull();
+      expect(document.activeElement).toBe(opener());
+      expect(assistantActions.askAction).not.toHaveBeenCalled();
+      expect(assistantActions.newChatAction).not.toHaveBeenCalled();
+    });
+
+    it("keeps every client within reach of the top, with the one on screen marked", async () => {
+      await render({ clientSlug: aurora.slug });
+      const clients = control("Clientes", banner())!;
+      await click(clients);
+      expect(drawer()!.querySelector('[aria-current="page"]')?.textContent).toContain("Loja Aurora");
+      await click(control("Clínica Vento Sul", drawer()!));
+      expect(drawer()).toBeNull();
+      expect(addresses().at(-1)).toBe("/?cliente=clinica-vento-sul");
+      expect(document.activeElement).toBe(clients);
+    });
+
+    it("registers a client from the same list", async () => {
+      await render();
+      await click(control("Clientes", banner()));
+      await click(control("Novo cliente", drawer()!));
+      expect(drawer()).toBeNull();
+      expect(document.querySelector("dialog[open]")?.textContent).toContain("Novo cliente");
+    });
+
+    it.each([
+      [member, ["Trocar tema", "Sair"]],
+      [admin, ["Trocar tema", "Tipos de atividade", "Sair"]],
+    ])("offers the account commands to $role", async (user, expected) => {
+      await render({ user });
+      await click(control("Perfil de", banner()));
+      const items = [...document.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent?.trim());
+      expect(items).toEqual(expected);
+    });
+
+    it.each([390, 768])("opens Nova tarefa over the current screen at %d px and keeps the draft", async (width) => {
+      await resize(width);
+      await render({ view: "alerts", clientSlug: aurora.slug });
+      expect(main().querySelector('input[placeholder="Nova tarefa"]')).toBeNull();
+      const button = control("Nova tarefa", banner())!;
+      await click(button);
+      expect(document.activeElement).toBe(titleField());
+      expect(host.querySelector("h1")?.textContent).toContain("Alertas");
+      expect(addresses()).toEqual([]);
+      await type(titleField()!, "Rascunho guardado");
+      await click(control("Fechar", document.querySelector("dialog[open]")!));
+      expect(titleField()).toBeNull();
+      expect(document.activeElement).toBe(button);
+      await click(button);
+      expect(titleField()!.value).toBe("Rascunho guardado");
+      await click(control("Adicionar", document.querySelector("dialog[open]")!));
+      expect(actions.createTaskAction).toHaveBeenCalledTimes(1);
+      expect(titleField()).toBeNull();
+      expect(document.activeElement).toBe(button);
+    });
+
+    it("is on the activity types page too, with no tab marked and the agent within reach", async () => {
       await renderActivityTypes();
-      expect(host.querySelector('[role="complementary"]')).toBeNull();
-      expect(host.querySelector("header")).toBeNull();
-      expect(current().join()).toContain("Tipos de atividade");
+      expect(tabs().filter((element) => element.hasAttribute("aria-current"))).toEqual([]);
+      await click(opener());
+      expect(agentSheet()).not.toBeNull();
+      await click(control("Fechar agente", agentSheet()!));
+      await click(tab("Hoje"));
+      expect(router.push).toHaveBeenLastCalledWith("/?visao=hoje");
+      await click(control("Clientes", banner()));
+      await click(control("Loja Aurora", drawer()!));
+      expect(router.push).toHaveBeenLastCalledWith("/?cliente=loja-aurora");
+    });
+
+    it("starts each screen from its top, where the page itself scrolls", async () => {
+      await render({ view: "today" });
+      document.documentElement.scrollTop = 400;
+      await click(tab("Diretoria"));
+      expect(document.documentElement.scrollTop).toBe(0);
     });
 
     it("crosses 1280 px both ways without mounting the screen again", async () => {
+      await resize(1440);
       await render({ view: "alerts" });
       const heading = host.querySelector("h1");
       const content = main();
       host.tabIndex = -1;
       host.focus();
       await resize(1024);
-      expect(host.querySelector('nav[aria-label="Principal"]')).toBeNull();
+      expect(dock()).not.toBeNull();
       expect(host.querySelector("h1")).toBe(heading);
       expect(main()).toBe(content);
       await resize(1440);
-      expect(menu()).not.toBeNull();
+      expect(dock()).toBeNull();
       expect(agent()).not.toBeNull();
       expect(host.querySelector("h1")).toBe(heading);
       expect(document.activeElement).toBe(host);

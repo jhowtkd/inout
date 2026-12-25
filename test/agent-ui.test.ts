@@ -46,7 +46,7 @@ import { createAdAccountAction, updateAdAccountAction } from "@/app/actions";
 import { AdAccountsDialog } from "@/app/_components/workspace/AdAccountsDialog";
 import { AgentAlertsView } from "@/app/_components/workspace/AgentAlertsView";
 import { DirectorSummary } from "@/app/_components/workspace/DirectorSummary";
-import { AppSideNav } from "@/app/_components/workspace/AppSideNav";
+import { FrameMenu } from "@/app/_components/workspace/FrameMenu";
 import { useAssistant } from "@/app/_components/workspace/useAssistant";
 import { useOverview } from "@/app/_components/workspace/useOverview";
 import { askAction, newChatAction } from "@/app/assistant-actions";
@@ -1136,11 +1136,10 @@ describe("quiet states", () => {
 describe("agent counts in the side navigation", () => {
   function sideNavHtml(alertCount: number, severity: AgentAlertListItem["severity"] | null) {
     return renderToStaticMarkup(
-      createElement(AppSideNav, {
+      createElement(FrameMenu, {
         user: USER,
         isAdmin: false,
         clients: [client()],
-        openTaskCount: 2,
         alertCount,
         clientAlertSeverity: severity ? { "cliente-1": severity } : {},
         navView: "tasks",
@@ -1154,8 +1153,8 @@ describe("agent counts in the side navigation", () => {
 
   it("counts open alerts and paints the client dot with the worst severity", () => {
     const html = sideNavHtml(3, "critical");
-    expect(html).toContain("Alertas do Agente");
-    expect(html).toContain(">3</span>");
+    expect(html).toContain("Alertas");
+    expect(html).toMatch(/>3<[^>]*> abertos</);
     expect(html).toContain('aria-label="Alerta Crítico do agente"');
     expect(html).not.toContain("Saúde: Saudável");
   });

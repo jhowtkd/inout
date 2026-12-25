@@ -190,16 +190,13 @@ describe("ActivityTypesShell and non-truncating table actions (F-05, F-06)", () 
     host = null;
   });
 
-  // Below 1280 px, where the menu still is the previous one; test/workspace-frame.test.ts covers the three boxes.
-  it("renders Tipos de atividade inside AppShell with active selection, single heading and shell navigation", async () => {
-    stubMatchMedia({ isCompact: true });
+  it("renders Tipos de atividade with a single heading and the way back", async () => {
     await act(async () => {
       root!.render(
         createElement(ActivityTypesShell, {
           user: adminUser,
           types: sampleTypes,
           clients: [sampleClient],
-          openTaskCount: 2,
           alertCount: 1,
           clientAlertSeverity: { [sampleClient.id]: "warning" },
           workstreams: [],
@@ -211,9 +208,6 @@ describe("ActivityTypesShell and non-truncating table actions (F-05, F-06)", () 
       );
     });
 
-    const activeNavItem = host!.querySelector('[aria-current="page"]');
-    expect(activeNavItem?.textContent).toContain("Tipos de atividade");
-
     const backLink = [...host!.querySelectorAll("a")].find((link) => link.textContent?.includes("Voltar às tarefas"));
     expect(backLink?.getAttribute("href")).toBe("/?visao=tarefas");
 
@@ -222,28 +216,6 @@ describe("ActivityTypesShell and non-truncating table actions (F-05, F-06)", () 
     );
     expect(pageHeadings).toHaveLength(1);
     expect(pageHeadings[0]!.tagName).toBe("H1");
-
-    const clickNav = async (label: string) => {
-      const target = [...host!.querySelectorAll<HTMLElement>("nav button, nav a, [role='navigation'] button, [role='navigation'] a")].find(
-        (element) => element.textContent?.includes(label),
-      );
-      expect(target, `item "${label}" na sidebar`).toBeDefined();
-      await act(async () => {
-        target!.click();
-      });
-    };
-
-    await clickNav("Alertas do Agente");
-    expect(router.push).toHaveBeenLastCalledWith("/?visao=alertas");
-
-    await clickNav("Resumo Diretoria");
-    expect(router.push).toHaveBeenLastCalledWith("/?visao=diretoria");
-
-    await clickNav("Minhas Tarefas");
-    expect(router.push).toHaveBeenLastCalledWith("/?visao=tarefas");
-
-    await clickNav("Loja Aurora");
-    expect(router.push).toHaveBeenLastCalledWith("/?cliente=loja-aurora");
   });
 
   it("wraps Subir, Descer, Editar and Arquivar in static StackItems on desktop table", async () => {

@@ -28,7 +28,7 @@ import { TaskEditor } from "@/app/_components/workspace/TaskEditor";
 import { TaskGroups } from "@/app/_components/workspace/TaskGroups";
 import * as TaskItemModule from "@/app/_components/workspace/TaskItem";
 import { Workspace } from "@/app/_components/workspace/Workspace";
-import { TaskAreaHarness } from "./quick-create-harness";
+import { WorkspaceTaskArea } from "@/app/_components/workspace/Workspace";
 import {
   clearAllEditorDrafts,
   editorDraftKey,
@@ -381,16 +381,12 @@ describe("TaskEditor draft cleanup on delete (#41)", () => {
 });
 
 describe("Workspace loading feedback during navigation (F-03)", () => {
-  it("shows aria-busy and searching status while keeping QuickCreateBar active", async () => {
-    // Below 1280 px, where the bar is part of the list; wider, it opens over the page.
-    const desktop = window.matchMedia;
-    window.matchMedia = ((query: string) => ({ ...desktop(query), matches: query.includes("1279") })) as typeof desktop;
+  it("shows aria-busy and searching status", async () => {
     const sample = fullTask({ title: "Campanha em pauta" });
     const { container, cleanup } = await mounted(
-      createElement(TaskAreaHarness, {
+      createElement(WorkspaceTaskArea, {
         clients: [CLIENT],
         selectedClient: CLIENT,
-        pageClientSlug: CLIENT.slug,
         workstreams: [],
         tasks: [sample],
         filter: { clientSlug: CLIENT.slug, status: null, workstreamId: null, search: "", taskCode: null },
@@ -410,24 +406,16 @@ describe("Workspace loading feedback during navigation (F-03)", () => {
       expect(busyRegion).not.toBeNull();
       const status = busyRegion!.querySelector('[role="status"]');
       expect(status?.textContent).toContain("Buscando tarefas…");
-      const newTask = [...container.querySelectorAll("button")].find((button) => button.textContent === "Nova tarefa");
-      await click(newTask!);
-      const quickInput = [...container.querySelectorAll<HTMLInputElement>("input")].find((input) =>
-        input.placeholder.includes("Nova tarefa"),
-      );
-      expect(quickInput?.disabled).toBe(false);
     } finally {
       await cleanup();
-      window.matchMedia = desktop;
     }
   });
 
   it("renders skeletons instead of flashing empty states while navigating with no rows yet", async () => {
     const { container, cleanup } = await mounted(
-      createElement(TaskAreaHarness, {
+      createElement(WorkspaceTaskArea, {
         clients: [CLIENT],
         selectedClient: null,
-        pageClientSlug: null,
         workstreams: [],
         tasks: [],
         filter: { clientSlug: null, status: null, workstreamId: null, search: "termo", taskCode: null },

@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { cookies } from "next/headers";
 import "./globals.css";
@@ -9,6 +9,9 @@ export const metadata: Metadata = {
   title: "Inout",
   description: "Gerenciador de tarefas para times de agência",
 };
+
+// Edge to edge, so env(safe-area-inset-*) tells the dock how much the device takes from the foot (frame.css).
+export const viewport: Viewport = { viewportFit: "cover" };
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const cookieStore = await cookies();

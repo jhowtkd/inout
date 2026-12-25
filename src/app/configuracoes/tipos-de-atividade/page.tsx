@@ -5,7 +5,6 @@ import { assistantQuota, currentChat } from "@/assistant/history";
 import { assistantEnabled } from "@/assistant/openai";
 import { getCurrentSession } from "@/auth/session";
 import {
-  getCompanionSummary,
   getLastAgentRun,
   listActivityTypes,
   listAgentAlerts,
@@ -26,11 +25,10 @@ export default async function ActivityTypesPage() {
   if (session.user.role !== "admin") redirect("/");
 
   const assistant = assistantEnabled();
-  const [types, clients, workstreams, summary, alerts, agentRun, chat, quota] = await Promise.all([
+  const [types, clients, workstreams, alerts, agentRun, chat, quota] = await Promise.all([
     listActivityTypes({ includeArchived: true }),
     listClients(),
     listWorkstreams(),
-    getCompanionSummary(),
     listAgentAlerts({ state: "open" }),
     getLastAgentRun("meta_ads"),
     assistant ? currentChat(session.user.id) : null,
@@ -43,7 +41,6 @@ export default async function ActivityTypesPage() {
       types={types}
       clients={clients}
       workstreams={workstreams}
-      openTaskCount={summary.openRootTaskCount ?? summary.openTaskCount}
       alertCount={alerts.length}
       clientAlertSeverity={buildClientAlertSeverity(alerts)}
       agentRun={agentRun}

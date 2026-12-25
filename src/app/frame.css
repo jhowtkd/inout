@@ -1,6 +1,7 @@
 /*
- * Frame of the three box layout (#166), with the measures of the approved prototype
- * (docs/prototipo-calmo/estilo.css). WorkspaceFrame.tsx says what goes in each box.
+ * Frame of every signed-in screen, with the measures of the approved prototype
+ * (docs/prototipo-calmo/estilo.css): the three boxes (#166) and, below 1280 px, one column with the dock
+ * (#168). WorkspaceFrame.tsx says what goes in each part.
  *
  * Unlayered on purpose, like motion.css: it places the Astryx shell without touching the components.
  * Colors, shadows and corners come only from the theme. The boxes are in px because the breakpoint is:
@@ -126,18 +127,8 @@
   }
 
   /* The Astryx content region clips what it paints, shadows included, and here the page is what scrolls. */
-  .inout-frame-sheet .inout-phone-scroll {
+  .inout-frame-content {
     overflow: visible;
-  }
-
-  /* "Por cliente", in Hoje, was drawn for a wider column: the name gives way before the numbers do. */
-  .inout-today-table :is(th, td) {
-    padding-inline: var(--spacing-2);
-  }
-
-  .inout-today-table tr > :first-child {
-    width: 100%;
-    max-width: 0;
   }
 
   .inout-frame-search {
@@ -154,11 +145,236 @@
   }
 }
 
-/* The server draws the three boxes first. Until the page reads a smaller window, what only exists in them stays out. */
+/* "Por cliente", in Hoje, was drawn for a wider column: the name gives way before the numbers do. */
+.inout-today-table :is(th, td) {
+  padding-inline: var(--spacing-2);
+}
+
+.inout-today-table tr > :first-child {
+  width: 100%;
+  max-width: 0;
+}
+
+/* Phone and tablet: one column, the page scrolls, and the dock stands over its foot. */
 @media (max-width: 1279px) {
+  :root {
+    /* Dock.tsx writes the real height, which follows the browser font; this is the one of the prototype. */
+    --inout-dock-room: calc(var(--inout-dock-height, 131px) + var(--inout-dock-foot));
+    --inout-dock-foot: max(23px, env(safe-area-inset-bottom, 0px) + 8px);
+    --inout-side: max(15.5px, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
+  }
+
+  /* What gets the focus stops above the dock. */
+  html:has(.inout-dock) {
+    scroll-padding-block-end: calc(var(--inout-dock-room) + var(--spacing-4));
+  }
+
+  /* The server draws the three boxes first. Until the page reads a smaller window, they stay out. */
+  .inout-frame .astryx-app-shell-sidenav,
   .inout-frame-top,
   .inout-frame-agent {
     display: none;
+  }
+
+  /* The top goes away with the page, so it needs no background of its own. */
+  .inout-frame .astryx-app-shell-header {
+    position: static;
+    padding-inline: 0;
+    background: none;
+  }
+
+  .inout-frame-bar,
+  .inout-frame-sheet {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: calc(680px + 2 * var(--inout-side));
+    margin-inline: auto;
+    padding-inline: var(--inout-side);
+  }
+
+  .inout-frame-bar {
+    padding-block: var(--spacing-4) var(--spacing-3);
+  }
+
+  /* The picture is smaller than its target: it still ends where the text does. */
+  .inout-frame-picture {
+    margin-inline-end: -8px;
+  }
+
+  .inout-frame-sheet {
+    padding-block-end: calc(var(--inout-dock-room) + var(--spacing-12));
+    /* The fixed columns of the tables have a z-index: it counts in here, and the dock stays over them. */
+    isolation: isolate;
+  }
+
+  .inout-frame-content {
+    overflow: visible;
+  }
+
+  .inout-frame-new {
+    background-color: transparent;
+    color: var(--color-action);
+    box-shadow: inset 0 0 0 1.5px var(--color-action);
+  }
+
+  /* The content fades before it reaches the dock. */
+  .inout-frame::after {
+    content: "";
+    position: fixed;
+    inset: auto 0 0;
+    height: calc(var(--inout-dock-room) + 56px);
+    background-image: linear-gradient(transparent, var(--color-background-body) 72px);
+    pointer-events: none;
+  }
+
+  .inout-dock {
+    position: fixed;
+    inset-block-end: var(--inout-dock-foot);
+    inset-inline: max(12px, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
+    max-width: 680px;
+    margin-inline: auto;
+    border-radius: var(--radius-dock);
+    background-color: var(--glass-dock);
+    box-shadow: var(--shadow-high), var(--glass-edge);
+    -webkit-backdrop-filter: var(--glass-filter);
+    backdrop-filter: var(--glass-filter);
+  }
+
+  .inout-dock-agent {
+    height: auto;
+    min-height: 70px;
+    padding: var(--spacing-2) 18px var(--spacing-2) var(--spacing-4);
+    border-radius: var(--radius-dock) var(--radius-dock) 8px 8px;
+    font-weight: var(--font-weight-normal);
+    text-align: start;
+  }
+
+  /* The box the button puts around its text: the arrow goes to the far end. */
+  .inout-dock-agent > span > span {
+    flex: 1 1 auto;
+  }
+
+  .inout-dock-words {
+    min-width: 0;
+  }
+
+  .inout-dock-tabs {
+    padding: var(--spacing-1) 6px;
+    border-block-start: 1px solid var(--color-border);
+  }
+
+  .inout-dock-tabs .astryx-tab {
+    flex: 1 1 0;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    height: auto;
+    min-height: 52px;
+    padding-inline: 0;
+    border-radius: 12px;
+    font-size: 0.6875rem;
+    line-height: 0.875rem;
+  }
+
+  .inout-dock-tabs .astryx-tab:first-child {
+    border-end-start-radius: 18px;
+  }
+
+  .inout-dock-tabs .astryx-tab:last-child {
+    border-end-end-radius: 18px;
+  }
+
+  .inout-dock-tabs .astryx-tab .astryx-icon {
+    width: 20px;
+    height: 20px;
+  }
+
+  .inout-dock-tabs .astryx-tab[aria-current] {
+    background-color: var(--color-background-muted);
+    color: var(--color-title);
+  }
+
+  .inout-dock-tabs .astryx-tab-indicator {
+    inset: 0 auto auto calc(50% - 10px);
+    width: 20px;
+    height: 3px;
+  }
+
+  .inout-dock-count {
+    position: absolute;
+    inset-block-start: 5px;
+    inset-inline-start: calc(50% + 6px);
+    box-sizing: border-box;
+    min-width: 1rem;
+    padding-inline: var(--spacing-1);
+    border-radius: var(--radius-full);
+    background-color: var(--color-brand);
+    color: var(--color-on-brand);
+    /* It stops growing where it would cover the name of the tab. */
+    font-size: min(0.625rem, 16px);
+    font-weight: var(--font-weight-bold);
+    line-height: min(1rem, 20px);
+    text-align: center;
+  }
+
+  /* The notice with "Desfazer" stands above the dock. Only the notices: menus and sheets go over it. */
+  html:has(.inout-dock) [popover="manual"]:has(.astryx-toast) {
+    --astryx-layer-inset-block-end: var(--inout-dock-room);
+  }
+}
+
+@media (max-width: 359px) {
+  .inout-dock-tabs {
+    padding-inline: 2px;
+  }
+
+  .inout-dock-tabs .astryx-tab {
+    letter-spacing: -0.03em;
+  }
+}
+
+/* A touch keyboard is up while a field of the page has the focus: the dock leaves the room to the field. Hidden and not
+   removed, so its height, and with it the page, stays the same. */
+@media (max-width: 1279px) and (pointer: coarse) {
+  .inout-frame:has(.inout-frame-sheet :is(input:not([type="checkbox"], [type="radio"]), textarea):focus)
+    ~ .inout-dock {
+    visibility: hidden;
+  }
+}
+
+/* Short screens (a phone on its side, a zoomed window): agent and tabs share one row. */
+@media (max-width: 1279px) and (max-height: 480px) {
+  :root {
+    --inout-dock-foot: max(8px, env(safe-area-inset-bottom, 0px));
+  }
+
+  .inout-dock {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .inout-dock-agent {
+    flex: 0 1 17rem;
+    min-width: 72px;
+    min-height: 60px;
+    border-radius: var(--radius-dock);
+  }
+
+  .inout-dock-tabs {
+    flex: 1 1 0;
+    border: 0;
+  }
+
+  /* No room for the words beside the tabs: the symbol stands for them, and the button keeps its name. */
+  @media (max-width: 599px) {
+    .inout-dock-agent {
+      flex: none;
+      width: 68px;
+    }
+
+    .inout-dock-words {
+      display: none;
+    }
   }
 }
 

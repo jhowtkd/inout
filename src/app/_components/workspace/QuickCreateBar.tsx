@@ -1,8 +1,7 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { Button } from "@astryxdesign/core/Button";
-import { Card } from "@astryxdesign/core/Card";
 import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { Selector } from "@astryxdesign/core/Selector";
 import { Text } from "@astryxdesign/core/Text";
@@ -22,60 +21,35 @@ import {
 } from "./quickCreateClient";
 import { useActionFeedback } from "./useActionFeedback";
 import type { QuickCreate } from "./useQuickCreate";
-import { useIsPhone } from "./useViewport";
+import { useIsCompact, useIsPhone } from "./useViewport";
 
 /**
  * One-line task creation (prototype): title, client (only when no client is selected), front (optional, of
  * the destination client), priority, optional due date (D9), "Adicionar". Enter in the title also creates.
  * Each client keeps its own draft; destination and draft come only from the reducer in quickCreateClient.ts.
- * Below 1280 px it folds into a button over the list; in the three box layout it is the body of the dialog
- * "Nova tarefa" opens on any screen (QuickCreateDialog).
+ * It is the body of what "Nova tarefa" opens on any screen (QuickCreateDialog), with the focus on the title.
  */
 export function QuickCreateBar({
   clients,
   today,
   workstreams,
-  focusSignal = 0,
-  onFocusHandled,
   quickCreate,
-  isInDialog = false,
   onDone,
 }: {
   clients: ClientSummary[];
   /** The page's São Paulo day, forwarded to the due date field. */
   today: string;
   workstreams: Workstream[];
-  /** Increments when the command palette "Nova tarefa" action asks for the title field. */
-  focusSignal?: number;
-  /** Called once the field took the request, so a later mount of the bar does not take it again. */
-  onFocusHandled?: () => void;
   /** Held above the bar (useQuickCreate) so it survives view switches. */
   quickCreate: QuickCreate;
-  /** The dialog brings its own box and opening: the form is always there, with the focus on the title. */
-  isInDialog?: boolean;
   /** The task was created with the form still open, and nobody started typing the next one. */
   onDone?: () => void;
 }) {
   const runAction = useActionFeedback();
+  const isCompact = useIsCompact();
   const isPhone = useIsPhone();
   const titleRef = useRef<HTMLInputElement | null>(null);
   const dueRef = useRef<HTMLInputElement | null>(null);
-  const [isExpanded, setIsExpanded] = useState(false);
-  // A new command-palette request expands the phone bar while rendering, so the focus effect below finds the field
-  // Starts at zero so a bar that mounts with a pending request (coming from "Hoje") expands too.
-  const [seenFocusSignal, setSeenFocusSignal] = useState(0);
-  if (focusSignal !== seenFocusSignal) {
-    setSeenFocusSignal(focusSignal);
-    if (focusSignal > 0 && !isExpanded) setIsExpanded(true);
-  }
-  const focusedSignalRef = useRef(0);
-  useEffect(() => {
-    if (focusSignal <= 0 || focusSignal === focusedSignalRef.current) return;
-    if (!isInDialog && !isExpanded) return;
-    focusedSignalRef.current = focusSignal;
-    titleRef.current?.focus();
-    onFocusHandled?.();
-  }, [focusSignal, isInDialog, isExpanded, onFocusHandled]);
   const { state, dispatch, latestRef, shownRef } = quickCreate;
 
   const clientId = quickCreateDestinationId(state);
@@ -91,16 +65,13 @@ export function QuickCreateBar({
     : null;
   const destinationFronts = clientId ? workstreams.filter((candidate) => candidate.clientId === clientId) : [];
 
-  const isFormShown = isInDialog || isExpanded;
   const frontId = front?.id ?? null;
   useLayoutEffect(() => {
-    shownRef.current = isFormShown
-      ? { key: draftKey, destinationId: clientId, hasClientSelector: showClientSelector, frontId }
-      : null;
+    shownRef.current = { key: draftKey, destinationId: clientId, hasClientSelector: showClientSelector, frontId };
     return () => {
       shownRef.current = null;
     };
-  }, [shownRef, isFormShown, draftKey, clientId, showClientSelector, frontId]);
+  }, [shownRef, draftKey, clientId, showClientSelector, frontId]);
 
   const create = async () => {
     if (isSaving) return;
@@ -130,8 +101,8 @@ export function QuickCreateBar({
       {
         hasInlineFieldErrors: true,
         errorToastId,
-        // The dialog opens over any screen, so the new task may have no list to show up in.
-        ...(isInDialog ? { success: `Tarefa criada: ${title.trim()}` } : {}),
+        // The form opens over any screen, so the new task may have no list to show up in.
+        success: `Tarefa criada: ${title.trim()}`,
         // Read when the answer arrives: the draft, or one of its fields, may no longer be where it was.
         hiddenFieldNotice: (errors) => {
           const shown = shownRef.current;
@@ -147,22 +118,22 @@ export function QuickCreateBar({
     if (isDone) onDone?.();
   };
 
-  const form = (
+  return (
     <VStack gap={2}>
       <HStack gap={3} wrap="wrap" vAlign="start">
-        <StackItem size="fill" style={isInDialog ? { flexBasis: "100%" } : undefined}>
+        <StackItem size="fill" style={{ flexBasis: "100%" }}>
           <TextInput
             ref={titleRef}
             label="Nova tarefa"
             isLabelHidden
-            size={isPhone ? "lg" : "md"}
+            size={isCompact ? "lg" : "md"}
             placeholder="Nova tarefa"
             value={title}
             onChange={(value) => {
               dispatch({ type: "draftChanged", patch: { title: value } });
             }}
             onEnter={create}
-            hasAutoFocus={isInDialog}
+            hasAutoFocus
             enterKeyHint="done"
             width="100%"
             status={errorStatus(fieldErrors.title)}
@@ -172,7 +143,7 @@ export function QuickCreateBar({
           <Selector
             label="Cliente"
             isLabelHidden
-            size={isPhone ? "lg" : "md"}
+            size={isCompact ? "lg" : "md"}
             placeholder="Cliente"
             options={clients.map((client) => ({ value: client.id, label: client.name }))}
             value={clientId ?? undefined}
@@ -187,7 +158,7 @@ export function QuickCreateBar({
           <Selector
             label="Frente"
             isLabelHidden
-            size={isPhone ? "lg" : "md"}
+            size={isCompact ? "lg" : "md"}
             placeholder="Frente"
             hasClear
             options={destinationFronts.map((candidate) => ({ value: candidate.id, label: candidate.name }))}
@@ -203,7 +174,7 @@ export function QuickCreateBar({
         <Selector
           label="Prioridade"
           isLabelHidden
-          size={isPhone ? "lg" : "md"}
+          size={isCompact ? "lg" : "md"}
           options={PRIORITY_OPTIONS}
           value={priority}
           onChange={(value) => {
@@ -216,7 +187,7 @@ export function QuickCreateBar({
           key={draftKey}
           today={today}
           isLabelHidden
-          size={isPhone ? "lg" : "md"}
+          size={isCompact ? "lg" : "md"}
           value={dueDay}
           rejected={rejectedDue}
           onChange={(day, rejected) => {
@@ -229,7 +200,7 @@ export function QuickCreateBar({
         />
         <StackItem size="static">
           <Button
-            size={isPhone ? "lg" : "md"}
+            size={isCompact ? "lg" : "md"}
             variant="primary"
             label="Adicionar"
             isLoading={isSaving}
@@ -249,21 +220,6 @@ export function QuickCreateBar({
             ? "Toque em Adicionar para criar a tarefa."
             : "Tecle Enter para adicionar."}
       </Text>
-    </VStack>
-  );
-
-  if (isInDialog) return form;
-  return (
-    <VStack gap={2}>
-      <Button
-        variant="secondary"
-        size={isPhone ? "lg" : "md"}
-        width="100%"
-        label="Nova tarefa"
-        aria-expanded={isExpanded}
-        onClick={() => setIsExpanded((open) => !open)}
-      />
-      {isExpanded ? <Card padding={4}>{form}</Card> : null}
     </VStack>
   );
 }

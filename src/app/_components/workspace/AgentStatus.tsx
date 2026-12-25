@@ -6,65 +6,62 @@ import type { AgentRun } from "@/data/types";
 import { formatTime, formatWeekday } from "./dates";
 import { quietState } from "./quietState";
 
-/**
- * Where the agent stands, from the latest recorded round: when it ran, a failure, or never ran. It says
- * nothing about the worker being up. Returns a fragment: the caller lays the dot and the words out.
- */
-export function AgentStatus({ lastRun, now, readAt = now, isActive = false }: {
+export interface AgentStatusView {
+  variant: "neutral" | "error" | "accent" | "success" | "warning";
+  /** What the dot says to a screen reader. */
+  label: string;
+  text: string;
+  isPulsing: boolean;
+  /** The gap since the last round is the schedule and not a problem. */
+  isOffDay: boolean;
+}
+
+interface AgentStatusInput {
   lastRun: AgentRun | null;
   now: Date;
   /** When `lastRun` was read from the database; lateness is judged against it, not the browser clock. */
   readAt?: Date;
   isActive?: boolean;
-}) {
-  if (!lastRun) {
-    return (
-      <>
-        <StatusDot variant="neutral" label="Agente nunca rodou" />
-        <Text type="supporting" weight="medium">
-          Nunca rodou
-        </Text>
-      </>
-    );
-  }
+}
+
+/**
+ * Where the agent stands, from the latest recorded round: when it ran, a failure, or never ran. It says
+ * nothing about the worker being up.
+ */
+export function describeAgentStatus({ lastRun, now, readAt = now, isActive = false }: AgentStatusInput): AgentStatusView {
+  const still = { isPulsing: false, isOffDay: false };
+  if (!lastRun) return { ...still, variant: "neutral", label: "Agente nunca rodou", text: "Nunca rodou" };
   if (lastRun.status === "failed") {
-    return (
-      <>
-        <StatusDot variant="error" label="Última rodada falhou" />
-        <Text type="supporting" weight="medium">
-          Última rodada falhou
-        </Text>
-      </>
-    );
+    return { ...still, variant: "error", label: "Última rodada falhou", text: "Última rodada falhou" };
   }
   if (lastRun.status === "running") {
-    return (
-      <>
-        <StatusDot variant="accent" label="Rodada em andamento" isPulsing />
-        <Text type="supporting" weight="medium">
-          Rodando agora
-        </Text>
-      </>
-    );
+    return { ...still, variant: "accent", label: "Rodada em andamento", text: "Rodando agora", isPulsing: true };
   }
   const when = lastRun.finishedAt ?? lastRun.startedAt;
-  const today = toAgentDayKey(now);
   // A tab left open past the next slot must not call late a round it simply has not read yet.
   const late = quietState(lastRun, readAt) === "stale";
   const readDay = toAgentDayKey(readAt);
-  // On a weekend, or on Monday before the slot, the gap is the schedule and not a problem.
-  const offDays = !isBusinessDay(readDay) || toAgentDayKey(lastSlotBefore(readAt)) < previousDayKey(readDay);
+  const day = formatDayKeyCompact(toAgentDayKey(when), toAgentDayKey(now));
+  return {
+    variant: late ? "warning" : "success",
+    label: late ? "Rodada atrasada" : "Última rodada concluída",
+    text: `Última rodada: ${formatWeekday(when)} ${day}, ${formatTime(when)}${late ? " · atrasada" : ""}`,
+    isPulsing: isActive,
+    // On a weekend, or on Monday before the slot.
+    isOffDay: !isBusinessDay(readDay) || toAgentDayKey(lastSlotBefore(readAt)) < previousDayKey(readDay),
+  };
+}
+
+/** The same state drawn. Returns a fragment: the caller lays the dot and the words out. */
+export function AgentStatus(input: AgentStatusInput) {
+  const { variant, label, text, isPulsing, isOffDay } = describeAgentStatus(input);
   return (
     <>
-      <StatusDot
-        variant={late ? "warning" : "success"}
-        label={late ? "Rodada atrasada" : "Última rodada concluída"}
-        isPulsing={isActive}
-      />
+      <StatusDot variant={variant} label={label} isPulsing={isPulsing} />
       <Text type="supporting" weight="medium">
-        {`Última rodada: ${formatWeekday(when)} ${formatDayKeyCompact(toAgentDayKey(when), today)}, ${formatTime(when)}${late ? " · atrasada" : ""}`}
+        {text}
       </Text>
-      {offDays ? (
+      {isOffDay ? (
         <Text type="supporting" color="secondary">
           Agendada para dias úteis às 8h30
         </Text>

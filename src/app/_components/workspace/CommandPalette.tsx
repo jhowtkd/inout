@@ -28,7 +28,7 @@ import {
   createPaletteSearchSource,
   type PaletteItem,
 } from "./paletteSearch";
-import { useIsPhone } from "./useViewport";
+import { useIsCompact } from "./useViewport";
 
 const EMPTY_TEXT = "Nada encontrado. Tente o código da tarefa ou o nome do cliente.";
 
@@ -101,7 +101,7 @@ function PaletteInput() {
 }
 
 /**
- * Command palette launcher (prototype): header button, Ctrl K / Cmd K shortcut and the Astryx
+ * Command palette launcher: "Buscar" on top of every screen (its drawing alone below 1280 px), Ctrl K / Cmd K shortcut and the Astryx
  * CommandPalette dialog. Opening and bootstrap are local and immediate; task search waits 200 ms after
  * the last keystroke and goes through a read-only server action.
  */
@@ -111,20 +111,17 @@ export function CommandPalette({
   onOpenClient,
   onOpenView,
   onNewTask,
-  isQuiet = false,
 }: {
   clients: ClientSummary[];
   onOpenTask: (code: string) => void;
   onOpenClient: (slug: string) => void;
   onOpenView: (view: WorkspaceView) => void;
   onNewTask: () => void;
-  /** Top of the three box layout: just "Buscar", without the field look. */
-  isQuiet?: boolean;
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const selectedRef = useRef(false);
-  const isPhone = useIsPhone();
+  const isCompact = useIsCompact();
   const { mode, toggleMode } = useThemeMode();
 
   const searchSource = useMemo(
@@ -184,56 +181,22 @@ export function CommandPalette({
 
   return (
     <>
-      {isQuiet ? (
-        <Button
-          ref={triggerRef}
-          className="inout-frame-search"
-          variant="ghost"
-          size="lg"
-          label={triggerLabel}
-          tooltip="Tarefa, cliente ou comando (Ctrl ou Cmd K)"
-          icon={<Icon icon="search" />}
-          aria-haspopup="dialog"
-          aria-expanded={isOpen}
-          aria-keyshortcuts="Control+K Meta+K"
-          onClick={open}
-        >
-          Buscar
-        </Button>
-      ) : isPhone ? (
-        <Button
-          ref={triggerRef}
-          variant="secondary"
-          size="md"
-          isIconOnly
-          label={triggerLabel}
-          icon={<Icon icon="search" />}
-          aria-haspopup="dialog"
-          aria-expanded={isOpen}
-          aria-keyshortcuts="Control+K Meta+K"
-          onClick={open}
-        />
-      ) : (
-        <Button
-          ref={triggerRef}
-          variant="secondary"
-          size="sm"
-          label={triggerLabel}
-          icon={<Icon icon="search" />}
-          width={260}
-          aria-haspopup="dialog"
-          aria-expanded={isOpen}
-          aria-keyshortcuts="Control+K Meta+K"
-          onClick={open}
-        >
-          <HStack as="span" gap={2} vAlign="center" hAlign="between" width="100%">
-            <Text as="span" type="supporting" color="secondary" maxLines={1}>
-              Buscar ou executar…
-            </Text>
-            <Kbd keys="mod+k" />
-          </HStack>
-        </Button>
-      )}
+      <Button
+        ref={triggerRef}
+        className="inout-frame-search"
+        variant="ghost"
+        size="lg"
+        isIconOnly={isCompact}
+        label={triggerLabel}
+        tooltip="Tarefa, cliente ou comando (Ctrl ou Cmd K)"
+        icon={<Icon icon="search" />}
+        aria-haspopup="dialog"
+        aria-expanded={isOpen}
+        aria-keyshortcuts="Control+K Meta+K"
+        onClick={open}
+      >
+        {isCompact ? undefined : "Buscar"}
+      </Button>
       {isOpen ? (
         <AstryxCommandPalette
           isOpen

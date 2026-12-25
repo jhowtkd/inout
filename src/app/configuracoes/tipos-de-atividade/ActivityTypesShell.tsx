@@ -9,7 +9,6 @@ import { Text } from "@astryxdesign/core/Text";
 import { useToast } from "@astryxdesign/core/Toast";
 import { ClientFormDialog } from "@/app/_components/workspace/ClientFormDialog";
 import { CommandPalette } from "@/app/_components/workspace/CommandPalette";
-import { CompanionPanel } from "@/app/_components/workspace/CompanionPanel";
 import { QuickCreateDialog } from "@/app/_components/workspace/QuickCreateDialog";
 import { useAssistant } from "@/app/_components/workspace/useAssistant";
 import { useQuickCreate } from "@/app/_components/workspace/useQuickCreate";
@@ -21,13 +20,12 @@ import type { AuthUser } from "@/auth/users";
 import type { ActivityType, AgentAlertSeverity, AgentRun, ClientSummary, Workstream } from "@/data/types";
 import { ActivityTypesManager } from "./ActivityTypesManager";
 
-/** Renders the activity types catalogue inside the same frame used on "/": menu, commands on top and agent. */
+/** Renders the activity types catalogue inside the same frame used on "/": the ways around, the commands on top and the agent. */
 export function ActivityTypesShell({
   user,
   types,
   clients,
   workstreams,
-  openTaskCount,
   alertCount,
   clientAlertSeverity,
   agentRun,
@@ -40,7 +38,6 @@ export function ActivityTypesShell({
   clients: ClientSummary[];
   /** Only the active fronts. */
   workstreams: Workstream[];
-  openTaskCount: number;
   alertCount: number;
   clientAlertSeverity: Partial<Record<string, AgentAlertSeverity>>;
   agentRun: AgentRun | null;
@@ -67,7 +64,6 @@ export function ActivityTypesShell({
       nav={{
         user,
         clients,
-        openTaskCount,
         alertCount,
         clientAlertSeverity,
         navView: "activityTypes",
@@ -85,7 +81,6 @@ export function ActivityTypesShell({
             onOpenClient={openClient}
             onOpenView={openView}
             onNewTask={() => setIsNewTaskOpen(true)}
-            isQuiet
           />
           <QuickCreateDialog
             isOpen={isNewTaskOpen}
@@ -97,16 +92,13 @@ export function ActivityTypesShell({
           />
         </>
       }
-      agent={
-        <CompanionPanel
-          assistant={assistant}
-          lastRun={agentRun}
-          lastRunReadAt={agentRunReadAt}
-          today={today}
-          onOpenTask={openTask}
-          isDocked
-        />
-      }
+      agent={{
+        assistant,
+        lastRun: agentRun,
+        lastRunReadAt: agentRunReadAt,
+        today,
+        onOpenTask: openTask,
+      }}
       header={
         <HStack hAlign="between" vAlign="center" gap={3} wrap="wrap" width="100%">
           <VStack gap={0.5}>

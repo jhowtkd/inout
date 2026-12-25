@@ -272,7 +272,8 @@
     min-height: 52px;
     padding-inline: 0;
     border-radius: 12px;
-    font-size: 0.6875rem;
+    /* A quarter of a narrow dock is the most a name has: past that Astryx covers the last tab with an arrow. */
+    font-size: min(0.6875rem, 4.5vw);
     line-height: 0.875rem;
   }
 
@@ -305,15 +306,15 @@
     inset-block-start: 5px;
     inset-inline-start: calc(50% + 6px);
     box-sizing: border-box;
-    min-width: 1rem;
-    padding-inline: var(--spacing-1);
+    min-width: min(1rem, 18px);
+    padding-inline: min(var(--spacing-1), 4px);
     border-radius: var(--radius-full);
     background-color: var(--color-brand);
     color: var(--color-on-brand);
     /* It stops growing where it would cover the name of the tab. */
-    font-size: min(0.625rem, 16px);
+    font-size: min(0.625rem, 14px);
     font-weight: var(--font-weight-bold);
-    line-height: min(1rem, 20px);
+    line-height: min(1rem, 18px);
     text-align: center;
   }
 

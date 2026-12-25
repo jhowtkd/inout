@@ -1,26 +1,17 @@
 "use client";
 
-import { Button } from "@astryxdesign/core/Button";
-import { Icon } from "@astryxdesign/core/Icon";
 import { SideNav, SideNavHeading, SideNavItem, SideNavSection } from "@astryxdesign/core/SideNav";
 import { Text } from "@astryxdesign/core/Text";
 import { VisuallyHidden } from "@astryxdesign/core/VisuallyHidden";
-import { ClientNavItems, type AppNavProps } from "./AppSideNav";
-import { AlertsIcon, DirectorIcon, InoutMark, PlusIcon, TasksIcon, TodayIcon } from "./FrameMarks";
+import { ClientNavSection, type AppNavProps } from "./ClientNav";
+import { DESTINATIONS, InoutMark } from "./FrameMarks";
 import { ProfileMenu } from "./ProfileMenu";
-
-const DESTINATIONS = [
-  { view: "today", label: "Hoje", icon: TodayIcon },
-  { view: "tasks", label: "Tarefas", icon: TasksIcon },
-  { view: "alerts", label: "Alertas", icon: AlertsIcon },
-  { view: "director", label: "Diretoria", icon: DirectorIcon },
-] as const;
 
 /**
  * Menu of the three box layout: the mark on top, the destinations, the clients and the profile at the foot.
- * The clients stay here until their own screen exists (#177). Below 1280 px the menu is AppSideNav.
+ * The clients stay here until their own screen exists (#177). Below 1280 px the way around is the dock.
  */
-export function FrameMenu({ alertCount, onNavigate, onCreateClient, user, isAdmin, ...clients }: AppNavProps) {
+export function FrameMenu({ alertCount, onNavigate, user, isAdmin, ...clients }: AppNavProps) {
   const { navView, selectedSlug } = clients;
   return (
     <SideNav
@@ -49,22 +40,7 @@ export function FrameMenu({ alertCount, onNavigate, onCreateClient, user, isAdmi
           />
         ))}
       </SideNavSection>
-      <SideNavSection
-        title="Clientes"
-        endContent={
-          <Button
-            size="sm"
-            variant="ghost"
-            isIconOnly
-            label="Novo cliente"
-            tooltip="Novo cliente"
-            icon={<Icon icon={PlusIcon} />}
-            onClick={onCreateClient}
-          />
-        }
-      >
-        <ClientNavItems {...clients} />
-      </SideNavSection>
+      <ClientNavSection {...clients} />
     </SideNav>
   );
 }

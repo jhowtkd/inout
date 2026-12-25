@@ -46,6 +46,23 @@ export const DirectorIcon = lineIcon(<path d="M6 16v-5M12 16V4.5M18 16V8M3.5 20.
 
 export const PlusIcon = lineIcon(<path d="M12 5v14M5 12h14" />);
 
+export const OpenUpIcon = lineIcon(<path d="m6 15 6-6 6 6" />);
+
+export const ClientsIcon = lineIcon(
+  <>
+    <circle cx="9" cy="8" r="3.5" />
+    <path d="M2.5 20c.4-3.8 2.9-6 6.5-6s6.1 2.2 6.5 6M15.5 4.8a3.5 3.5 0 0 1 0 6.4M18 14.6c2 .8 3.2 2.7 3.5 5.4" />
+  </>,
+);
+
+/** The screens, in the order of the menu and of the dock. "Clientes" joins them with its screen (#177). */
+export const DESTINATIONS = [
+  { view: "today", label: "Hoje", icon: TodayIcon },
+  { view: "tasks", label: "Tarefas", icon: TasksIcon },
+  { view: "alerts", label: "Alertas", icon: AlertsIcon },
+  { view: "director", label: "Diretoria", icon: DirectorIcon },
+] as const;
+
 /** The Inout mark: the name goes beside it, so it is decoration. */
 export function InoutMark() {
   return (

@@ -17,7 +17,7 @@ import { AgentMark } from "./FrameMarks";
 import { formatDayKeyBR, formatDayKeyShort, toDayKey } from "./dates";
 import { RevealingMarkdown } from "./RevealingMarkdown";
 import type { useAssistant } from "./useAssistant";
-import { useIsPhone } from "./useViewport";
+import { useIsCompact } from "./useViewport";
 
 /** The quota only takes room in the panel when it is close to running out. */
 const QUOTA_WARNING_AT = 5;
@@ -72,7 +72,7 @@ export function CompanionPanel({
   /** The agent's box of the three box layout: 256 px, always there, so it shows its symbol and never closes. */
   isDocked?: boolean;
 }) {
-  const isPhone = useIsPhone();
+  const isCompact = useIsCompact();
   // Like useToday: each side renders with its own clock (they agree except at a minute boundary).
   const now = new Date();
   const quota = assistant?.quota ?? null;
@@ -81,7 +81,7 @@ export function CompanionPanel({
 
   const newChat =
     assistant && hasConversation ? (
-      <Button size={isPhone ? "lg" : "sm"} label="Nova conversa" onClick={assistant.reset} isDisabled={assistant.busy} />
+      <Button size={isCompact ? "lg" : "sm"} label="Nova conversa" onClick={assistant.reset} isDisabled={assistant.busy} />
     ) : null;
 
   return (
@@ -96,7 +96,7 @@ export function CompanionPanel({
                 {newChat}
                 {onClose ? (
                   <Button
-                    size={isPhone ? "lg" : "sm"}
+                    size={isCompact ? "lg" : "sm"}
                     variant="ghost"
                     label="Fechar agente"
                     tooltip="Fechar agente"
@@ -154,7 +154,7 @@ export function CompanionPanel({
                     <HStack className="inout-agent-questions" gap={1} wrap="wrap">
                       {STARTER_QUESTIONS.map(q => (
                         // F-18: a real Button (sm 32px, lg 44px on phone), not a Token whose inner button is 20px.
-                        <Button key={q} size={isPhone ? "lg" : "sm"} variant="secondary" label={q} isDisabled={assistant.busy} onClick={() => assistant.submit(q)} />
+                        <Button key={q} size={isCompact ? "lg" : "sm"} variant="secondary" label={q} isDisabled={assistant.busy} onClick={() => assistant.submit(q)} />
                       ))}
                     </HStack>
                   </VStack>

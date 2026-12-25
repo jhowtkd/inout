@@ -3,8 +3,6 @@
 import { useEffect, useMemo, useRef, useState, useTransition, type ComponentProps } from "react";
 import { flushSync } from "react-dom";
 import { useRouter } from "next/navigation";
-import { BottomSheet } from "@astryxdesign/core/BottomSheet";
-import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { Heading } from "@astryxdesign/core/Heading";
 import { useAnimatedLayout, type AnimatedLayout } from "@astryxdesign/core/hooks";
@@ -42,15 +40,13 @@ import type {
 } from "@/data/types";
 import { AdAccountsDialog } from "./AdAccountsDialog";
 import { AgentAlertsView } from "./AgentAlertsView";
-import type { NavView } from "./AppSideNav";
 import { ClientActions } from "./ClientActions";
+import type { NavView } from "./ClientNav";
 import { ClientFormDialog } from "./ClientFormDialog";
 import { CommandPalette } from "./CommandPalette";
-import { CompanionPanel } from "./CompanionPanel";
 import { DirectorSummary } from "./DirectorSummary";
 import { NoClientsState, NoResultsState, NoTasksState } from "./EmptyStates";
 import { OverdueList, overdueSubtitle } from "./OverdueList";
-import { PhoneTabBar, type PhoneTab } from "./PhoneNav";
 import { PriorityBlock } from "./PriorityBlock";
 import { formatTodayTitle } from "./dates";
 import { STATUS_OPTIONS, isTaskStatus } from "./labels";
@@ -63,9 +59,8 @@ import {
   resolveFilterLanding,
   sameWorkspaceFilter,
 } from "./filterSync";
-import { QuickCreateBar } from "./QuickCreateBar";
 import { QuickCreateDialog } from "./QuickCreateDialog";
-import { useQuickCreate, type QuickCreate } from "./useQuickCreate";
+import { useQuickCreate } from "./useQuickCreate";
 import { initialSearchSync, markSearchSubmitted, resolveSearchSync } from "./searchSync";
 import { TaskDueGroups } from "./TaskDueGroups";
 import { TaskGroups } from "./TaskGroups";
@@ -92,9 +87,8 @@ function withoutOverdue(filter: WorkspaceFilter): WorkspaceFilter {
 type ClientDialog = { mode: "create" } | { mode: "edit"; client: Client } | null;
 
 /**
- * Central task area rendered on the home view: keeps QuickCreateBar (below 1280 px; wider, "Nova tarefa" is on
- * top of the frame) always responsive and communicates route transitions in the task region without flashing
- * empty states.
+ * Central task area rendered on the home view: communicates route transitions in the task region without
+ * flashing empty states.
  */
 export function WorkspaceTaskArea({
   clients,
@@ -115,10 +109,7 @@ export function WorkspaceTaskArea({
   onClearFilters,
   onOpenPriorityTask,
   onOpenAlerts,
-  newTaskSignal = 0,
-  onNewTaskHandled,
   animatedLayout,
-  quickCreate,
 }: {
   clients: ClientSummary[];
   selectedClient: ClientSummary | null;
@@ -141,27 +132,12 @@ export function WorkspaceTaskArea({
   onClearFilters: () => void;
   onOpenPriorityTask?: (task: PriorityTaskItem["task"]) => void;
   onOpenAlerts?: () => void;
-  /** Increments when the command palette asks to focus the quick create title. */
-  newTaskSignal?: number;
-  onNewTaskHandled?: () => void;
-  quickCreate: QuickCreate;
 }) {
   const isPhone = useIsPhone();
-  const isCompact = useIsCompact();
   // Held here so a search with no result, which takes the list off the screen, forgets nothing.
   const expansion = useListExpansion(filter, selectedClient?.id ?? null);
   return (
     <VStack gap={isPhone ? 4 : 5} paddingBlockEnd={6}>
-      {isCompact ? (
-        <QuickCreateBar
-          today={today}
-          clients={clients}
-          workstreams={workstreams}
-          focusSignal={newTaskSignal}
-          onFocusHandled={onNewTaskHandled}
-          quickCreate={quickCreate}
-        />
-      ) : null}
       {clients.length > 0 && !hasNarrowingFilter && onOpenPriorityTask && onOpenAlerts ? (
         <PriorityBlock items={priorities} today={today} onOpenTask={onOpenPriorityTask} onOpenAlerts={onOpenAlerts} />
       ) : null}
@@ -307,7 +283,6 @@ export function Workspace({
   const router = useRouter();
   const showToast = useToast();
   const isCompact = useIsCompact();
-  const isPhone = useIsPhone();
   const [isNavigating, startNavigation] = useTransition();
   const today = useToday();
   const [navView, setNavView] = useState<NavView>(initialView);
@@ -325,8 +300,6 @@ export function Workspace({
     setSyncedView(initialView);
     setNavView(initialView);
   }
-  const [newTaskSignal, setNewTaskSignal] = useState(0);
-  const [handledTaskSignal, setHandledTaskSignal] = useState(0);
   const [isNewTaskOpen, setIsNewTaskOpen] = useState(false);
   const [clientDialog, setClientDialog] = useState<ClientDialog>(null);
   const [accountsClient, setAccountsClient] = useState<ClientSummary | null>(null);
@@ -341,12 +314,9 @@ export function Workspace({
   const accountsClientIdRef = useRef<string | null>(null);
   // What else reloads when an account changes: the alerts list that asked for the dialog.
   const [accountsOnChanged, setAccountsOnChanged] = useState<{ run: (account: AdAccount) => void } | null>(null);
-  const [isCompanionSheetOpen, setIsCompanionSheetOpen] = useState(false);
   const [quota, setQuota] = useState<AssistantQuota | null>(initialQuota);
   // Alert the task panel badge leads back to; the alerts view switches to its state and highlights it.
   const [focusedAlert, setFocusedAlert] = useState<AgentAlertListItem | null>(null);
-  const companionTriggerRef = useRef<HTMLButtonElement | null>(null);
-  const companionSheetReturnRef = useRef<HTMLButtonElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const animatedLayout = useAnimatedLayout({ containerRef: contentRef });
 
@@ -510,7 +480,6 @@ export function Workspace({
 
   const selectedClient = clients.find((client) => client.slug === filter.clientSlug) ?? null;
   const quickCreate = useQuickCreate({ clients, selectedClient, pageClientSlug });
-  const openTaskCount = summary.openRootTaskCount ?? summary.openTaskCount;
   const openAlerts = alerts.filter((alert) => alert.state === "open");
   const hasNarrowingFilter = Boolean(filter.status || filter.workstreamId || filter.search);
   // Same list while the fronts do not change, so typing in the quick create does not redraw the task rows.
@@ -603,17 +572,6 @@ export function Workspace({
 
   const openAlertsView = () => showView("alerts");
 
-  // Command palette "Nova tarefa": the dialog over the screen that is open; below 1280 px, the title of the
-  // quick create, which lives in the task list.
-  const openNewTask = () => {
-    if (!isCompact) {
-      setIsNewTaskOpen(true);
-      return;
-    }
-    showView("tasks");
-    setNewTaskSignal((signal) => signal + 1);
-  };
-
   const goToView = (view: NavView) => {
     if (view === "tasks") {
       setFocusedAlert(null);
@@ -623,6 +581,13 @@ export function Workspace({
       return;
     }
     showView(view);
+  };
+
+  // The dock has no other way back to every task: Tarefas brings the list back as it was left, and pressed
+  // again shows all of it. The menu lists the clients beside it, so there one press is enough.
+  const openTab = (view: NavView) => {
+    if (isCompact && view === "tasks" && navView !== "tasks") showView(view);
+    else goToView(view);
   };
 
   // A number of the "Hoje" view: the list behind it, with no other filter.
@@ -720,8 +685,9 @@ export function Workspace({
     const container = contentRef.current;
     if (!container) return;
     resetElement(container);
-    // From 1280 px on it is the outer LayoutContent[role="main"] of the AppShell that scrolls.
+    // From 1280 px on it is the outer LayoutContent[role="main"] of the AppShell that scrolls; below, the page.
     resetElement(container.parentElement?.closest('[role="main"]'));
+    resetElement(document.documentElement);
   }, [navView, filter.clientSlug, filter.overdue]);
 
   const isAgencyWide = todayOverview?.isAgencyWide ?? user.role === "admin";
@@ -756,41 +722,12 @@ export function Workspace({
       : { client: null, front: null },
     { quota, onQuota: setQuota },
   );
-  // The sheet returns focus to whichever button opened it (header trigger or Agent tab).
-  const openCompanionSheet = (opener?: HTMLButtonElement | null) => {
-    companionSheetReturnRef.current = opener ?? companionTriggerRef.current;
-    setIsCompanionSheetOpen(true);
-  };
-  const companion = (
-    <CompanionPanel
-      assistant={assistant}
-      lastRun={agentRun}
-      lastRunReadAt={agentRunReadAt}
-      today={today}
-      onOpenTask={openTaskPanel}
-      isDocked={!isCompact}
-      onClose={() => setIsCompanionSheetOpen(false)}
-    />
-  );
-
-  // The bar stays mounted even with no active client: unmounting it would drop the typed title when the
-  // last client is archived elsewhere. With an empty list it has no destination, so it blocks the send
-  // until a client exists and is picked for the draft.
   const pendingFilter = filterSync.requested[filterSync.requested.length - 1] ?? null;
   const isSearching =
     isNavigating &&
     pendingFilter !== null &&
     pendingFilter.search !== filter.search &&
     pendingFilter.search !== "";
-  const selectPhoneTab = (tab: PhoneTab) => {
-    if (tab === "agent") {
-      openCompanionSheet(companionTriggerRef.current);
-      return;
-    }
-    setIsCompanionSheetOpen(false);
-    showView(tab);
-  };
-
   const taskArea = (
     <WorkspaceTaskArea
       clients={clients}
@@ -811,21 +748,7 @@ export function Workspace({
       onClearFilters={showAllTasks}
       onOpenPriorityTask={openPriorityTask}
       onOpenAlerts={openAlertsView}
-      newTaskSignal={newTaskSignal > handledTaskSignal ? newTaskSignal : 0}
-      onNewTaskHandled={() => setHandledTaskSignal(newTaskSignal)}
       animatedLayout={animatedLayout}
-      quickCreate={quickCreate}
-    />
-  );
-
-  const palette = (
-    <CommandPalette
-      clients={clients}
-      onOpenTask={openTaskPanel}
-      onOpenClient={openClient}
-      onOpenView={goToView}
-      onNewTask={openNewTask}
-      isQuiet={!isCompact}
     />
   );
 
@@ -835,19 +758,24 @@ export function Workspace({
       nav={{
         user,
         clients,
-        openTaskCount,
         alertCount: openAlerts.length,
         clientAlertSeverity,
         navView,
         selectedSlug: selectedClient?.slug ?? null,
         isAdmin: user.role === "admin",
-        onNavigate: goToView,
+        onNavigate: openTab,
         onSelectClient: openClient,
         onCreateClient: () => setClientDialog({ mode: "create" }),
       }}
       top={
         <>
-          {palette}
+          <CommandPalette
+            clients={clients}
+            onOpenTask={openTaskPanel}
+            onOpenClient={openClient}
+            onOpenView={goToView}
+            onNewTask={() => setIsNewTaskOpen(true)}
+          />
           <QuickCreateDialog
             isOpen={isNewTaskOpen}
             onOpenChange={setIsNewTaskOpen}
@@ -858,7 +786,13 @@ export function Workspace({
           />
         </>
       }
-      agent={companion}
+      agent={{
+        assistant,
+        lastRun: agentRun,
+        lastRunReadAt: agentRunReadAt,
+        today,
+        onOpenTask: openTaskPanel,
+      }}
       header={
         <HStack hAlign="between" vAlign="center" gap={3} wrap="wrap" width="100%">
           <VStack gap={0.5}>
@@ -938,48 +872,11 @@ export function Workspace({
                 </HStack>
               </HStack>
             ) : null}
-            {isCompact ? palette : null}
-            {isCompact && !isPhone ? (
-              <Button
-                ref={companionTriggerRef}
-                size="md"
-                variant="primary"
-                label="Assistente"
-                tooltip="Abrir assistente"
-                aria-label="Abrir assistente"
-                aria-expanded={isCompanionSheetOpen}
-                onClick={(event) => openCompanionSheet(event.currentTarget)}
-              />
-            ) : null}
           </HStack>
         </HStack>
       }
-      footer={
-        isPhone ? (
-          <PhoneTabBar
-            view={navView}
-            isAgentOpen={isCompanionSheetOpen}
-            alertCount={openAlerts.length}
-            onSelect={selectPhoneTab}
-            agentTabRef={companionTriggerRef}
-          />
-        ) : undefined
-      }
       overlays={
         <>
-          {isCompact ? (
-            <BottomSheet
-              isOpen={isCompanionSheetOpen}
-              onOpenChange={setIsCompanionSheetOpen}
-              finalFocusRef={companionSheetReturnRef}
-              label="Seu agente"
-              height="tall"
-              padding={0}
-            >
-              {companion}
-            </BottomSheet>
-          ) : null}
-
           <TaskPanel
             isOpen={panel !== null}
             panel={panel}

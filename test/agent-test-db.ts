@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool } from "pg";
@@ -138,7 +138,7 @@ export async function setupAgentTestDb(tag = ""): Promise<void> {
   process.env.PGDATABASE = testDatabase;
   const target = new Pool({ ...pgBase(), database: testDatabase });
   try {
-    await migrate(drizzle(target), { migrationsFolder: fileURLToPath(new URL("../drizzle", import.meta.url)) });
+    await migrate(drizzle(target), { migrationsFolder: resolve(import.meta.dirname, "../drizzle") });
   } finally {
     await target.end();
   }

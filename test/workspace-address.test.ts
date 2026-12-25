@@ -62,6 +62,11 @@ describe("the address of each screen (#166)", () => {
     ["tasks", { clientSlug: "loja-aurora" }, "/?cliente=loja-aurora"],
     ["tasks", { groupBy: "due" }, "/?grupo=prazo"],
     ["tasks", { overdue: "ate7", taskCode: "IN-7" }, "/?atraso=ate7&tarefa=IN-7"],
+    [
+      "tasks",
+      { overdue: "todas", clientSlug: "loja-aurora", holder: "client", fromDirector: true },
+      "/?cliente=loja-aurora&atraso=todas&com=cliente&de=diretoria",
+    ],
     ["tasks", { taskCode: "IN-7" }, "/?tarefa=IN-7&visao=tarefas"],
     ["today", { taskCode: "IN-7" }, "/?tarefa=IN-7&visao=hoje"],
     ["alerts", { clientSlug: "loja-aurora", taskCode: "IN-7" }, "/?cliente=loja-aurora&tarefa=IN-7&visao=alertas"],
@@ -77,6 +82,8 @@ describe("the address of each screen (#166)", () => {
       { workstreamId: FRONT },
       { groupBy: "due" },
       { overdue: "todas", otherClients: true },
+      { overdue: "todas", otherClients: true, holder: "agency", fromDirector: true },
+      { overdue: "mais30", holder: "client", taskCode: "IN-42" },
       { taskCode: "IN-42" },
       { clientSlug: "loja-aurora", taskCode: "IN-42" },
     ];
@@ -86,5 +93,10 @@ describe("the address of each screen (#166)", () => {
         expect(read(workspaceAddress(filter, view)), `${view} ${JSON.stringify(patch)}`).toEqual({ view, filter });
       }
     }
+  });
+
+  it("drops who holds the task and where the list came from when they are unknown or there is no overdue list", () => {
+    expect(read("/?atraso=todas&com=todos&de=outra").filter).toEqual({ ...EMPTY_WORKSPACE_FILTER, overdue: "todas" });
+    expect(read("/?com=cliente&de=diretoria")).toEqual({ view: "today", filter: EMPTY_WORKSPACE_FILTER });
   });
 });

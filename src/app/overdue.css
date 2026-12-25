@@ -1,0 +1,66 @@
+/*
+ * Overdue block of Diretoria (#169): the split bar and the table of the approved prototype
+ * (docs/prototipo-calmo/estilo.css, .dividida and .tabela). Unlayered, like frame.css; every color is a token.
+ */
+.inout-overdue-bar {
+  align-items: start;
+}
+
+/* A part is as wide as its share, and never narrower than its own words. */
+.inout-overdue-bar-part {
+  flex: 1 0 auto;
+  width: 0;
+  min-width: max-content;
+  border: 0;
+  border-radius: var(--radius-inner);
+  background: none;
+  box-shadow: none;
+}
+
+.inout-overdue-bar-part[data-empty] {
+  flex-grow: 0;
+}
+
+.inout-overdue-bar-fill {
+  display: block;
+  padding: var(--spacing-1) var(--spacing-2);
+  border-radius: var(--radius-inner);
+}
+
+/* Two narrow parts side by side: their words must not touch. */
+.inout-overdue-bar-part:not(:last-child) .inout-overdue-bar-label {
+  padding-inline-end: var(--spacing-3);
+}
+
+[data-holder="agency"] .inout-overdue-bar-fill {
+  background-color: var(--color-action);
+  color: var(--color-on-action);
+}
+
+[data-holder="client"] .inout-overdue-bar-fill {
+  background-color: var(--color-border-control);
+  color: var(--color-on-light);
+}
+
+/* Zero is a number, not a stretch of the bar. */
+[data-empty] .inout-overdue-bar-fill {
+  padding-inline: 0;
+  background: none;
+  color: inherit;
+}
+
+.inout-overdue-table tr > :not(:first-child) {
+  width: 1%;
+  text-align: end;
+  white-space: nowrap;
+}
+
+/* A number is a small word: the button around it keeps the 24 px target. */
+.inout-overdue-number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: end;
+  min-width: 1.5rem;
+  min-height: 1.5rem;
+  font-variant-numeric: tabular-nums;
+}

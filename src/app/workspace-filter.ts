@@ -1,4 +1,4 @@
-import { OVERDUE_SLICES, TASK_STATUSES, type OverdueSlice, type TaskStatus } from "@/data/types";
+import { OVERDUE_SLICES, TASK_STATUSES, type OverdueHolder, type OverdueSlice, type TaskStatus } from "@/data/types";
 
 /**
  * Filters of the work area live in the URL (?cliente=<slug>&status=<status>&frente=<id>&busca=<texto>), so a
@@ -21,6 +21,10 @@ export interface WorkspaceFilter {
   overdue?: OverdueSlice;
   /** With `overdue`: only the clients "Hoje" adds up as "Outros N clientes" (?clientes=outros). */
   otherClients?: boolean;
+  /** With `overdue`: only what waits on the agency, or on the client (?com=agencia|cliente). */
+  holder?: OverdueHolder;
+  /** With `overdue`: the list was opened from Diretoria, so its back button leads there (?de=diretoria). */
+  fromDirector?: boolean;
 }
 
 /** Every filter off and no task open. */
@@ -38,6 +42,10 @@ export const TASK_PARAM = "tarefa";
 export const GROUP_PARAM = "grupo";
 export const OVERDUE_PARAM = "atraso";
 export const OTHER_CLIENTS_PARAM = "clientes";
+export const HOLDER_PARAM = "com";
+export const ORIGIN_PARAM = "de";
+
+const HOLDER_VALUES: Record<OverdueHolder, string> = { agency: "agencia", client: "cliente" };
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -98,6 +106,9 @@ export function parseWorkspaceFilter(params: SearchParams): WorkspaceFilter {
   const group = first(params[GROUP_PARAM])?.trim();
   const overdue = OVERDUE_SLICES.find((slice) => slice === first(params[OVERDUE_PARAM])?.trim());
   const otherClients = !clientSlug && first(params[OTHER_CLIENTS_PARAM])?.trim() === "outros";
+  const askedHolder = first(params[HOLDER_PARAM])?.trim();
+  const holder = (Object.keys(HOLDER_VALUES) as OverdueHolder[]).find((key) => HOLDER_VALUES[key] === askedHolder);
+  const fromDirector = first(params[ORIGIN_PARAM])?.trim() === VIEW_VALUES.director;
   return {
     clientSlug: clientSlug && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(clientSlug) ? clientSlug : null,
     status: (TASK_STATUSES as readonly string[]).includes(status ?? "") ? (status as TaskStatus) : null,
@@ -105,7 +116,14 @@ export function parseWorkspaceFilter(params: SearchParams): WorkspaceFilter {
     search,
     taskCode: taskCode && TASK_CODE.test(taskCode) ? taskCode.toUpperCase() : null,
     ...(group === "prazo" ? { groupBy: "due" as const } : {}),
-    ...(overdue ? { overdue, ...(otherClients ? { otherClients: true } : {}) } : {}),
+    ...(overdue
+      ? {
+          overdue,
+          ...(otherClients ? { otherClients: true } : {}),
+          ...(holder ? { holder } : {}),
+          ...(fromDirector ? { fromDirector: true } : {}),
+        }
+      : {}),
   };
 }
 
@@ -120,6 +138,8 @@ export function workspaceFilterQuery(filter: WorkspaceFilter): string {
   if (filter.overdue) {
     query.set(OVERDUE_PARAM, filter.overdue);
     if (filter.otherClients) query.set(OTHER_CLIENTS_PARAM, "outros");
+    if (filter.holder) query.set(HOLDER_PARAM, HOLDER_VALUES[filter.holder]);
+    if (filter.fromDirector) query.set(ORIGIN_PARAM, VIEW_VALUES.director);
   }
   if (filter.taskCode) query.set(TASK_PARAM, filter.taskCode);
   const text = query.toString();

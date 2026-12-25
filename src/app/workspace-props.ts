@@ -1,3 +1,4 @@
+import { toAgentDayKey } from "@/agent/calendar";
 import {
   getAgentAlertForTask,
   getCompanionSummary,
@@ -5,8 +6,8 @@ import {
   getLastAgentRun,
   getLastAgentSync,
   getLatestAgentRunRequest,
+  getOverdueOverview,
   getTaskByCode,
-  getTodayOverview,
   isDataError,
   listActivityTypes,
   listAgentAlerts,
@@ -25,6 +26,7 @@ import type {
   AgentRunRequestWithRun,
   ClientSummary,
   CompanionSummary,
+  DirectorOverdue,
   DirectorSummaryData,
   OverdueTask,
   PriorityItem,
@@ -55,6 +57,8 @@ export interface WorkspaceProps {
   director: DirectorSummaryData;
   /** Numbers of the "Hoje" view, scoped to the viewer; null without one. */
   todayOverview: TodayOverview | null;
+  /** Overdue block of Diretoria, scoped to the viewer like "Hoje"; null without one. */
+  directorOverdue: DirectorOverdue | null;
   /** The overdue list asked for in the address (?atraso=); null on any other list. */
   overdueList: OverdueTask[] | null;
   /** Latest Meta Ads round, or null when the agent never ran. */
@@ -105,10 +109,13 @@ export function buildClientAlertSeverity(
  * The priority queue depends on who is looking (an admin sees every client, anyone else their own tasks), so it
  * is only built when the viewer is given. It follows the selected client and is left out while a status, front
  * or search filter is on: the person is then looking for something specific, not asking where to start.
+ *
+ * `now` is the instant every day-dependent number refers to; a parameter so tests can fix it.
  */
 export async function getWorkspaceProps(
   searchParams: Record<string, string | string[] | undefined>,
   viewer: PriorityViewer | null = null,
+  now: Date = new Date(),
 ): Promise<WorkspaceProps> {
   const filter = parseWorkspaceFilter(searchParams);
 
@@ -137,7 +144,7 @@ export async function getWorkspaceProps(
     ...(filter.workstreamId ? { workstreamId: filter.workstreamId } : {}),
     ...(filter.search ? { search: filter.search } : {}),
   };
-  const todayPromise = viewer ? getTodayOverview(viewer) : Promise.resolve(null);
+  const overviewPromise = viewer ? getOverdueOverview(viewer, now) : Promise.resolve(null);
   // A client the address asked for in a shape no slug has is a missing one too, not "every client".
   const askedClient = searchParams[FILTER_PARAMS.client];
   const rejectedClient =
@@ -155,35 +162,40 @@ export async function getWorkspaceProps(
     agentSyncedAt,
     priorities,
     taskPanel,
-    todayOverview,
+    overview,
     overdueList,
   ] = await Promise.all([
       filter.groupBy === "due" ? Promise.resolve(null) : listWorkspaceTaskGroups(taskFilter),
-      filter.groupBy === "due" ? listWorkspaceTaskGroupsByDue(taskFilter) : Promise.resolve(null),
+      filter.groupBy === "due" ? listWorkspaceTaskGroupsByDue(taskFilter, {}, now) : Promise.resolve(null),
       // Only the open count and the first deadline warnings: the open tasks themselves stay on the server
-      getCompanionSummary(),
+      getCompanionSummary(now),
       listActivityTypes(),
       listWorkstreams(undefined, { includeArchived: true }),
       listAgentAlerts({ state: "open" }),
-      getDirectorSummary(),
+      getDirectorSummary(toAgentDayKey(now)),
       getLastAgentRun("meta_ads"),
       getLatestAgentRunRequest("meta_ads"),
       getLastAgentSync("meta_ads"),
-      wantsPriorities ? listPriorityQueue(viewer, selectedClient ? { clientId: selectedClient.id } : {}) : [],
+      wantsPriorities ? listPriorityQueue(viewer, selectedClient ? { clientId: selectedClient.id } : {}, now) : [],
       taskPanelPromise,
-      todayPromise,
+      overviewPromise,
       // A client in the address that is gone (archived, unknown) must not widen the list to every client.
       viewer && filter.overdue && ((filter.clientSlug && !selectedClient) || rejectedClient)
         ? []
         : viewer && filter.overdue
-        ? todayPromise.then((overview) =>
-            listOverdueTasks(viewer, {
-              slice: filter.overdue!,
-              ...(selectedClient ? { clientId: selectedClient.id } : {}),
-              ...(filter.otherClients
-                ? { otherClients: true, namedClientIds: overview!.clients.map((row) => row.clientId) }
-                : {}),
-            }),
+        ? overviewPromise.then((overview) =>
+            listOverdueTasks(
+              viewer,
+              {
+                slice: filter.overdue!,
+                ...(filter.holder ? { holder: filter.holder } : {}),
+                ...(selectedClient ? { clientId: selectedClient.id } : {}),
+                ...(filter.otherClients
+                  ? { otherClients: true, namedClientIds: overview!.today.clients.map((row) => row.clientId) }
+                  : {}),
+              },
+              now,
+            ),
           )
         : null,
     ]);
@@ -201,7 +213,8 @@ export async function getWorkspaceProps(
     workstreams,
     alerts,
     director,
-    todayOverview,
+    todayOverview: overview?.today ?? null,
+    directorOverdue: overview?.overdue ?? null,
     overdueList,
     agentRun,
     agentRunReadAt: new Date(),

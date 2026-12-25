@@ -3,7 +3,7 @@
 //   41 atrasadas com a agência + 31 com o cliente = 72 em atraso; com 3 a vencer e 96 sem prazo, 171 abertas.
 //   31 com o cliente = 18 da Clínica Girassol + 3 + 3 + 2 dos três seguintes + 5 clientes com 1 (9 clientes).
 //   26 atrasos da Clínica Girassol = 8 com a agência + 18 em 11 assuntos; os três sugeridos somam 9.
-//   R$ 64 mil = 21,8 + 13,4 + 10,2 + 7,7 + 10,9 (outros 5 clientes, entre eles os R$ 3,1 mil da Clínica Girassol).
+//   R$ 64 mil = 18,0 + 13,4 + 11,5 + 10,2 + 10,9 (outros 5 clientes, entre eles os R$ 3,1 mil da Clínica Girassol).
 window.FICCAO = {
   eu: { nome: "Ana Exemplo", iniciais: "AE" },
   checou: "08:30",
@@ -11,8 +11,9 @@ window.FICCAO = {
   abertas: 171,
   emAtraso: 72,
 
+  // dia, número, o que vai embaixo (só número = prazos do dia) e a marca: hoje, ou prazo com círculo de contorno
   semana: [["seg", 20], ["ter", 21, "", "hoje"], ["qua", 22], ["qui", 23, "1 prazo", "prazo"], ["sex", 24], ["sáb", 25], ["dom", 26]],
-  semanaCheia: [["seg", 6, "2 prazos", "prazo"], ["ter", 7, "9 prazos", "hoje"], ["qua", 8, "livre"], ["qui", 9, "2 prazos", "prazo"], ["sex", 10, "1 prazo", "prazo"], ["sáb", 11], ["dom", 12]],
+  semanaCheia: [["seg", 6, 2], ["ter", 7, "9 prazos", "hoje"], ["qua", 8, "livre"], ["qui", 9, 2], ["sex", 10, 1], ["sáb", 11], ["dom", 12]],
 
   // etapa: 0 a 7, na ordem de ETAPAS (telas.js)
   hoje: [
@@ -37,10 +38,10 @@ window.FICCAO = {
     "a-vencer": [
       { cod: "IN-9005", titulo: "Vitrine de outono", cliente: "Padaria Três Trigos", etapa: 3, prazo: "23 mar" },
       { cod: "IN-9006", titulo: "Aulas abertas de abril", cliente: "Academia Passo Firme", etapa: 2, prazo: "28 mar" },
-      { cod: "IN-9007", titulo: "Clube do livro", cliente: "Livraria Capivara", etapa: 1, prazo: "30 mar" },
+      { cod: "IN-9004", titulo: "Campanha de inverno", cliente: "Livraria Capivara", etapa: 1, prazo: "30 mar" },
     ],
     "sem-prazo": [
-      { cod: "IN-9004", titulo: "Campanha de inverno", cliente: "Livraria Capivara", etapa: 1 },
+      { cod: "IN-9007", titulo: "Clube do livro", cliente: "Livraria Capivara", etapa: 1 },
       { cod: "IN-9021", titulo: "Guia de medidas", cliente: "Móveis Jatobá", etapa: 0 },
       { cod: "IN-9022", titulo: "Banco de fotos dos quartos", cliente: "Hotel Vila Serena", etapa: 0 },
       { cod: "IN-9023", titulo: "Perguntas sobre banho e tosa", cliente: "Pet Shop Focinho", etapa: 0 },
@@ -63,7 +64,7 @@ window.FICCAO = {
       "Divisão por canal: R$ 2,5 mil em vídeos curtos e R$ 1,5 mil em anúncios de busca.",
     ],
     resto: "O público é quem mora a até 10 km da clínica. A campanha sai do ar no domingo de Páscoa.",
-    subtarefa: { cod: "IN-9008", titulo: "Levantar datas e horários especiais" },
+    subtarefa: { cod: "IN-9008", titulo: "Levantar datas e horários especiais", prazo: "6 mar" },
     historico: ["14 mar: Bruno Modelo avançou para Fazendo", "2 mar: Carla Amostra criou a tarefa"],
   },
   tarefaSemTipo: {
@@ -72,18 +73,18 @@ window.FICCAO = {
   },
 
   alertas: [
-    { conta: "Girassol Centro", desde: "1 mar", texto: "A conta não registra gasto desde 1 de março. Confira a forma de pagamento e se há campanha ativa." },
-    { conta: "Girassol Norte", desde: "18 mar", texto: "A conta gastava todos os dias e parou em 18 de março. Confira se a campanha terminou ou se foi pausada." },
+    { conta: "Girassol Centro", desde: "1 mar", dias: 20, texto: "Confira a forma de pagamento e se há campanha ativa." },
+    { conta: "Girassol Norte", desde: "18 mar", dias: 3, texto: "Confira se a campanha terminou ou se foi pausada." },
   ],
   resolvidos: [
-    { titulo: "Dados atrasados em 4 contas", quando: "resolvido em 16 mar" },
-    { titulo: "Gasto acima do ritmo", quando: "Ótica Farol, resolvido em 14 mar" },
+    { titulo: "Dados atrasados em 4 contas", como: "A leitura voltou no dia seguinte", quando: "16 mar" },
+    { titulo: "Gasto acima do ritmo", como: "Ótica Farol reduziu o valor por dia", quando: "14 mar" },
   ],
 
   clientes: [
     { nome: "Clínica Girassol", iniciais: "CG", motivo: "Duas contas sem gasto" },
-    { nome: "Padaria Três Trigos", iniciais: "TT", motivo: "Vitrine de outono vence na quinta" },
-    { nome: "Academia Passo Firme", iniciais: "PF", motivo: "Página de matrículas é urgente e atrasou" },
+    { nome: "Padaria Três Trigos", iniciais: "TT", motivo: "Vitrine de outono vence na quinta", prazo: "23 mar" },
+    { nome: "Academia Passo Firme", iniciais: "PF", motivo: "Página de matrículas é urgente e atrasou", prazo: "15 mar" },
   ],
   esperando: [
     { nome: "Escola Monte Azul", iniciais: "MA", desde: "2 fev", n: 3 },
@@ -106,11 +107,12 @@ window.FICCAO = {
     { id: "cartao", nome: "Cartão de aniversário", itens: "arte", n: 1, prazo: "14 mar", data: "14/03", ordem: 11 },
   ],
 
+  // nome, nome curto (celular) e parte do gasto, em %
   gasto: [
-    ["Escola Monte Azul", 34],
-    ["Ótica Farol", 21],
-    ["Hotel Vila Serena", 16],
-    ["Academia Passo Firme", 12],
-    ["Outros 5", 17],
+    ["Livraria Capivara", "Capivara", 28],
+    ["Pet Shop Focinho", "Focinho", 21],
+    ["Móveis Jatobá", "Jatobá", 18],
+    ["Ótica Farol", "Farol", 16],
+    ["Outros 5", "Outros 5", 17],
   ],
 };

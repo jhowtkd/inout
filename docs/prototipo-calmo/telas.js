@@ -10,9 +10,10 @@ window.TELAS = (() => {
     visto: '<circle cx="12" cy="12" r="9"/><path d="m8 12.3 2.7 2.7L16 9.6"/>',
     pessoas: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.4-3.8 2.9-6 6.5-6s6.1 2.2 6.5 6M15.5 4.8a3.5 3.5 0 0 1 0 6.4M18 14.6c2 .8 3.2 2.7 3.5 5.4"/>',
     triangulo: '<path d="M12 4 2.8 20h18.4L12 4Z"/><path d="M12 10v4.5M12 17.2v.1"/>',
-    barras: '<path d="M5 20v-7M12 20V4M19 20v-11"/>',
+    barras: '<path d="M6 16v-5M12 16V4.5M18 16V8M3.5 20.5h17"/>',
     cima: '<path d="M12 19V5M6 11l6-6 6 6"/>',
-    esquerda: '<path d="M19 12H5M11 6l-6 6 6 6"/>',
+    volta: '<path d="m14.5 5.5-6.5 6.5 6.5 6.5"/>',
+    abrir: '<path d="m5.5 15 6.5-6.5 6.5 6.5"/>',
     fechar: '<path d="M6 6l12 12M18 6 6 18"/>',
     elo: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3A4 4 0 0 0 13 5.3l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
     pontos: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/>',
@@ -20,7 +21,7 @@ window.TELAS = (() => {
     divisa: '<path d="m7 10 5 5 5-5"/>',
     pausa: '<circle cx="12" cy="12" r="9"/><path d="M9.8 9v6M14.2 9v6"/>',
     relogio: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5.3l3.3 2"/>',
-    filtro: '<path d="M4 7h16M7 12h10M10 17h4"/>',
+    funil: '<path d="M4 5h16l-6.2 7.3V19l-3.6-2v-4.7L4 5Z"/>',
     certo: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
   };
   const icone = (nome, classe = "") =>
@@ -43,7 +44,7 @@ window.TELAS = (() => {
     return `<svg class="simbolo" width="${tamanho}" height="${tamanho}" viewBox="0 0 36 36" aria-hidden="true">
       <defs><linearGradient id="${id}"><stop stop-color="#b17dff"/><stop offset=".45" stop-color="#a28fff"/><stop offset="1" stop-color="#45ffff"/></linearGradient></defs>
       <rect width="36" height="36" rx="9" fill="url(#${id})"/>
-      <path d="m15.6 12-5.6 6 5.6 6M20.4 12l5.6 6-5.6 6" fill="none" stroke="#101426" stroke-width="3.2" stroke-linecap="butt" stroke-linejoin="miter"/></svg>`;
+      <path d="M12.3 11h3.2l-3 7 3 7h-3.2l-3-7zM23.7 11h-3.2l3 7-3 7h3.2l3-7z" fill="#101426"/></svg>`;
   };
   const logo = () => `<span class="logo"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
     <rect width="20" height="20" rx="5" class="logo-fundo"/><rect x="5" y="5" width="4" height="10" rx="1" class="logo-cheia"/><rect x="11.6" y="5.6" width="2.8" height="8.8" rx=".6" class="logo-vazia"/></svg>Inout</span>`;
@@ -56,20 +57,24 @@ window.TELAS = (() => {
   const botaoIcone = (nome, rotulo, attr = "data-inerte") =>
     `<button type="button" class="so-icone" aria-label="${rotulo}" title="${rotulo}" ${attr}>${icone(nome)}</button>`;
 
-  const linha = ({ marca, titulo, ir, apoio, dado = "", desce = false, acao = "" }) => `
+  // `junto` repete o dado na linha de apoio do celular, onde a coluna da direita some.
+  const linha = ({ marca = "", titulo, ir, apoio, dado = "", junto = "", acao = "" }) => `
     <li class="linha">
       ${marca}
-      <div class="texto"><a class="nome" href="#${ir}">${titulo}</a><span class="apoio">${apoio}</span></div>
-      ${dado && `<span class="dado${desce ? " desce" : ""}">${dado}</span>`}
+      <div class="texto"><a class="nome" href="#${ir}">${titulo}</a><span class="apoio">${apoio}${junto && `<span class="so-celular">${junto}</span>`}</span></div>
+      ${dado && `<span class="dado${junto ? " so-computador" : ""}">${dado}</span>`}
       ${acao}
     </li>`;
-  const cartao = (conteudo, { titulo = "", extra = "", alto = false, linhas = "", classe = "", rotulo = "" } = {}) => `
+  // O título da seção fica fora do cartão, na linha de cima.
+  const secao = (titulo, extra = "") => `<div class="secao"><h2>${titulo}</h2>${extra}</div>`;
+  const cartao = (conteudo, { titulo = "", extra = "", alto = false, linhas = "", classe = "", rotulo = titulo } = {}) => `
+    ${titulo && secao(titulo, extra)}
     <section class="cartao vidro ${alto ? "alto" : ""} ${classe}" ${rotulo && `aria-label="${rotulo}"`}>
-      ${titulo && `<div class="cabeca"><h2>${titulo}</h2>${extra}</div>`}
       ${linhas ? `<ul class="linhas ${linhas}">${conteudo}</ul>` : conteudo}
     </section>`;
   const rodape = (resumo, acoes, classe = "") => `<section class="rodape cartao vidro ${classe}" aria-label="Resumo"><div class="resumo">${resumo}</div><div class="acoes">${acoes}</div></section>`;
-  const numero = (valor, rotulo) => `<p class="numero"><strong>${valor}</strong> <span>${rotulo}</span></p>`;
+  const contas = (...itens) => itens.map((item) => `<p class="conta">${item}</p>`).join("");
+  const frase = (forte, resto) => `<p class="frase"><strong>${forte}</strong> <span>${resto}</span></p>`;
   const titulo = (texto, sub = "", extra = "", extraSub = "") => `
     <div class="titulo"><h1 tabindex="-1">${texto}</h1>${extra}</div>
     ${sub && `<div class="sub"><p>${sub}</p>${extraSub}</div>`}`;
@@ -77,8 +82,15 @@ window.TELAS = (() => {
   const daTarefa = (t, extra = {}) => linha({ marca: etapa(t.etapa), titulo: t.titulo, apoio: t.cliente, dado: t.prazo ?? "", ir: rotaDe(t), ...extra });
   const rotaDe = (t) => (t.cod === "IN-9004" ? "tarefa-sem-tipo" : "tarefa");
 
-  const semana = (dias) => `<ol class="semana">${dias.map(([dia, n, conta = "", tipo = ""]) => `
-    <li class="${tipo}"${tipo === "hoje" ? ' aria-current="date"' : ""}><span class="dia">${dia}</span><span class="n">${n}</span><span class="conta">${conta}</span></li>`).join("")}</ol>`;
+  const semana = (dias) => {
+    const hoje = dias.findIndex(([, , , tipo]) => tipo === "hoje");
+    return `<ol class="semana">${dias.map(([dia, n, conta = "", tipo = ""], i) => {
+      const prazos = typeof conta === "number";
+      const classes = [tipo, prazos && "cheio", i < hoje && "passado"].filter(Boolean).join(" ");
+      return `<li class="${classes}"${i === hoje ? ' aria-current="date"' : ""}><span class="dia">${dia}</span><span class="n">${n}</span>
+        <span class="embaixo">${conta}${prazos ? `<span class="oculto"> ${conta === 1 ? "prazo" : "prazos"}</span>` : ""}</span></li>`;
+    }).join("")}</ol>`;
+  };
 
   // ---------- Cobrança ----------
   const EXTENSO = ["Nenhum", "Um", "Dois", "Três", "Quatro", "Cinco", "Seis", "Sete", "Oito", "Nove", "Dez", "Onze"];
@@ -104,10 +116,12 @@ window.TELAS = (() => {
     };
   };
   const corpoMensagem = (canal, m) => `
-    ${canal === "email" ? `<p class="linha-assunto"><strong>Assunto</strong> ${m.assunto}</p>` : ""}
+    ${canal === "email" ? `<p class="linha-assunto"><span class="apoio">Assunto</span> <strong>${m.assunto}</strong></p>` : ""}
     <p>${m.abertura}</p><ol>${m.itens.map((i) => `<li>${i}</li>`).join("")}</ol><p>${m.fecho}</p>`;
 
-  const caixa = (a, ids) => `<input type="checkbox" id="assunto-${a.id}" data-assunto="${a.id}" data-foco="${a.id}" ${ids.includes(a.id) ? "checked" : ""}>`;
+  const tarefas = (n) => `${n} ${n === 1 ? "tarefa" : "tarefas"}`;
+  const maiuscula = (texto) => texto[0].toUpperCase() + texto.slice(1);
+  const caixa = (a, ids, onde = "assunto") => `<input type="checkbox" id="${onde}-${a.id}" data-assunto="${a.id}" data-foco="${a.id}" ${ids.includes(a.id) ? "checked" : ""}>`;
 
   const telaCobranca = (canal) => ({ selecao, tom }) => {
     const n = contar(selecao);
@@ -115,45 +129,45 @@ window.TELAS = (() => {
     const visiveis = F.assuntos.filter((a, i) => i < 3 || selecao.includes(a.id));
     const app = canal === "email" ? "e-mail" : "WhatsApp";
     return `
-      ${titulo("Cobrança",
+      ${titulo("Cobrança para a Girassol",
         vazio ? "Nenhum assunto escolhido."
           : `${EXTENSO[selecao.length]} ${selecao.length === 1 ? "assunto soma" : "assuntos somam"} ${n} das ${TOTAL_PARADAS} tarefas paradas.`,
         "", '<a class="ligacao" href="#assuntos">Ver os 11</a>')}
       <section class="cartao vidro" aria-label="Assuntos da mensagem"><ul class="linhas">${visiveis.map((a) => `
-        <li class="linha marcavel">${caixa(a, selecao)}<label for="assunto-${a.id}" class="texto"><span class="nome">${a.nome}</span><span class="apoio">${a.itens}, desde ${a.prazo}</span></label>
-          <span class="dado">${a.n} ${a.n === 1 ? "tarefa" : "tarefas"}</span></li>`).join("")}</ul></section>
-      <div class="cabeca solta"><h2>Mensagem</h2>
+        <li class="linha marcavel">${caixa(a, selecao)}<label for="assunto-${a.id}" class="texto"><span class="nome">${a.nome}</span><span class="apoio"><span class="so-computador">${maiuscula(a.itens)}, desde ${a.prazo}</span><span class="so-celular">${tarefas(a.n)}: ${a.itens}</span></span></label>
+          <span class="dado so-computador">${tarefas(a.n)}</span></li>`).join("")}</ul></section>
+      ${secao("Mensagem", `
         <nav class="seletor" aria-label="Canal da mensagem">
           <a href="#cobranca" ${canal === "whatsapp" ? 'aria-current="page"' : ""}>WhatsApp</a>
           <a href="#cobranca-email" ${canal === "email" ? 'aria-current="page"' : ""}>E-mail</a>
-        </nav></div>
-      <section class="cartao vidro alto mensagem" aria-label="Texto da mensagem">
+        </nav>`)}
+      <section class="cartao vidro alto mensagem ${canal}" aria-label="Texto da mensagem">
         ${botaoIcone("lapis", "Editar mensagem")}
         ${vazio ? "<p>Escolha ao menos um assunto para montar a mensagem.</p>" : corpoMensagem(canal, mensagem(canal, tom, selecao))}
       </section>
-      ${rodape(`<p class="numero"><strong>Você confere e envia</strong> <span>${vazio ? "Falta escolher um assunto" : `Ao abrir, a data fica registrada ${n === 1 ? "na tarefa" : `nas ${n} tarefas`}`}</span></p>`,
+      ${rodape(frase("Você confere e envia", vazio ? "Falta escolher um assunto" : `Ao abrir, a data fica registrada ${n === 1 ? "na tarefa" : `nas ${n} tarefas`}`),
         botao("Copiar", { attr: vazio ? "disabled" : "data-inerte" }) + botao(`Abrir no ${app}`, { tipo: "principal", attr: vazio ? "disabled" : "data-inerte" }))}`;
   };
 
   // ---------- Tarefa aberta ----------
   const acoesTarefa = () => `<span class="salvo">${icone("certo")}Salvo</span>${botaoIcone("elo", "Copiar link")}${botaoIcone("pontos", "Mais ações")}`;
   const campo = (rotulo, valor) => `<div><dt>${rotulo}</dt><dd>${valor}</dd></div>`;
-  const telaTarefa = ({ cliente, cod, nome, n, caixaTipo = "", frase = "", proxima, bloqueada, campos, descricao, resto, subtarefa, historico }) => ({ lerTudo }) => `
+  const telaTarefa = ({ cliente, cod, nome, n, caixaTipo = "", falta = "", proxima, bloqueada, campos: outros, prazo, descricao, resto, subtarefa, historico }) => ({ lerTudo }) => `
     <article class="tarefa cartao vidro alto">
-      <div class="tarefa-topo"><p class="apoio">${cliente}, ${cod}</p><div class="tarefa-acoes">${acoesTarefa()}<a class="so-icone" href="#tarefas" aria-label="Fechar" title="Fechar">${icone("fechar")}</a></div></div>
+      <div class="tarefa-topo"><p class="apoio"><span>${cliente}</span><span>${cod}</span></p><div class="tarefa-acoes">${acoesTarefa()}<a class="so-icone" href="#tarefas" aria-label="Fechar" title="Fechar">${icone("fechar")}</a></div></div>
       <h1 tabindex="-1">${nome}</h1>
-      <section class="caixa-etapa" aria-label="Etapa">
+      <section class="caixa-etapa bloco" aria-label="Etapa">
         <div class="cabeca-etapa">${etapa(n, true)}<button type="button" class="troca-etapa" data-inerte>${ETAPAS[n]}${icone("divisa")}</button><span class="apoio">etapa ${n + 1} de 8</span></div>
         <div class="tracos" aria-hidden="true">${ETAPAS.map((_, i) => `<i class="${i <= n ? "cheio" : ""}"></i>`).join("")}</div>
-        ${frase && `<p class="apoio" data-falta role="status">${frase}</p>`}${caixaTipo}
+        ${falta && `<p class="apoio" data-falta role="status">${falta}</p>`}${caixaTipo}
         ${botao(`Avançar para ${proxima}`, { tipo: "principal", attr: `data-inerte data-avancar ${bloqueada ? "disabled" : ""}` })}
       </section>
-      <dl class="campos">${campos}</dl>
-      <section><h2>Descrição</h2>${descricao.map((p) => `<p>${p}</p>`).join("")}
-        ${resto ? (lerTudo ? `<p>${resto}</p>` : "") + `<button type="button" class="ligacao" data-ler data-foco="ler">${lerTudo ? "Ler menos" : "Ler tudo"}</button>` : ""}</section>
-      ${subtarefa ? `<section><h2>Subtarefas <span class="apoio">1 de 1</span></h2><p class="subtarefa">${etapa(7)}<span>${subtarefa.titulo}</span><span class="apoio">${subtarefa.cod}</span></p></section>` : ""}
-      <div class="tarefa-pe"><button type="button" class="ligacao" data-inerte>Adicionar</button>
-        <details><summary>Histórico${icone("divisa")}</summary><ul>${historico.map((h) => `<li>${h}</li>`).join("")}</ul></details></div>
+      <dl class="campos bloco">${campo("Prazo", prazo)}${outros}</dl>
+      <section><h2>Descrição</h2><div class="descricao bloco">${descricao.map((p) => `<p>${p}</p>`).join("")}
+        ${resto ? (lerTudo ? `<p>${resto}</p>` : "") + `<button type="button" class="quieto" data-ler data-foco="ler">${lerTudo ? "Ler menos" : "Ler tudo"}</button>` : ""}</div></section>
+      ${subtarefa ? `<section><h2>Subtarefas <span class="apoio">1 de 1</span></h2><p class="subtarefa bloco">${etapa(7, true)}<span>${subtarefa.titulo}</span><span class="apoio">${subtarefa.prazo}</span></p></section>` : ""}
+      <div class="tarefa-pe"><button type="button" class="quieto" data-inerte>${icone("mais", "leve")}Adicionar</button>
+        <details><summary class="quieto">Histórico${icone("divisa", "leve gira")}</summary><ul>${historico.map((h) => `<li>${h}</li>`).join("")}</ul></details></div>
     </article>`;
   const pessoa = (nome, iniciais) => `<span class="pessoa">${avatar(iniciais)}${nome}</span>`;
 
@@ -164,42 +178,38 @@ window.TELAS = (() => {
     const total = F.grupos[aba];
     const faltam = total - 6;
     const corpo = aba === "atrasadas"
-      ? cartao(itens.urgentes.map((cod) => daTarefa(F.hoje.find((t) => t.cod === cod))).join(""), { titulo: "Urgentes", linhas: "baixas", alto: true })
+      ? cartao(itens.urgentes.map((cod) => F.hoje.find((t) => t.cod === cod)).map((t, i) => daTarefa(t, { marca: etapa(t.etapa, i === 0) })).join(""), { titulo: "Urgentes", linhas: "baixas", alto: true })
         + cartao(itens.recentes.map((t) => daTarefa(t)).join(""), { titulo: "Mais recentes", linhas: "baixas" })
       : cartao(itens.map((t) => daTarefa(t)).join(""), { titulo: { "a-vencer": "Do prazo mais próximo", "sem-prazo": "Criadas por último", "com-cliente": "Do prazo mais antigo" }[aba], linhas: "baixas", alto: true });
-    const resumo = aba === "atrasadas" ? numero(4, "paradas há mais de 6 meses") : numero(total, "neste grupo");
+    const resumo = contas(aba === "atrasadas" ? "4 paradas há mais de 6 meses" : `${total} neste grupo`);
     return `
-      ${titulo("Tarefas", "", `<button type="button" class="so-icone so-celular" aria-label="Filtrar" data-inerte>${icone("filtro")}</button>`)}
+      ${titulo("Tarefas", "", `<button type="button" class="so-icone so-celular" aria-label="Filtrar" data-inerte>${icone("funil")}</button>`)}
       <div class="barra-abas"><nav class="abas-tarefas" aria-label="Grupos de tarefas">${ABAS.map(([id, nome, rota]) =>
-        `<a href="#${rota}" ${id === aba ? 'aria-current="page"' : ""}>${nome} <span>${F.grupos[id]}</span></a>`).join("")}</nav>
-        <button type="button" class="filtrar so-computador" data-inerte>${icone("filtro")}Filtrar</button></div>
+        `<a href="#${rota}" ${id === aba ? 'aria-current="page"' : ""}><span>${nome}</span> <span class="quantas">${F.grupos[id]}</span></a>`).join("")}</nav>
+        <button type="button" class="filtrar so-computador" data-inerte>${icone("funil")}Filtrar</button></div>
       ${corpo}
       ${rodape(resumo, faltam > 0 ? botao(`Mostrar mais ${faltam}`) : "", "fino")}`;
   };
 
   // ---------- Telas ----------
   const marca = (texto) => `<span class="iniciais" aria-hidden="true">${texto}</span>`;
-  const DIVISAO_GASTO = (() => {
-    const maior = F.gasto[0][1];
-    return `
-      <ul class="barra-gasto" aria-label="Divisão do gasto por cliente">${F.gasto.map(([nome, pct], i) =>
-        `<li style="--parte:${pct};--largura:${(pct / maior) * 100}%" class="${i === 0 ? "maior" : ""}"><span class="fatia">${pct}%</span><span class="quem">${nome}</span></li>`).join("")}</ul>`;
-  })();
+  const DIVISAO_GASTO = `<ul class="barra-gasto">${F.gasto.map(([nome, curto, pct], i) => `
+    <li style="--parte:${pct};--largura:${(pct / F.gasto[0][2]) * 100}%" class="${i === 0 ? "maior" : ""}"><span class="quem"><span class="so-computador">${nome}</span><span class="so-celular">${curto}</span></span><span class="fatia"></span><strong>${pct}%</strong></li>`).join("")}</ul>`;
 
   const CORPO = {
     hoje: () => `
       ${titulo("Nada vence hoje", "O próximo prazo é na quinta: Vitrine de outono, da Padaria Três Trigos.")}
       ${cartao(semana(F.semana), { classe: "caixa-semana", rotulo: "Prazos da semana" })}
-      ${cartao(F.hoje.map((t, i) => daTarefa(t, { marca: etapa(t.etapa, i === 0), dado: `era para ${t.prazo}`, desce: true, acao: i === 0 ? botao("Continuar", { ir: "tarefa", tipo: "principal" }) : "" })).join(""),
+      ${cartao(F.hoje.map((t, i) => daTarefa(t, { marca: etapa(t.etapa, i === 0), dado: `era para ${t.prazo}`, junto: `, era para ${t.prazo}`, acao: i === 0 ? botao("Continuar", { ir: "tarefa", tipo: "principal" }) : "" })).join(""),
         { titulo: "Bom momento para retomar uma destas", linhas: "altas", alto: true })}
-      ${rodape(numero(F.grupos.atrasadas - 3, "outras atrasadas") + numero(F.grupos["com-cliente"], "com o cliente") + numero(F.grupos["sem-prazo"], "sem prazo"), botao("Ver todas", { ir: "tarefas" }))}`,
+      ${rodape(contas(`${F.grupos.atrasadas - 3} outras atrasadas`, `${F.grupos["com-cliente"]} com o cliente`, `${F.grupos["sem-prazo"]} sem prazo`), botao("Ver todas", { ir: "tarefas" }))}`,
 
     "hoje-cheio": () => `
       ${titulo("Hoje está cheio", "São 9 prazos, e amanhã está livre.")}
       ${cartao(semana(F.semanaCheia), { classe: "caixa-semana", rotulo: "Prazos da semana" })}
-      ${cartao(F.cheio.map((t, i) => daTarefa(t, { marca: etapa(t.etapa, i === 0), dado: "vence hoje", desce: true, acao: i === 0 ? botao("Começar", { ir: "tarefa", tipo: "principal" }) : "" })).join(""),
+      ${cartao(F.cheio.map((t, i) => daTarefa(t, { marca: etapa(t.etapa, i === 0), dado: "vence hoje", junto: ", vence hoje", acao: i === 0 ? botao("Começar", { ir: "tarefa", tipo: "principal" }) : "" })).join(""),
         { titulo: "Comece por estas três", linhas: "altas", alto: true })}
-      ${rodape(numero("Mais 6", "para hoje"), botao("Ver todas", { ir: "tarefas" }))}`,
+      ${rodape(contas("Mais 6 para hoje"), botao("Ver todas", { ir: "tarefas" }))}`,
 
     tarefas: telaTarefas("atrasadas"),
     "tarefas/a-vencer": telaTarefas("a-vencer"),
@@ -208,13 +218,15 @@ window.TELAS = (() => {
 
     tarefa: telaTarefa({
       cliente: "Clínica Girassol", cod: "IN-9001", nome: F.hoje[0].titulo, n: 3, proxima: "Aprovação interna",
-      campos: campo("Prazo", '9 mar <span class="apoio">há 12 dias</span>') + campo("Responsável", pessoa(F.eu.nome, F.eu.iniciais)) + campo("Prioridade", "Urgente") + campo("Frente", "Mídia paga"),
+      prazo: '9 mar <span class="apoio">há 12 dias</span>',
+      campos: campo("Responsável", pessoa(F.eu.nome, F.eu.iniciais)) + campo("Prioridade", "Urgente") + campo("Frente", "Mídia paga"),
       ...F.tarefa,
     }),
     "tarefa-sem-tipo": telaTarefa({
       cliente: "Livraria Capivara", cod: "IN-9004", nome: "Campanha de inverno", n: 1, proxima: "A fazer", bloqueada: true,
-      frase: "Escolha o tipo de atividade para avançar.",
-      caixaTipo: `<label class="tipo">Tipo de atividade<select data-tipo><option value="">Escolher</option><option>Campanha</option><option>Peça avulsa</option><option>Relatório</option></select></label>`,
+      falta: "Escolha o tipo de atividade para avançar.",
+      caixaTipo: `<div class="escolha"><select data-tipo aria-label="Tipo de atividade"><option value="">Tipo de atividade</option><option>Campanha</option><option>Peça avulsa</option><option>Relatório</option></select>${icone("divisa", "leve")}</div>`,
+      prazo: '30 mar <span class="apoio">em 9 dias</span>',
       campos: campo("Responsável", pessoa("Carla Amostra", "CA")) + campo("Prioridade", "Normal") + campo("Frente", "Conteúdo"),
       ...F.tarefaSemTipo,
     }),
@@ -222,30 +234,30 @@ window.TELAS = (() => {
     alertas: () => `
       ${titulo("Duas contas sem gasto", "As duas são da Clínica Girassol. Não há outro alerta aberto.")}
       <section class="cartao vidro alto alertas" aria-label="Alertas abertos">${F.alertas.map((a, i) => `
-        <details name="alerta" ${i === 0 ? "open" : ""}><summary class="linha">${icone("pausa")}<span class="texto"><span class="nome">${a.conta}</span><span class="apoio">Sem gasto desde ${a.desde}</span></span>${icone("divisa", "gira")}</summary>
-          <div class="orientacao"><p>${a.texto}</p><div class="acoes">${botao("Criar tarefa", { tipo: "principal" })}${botao("Abrir conta")}<button type="button" class="ligacao" data-inerte>Marcar como visto</button></div></div></details>`).join("")}</section>
-      ${cartao(F.resolvidos.map((r) => `<li class="linha">${icone("visto")}<div class="texto"><span class="nome">${r.titulo}</span><span class="apoio">${r.quando}</span></div></li>`).join(""),
+        <details name="alerta" ${i === 0 ? "open" : ""}><summary class="linha">${icone("pausa")}<span class="texto"><span class="nome">${a.conta}</span><span class="apoio">Sem gasto desde ${a.desde}</span></span><span class="dado">${a.dias} dias</span>${icone("divisa", "leve gira")}</summary>
+          <div class="orientacao"><p>${a.texto}</p><div class="acoes">${botao("Criar tarefa", { tipo: "principal" })}${botao("Abrir conta")}<button type="button" class="quieto" data-inerte>Marcar como visto</button></div></div></details>`).join("")}</section>
+      ${cartao(F.resolvidos.map((r) => `<li class="linha">${icone("visto")}<div class="texto"><span class="nome">${r.titulo}</span><span class="apoio">${r.como}</span></div><span class="dado">${r.quando}</span></li>`).join(""),
         { titulo: "Resolvidos", extra: '<button type="button" class="ligacao" data-inerte>Ver os 8</button>', linhas: "baixas" })}
-      ${rodape(`<p class="numero"><strong>Verificado hoje às ${F.checou}</strong> <span>Dados até 20 de março</span></p>`, botao("Verificar agora"))}`,
+      ${rodape(frase(`Verificado hoje às ${F.checou}`, "Dados até 20 de março"), botao("Verificar agora"))}`,
 
     clientes: () => `
-      ${titulo("Clientes", "São 18. Comece por estes três.", `<button type="button" class="botao contorno" data-inerte>Novo cliente</button>`)}
+      ${titulo("Clientes", "São 18. Comece por estes três.", botao("Novo cliente"))}
       <section class="cartao vidro alto" aria-label="Por onde começar"><ul class="linhas baixas">${F.clientes.map((c, i) =>
-        linha({ marca: marca(c.iniciais), titulo: c.nome, apoio: c.motivo, ir: "cliente", acao: i === 0 ? botao("Ver alertas", { ir: "alertas", tipo: "principal" }) : "" })).join("")}</ul></section>
-      ${cartao(F.esperando.map((c) => linha({ marca: marca(c.iniciais), titulo: c.nome, apoio: `Prazo mais antigo: ${c.desde}`, dado: `${c.n} tarefas`, ir: "cliente" })).join(""),
+        linha({ marca: marca(c.iniciais), titulo: c.nome, apoio: c.motivo, dado: c.prazo, ir: "cliente", acao: i === 0 ? botao("Ver alertas", { ir: "alertas", tipo: "principal" }) : "" })).join("")}</ul></section>
+      ${cartao(F.esperando.map((c) => linha({ marca: marca(c.iniciais), titulo: c.nome, apoio: `Prazo mais antigo: ${c.desde}`, dado: tarefas(c.n), ir: "cliente" })).join(""),
         { titulo: "Esperando resposta do cliente", extra: '<a class="ligacao" href="#tarefas/com-cliente">Ver os 9</a>', linhas: "baixas" })}
       ${rodape(`<label class="busca">${icone("lupa")}<span class="oculto">Buscar cliente pelo nome</span><input type="search" placeholder="Buscar cliente pelo nome"></label>`, botao("Ver todos"))}`,
 
     cliente: () => `
-      ${titulo("Clínica Girassol", "A maior parte do que atrasou espera resposta do cliente.", `<span class="so-computador">${botaoIcone("pontos", "Mais ações")}</span>`)}
-      ${cartao(`<div class="dividida" aria-hidden="true"><i style="--parte:8"></i><i style="--parte:18"></i></div>
-        <ul class="legenda"><li>8 com a agência</li><li>18 esperando o cliente</li></ul>`, { titulo: "Com quem estão os 26 atrasos", classe: "caixa-atraso" })}
+      ${titulo("Clínica Girassol", "A maior parte do que atrasou espera resposta do cliente.", `<span class="so-computador mais-acoes">${botaoIcone("pontos", "Mais ações")}</span>`)}
+      ${cartao(`<h2 class="apoio">Com quem estão os 26 atrasos</h2>
+        <ul class="dividida"><li style="--parte:8"><strong>8</strong> <span>Com a agência</span></li><li style="--parte:18"><strong>18</strong> <span>Esperando a clínica</span></li></ul>`, { classe: "caixa-barra" })}
       ${cartao(
         linha({ marca: icone("pausa"), titulo: "Duas contas sem gasto", apoio: "Desde 1 e 18 de março", ir: "alertas", acao: botao("Ver alertas", { ir: "alertas", tipo: "principal" }) })
         + daTarefa(F.hoje[0], { apoio: "Em Fazendo, com você" })
-        + linha({ marca: icone("relogio"), titulo: "Semana da Saúde", apoio: "4 tarefas esperam resposta", dado: "desde 12 jan", desce: true, ir: "cobranca" }),
+        + linha({ marca: icone("relogio"), titulo: "Semana da Saúde", apoio: "4 tarefas esperam resposta", dado: "desde 12 jan", junto: ", desde 12 jan", ir: "cobranca" }),
         { titulo: "Próximos passos", linhas: "altas", alto: true })}
-      ${rodape(numero(39, "tarefas abertas") + numero(3, "contas de anúncio") + numero("R$ 3,1 mil", "em março"), botao("Ver tarefas", { ir: "tarefas" }))}`,
+      ${rodape(contas("39 tarefas abertas", "3 contas de anúncio", "R$ 3,1 mil em março"), botao("Ver tarefas", { ir: "tarefas" }))}`,
 
     cobranca: telaCobranca("whatsapp"),
     "cobranca-email": telaCobranca("email"),
@@ -255,25 +267,26 @@ window.TELAS = (() => {
       const n = contar(selecao);
       const opcao = (id, nome) => `<button type="button" data-ordem="${id}" data-foco="ordem-${id}" aria-pressed="${ordem === id}">${nome}</button>`;
       return `
-        ${titulo("Assuntos parados", "11 assuntos esperam resposta da Clínica Girassol.")}
-        <div class="seletor largo" role="group" aria-label="Ordem dos assuntos">${opcao("mais", "Mais tarefas")}${opcao("antigos", "Mais antigos")}</div>
-        <section class="cartao vidro alto caixa-tabela"><div class="tabela" tabindex="0" role="region" aria-label="Lista de assuntos"><table>
+        ${titulo("Assuntos parados", "11 assuntos esperam resposta da Girassol.", "", `<div class="seletor" role="group" aria-label="Ordem dos assuntos">${opcao("mais", "Mais tarefas")}${opcao("antigos", "Mais antigos")}</div>`)}
+        <section class="cartao vidro alto caixa-tabela so-computador" aria-label="Assuntos"><div class="tabela" tabindex="0" role="region" aria-label="Lista de assuntos"><table>
           <thead><tr><th scope="col">Assunto</th><th scope="col">Tarefas</th><th scope="col">Primeiro prazo</th></tr></thead>
           <tbody>${itens.map((a) => `<tr><th scope="row"><span class="marcavel">${caixa(a, selecao)}<label for="assunto-${a.id}">${a.nome}</label></span></th><td>${a.n}</td><td>${a.prazo}</td></tr>`).join("")}</tbody>
         </table></div></section>
-        ${rodape(`<p class="numero" role="status"><strong>${selecao.length} ${selecao.length === 1 ? "assunto" : "assuntos"} na mensagem</strong> <span>${n} das ${TOTAL_PARADAS} tarefas paradas</span></p>`,
+        <section class="cartao vidro alto so-celular" aria-label="Assuntos"><ul class="linhas">${itens.map((a) => `
+          <li class="linha marcavel">${caixa(a, selecao, "linha")}<label for="linha-${a.id}" class="texto"><span class="nome">${a.nome}</span><span class="apoio">${tarefas(a.n)}, ${a.n === 1 ? "venceu" : "a primeira venceu"} em ${a.prazo}</span></label></li>`).join("")}</ul></section>
+        ${rodape(`<div role="status">${frase(`${selecao.length} ${selecao.length === 1 ? "assunto" : "assuntos"}<span class="so-computador"> na mensagem</span>`, `${n} das ${TOTAL_PARADAS} tarefas<span class="so-computador"> paradas</span>`)}</div>`,
           selecao.length ? botao("Usar na mensagem", { ir: "cobranca", tipo: "principal" }) : botao("Usar na mensagem", { tipo: "principal", attr: "disabled" }), "solto")}`;
     },
 
     diretoria: () => `
       ${titulo("Março até aqui", "R$ 64 mil em anúncios no Meta, em 9 clientes.")}
-      ${cartao(DIVISAO_GASTO, { titulo: "Para onde foi", classe: "caixa-gasto" })}
+      ${cartao(`<h2 class="apoio">Como o gasto se divide, até 20 de março</h2>${DIVISAO_GASTO}`, { classe: "caixa-barra" })}
       ${cartao(
-        linha({ marca: icone("barras"), titulo: "5 contas sem verba", apoio: "Sem ela, não dá para ver o ritmo do mês", ir: "diretoria", acao: botao("Definir verbas", { tipo: "principal" }) })
-        + linha({ marca: icone("relogio"), titulo: "Clínica Girassol", apoio: "18 dos 26 atrasos esperam o cliente", dado: "26 atrasos", ir: "cliente" })
-        + linha({ marca: etapa(0), titulo: "Móveis Jatobá", apoio: "Tudo venceu há mais de 30 dias", dado: "4 atrasos", ir: "clientes" }),
+        linha({ titulo: "5 contas sem verba", apoio: "Sem ela, não dá para ver o ritmo do mês", ir: "diretoria", acao: botao("Definir verbas", { tipo: "principal" }) })
+        + linha({ titulo: "Clínica Girassol", apoio: "18 dos 26 atrasos esperam o cliente", dado: "26 atrasos", ir: "cliente" })
+        + linha({ titulo: "Móveis Jatobá", apoio: "Tudo venceu há mais de 30 dias", dado: "4 atrasos", ir: "clientes" }),
         { titulo: "Para decidir", linhas: "altas", alto: true })}
-      ${rodape(`<p class="numero"><strong>${F.emAtraso} de ${F.abertas}</strong> <span>tarefas abertas em atraso: ${F.grupos.atrasadas} com a agência e ${F.grupos["com-cliente"]} com o cliente</span></p>`, botao("Ver por cliente"))}`,
+      ${rodape(frase("Quatro em cada dez tarefas abertas estão atrasadas", `${F.emAtraso} de ${F.abertas}: ${F.grupos.atrasadas} com a agência e ${F.grupos["com-cliente"]} com o cliente`), botao("Ver por cliente"))}`,
   };
 
   // ---------- Agente: recado por tela ----------
@@ -304,20 +317,20 @@ window.TELAS = (() => {
     assuntos: ({ selecao }) => (["fachada", "pesquisa"].every((id) => selecao.includes(id))
       ? { curto: "Os dois assuntos mais antigos já entram na mensagem.", recado: "Os dois assuntos mais antigos já entram na mensagem." }
       : { curto: "Os dois assuntos mais antigos ficaram de fora.", recado: "Os dois assuntos mais antigos ficaram de fora: Fachada da recepção e Pesquisa de satisfação.", acao: botao("Incluir os dois", { attr: 'data-incluir data-foco="incluir"' }) }),
-    diretoria: { curto: "O cliente com maior gasto está sem verba definida.", recado: "Escola Monte Azul tem o maior gasto de março, R$ 21,8 mil, e está sem verba definida.", acao: botao("Definir verbas") },
+    diretoria: { curto: "O cliente com maior gasto está sem verba definida.", recado: "Livraria Capivara tem o maior gasto de março, R$ 18 mil, e está sem verba definida.", acao: botao("Definir verbas") },
   };
   const estadoAgente = `<div><p class="agente-nome">Agente</p><p class="apoio">Ativo, checou às ${F.checou}</p></div>`;
-  const pergunta = (onde) => `<form class="pergunte"><label class="oculto" for="pergunta-${onde}">Pergunte ao agente</label><input id="pergunta-${onde}" placeholder="Pergunte ao agente" autocomplete="off"><button aria-label="Enviar pergunta">${icone("cima")}</button></form>`;
+  const pergunta = (onde) => `<form class="pergunte"><label class="oculto" for="pergunta-${onde}">Pergunte ao agente</label><input id="pergunta-${onde}" placeholder="Pergunte ao agente" autocomplete="off"><button aria-label="Enviar pergunta">${icone("cima", "leve")}</button></form>`;
 
   // ---------- Moldura ----------
   const DESTINOS = [["hoje", "Hoje", "sol"], ["tarefas", "Tarefas", "visto"], ["clientes", "Clientes", "pessoas"], ["alertas", "Alertas", "triangulo"], ["diretoria", "Diretoria", "barras"]];
   const DESTINO_DE = { "hoje-cheio": "hoje", tarefa: "tarefas", "tarefa-sem-tipo": "tarefas", cliente: "clientes", cobranca: "clientes", "cobranca-email": "clientes", assuntos: "clientes" };
-  const VOLTAR = { tarefa: ["tarefas", "Tarefas"], "tarefa-sem-tipo": ["tarefas/sem-prazo", "Tarefas"], cliente: ["clientes", "Clientes"], cobranca: ["cliente", "Clínica Girassol"], "cobranca-email": ["cliente", "Clínica Girassol"], assuntos: ["cobranca", "Cobrança"] };
+  const VOLTAR = { tarefa: ["tarefas", "Tarefas"], "tarefa-sem-tipo": ["tarefas/a-vencer", "Tarefas"], cliente: ["clientes", "Clientes"], cobranca: ["cliente", "Clínica Girassol"], "cobranca-email": ["cliente", "Clínica Girassol"], assuntos: ["cobranca", "Cobrança"] };
 
   const moldura = (rota, estado) => {
     const ativo = DESTINO_DE[rota] ?? rota.split("/")[0];
     const volta = VOLTAR[rota];
-    const linkVolta = volta ? `<a class="voltar" href="#${volta[0]}">${icone("esquerda")}${volta[1]}</a>` : "";
+    const linkVolta = volta ? `<a class="voltar" href="#${volta[0]}">${icone("volta", "leve")}${volta[1]}</a>` : "";
     const recado = typeof RECADO[rota] === "function" ? RECADO[rota](estado) : RECADO[rota];
     const abertos = F.alertas.length;
     const destinos = (selo) => DESTINOS.map(([id, nome, ic]) =>
@@ -333,13 +346,13 @@ window.TELAS = (() => {
       </nav>
       <header class="topo" data-atras>
         <a class="casa so-celular" href="#hoje" aria-label="Inout, ir para Hoje">${logo()}</a>
-        <div class="so-celular topo-detalhe">${linkVolta}<div class="tarefa-acoes">${rota.startsWith("tarefa") && volta ? acoesTarefa() : rota === "cliente" ? botaoIcone("pontos", "Mais ações") : ""}</div></div>
+        <div class="so-celular topo-detalhe">${linkVolta}<div class="tarefa-acoes">${rota.startsWith("tarefa") && volta ? acoesTarefa() : rota === "cliente" ? `<button type="button" class="nova botao contorno" data-inerte aria-label="Nova tarefa">${icone("mais")}</button>${botaoIcone("pontos", "Mais ações")}` : ""}</div></div>
         <button type="button" class="buscar" data-inerte aria-label="Buscar">${icone("lupa")}<span class="so-computador">Buscar</span></button>
         <button type="button" class="nova botao contorno" data-inerte aria-label="Nova tarefa"><span class="so-celular">${icone("mais")}</span><span class="so-computador">Nova tarefa</span></button>
         ${perfil("eu so-celular", avatar(F.eu.iniciais))}
       </header>
       <main class="centro" id="conteudo" data-atras><div class="folha">
-        ${linkVolta && `<div class="so-computador volta-centro">${linkVolta}</div>`}
+        ${linkVolta && !rota.startsWith("tarefa") ? `<div class="so-computador volta-centro">${linkVolta}</div>` : ""}
         ${CORPO[rota](estado)}
       </div></main>
       <aside class="agente vidro" aria-label="Agente" data-atras>
@@ -349,7 +362,7 @@ window.TELAS = (() => {
       </aside>
       <div class="veu" data-agente="fechar" hidden></div>
       <section class="doca" aria-label="Agente e navegação">
-        <button type="button" class="doca-recado" data-agente="abrir" aria-haspopup="dialog">${simbolo()}<span><span class="oculto">Abrir o agente: </span>${recado.curto}</span>${icone("cima")}</button>
+        <button type="button" class="doca-recado" data-agente="abrir" aria-haspopup="dialog">${simbolo()}<span><span class="oculto">Abrir o agente: </span>${recado.curto}</span>${icone("abrir", "leve")}</button>
         <div class="doca-agente" hidden>
           <div class="agente-cabeca">${simbolo()}${estadoAgente}<button type="button" class="so-icone" data-agente="fechar" aria-label="Fechar o agente">${icone("fechar")}</button></div>
           ${recadoCheio}
@@ -371,13 +384,13 @@ window.TELAS = (() => {
   // ---------- Fundamentos ----------
   // Os valores saem das variáveis do estilo.css, para esta página nunca dizer outra coisa.
   const CORES = [
-    ["--fundo", "Fundo da página"], ["--mancha-lilas", "Mancha lilás, no pico"], ["--mancha-ciano", "Mancha ciano, no pico"],
+    ["--fundo", "Fundo da página"], ["--mancha-lilas", "Mancha lilás, no centro"], ["--mancha-ciano", "Mancha ciano, no centro"],
     ["--solida", "Superfície sólida"], ["--titulo", "Título"], ["--texto", "Texto"], ["--apoio", "Texto de apoio"],
     ["--principal", "Botão principal"], ["--principal-texto", "Texto do botão principal"],
     ["--segundo", "Botão secundário"], ["--segundo-texto", "Texto do botão secundário"],
     ["--desligado", "Botão desabilitado"], ["--destaque", "Destaque"], ["--barra-etapa", "Barra de etapa"], ["--barra-vazia", "Barra de etapa vazia"],
-    ["--ligacao", "Link"], ["--marcador", "Marcador do item ativo"], ["--ativo", "Fundo do item ativo"], ["--divisor", "Divisor"],
-    ["--avatar", "Avatar"], ["--neutra", "Barra neutra"], ["--foco", "Foco do teclado"], ["--erro", "Erro de formulário e de sistema"], ["--atencao", "Atenção"],
+    ["--ligacao", "Link"], ["--marcador", "Marcador do item ativo e selo de Alertas"], ["--ativo", "Fundo do item ativo"], ["--divisor", "Divisor"],
+    ["--avatar", "Avatar"], ["--campo", "Campo de texto"], ["--passado", "Dia que já passou"], ["--neutra", "Barra neutra"], ["--foco", "Foco do teclado"], ["--erro", "Erro de formulário e de sistema"], ["--atencao", "Atenção"],
   ];
   const fundamentos = () => {
     const css = getComputedStyle(document.documentElement);
@@ -399,7 +412,7 @@ window.TELAS = (() => {
 
       <h2>Símbolo do agente e degradê</h2>
       <div class="marcas">${simbolo(108)}${simbolo(36)}<div class="degrade" aria-hidden="true"></div></div>
-      <p>Quadrado de 36 px com raio 9. Degradê linear, da esquerda para a direita: #b17dff, #a28fff em 45% e #45ffff. Dentro, dois ângulos opostos em #101426, grossos, de ponta seca, com cerca de 18 px de largura. Aparece uma vez por tela.</p>
+      <p>Quadrado de 36 px com raio 9. Degradê linear, da esquerda para a direita: #b17dff, #a28fff em 45% e #45ffff. Dentro, dois ângulos opostos em #101426, de ponta seca, cada um com 6 x 14 px e 5 px de vão entre eles, no centro do quadrado. Aparece uma vez por tela.</p>
       <p><strong>Provisório:</strong> o uso deste desenho como logo Sintaxe espera a confirmação do dono.</p>
       <h3>Logo Inout</h3>
       ${dupla(logo())}
@@ -408,7 +421,7 @@ window.TELAS = (() => {
       <h2>Letra</h2>
       <p class="exemplo-titulo">Nada vence hoje</p>
       <p>Títulos e rótulos fortes pedem a Noir Pro. Ela espera a confirmação da licença; até lá, vale a Montserrat 800. O corpo é Montserrat 400.</p>
-      <ul><li>Título da tela: 44 px no computador, 32 px no celular. Tarefa aberta: 28 px.</li><li>Subtítulo: 18 px e 16 px.</li><li>Título de seção: 18 px. Nome da linha e botão: 16 px. Apoio e menu: 14 px. Aba da doca: 11 px.</li></ul>
+      <ul><li>Título da tela: 44 px no computador, 28 px no celular. Tarefa aberta: 28 px.</li><li>Subtítulo: 18 px e 16 px.</li><li>Título de seção: 18 px no computador e 16 px no celular, sempre fora do cartão. Descrição da tarefa: 16 px com 25 de entrelinha. Nome da linha e botão: 16 px. Apoio e menu: 14 px. Aba da doca: 11 px.</li><li>Item e aba ativos mudam de cor e de fundo, nunca de peso.</li></ul>
 
       <h2>Sombra</h2>
       ${dupla([1, 2, 3].map((n) => `<div class="sombra" style="box-shadow:var(--sombra-${n}),var(--fio)">Nível ${n}</div>`).join(""))}
@@ -423,8 +436,8 @@ window.TELAS = (() => {
 
       <h2>Vidro e fundo</h2>
       <ul>
-        <li>Fundo: duas manchas radiais difusas, com raio de cerca de 450 px. Em 1440 x 900, a lilás tem centro em (330, 690) e a ciano em (1100, 470).</li>
-        <li>Cartão: <code>${valor("--vidro")}</code></li><li>Menu e agente: <code>${valor("--vidro-painel")}</code></li>
+        <li>Fundo: duas elipses do roxo #b479ff e do ciano #45ffff, da opacidade da tabela até zero, em linha reta. Em 1440 x 900, a lilás tem centro em (354, 782) e raios de 710 e 525 px; a ciano, centro em (1140, 486) e raios de 832 e 627 px. As posições são em porcentagem da janela.</li>
+        <li>Cartão, quase opaco no escuro: <code>${valor("--vidro")}</code></li><li>Menu e agente, de cima para baixo: <code>${valor("--vidro-painel")}</code></li>
         <li>Desfoque de 28 px e saturação de 1,5, só na caixa de fora, nunca uma dentro da outra.</li>
         <li>Borda de cima clara, sem contorno em volta. Raio 16; na doca, 24.</li>
         <li>Sem suporte ao efeito, com transparência reduzida ou com mais contraste, a caixa fica sólida.</li>
@@ -435,13 +448,19 @@ window.TELAS = (() => {
       <ul>
         <li>Margem 60, menu 256, intervalo 64, centro 680, intervalo 64, agente 256, margem 60. Menu e agente de y 88 a 816.</li>
         <li>Até 1280 px, margem e intervalo encolhem para 20 e 24; as caixas não mudam de largura.</li>
-        <li>Linha de lista: 88 px em Hoje, Página do cliente e Diretoria; 68 px em Tarefas, Clientes e Cobrança; 52 px em Assuntos. Rodapé de 88 px (68 em Tarefas), sempre no pé.</li>
+        <li>Título centrado em y 114, subtítulo em y 165 e o primeiro cartão em y 218. “Voltar” em y 44; a Tarefa aberta não tem, porque tem o X.</li>
+        <li>Título de seção: 39 px abaixo do cartão de cima e 15 acima do próprio cartão; em Tarefas, 27 e 11. O link “Ver os N” fica na mesma linha.</li>
+        <li>Linha de lista: 88 px em Hoje, Página do cliente, Diretoria e alerta fechado; 68 px em Tarefas, Clientes e Cobrança; 52 px em Assuntos. O divisor vai de borda a borda.</li>
+        <li>Rodapé de 88 px (68 em Tarefas), que termina sempre em y 816, 24 px abaixo do último cartão.</li>
+        <li>Menu: logo centrado em y 128 e primeiro item de 168 a 212. Cartão da semana e cartões de barra: 144 px.</li>
+        <li>Tarefa aberta: respiro de 32 px, cartão da etapa de y 220 a 371 e os quatro campos em x 412, 574, 752 e 848.</li>
+        <li>Seletor em pílula de 40 px. Caixa de marcar de 20 px com raio 4 e contorno de 1,5. Barras de proporção de 28 px com raio 4.</li>
       </ul>
       <h3>Doca, 390 x 844</h3>
       <ul>
         <li>De x 12 a 378 e de y 690 a 821, raio 24, sombra nível 3.</li>
         <li>Recado de 70 px de altura, divisor e cinco abas com rótulo de 11 px. A aba ativa tem fundo, raio 12 e um traço de 20 x 3 no topo.</li>
-        <li>O conteúdo some num degradê antes de chegar nela. Em Assuntos, uma barra solta fica 12 px acima.</li>
+        <li>O selo de Alertas usa a cor do marcador, com número escuro. O conteúdo some num degradê antes de chegar nela. Em Assuntos, uma barra solta fica 12 px acima.</li>
       </ul>
       <h3>Agente aberto</h3>
       <ul>
@@ -457,8 +476,8 @@ window.TELAS = (() => {
       <h2>Onde o desenho e a issue #160 divergem</h2>
       <p>Na regra e na acessibilidade vale a #160; na aparência, os quadros.</p>
       <ul>
-        <li><strong>Seguiu a #160:</strong> “Histórico” em vez de “Comentários e histórico”, porque o Inout não guarda comentários; e “paradas há mais de 6 meses” em vez de 9, porque a regra é de 180 dias.</li>
-        <li><strong>Seguiu os quadros:</strong> peso 800 nos títulos (a #160 diz 600), raio 24 na doca (diz 22), divisor #e3e4ea e #313656 (diz #E1E1E6 e #2A3160) e “Ver todas” no dia cheio (diz “Ver as N”).</li>
+        <li><strong>Seguiu a #160:</strong> seletor com 44 px de altura no celular, e não 40, pelo alvo de toque; “Histórico” em vez de “Comentários e histórico”, porque o Inout não guarda comentários; e “paradas há mais de 6 meses” em vez de 9, porque a regra é de 180 dias.</li>
+        <li><strong>Seguiu os quadros:</strong> peso 800 nos títulos (a #160 diz 600), raio 24 na doca (diz 22), cartões quase opacos no escuro (a #160 dá um vidro só), divisor #e3e4ea e #313656 (diz #E1E1E6 e #2A3160) e “Ver todas” no dia cheio (diz “Ver as N”).</li>
         <li><strong>A decidir:</strong> os recados em Hoje em dia cheio, Tarefa aberta e Tarefa sem tipo leem o texto das tarefas, o que a #160 deixa fora de escopo; e “Ampliar” a conversa, que a #160 pede, não está nos quadros.</li>
       </ul>
     </main>`;

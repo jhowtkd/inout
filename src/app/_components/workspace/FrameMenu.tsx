@@ -3,16 +3,15 @@
 import { SideNav, SideNavHeading, SideNavItem, SideNavSection } from "@astryxdesign/core/SideNav";
 import { Text } from "@astryxdesign/core/Text";
 import { VisuallyHidden } from "@astryxdesign/core/VisuallyHidden";
-import { ClientNavSection, type AppNavProps } from "./ClientNav";
+import type { AppNavProps } from "./frameNav";
 import { DESTINATIONS, InoutMark } from "./FrameMarks";
 import { ProfileMenu } from "./ProfileMenu";
 
 /**
- * Menu of the three box layout: the mark on top, the destinations, the clients and the profile at the foot.
- * The clients stay here until their own screen exists (#177). Below 1280 px the way around is the dock.
+ * Menu of the three box layout: the mark on top, the destinations and the profile at the foot. Below 1280 px the
+ * way around is the dock.
  */
-export function FrameMenu({ alertCount, onNavigate, user, isAdmin, ...clients }: AppNavProps) {
-  const { navView, selectedSlug } = clients;
+export function FrameMenu({ alertCount, navView, onNavigate, user, isAdmin }: AppNavProps) {
   return (
     <SideNav
       className="inout-frame-menu"
@@ -27,7 +26,7 @@ export function FrameMenu({ alertCount, onNavigate, user, isAdmin, ...clients }:
             size="lg"
             label={label}
             icon={icon}
-            isSelected={navView === view && !(view === "tasks" && selectedSlug !== null)}
+            isSelected={navView === view}
             endContent={
               view === "alerts" ? (
                 <Text as="span" color="secondary">
@@ -40,7 +39,6 @@ export function FrameMenu({ alertCount, onNavigate, user, isAdmin, ...clients }:
           />
         ))}
       </SideNavSection>
-      <ClientNavSection {...clients} />
     </SideNav>
   );
 }

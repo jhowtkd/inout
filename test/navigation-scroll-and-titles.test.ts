@@ -181,7 +181,7 @@ describe("Navigation scroll reset and heading/title hierarchy (F-07, F-22)", () 
     expect(document.title).toBe("Alertas Preventivos do Agente · Inout");
 
     scrollContainer!.scrollTop = 600;
-    await clickNavItem("Loja Aurora");
+    await clickNavItem("Tarefas");
     await renderWorkspace(lojaAurora.slug);
     expect(scrollContainer!.scrollTop).toBe(0);
     expect(host!.querySelector("h1")?.textContent?.trim()).toBe("Loja Aurora");

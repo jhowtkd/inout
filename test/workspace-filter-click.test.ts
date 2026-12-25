@@ -207,18 +207,13 @@ describe("Workspace filter click (real path)", () => {
 
       await typeSearch(container, "sal");
 
-      // The real client entry in the side navigation: not the quick bar selector combobox.
-      const lojaItem = [...container.querySelectorAll("button")].find(
-        (button) => button.textContent.includes(LOJA.name) && button.getAttribute("role") !== "combobox",
-      );
-      if (!lojaItem) throw new Error("client side nav item not found");
       await act(async () => {
-        lojaItem.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+        buttonByLabel(container, "Ver por grupo").click();
       });
       await act(async () => {});
 
       // The click itself navigates with the typed search...
-      expect(hoisted.replaced.some((url) => url.includes(`cliente=${LOJA.slug}`) && url.includes("busca=sal"))).toBe(true);
+      expect(hoisted.replaced.some((url) => url.includes("busca=sal"))).toBe(true);
 
       await typeSearch(container, "saldo");
 
@@ -232,8 +227,8 @@ describe("Workspace filter click (real path)", () => {
             summary,
             activityTypes: [],
             workstreams: [],
-            filter: { clientSlug: LOJA.slug, status: null, workstreamId: null, search: "sal", taskCode: null },
-            pageClientSlug: LOJA.slug,
+            filter: { clientSlug: null, status: null, workstreamId: null, search: "sal", taskCode: null },
+            pageClientSlug: null,
           }),
         );
       });

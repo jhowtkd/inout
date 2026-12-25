@@ -38,7 +38,7 @@ function makeSource({
 }
 
 describe("command palette search source", () => {
-  it("opens from local data only: clients and the six actions, no server call", () => {
+  it("opens from local data only: clients and the seven actions, no server call", () => {
     const { source, searchTasks } = makeSource();
     const items = source.bootstrap() as PaletteItem[];
     expect(searchTasks).not.toHaveBeenCalled();
@@ -47,6 +47,7 @@ describe("command palette search source", () => {
       "client:studio-tema",
       PALETTE_ACTION_IDS.today,
       PALETTE_ACTION_IDS.tasks,
+      PALETTE_ACTION_IDS.clients,
       PALETTE_ACTION_IDS.alerts,
       PALETTE_ACTION_IDS.director,
       PALETTE_ACTION_IDS.theme,
@@ -61,11 +62,13 @@ describe("command palette search source", () => {
       PALETTE_GROUPS.actions,
       PALETTE_GROUPS.actions,
       PALETTE_GROUPS.actions,
+      PALETTE_GROUPS.actions,
     ]);
     const actions = items.slice(2).map((item) => item.label);
     expect(actions).toEqual([
       "Ir para Hoje",
       "Ir para Tarefas",
+      "Ir para Clientes",
       "Ir para Alertas",
       "Ir para Diretoria",
       "Usar tema escuro",

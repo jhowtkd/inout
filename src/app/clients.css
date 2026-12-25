@@ -1,0 +1,82 @@
+/*
+ * "Clientes" (#177), with the measures of the approved prototype (docs/prototipo-calmo/estilo.css, .iniciais, .linhas
+ * and .busca). Unlayered, like frame.css; every color is a token.
+ */
+.inout-client-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: var(--radius-element);
+  background-color: var(--color-neutral);
+  color: var(--color-title);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+}
+
+.inout-client-row {
+  min-height: 4.25rem;
+}
+
+.inout-client-count {
+  color: var(--color-text-secondary);
+  font-weight: var(--font-weight-normal);
+}
+
+/*
+ * The count ends where the dates of the other rows end; its button keeps its own space around the words. On the box
+ * around the button, because on the button itself the margin would take the width from the words.
+ */
+.inout-client-row > :has(> .inout-client-count) {
+  margin-inline: auto calc(-1 * var(--spacing-3));
+}
+
+/* With a large browser font, the count or the button goes under the name instead of leaving it a letter per line. */
+.inout-client-row {
+  flex-wrap: wrap;
+}
+
+.inout-client-row > :nth-child(2) {
+  min-width: min(6.5rem, 100% - 3.5rem);
+}
+
+/* Beside the title while both fit; the sentence under the title is what breaks. */
+.inout-clients-title {
+  flex: 1 1 9.5rem;
+}
+
+.inout-clients-search {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+/* Focused only by the code, when what the keyboard was on left the list. */
+.inout-clients-finder:focus {
+  outline: none;
+}
+
+@media (max-width: 767px) {
+  /* The action goes under the words, as wide as the row. */
+  .inout-client-row > :has(.inout-client-action),
+  .inout-client-action,
+  .inout-client-action .astryx-button {
+    flex: 1 0 100%;
+    width: 100%;
+  }
+}
+
+/* A narrow phone with a large browser font: the initials, which only decorate, leave the width to the words. */
+.inout-clients {
+  container-type: inline-size;
+}
+
+@container (max-width: 14rem) {
+  .inout-client-row > :has(> .inout-client-mark) {
+    display: none;
+  }
+
+  .inout-client-action .astryx-button {
+    padding-inline: var(--spacing-1);
+  }
+}

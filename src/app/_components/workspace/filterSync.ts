@@ -28,7 +28,7 @@ export function sameWorkspaceFilter(a: WorkspaceFilter, b: WorkspaceFilter): boo
     Boolean(a.otherClients) === Boolean(b.otherClients) &&
     a.holder === b.holder &&
     sameSlice(a.behind, b.behind) &&
-    Boolean(a.fromDirector) === Boolean(b.fromDirector) &&
+    a.origin === b.origin &&
     a.group === b.group &&
     Boolean(a.byStage) === Boolean(b.byStage)
   );

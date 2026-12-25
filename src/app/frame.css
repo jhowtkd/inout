@@ -58,7 +58,7 @@
     font-weight: var(--font-weight-bold);
   }
 
-  /* The four screens: a larger drawing, and quiet words until the row is the open one. */
+  /* The screens: a larger drawing, and quiet words until the row is the open one. */
   .inout-frame-menu .astryx-side-nav-item:has(> .astryx-icon) {
     gap: var(--spacing-3);
     padding-inline: 10px var(--spacing-3);
@@ -264,8 +264,8 @@
     min-height: 52px;
     padding-inline: 0;
     border-radius: 12px;
-    /* A quarter of a narrow dock is the most a name has: past that Astryx covers the last tab with an arrow. */
-    font-size: min(0.6875rem, 4.5vw);
+    /* A fifth of a narrow dock is the most a name has: past that Astryx covers the last tab with an arrow. */
+    font-size: min(0.6875rem, 3.5vw);
     line-height: 0.875rem;
   }
 
@@ -367,6 +367,11 @@
 
     .inout-dock-words {
       display: none;
+    }
+
+    /* The symbol takes its part of the row from the five names. */
+    .inout-dock-tabs .astryx-tab {
+      font-size: min(0.6875rem, 2.8vw);
     }
   }
 }

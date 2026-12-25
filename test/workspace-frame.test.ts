@@ -109,7 +109,7 @@ function stubViewport(initial: number) {
   };
 }
 
-const VIEWS: WorkspaceView[] = ["today", "tasks", "alerts", "director"];
+const VIEWS: WorkspaceView[] = ["today", "tasks", "clients", "alerts", "director"];
 
 describe("three box frame (#166)", { timeout: 20_000 }, () => {
   const originalMatchMedia = window.matchMedia;
@@ -163,7 +163,6 @@ describe("three box frame (#166)", { timeout: 20_000 }, () => {
       clients: [aurora, vento],
       workstreams: [],
       alertCount: 2,
-      clientAlertSeverity: {},
       agentRun: null,
       agentRunReadAt: new Date("2027-01-10T12:00:00.000Z"),
       initialChat: null,
@@ -205,6 +204,7 @@ describe("three box frame (#166)", { timeout: 20_000 }, () => {
     it.each([
       ["today", "Hoje"],
       ["tasks", "Tarefas"],
+      ["clients", "Clientes"],
       ["alerts", "Alertas"],
       ["director", "Diretoria"],
     ] as const)("on %s the only current item is %s", async (view, label) => {
@@ -213,34 +213,33 @@ describe("three box frame (#166)", { timeout: 20_000 }, () => {
       expect(current()[0]).toMatch(new RegExp(`^${label}`));
     });
 
-    it("offers the four destinations first, counts the open alerts and keeps every client", async () => {
+    it("offers the five destinations and counts the open alerts", async () => {
       await render();
       const names = [...menu().querySelectorAll("button, a")].map(nameOf);
-      expect(names.slice(0, 4)).toEqual([
+      expect(names).toEqual([
         "Hoje",
         "Tarefas",
+        "Clientes",
         expect.stringMatching(/^Alertas\s*2 abertos$/),
         "Diretoria",
+        expect.stringMatching(/^Perfil de /),
       ]);
-      expect(names.filter((name) => name.startsWith("Loja Aurora") || name.startsWith("Clínica Vento Sul"))).toHaveLength(2);
-      expect(control("Novo cliente", menu())).toBeDefined();
       expect(menu().textContent).toContain("Inout");
     });
 
-    it("marks the client, and not Tarefas, while the list is of one client", async () => {
+    it("marks Tarefas while the list is of one client", async () => {
       await render({ clientSlug: aurora.slug });
-      expect(current()).toHaveLength(1);
-      expect(current()[0]).toMatch(/^Loja Aurora/);
+      expect(current()).toEqual(["Tarefas"]);
     });
 
     it("writes an address of its own for each destination", async () => {
       await render({ view: "today" });
       for (const [label, address] of [
         ["Tarefas", "/?visao=tarefas"],
+        ["Clientes", "/?visao=clientes"],
         ["Alertas", "/?visao=alertas"],
         ["Diretoria", "/?visao=diretoria"],
         ["Hoje", "/?visao=hoje"],
-        ["Loja Aurora", "/?cliente=loja-aurora"],
       ]) {
         await click(control(label, menu()));
         const calls = [...router.push.mock.calls, ...router.replace.mock.calls];
@@ -414,9 +413,9 @@ describe("three box frame (#166)", { timeout: 20_000 }, () => {
     for (const [label, address] of [
       ["Hoje", "/?visao=hoje"],
       ["Tarefas", "/?visao=tarefas"],
+      ["Clientes", "/?visao=clientes"],
       ["Alertas", "/?visao=alertas"],
       ["Diretoria", "/?visao=diretoria"],
-      ["Loja Aurora", "/?cliente=loja-aurora"],
     ]) {
       await click(control(label, menu()));
       expect(router.push).toHaveBeenLastCalledWith(address);
@@ -430,7 +429,6 @@ describe("three box frame (#166)", { timeout: 20_000 }, () => {
     const tab = (label: string) => tabs().find((element) => element.textContent?.includes(label));
     const opener = () => control("Abrir o agente", dock())!;
     const agentSheet = () => document.querySelector<HTMLElement>('dialog[open][aria-label="Seu agente"]');
-    const drawer = () => document.querySelector<HTMLElement>("dialog[open].astryx-mobile-nav");
     const addresses = () => [...router.push.mock.calls, ...router.replace.mock.calls].map(([url]) => url);
 
     beforeEach(async () => resize(390));
@@ -438,11 +436,10 @@ describe("three box frame (#166)", { timeout: 20_000 }, () => {
     it.each([1279, 768, 390, 320])("draws the same frame at %d px", async (width) => {
       await resize(width);
       await render({ user: admin });
-      expect(tabs().map((element) => element.dataset.tabValue)).toEqual(["today", "tasks", "alerts", "director"]);
+      expect(tabs().map((element) => element.dataset.tabValue)).toEqual(["today", "tasks", "clients", "alerts", "director"]);
       expect(dock().contains(menu())).toBe(true);
       expect(host.querySelector('[role="complementary"]')).toBeNull();
       expect([...banner().querySelectorAll("button")].map(nameOf)).toEqual([
-        "Clientes",
         "Buscar ou executar um comando",
         "Nova tarefa",
         "Perfil de Pessoa Admin",
@@ -458,6 +455,7 @@ describe("three box frame (#166)", { timeout: 20_000 }, () => {
     it.each([
       ["today", "Hoje"],
       ["tasks", "Tarefas"],
+      ["clients", "Clientes"],
       ["alerts", "Alertas"],
       ["director", "Diretoria"],
     ] as const)("on %s the only current tab is %s", async (view, label) => {
@@ -470,6 +468,7 @@ describe("three box frame (#166)", { timeout: 20_000 }, () => {
       expect(tab("Alertas")!.textContent).toMatch(/2 abertos$/);
       for (const [label, address] of [
         ["Tarefas", "/?visao=tarefas"],
+        ["Clientes", "/?visao=clientes"],
         ["Alertas", "/?visao=alertas"],
         ["Diretoria", "/?visao=diretoria"],
         ["Hoje", "/?visao=hoje"],
@@ -483,7 +482,7 @@ describe("three box frame (#166)", { timeout: 20_000 }, () => {
     it("keeps the client when Tarefas brings the list back, and leaves it on a second press", async () => {
       await render({ view: "alerts", clientSlug: aurora.slug });
       await click(tab("Tarefas"));
-      expect(addresses().at(-1)).toBe("/?cliente=loja-aurora");
+      expect(addresses().at(-1)).toBe("/?cliente=loja-aurora&visao=tarefas");
       await click(tab("Tarefas"));
       expect(addresses().at(-1)).toBe("/?visao=tarefas");
     });
@@ -515,25 +514,6 @@ describe("three box frame (#166)", { timeout: 20_000 }, () => {
       expect(document.activeElement).toBe(opener());
       expect(assistantActions.askAction).not.toHaveBeenCalled();
       expect(assistantActions.newChatAction).not.toHaveBeenCalled();
-    });
-
-    it("keeps every client within reach of the top, with the one on screen marked", async () => {
-      await render({ clientSlug: aurora.slug });
-      const clients = control("Clientes", banner())!;
-      await click(clients);
-      expect(drawer()!.querySelector('[aria-current="page"]')?.textContent).toContain("Loja Aurora");
-      await click(control("Clínica Vento Sul", drawer()!));
-      expect(drawer()).toBeNull();
-      expect(addresses().at(-1)).toBe("/?cliente=clinica-vento-sul");
-      expect(document.activeElement).toBe(clients);
-    });
-
-    it("registers a client from the same list", async () => {
-      await render();
-      await click(control("Clientes", banner()));
-      await click(control("Novo cliente", drawer()!));
-      expect(drawer()).toBeNull();
-      expect(document.querySelector("dialog[open]")?.textContent).toContain("Novo cliente");
     });
 
     it.each([
@@ -575,9 +555,6 @@ describe("three box frame (#166)", { timeout: 20_000 }, () => {
       await click(control("Fechar agente", agentSheet()!));
       await click(tab("Hoje"));
       expect(router.push).toHaveBeenLastCalledWith("/?visao=hoje");
-      await click(control("Clientes", banner()));
-      await click(control("Loja Aurora", drawer()!));
-      expect(router.push).toHaveBeenLastCalledWith("/?cliente=loja-aurora");
     });
 
     it("starts each screen from its top, where the page itself scrolls", async () => {

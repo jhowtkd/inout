@@ -1130,34 +1130,12 @@ describe("quiet states", () => {
   });
 });
 
-describe("agent counts in the side navigation", () => {
-  function sideNavHtml(alertCount: number, severity: AgentAlertListItem["severity"] | null) {
-    return renderToStaticMarkup(
-      createElement(FrameMenu, {
-        user: USER,
-        isAdmin: false,
-        clients: [client()],
-        alertCount,
-        clientAlertSeverity: severity ? { "cliente-1": severity } : {},
-        navView: "tasks",
-        selectedSlug: null,
-        onNavigate: () => undefined,
-        onSelectClient: () => undefined,
-        onCreateClient: () => undefined,
-      }),
+describe("agent count in the menu", () => {
+  it("counts the open alerts beside Alertas", () => {
+    const html = renderToStaticMarkup(
+      createElement(FrameMenu, { user: USER, isAdmin: false, alertCount: 3, navView: "tasks", onNavigate: () => undefined }),
     );
-  }
-
-  it("counts open alerts and paints the client dot with the worst severity", () => {
-    const html = sideNavHtml(3, "critical");
     expect(html).toContain("Alertas");
     expect(html).toMatch(/>3<[^>]*> abertos</);
-    expect(html).toContain('aria-label="Alerta Crítico do agente"');
-    expect(html).not.toContain("Saúde: Saudável");
-  });
-
-  it("keeps the stored health dot without open alerts", () => {
-    const html = sideNavHtml(0, null);
-    expect(html).toContain('aria-label="Saúde: Saudável"');
   });
 });

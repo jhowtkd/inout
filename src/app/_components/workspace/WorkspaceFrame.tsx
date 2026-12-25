@@ -5,8 +5,7 @@ import { AppShell } from "@astryxdesign/core/AppShell";
 import { BottomSheet } from "@astryxdesign/core/BottomSheet";
 import { HStack, Layout, LayoutContent, LayoutHeader, LayoutPanel, StackItem } from "@astryxdesign/core/Layout";
 import { Text } from "@astryxdesign/core/Text";
-import type { AppNavProps } from "./ClientNav";
-import { ClientsDrawer } from "./ClientsDrawer";
+import type { AppNavProps } from "./frameNav";
 import { CompanionPanel } from "./CompanionPanel";
 import { Dock } from "./Dock";
 import { InoutMark } from "./FrameMarks";
@@ -20,8 +19,7 @@ import { useIsCompact } from "./useViewport";
  *
  *   >= 1280  menu | content | agent, three boxes of fixed width, with `top` over the agent. Only the content
  *            scrolls
- *   <  1280  phone and tablet alike: the mark, the clients, `top` and the profile over one column of at most
- *            680 px, and the dock (agent and tabs) over its foot. The page itself scrolls, and the
+ *   <  1280  phone and tablet alike: the mark, `top` and the profile over one column of at most 680 px, and the dock (agent and tabs) over its foot. The page itself scrolls, and the
  *            conversation opens in a sheet
  *
  * The measures are in src/app/frame.css. Crossing the width swaps the parts around the content and never the
@@ -51,7 +49,7 @@ export function WorkspaceFrame({
   const isCompact = useIsCompact();
   const [isAgentOpen, setIsAgentOpen] = useState(false);
   const agentTriggerRef = useRef<HTMLButtonElement | null>(null);
-  const { user, isAdmin, alertCount, onNavigate, ...clients } = nav;
+  const { user, isAdmin, alertCount, onNavigate } = nav;
   return (
     <>
       <AppShell
@@ -70,7 +68,6 @@ export function WorkspaceFrame({
                   </Text>
                 </HStack>
               </StackItem>
-              <ClientsDrawer {...clients} />
               {top}
               <ProfileMenu user={user} isAdmin={isAdmin} isOnTop />
             </HStack>

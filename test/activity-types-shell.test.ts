@@ -46,9 +46,8 @@ import { Workspace } from "@/app/_components/workspace/Workspace";
 import { ActivityTypesShell } from "@/app/configuracoes/tipos-de-atividade/ActivityTypesShell";
 import { ActivityTypesManager } from "@/app/configuracoes/tipos-de-atividade/ActivityTypesManager";
 import { parseWorkspaceView } from "@/app/workspace-filter";
-import { buildClientAlertSeverity } from "@/app/workspace-props";
 import type { AuthUser } from "@/auth/users";
-import type { ActivityType, AgentAlertListItem, ClientSummary, CompanionSummary } from "@/data/types";
+import type { ActivityType, ClientSummary, CompanionSummary } from "@/data/types";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -121,49 +120,13 @@ const summary: CompanionSummary = {
   warningCount: 0,
 };
 
-describe("parseWorkspaceView and buildClientAlertSeverity", () => {
+describe("parseWorkspaceView", () => {
   it("parses view query parameter safely", () => {
     expect(parseWorkspaceView({ visao: "alertas" })).toBe("alerts");
     expect(parseWorkspaceView({ visao: "diretoria" })).toBe("director");
     expect(parseWorkspaceView({ visao: ["alertas", "diretoria"] })).toBe("alerts");
     expect(parseWorkspaceView({ visao: "desconhecida" })).toBe("today");
     expect(parseWorkspaceView({})).toBe("today");
-  });
-
-  it("picks the worst open severity per client and skips closed or accountless alerts", () => {
-    const baseAlert = (overrides: Partial<AgentAlertListItem>): AgentAlertListItem => ({
-      id: "a1",
-      agent: "meta_ads",
-      clientId: "c1",
-      adAccountId: "acc1",
-      kind: "no_spend_active",
-      severity: "info",
-      state: "open",
-      title: "Aviso",
-      detail: "Detalhe",
-      metrics: {},
-      dataAsOf: "2027-01-10",
-      dedupeKey: "k1",
-      lastNotifiedAt: new Date("2027-01-10T12:00:00.000Z"),
-      createdTaskId: null,
-      acknowledgedBy: null,
-      createdAt: new Date("2027-01-10T12:00:00.000Z"),
-      updatedAt: new Date("2027-01-10T12:00:00.000Z"),
-      clientName: "Loja Aurora",
-      clientSlug: "loja-aurora",
-      accountName: "Conta 1",
-      ...overrides,
-    });
-
-    expect(
-      buildClientAlertSeverity([
-        baseAlert({ id: "a1", clientId: "c1", severity: "info" }),
-        baseAlert({ id: "a2", clientId: "c1", severity: "critical" }),
-        baseAlert({ id: "a3", clientId: "c1", severity: "warning" }),
-        baseAlert({ id: "a4", clientId: "c2", severity: "critical", state: "acknowledged" }),
-        baseAlert({ id: "a5", clientId: null, severity: "critical" }),
-      ]),
-    ).toEqual({ c1: "critical" });
   });
 });
 
@@ -198,7 +161,6 @@ describe("ActivityTypesShell and non-truncating table actions (F-05, F-06)", () 
           types: sampleTypes,
           clients: [sampleClient],
           alertCount: 1,
-          clientAlertSeverity: { [sampleClient.id]: "warning" },
           workstreams: [],
           agentRun: null,
           agentRunReadAt: new Date("2027-01-10T12:00:00.000Z"),

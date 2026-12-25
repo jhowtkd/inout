@@ -1,7 +1,8 @@
 // What the agent says beside a screen: one fixed rule per screen, decided on the server from what is in the database.
 // Nothing here reaches OpenAI, spends quota or reads the text of a task. Each redesigned screen adds its rule here.
-import type { AgentAlertListItem, WorstAlert } from "@/data/types";
+import type { AgentAlertListItem, ClientsOverview, WorstAlert } from "@/data/types";
 import { formatDayKeyPlain, toDayKey } from "./dates";
+import { formatCount, plural } from "./labels";
 
 /** One message with at most one action. */
 export interface AgentNotice {
@@ -39,4 +40,19 @@ export function alertsNotice(alerts: readonly AgentAlertListItem[], today: strin
     ? `são do mesmo cliente, ${group[0].clientName}`
     : `começaram no mesmo dia, ${formatDayKeyPlain(toDayKey(group[0].createdAt), today)}`;
   return { text: `${which} alertas abertos ${what}. Vale conferir se a causa é a mesma.` };
+}
+
+const listFormat = new Intl.ListFormat("pt-BR");
+
+/** "Clientes": how much of the late work that waits on an answer sits with the clients that hold most of it. */
+export function clientsNotice({ mostWaiting, waitingTasks }: ClientsOverview): AgentNotice | null {
+  if (mostWaiting.length === 0) return null;
+  const names = listFormat.format(mostWaiting.map(({ clientName }) => clientName));
+  const held = mostWaiting.reduce((sum, { taskCount }) => sum + taskCount, 0);
+  const verb = mostWaiting.length === 1 ? "tem" : "somam";
+  if (held < waitingTasks) {
+    return { text: `${names} ${verb} ${formatCount(held)} das ${formatCount(waitingTasks)} tarefas atrasadas que esperam resposta.` };
+  }
+  const tasks = plural(held, "tarefa atrasada que espera resposta", "tarefas atrasadas que esperam resposta");
+  return { text: `${names} ${verb} ${tasks}. ${mostWaiting.length === 1 ? "É o único cliente" : "São os únicos clientes"} nessa situação.` };
 }

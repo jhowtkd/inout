@@ -15,7 +15,7 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
 /**
  * Tab title from the address (#116): the view (or overdue list, or client) the URL names, so a reload,
- * a new tab or a landed navigation never shows "Minhas Tarefas" over another screen. The client lookup
+ * a new tab or a landed navigation never shows "Tarefas" over another screen. The client lookup
  * is best-effort: without a name the workspace title effect still sets it after mount.
  */
 export async function generateMetadata({ searchParams }: { searchParams: SearchParams }): Promise<Metadata> {
@@ -30,7 +30,7 @@ export async function generateMetadata({ searchParams }: { searchParams: SearchP
       // No name available: keep the generic title; the client effect replaces it on mount.
     }
   }
-  let base = "Minhas Tarefas";
+  let base = "Tarefas";
   if (filter.overdue) {
     const scope = ownerName ?? (filter.otherClients ? "outros clientes" : null);
     base = scope ? `Atrasadas · ${scope}` : "Atrasadas";

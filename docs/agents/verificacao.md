@@ -155,7 +155,7 @@ const telas = [
     visiveis: (pagina) => [...titulo("Inout")(pagina), pagina.getByRole("link", { name: "Entrar com Google" })],
   },
   { nome: "hoje", rota: "/?visao=hoje", visiveis: titulo(/hoje/i) },
-  { nome: "tarefas", rota: "/?visao=tarefas", visiveis: titulo("Minhas Tarefas") },
+  { nome: "tarefas", rota: "/?visao=tarefas", visiveis: titulo("Tarefas") },
   { nome: "alertas", rota: "/?visao=alertas", visiveis: titulo(/alertas?/i) },
   { nome: "diretoria", rota: "/?visao=diretoria", visiveis: titulo(/Diretoria$/) },
 ];
@@ -345,7 +345,7 @@ A trava (`scripts/verificacao/guard.ts`) recusa e sai com erro, sem abrir conex�
 
 Depois de conectar e antes de gravar, confere ainda que o banco é o `inout_verif_tela` e tem, no comentário, a marca `inout-verificacao:<código>` daquela mesma execução. Mudar porta, nome do banco ou URL neste roteiro exige mudar `EXPECTED`, em `guard.ts`.
 
-A semente não atribui tarefa a ninguém: como membro, "Hoje" e "Comece por aqui" aparecem vazios, e "Tarefas" mostra tudo. Tela que dependa de tarefa atribuída precisa desse dado, gravado no mesmo banco descartável, antes da foto.
+A semente não atribui tarefa a ninguém: como membro, "Hoje" e os grupos de "Tarefas" aparecem vazios, e a lista por etapa (`grupo=etapa`) mostra tudo. Tela que dependa de tarefa atribuída precisa desse dado, gravado no mesmo banco descartável, antes da foto.
 
 Para fotografar outra tela ou outro tamanho, acrescente a linha em `telas`. Se o login de teste recusar ou falhar, pare e relate a mensagem; não contorne a trava.
 

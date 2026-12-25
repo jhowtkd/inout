@@ -207,7 +207,6 @@ describe("animatedLayout wiring", () => {
     const workspace = await readFile("src/app/_components/workspace/Workspace.tsx", "utf8");
     expect(workspace).toContain("useAnimatedLayout({ containerRef: contentRef })");
     expect(workspace).toMatch(/<TaskGroups[\s\S]*?animatedLayout=\{animatedLayout\}/);
-    expect(workspace).toMatch(/<TaskDueGroups[\s\S]*?animatedLayout=\{animatedLayout\}/);
 
     for (const file of ["TaskGroups.tsx", "TaskDueGroups.tsx"]) {
       const source = await readFile(`src/app/_components/workspace/${file}`, "utf8");

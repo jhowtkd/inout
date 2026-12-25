@@ -25,7 +25,7 @@ import {
 } from "@/data/types";
 import { taskEditorVersion } from "@/task-editor-version";
 import { ChildTaskList, type ChildEditors } from "./ChildTaskList";
-import { dueLabel, dueState, overdueDescendantCount, overdueDescendantsText } from "./dates";
+import { dueLabel, overdueDescendantCount, overdueDescendantsText } from "./dates";
 import {
   CHANNEL_LABELS,
   HEALTH_DOT_VARIANT,
@@ -127,7 +127,7 @@ function LeanTaskEditorLoader({
   // overdue count keeps warning instead of vanishing with the collapsed row summary.
   const overdueBelow = overdueDescendantCount(task, today);
   const overdueNotice = overdueBelow > 0 ? (
-    <Text type="supporting" color="error" weight="semibold">
+    <Text type="supporting" color="secondary">
       {`${overdueDescendantsText(overdueBelow)} abaixo`}
     </Text>
   ) : null;
@@ -425,7 +425,6 @@ export function TaskItem({
     onExpandedChange(!isExpanded);
   };
 
-  const isOverdue = !isDone && dueState(task.dueAt, today) === "overdue";
   const overdueBelow = overdueDescendantCount(task, today);
   const dueText = dueLabel(task.dueAt, today, { isDone });
   const rowClassName = [
@@ -479,17 +478,11 @@ export function TaskItem({
               <Text type="supporting" color="secondary">
                 {PRIORITY_LABELS[task.priority]}
                 {" · "}
-                <Text
-                  type="supporting"
-                  color={isOverdue ? "error" : "secondary"}
-                  weight={isOverdue ? "semibold" : undefined}
-                >
-                  {dueText}
-                </Text>
+                {dueText}
                 {task.activityType ? ` · ${task.activityType.name}` : null}
               </Text>
               {overdueBelow > 0 && !childrenExpanded ? (
-                <Text type="supporting" color="error" weight="semibold">
+                <Text type="supporting" color="secondary">
                   {overdueDescendantsText(overdueBelow)}
                 </Text>
               ) : null}

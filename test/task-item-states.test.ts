@@ -157,24 +157,18 @@ describe("task row states", () => {
     expect(row().getAttribute("style")).toBeNull();
   });
 
-  it("shows an overdue date in the error color token, keeping the Atrasada text", async () => {
-    const css = await readFile("src/themes/conteudo-martech/conteudo-martech.css", "utf8");
-    expect(css).toContain('.astryx-text[data-color="error"] {\n    color: var(--color-text-error);\n  }');
-
+  it("shows an overdue date as neutral text, keeping the Atrasada text", async () => {
     await renderTask(
       taskItem(taskWith({ title: "Subir públicos de remarketing", status: "todo", dueAt: new Date("2026-12-01T12:00:00.000Z") })),
     );
-    const due = textNode("Atrasada · 1 de dez.");
-    expect(due).toBeDefined();
-    expect(due!.getAttribute("data-color")).toBe("error");
+    expect(container.textContent).toContain("Atrasada · 1 de dez.");
+    expect(container.querySelector('[data-color="error"]')).toBeNull();
 
     await renderTask(
       taskItem(taskWith({ title: "Tarefa concluída", status: "done", dueAt: new Date("2026-12-01T12:00:00.000Z") })),
     );
     expect(container.textContent).not.toContain("Atrasada");
-    const doneDate = textNode("1 de dez.");
-    expect(doneDate).toBeDefined();
-    expect(doneDate!.getAttribute("data-color")).toBe("secondary");
+    expect(container.textContent).toContain("1 de dez.");
   });
 
   it("adds the blue do agente badge only for agent-sourced tasks", async () => {

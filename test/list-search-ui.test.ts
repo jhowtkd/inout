@@ -27,13 +27,11 @@ vi.mock("@/app/actions", () => ({
 import { WorkspaceTaskArea } from "@/app/_components/workspace/Workspace";
 import type { WorkspaceFilter } from "@/app/workspace-filter";
 import {
-  TASK_DUE_GROUPS,
   TASK_STATUSES,
   type TaskListItem,
   type TaskStatus,
   type TaskWithDetails,
 } from "@/data/types";
-import { dueGroupForTask } from "@/app/_components/workspace/dates";
 import { client, task as detailedTask } from "./workspace-helpers";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -113,7 +111,6 @@ beforeEach(() => {
   router.refresh.mockReset();
   actions.getTask.mockReset().mockResolvedValue({ ok: false as const, error: "x", fieldErrors: {} });
   actions.listTaskGroup.mockReset().mockResolvedValue(page([]));
-  actions.listTaskDueGroup.mockReset().mockResolvedValue(page([]));
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -127,14 +124,9 @@ afterEach(() => {
 function render(tasks: TaskListItem[], filter: Partial<WorkspaceFilter> = {}, unloadedDone = 0) {
   const current = { ...EMPTY_FILTER, ...filter };
   const statusCounts = Object.fromEntries(TASK_STATUSES.map((status) => [status, 0])) as Record<TaskStatus, number>;
-  const dueCounts = Object.fromEntries(TASK_DUE_GROUPS.map((group) => [group, 0])) as Record<string, number>;
-  for (const task of tasks) {
-    statusCounts[task.status] += 1;
-    dueCounts[dueGroupForTask(task, TODAY)] += 1;
-  }
+  for (const task of tasks) statusCounts[task.status] += 1;
   // Completed tasks the server counted and did not send: the group asks for them when it opens.
   statusCounts.done += unloadedDone;
-  dueCounts.done += unloadedDone;
   act(() => {
     root.render(
       createElement(WorkspaceTaskArea, {
@@ -143,7 +135,6 @@ function render(tasks: TaskListItem[], filter: Partial<WorkspaceFilter> = {}, un
         workstreams: [],
         tasks,
         statusCounts,
-        dueCounts,
         filter: current,
         activityTypes: [],
         today: TODAY,
@@ -223,13 +214,12 @@ const settle = () => act(async () => {});
 const STALE = "Não foi possível atualizar os detalhes";
 const retry = (button: HTMLButtonElement) => (button.textContent ?? "").includes("Tentar de novo");
 
-describe.each(["status", "due"] as const)("search results in the list, grouped by %s", (grouping) => {
-  const groupBy = grouping === "due" ? { groupBy: "due" as const } : {};
-  const openGroup = grouping === "due" ? "Sem prazo" : "A fazer";
-  const doneGroup = grouping === "due" ? "Concluídas" : "Concluído";
+describe("search results in the list by stage", () => {
+  const openGroup = "A fazer";
+  const doneGroup = "Concluído";
 
   it("opens the path to a matching child and says which one matched", () => {
-    render(searched("child"), { search: "anzol", ...groupBy });
+    render(searched("child"), { search: "anzol" });
     expect(text()).toContain("Principal");
     expect(text()).toContain("Entrega anzol");
     expect(text().match(/Corresponde à busca/g)).toHaveLength(1);
@@ -237,7 +227,7 @@ describe.each(["status", "due"] as const)("search results in the list, grouped b
   });
 
   it("opens the path down to a matching grandchild", () => {
-    render(searched("grandchild"), { search: "bigorna", ...groupBy });
+    render(searched("grandchild"), { search: "bigorna" });
     expect(text()).toContain("Entrega anzol");
     expect(text()).toContain("Etapa bigorna");
     expect(text().match(/Corresponde à busca/g)).toHaveLength(1);
@@ -245,7 +235,7 @@ describe.each(["status", "due"] as const)("search results in the list, grouped b
 
   it("opens the completed group when the result is there", () => {
     const done = item({ title: "Entregue", status: "done", isSearchMatch: true });
-    render([done], { search: "entregue", ...groupBy });
+    render([done], { search: "entregue" });
     expect(isOpen(doneGroup)).toBe(true);
     expect(buttons().some((button) => button.getAttribute("aria-label")?.startsWith("Editar tarefa IN-"))).toBe(true);
   });
@@ -253,24 +243,24 @@ describe.each(["status", "due"] as const)("search results in the list, grouped b
   it("restores the expansion the person had after the search is cleared", () => {
     const nodes = tree();
     const done = item({ title: "Entregue", status: "done" });
-    render([nodes.parent], { ...groupBy });
+    render([nodes.parent]);
     click((button) => /^Mostrar filha/.test(button.textContent ?? ""));
     expect(text()).toContain("Entrega anzol");
 
     // The same tasks come back marked: hiding them inside the search stays inside the search.
-    render([marked(nodes, "child"), { ...done, isSearchMatch: true }], { search: "anzol", ...groupBy });
+    render([marked(nodes, "child"), { ...done, isSearchMatch: true }], { search: "anzol" });
     expect(isOpen(doneGroup)).toBe(true);
     click((button) => /^Ocultar filha/.test(button.textContent ?? ""));
     expect(text()).not.toContain("Entrega anzol");
-    render([nodes.parent], { ...groupBy });
+    render([nodes.parent]);
     expect(text()).toContain("Entrega anzol");
 
     click(groupTrigger(openGroup));
-    render([marked(nodes, "child")], { search: "anzol", ...groupBy });
+    render([marked(nodes, "child")], { search: "anzol" });
     expect(isOpen(openGroup)).toBe(true);
     // A search with no result at all replaces the list and must not forget the preference either.
-    render([], { search: "nada", ...groupBy });
-    render([nodes.parent], { ...groupBy });
+    render([], { search: "nada" });
+    render([nodes.parent]);
     expect(isOpen(openGroup)).toBe(false);
     click(groupTrigger(openGroup));
     expect(text()).toContain("Entrega anzol");
@@ -281,18 +271,18 @@ describe.each(["status", "due"] as const)("search results in the list, grouped b
     async (kind) => {
       const open = item({ title: "Aberta" });
       const done = item({ title: "Entregue", status: "done" });
-      const load = grouping === "due" ? actions.listTaskDueGroup : actions.listTaskGroup;
+      const load = actions.listTaskGroup;
       load.mockResolvedValue(page([done]));
 
-      render([open], { ...groupBy }, 1);
+      render([open], {}, 1);
       click(groupTrigger(doneGroup));
       await settle();
       expect(text()).toContain("Entregue");
       expect(load).toHaveBeenCalledTimes(1);
 
-      render(kind === "with a result" ? [{ ...done, isSearchMatch: true }] : [], { search: "entregue", ...groupBy });
+      render(kind === "with a result" ? [{ ...done, isSearchMatch: true }] : [], { search: "entregue" });
       await settle();
-      render([open], { ...groupBy }, 1);
+      render([open], {}, 1);
       await settle();
       expect(isOpen(doneGroup)).toBe(true);
       expect(text()).toContain("Entregue");
@@ -303,15 +293,15 @@ describe.each(["status", "due"] as const)("search results in the list, grouped b
 
   it("asks once for the completed rows while the request is in flight", async () => {
     const open = item({ title: "Aberta" });
-    const load = grouping === "due" ? actions.listTaskDueGroup : actions.listTaskGroup;
+    const load = actions.listTaskGroup;
     load.mockReturnValue(new Promise(() => {}));
-    render([open], { ...groupBy }, 1);
+    render([open], {}, 1);
     click(groupTrigger(doneGroup));
     click(groupTrigger(doneGroup));
     click(groupTrigger(doneGroup));
     await settle();
-    render([open], { search: "nada", ...groupBy });
-    render([open], { ...groupBy }, 1);
+    render([open], { search: "nada" });
+    render([open], {}, 1);
     await settle();
     expect(load).toHaveBeenCalledTimes(2);
     expect(text()).toContain("Carregando tarefas…");
@@ -324,7 +314,7 @@ describe.each(["status", "due"] as const)("search results in the list, grouped b
   it("does not offer to add a step under the matching grandchild", async () => {
     const nodes = linked();
     actions.getTask.mockResolvedValue({ ok: true as const, data: detailed(nodes.grandchild) });
-    render([marked(nodes, "grandchild")], { search: "bigorna", ...groupBy });
+    render([marked(nodes, "grandchild")], { search: "bigorna" });
     click(labelled(`Editar subtarefa ${nodes.grandchild.code}`));
     await settle();
     expect(text()).toContain("Atividade");
@@ -334,10 +324,10 @@ describe.each(["status", "due"] as const)("search results in the list, grouped b
   it("tries the completed rows again when the group is reopened after an empty page", async () => {
     const open = item({ title: "Aberta" });
     const done = item({ title: "Entregue", status: "done" });
-    const load = grouping === "due" ? actions.listTaskDueGroup : actions.listTaskGroup;
+    const load = actions.listTaskGroup;
     load.mockResolvedValueOnce(page([])).mockResolvedValue(page([done]));
 
-    render([open], { ...groupBy }, 1);
+    render([open], {}, 1);
     click(groupTrigger(doneGroup));
     await settle();
     expect(load).toHaveBeenCalledTimes(1);
@@ -365,7 +355,7 @@ describe.each(["status", "due"] as const)("search results in the list, grouped b
 
     async function openEditor({ before, edited }: ReturnType<typeof renamed>) {
       actions.getTask.mockResolvedValue({ ok: true as const, data: detailed(edited(before)) });
-      render([before.parent], { ...groupBy });
+      render([before.parent]);
       if (opened === "delivery") {
         click((button) => /^Mostrar filha/.test(button.textContent ?? ""));
         click(labelled(`Editar subtarefa ${before.child.code}`));
@@ -386,7 +376,7 @@ describe.each(["status", "due"] as const)("search results in the list, grouped b
       type(draft()!, "Rascunho");
 
       actions.getTask.mockResolvedValue({ ok: true as const, data: detailed(scenario.edited(scenario.after)) });
-      render([scenario.results], { search: "pascoa", ...groupBy });
+      render([scenario.results], { search: "pascoa" });
       await settle();
       expect(text()).not.toContain("Natal");
       // The delivery editor hides its step from the row; the root editor shows the child beside the row list.
@@ -400,7 +390,7 @@ describe.each(["status", "due"] as const)("search results in the list, grouped b
       await openEditor(scenario);
 
       actions.getTask.mockResolvedValue({ ok: false as const, error: "x", fieldErrors: {} });
-      render([scenario.results], { search: "pascoa", ...groupBy });
+      render([scenario.results], { search: "pascoa" });
       await settle();
       expect(text()).toContain("Natal");
       expect(markedRows().filter((row) => row.includes("Natal"))).toEqual([]);
@@ -419,13 +409,13 @@ describe.each(["status", "due"] as const)("search results in the list, grouped b
 
         if (failure === "is refused") actions.getTask.mockResolvedValue({ ok: false as const, error: "x", fieldErrors: {} });
         else actions.getTask.mockRejectedValue(new Error("offline"));
-        render([scenario.results], { search: "pascoa", ...groupBy });
+        render([scenario.results], { search: "pascoa" });
         await settle();
         expect(text()).toContain(STALE);
         expect(router.refresh).not.toHaveBeenCalled();
 
         // A refined search finds the same save, so nothing but the person asks for the details again.
-        render([scenario.results], { search: "pasc", ...groupBy });
+        render([scenario.results], { search: "pasc" });
         await settle();
         expect(actions.getTask).toHaveBeenCalledTimes(2);
         expect(text()).toContain(STALE);
@@ -456,7 +446,7 @@ describe.each(["status", "due"] as const)("search results in the list, grouped b
     after.grandchild.title = "Páscoa";
     after.grandchild.updatedAt = new Date("2027-02-02T12:00:00.000Z");
     actions.getTask.mockResolvedValue({ ok: true as const, data: detailed(before.parent) });
-    render([before.parent], { ...groupBy });
+    render([before.parent]);
     click(labelled(`Editar tarefa ${before.parent.code}`));
     await settle();
     click(labelled(`Editar subtarefa ${before.child.code}`));
@@ -464,7 +454,7 @@ describe.each(["status", "due"] as const)("search results in the list, grouped b
     expect(text()).toContain("Natal");
 
     actions.getTask.mockResolvedValue({ ok: true as const, data: detailed(after.parent) });
-    render([marked(after, "grandchild")], { search: "pascoa", ...groupBy });
+    render([marked(after, "grandchild")], { search: "pascoa" });
     await settle();
     expect(actions.getTask).toHaveBeenCalledTimes(2);
     expect(text()).not.toContain("Natal");
@@ -480,7 +470,7 @@ describe.each(["status", "due"] as const)("search results in the list, grouped b
     saved.grandchild.priority = "high";
     saved.grandchild.updatedAt = new Date("2027-02-02T12:00:00.000Z");
     actions.getTask.mockResolvedValue({ ok: true as const, data: detailed(saved.child) });
-    render([marked(listed, "grandchild")], { search: "pascoa", ...groupBy });
+    render([marked(listed, "grandchild")], { search: "pascoa" });
     expect(markedRows()).toHaveLength(1);
     click(labelled(`Editar subtarefa ${listed.child.code}`));
     await settle();
@@ -494,7 +484,7 @@ describe.each(["status", "due"] as const)("search results in the list, grouped b
     expect(text()).toContain(saved.grandchild.title);
     expect(markedRows()).toEqual([]);
 
-    render([marked(saved, "grandchild")], { search: "pascoa", ...groupBy });
+    render([marked(saved, "grandchild")], { search: "pascoa" });
     await settle();
     expect(router.refresh).not.toHaveBeenCalled();
     expect(markedRows()).toEqual([expect.stringContaining(saved.grandchild.title)]);
@@ -506,12 +496,12 @@ describe.each(["status", "due"] as const)("search results in the list, grouped b
     actions.getTask.mockResolvedValue({ ok: true as const, data: detailed(nodes.child) });
     const open = () => click(labelled(`Editar subtarefa ${nodes.child.code}`));
     if (when === "before") {
-      render([nodes.parent], { ...groupBy });
+      render([nodes.parent]);
       click((button) => /^Mostrar filha/.test(button.textContent ?? ""));
       open();
       await settle();
     }
-    render([marked(nodes, "grandchild")], { search: "bigorna", ...groupBy });
+    render([marked(nodes, "grandchild")], { search: "bigorna" });
     if (when === "after") open();
     await settle();
     expect(text().match(/Corresponde à busca/g)).toHaveLength(1);

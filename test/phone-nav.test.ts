@@ -196,12 +196,23 @@ describe("Phone layout", () => {
     vi.clearAllMocks();
   });
 
-  it("shows the priority cards, with nothing of the quick create over the list", async () => {
+  it("shows the priority cards of a client, with nothing of the quick create over the list", async () => {
     await act(async () => {
       root!.render(workspaceElement());
     });
+    // They live in Hoje now (#171); the ones of a client leave with its own screen (#178).
+    expect(host!.querySelector("h1")?.textContent).toBe("Tarefas");
+    expect(host!.textContent).not.toContain("Comece por aqui");
 
-    expect(host!.querySelector("h1")?.textContent).toBe("Minhas Tarefas");
+    await act(async () => {
+      root!.render(
+        createElement(Workspace, {
+          ...workspaceElement().props,
+          filter: { ...EMPTY, clientSlug: loja.slug },
+          pageClientSlug: loja.slug,
+        }),
+      );
+    });
     expect(host!.querySelector('input[placeholder="Nova tarefa"]')).toBeNull();
 
     // Priority block as cards, with the same actions
@@ -260,7 +271,7 @@ describe("Phone layout", () => {
     const back = buttonWithText("Voltar às tarefas", host!)!;
     expect(back.compareDocumentPosition(host!.querySelector("dl")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await act(async () => back.click());
-    expect(host!.querySelector("h1")?.textContent).toBe("Minhas Tarefas");
+    expect(host!.querySelector("h1")?.textContent).toBe("Tarefas");
   });
 
   it.each([true, false])("opens the palette's Nova tarefa over the current screen (phone: %s)", async (phone) => {

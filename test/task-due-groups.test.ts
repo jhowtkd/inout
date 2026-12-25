@@ -49,17 +49,12 @@ vi.mock("@/app/actions", () => ({
 }));
 
 import { TaskDueGroups } from "@/app/_components/workspace/TaskDueGroups";
-import { Workspace } from "@/app/_components/workspace/Workspace";
 import { clearAllEditorDrafts } from "@/app/_components/workspace/taskEditorState";
-import type { AuthUser } from "@/auth/users";
 import {
   TASK_DUE_GROUPS,
-  TASK_STATUSES,
   type ClientSummary,
-  type CompanionSummary,
   type TaskDueCounts,
   type TaskListItem,
-  type TaskStatusCounts,
 } from "@/data/types";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -92,17 +87,7 @@ const CLIENT: ClientSummary = {
   connectedAdAccountCount: 0,
 };
 
-const USER: AuthUser = {
-  id: "user-ficticio",
-  email: "equipe@agencia.example.test",
-  name: "Equipe Fictícia",
-  avatarUrl: null,
-  role: "member",
-};
-
-const EMPTY_COUNTS: TaskStatusCounts = Object.fromEntries(TASK_STATUSES.map((status) => [status, 0])) as TaskStatusCounts;
 const EMPTY_DUE_COUNTS: TaskDueCounts = Object.fromEntries(TASK_DUE_GROUPS.map((group) => [group, 0])) as TaskDueCounts;
-const SUMMARY: CompanionSummary = { openTaskCount: 0, warnings: [], warningCount: 0 };
 const FRONT_ID = "123e4567-e89b-12d3-a456-426614174000";
 const EMPTY_FILTER = { clientSlug: null, status: null, workstreamId: null, search: "", taskCode: null };
 
@@ -173,18 +158,6 @@ function buttonContaining(container: HTMLElement, text: string): HTMLButtonEleme
 function buttonWithExactText(container: HTMLElement, text: string): HTMLButtonElement {
   const found = [...container.querySelectorAll("button")].find((button) => button.textContent === text);
   if (!found) throw new Error(`button "${text}" not found`);
-  return found;
-}
-
-function controlByText(container: HTMLElement, text: string): HTMLElement {
-  const candidates = [...container.querySelectorAll<HTMLElement>('[role="radio"], input[type="radio"], label, button')];
-  const found = candidates.find((element) => {
-    if (element.getAttribute("aria-label") === text) return true;
-    if (element.tagName === "INPUT") return false;
-    if (element.tagName === "LABEL") return element.textContent?.trim() === text;
-    return element.textContent?.trim() === text;
-  });
-  if (!found) throw new Error(`control "${text}" not found`);
   return found;
 }
 
@@ -398,71 +371,6 @@ describe("TaskDueGroups", () => {
       expect(doneTrigger.getAttribute("aria-expanded")).toBe("true");
       expect(container.textContent).toContain("Concluída filtrada");
       expect(hoisted.listTaskDueGroupAction).not.toHaveBeenCalled();
-    } finally {
-      await cleanup();
-    }
-  });
-});
-
-describe("Workspace grouping by due date", () => {
-  function workspace(overrides: Record<string, unknown> = {}) {
-    return createElement(Workspace, {
-      user: USER,
-      clients: [CLIENT],
-      tasks: [],
-      statusCounts: EMPTY_COUNTS,
-      summary: SUMMARY,
-      activityTypes: [],
-      workstreams: [],
-      filter: EMPTY_FILTER,
-      pageClientSlug: null,
-      ...overrides,
-    });
-  }
-
-  it("shows Agrupar por in the header and navigates with grupo=prazo preserving filters", async () => {
-    const filter = { ...EMPTY_FILTER, clientSlug: CLIENT.slug, status: "todo" as const, search: "urgente" };
-    const { container, root, cleanup } = await mounted(workspace({ filter }));
-    try {
-      const group = container.querySelector('[role="radiogroup"]');
-      expect(group?.getAttribute("aria-label")).toBe("Agrupar por");
-      expect(container.textContent).toContain("Agrupar por");
-
-      await click(controlByText(container, "Prazo"));
-      expect(router.replace).toHaveBeenLastCalledWith(
-        "/?cliente=loja-vento-sul&status=todo&busca=urgente&grupo=prazo",
-        { scroll: false },
-      );
-
-      // When the address lands with the due grouping, due groups show and the segment is selected.
-      const dueDay = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
-      const dueTask = leanTask({ title: "Vence daqui a um mês", dueAt: dueDay });
-      const dueFilter = { ...filter, groupBy: "due" as const };
-      await act(async () =>
-        root.render(
-          workspace({
-            filter: dueFilter,
-            tasks: [dueTask],
-            statusCounts: { ...EMPTY_COUNTS, todo: 1 },
-            dueCounts: { ...EMPTY_DUE_COUNTS, later: 1 },
-          }),
-        ),
-      );
-      expect(container.textContent).toContain("Depois");
-      expect(container.textContent).toContain("Vence daqui a um mês");
-      const prazo = controlByText(container, "Prazo");
-      const prazoChecked =
-        prazo.getAttribute("aria-checked") === "true" ||
-        (prazo.tagName === "INPUT" && (prazo as HTMLInputElement).checked) ||
-        Boolean(prazo.querySelector<HTMLInputElement>('input[type="radio"]')?.checked);
-      expect(prazoChecked).toBe(true);
-
-      router.replace.mockClear();
-      await click(controlByText(container, "Etapa"));
-      expect(router.replace).toHaveBeenLastCalledWith(
-        "/?cliente=loja-vento-sul&status=todo&busca=urgente",
-        { scroll: false },
-      );
     } finally {
       await cleanup();
     }

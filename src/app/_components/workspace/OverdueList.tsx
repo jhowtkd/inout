@@ -1,14 +1,17 @@
 "use client";
 
+import { useState } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { List, ListItem } from "@astryxdesign/core/List";
 import { Text } from "@astryxdesign/core/Text";
-import type { OverdueHolder, OverdueSlice, TaskLine } from "@/data/types";
+import { VisuallyHidden } from "@astryxdesign/core/VisuallyHidden";
+import { TASK_GROUP_PAGE_SIZE, type OverdueHolder, type OverdueSlice, type TaskLine } from "@/data/types";
 import { STATUS_LABELS, formatCount } from "./labels";
 import { StageMark } from "./StageMark";
 import { dueWords } from "./todayCopy";
+import { useLoadMoreFocus } from "./useLoadMoreFocus";
 import { useIsPhone } from "./useViewport";
 
 const SLICE_LABELS: Record<OverdueSlice, string | null> = {
@@ -42,7 +45,7 @@ export function overdueSubtitle(
 
 /**
  * The tasks behind a number of the "Hoje" view or of Diretoria. Flat on purpose: a subtask is a line of its own, as it is in
- * the count. A line opens the detail panel, where the task is edited and advanced.
+ * the count. A line opens the detail panel, where the task is edited and advanced. The list comes whole and is shown 50 at a time.
  */
 export function OverdueList({
   tasks,
@@ -61,6 +64,13 @@ export function OverdueList({
   emptyText?: string;
 }) {
   const isPhone = useIsPhone();
+  const [shown, setShown] = useState(TASK_GROUP_PAGE_SIZE);
+  const { announcement, afterBatchLoaded } = useLoadMoreFocus<never>();
+  const left = tasks.length - shown;
+  const showMore = () => {
+    setShown(shown + TASK_GROUP_PAGE_SIZE);
+    afterBatchLoaded(tasks[shown].id, Math.min(left, TASK_GROUP_PAGE_SIZE));
+  };
   return (
     <VStack gap={3} paddingBlockEnd={6}>
       <HStack>
@@ -73,9 +83,10 @@ export function OverdueList({
       ) : (
         <Card padding={0}>
           <List hasDividers edge="bleed" density="balanced">
-            {tasks.map((task) => (
+            {tasks.slice(0, shown).map((task) => (
               <ListItem
                 key={task.id}
+                data-task-row-id={task.id}
                 align="start"
                 startContent={<StageMark status={task.status} />}
                 label={task.title}
@@ -99,6 +110,10 @@ export function OverdueList({
           </List>
         </Card>
       )}
+      <VisuallyHidden role="status">{announcement}</VisuallyHidden>
+      {left > 0 ? (
+        <Button size="lg" variant="secondary" label={`Mostrar mais (${formatCount(left)})`} onClick={showMore} />
+      ) : null}
     </VStack>
   );
 }

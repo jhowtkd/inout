@@ -29,7 +29,8 @@ export function sameWorkspaceFilter(a: WorkspaceFilter, b: WorkspaceFilter): boo
     a.holder === b.holder &&
     sameSlice(a.behind, b.behind) &&
     Boolean(a.fromDirector) === Boolean(b.fromDirector) &&
-    (a.groupBy ?? "status") === (b.groupBy ?? "status")
+    a.group === b.group &&
+    Boolean(a.byStage) === Boolean(b.byStage)
   );
 }
 

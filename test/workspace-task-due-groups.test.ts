@@ -1,6 +1,4 @@
 import { afterAll, afterEach, describe, expect, it } from "vitest";
-import { toAgentDayKey } from "@/agent/calendar";
-import { getWorkspaceProps } from "@/app/workspace-props";
 import { closeSharedDb } from "@/db/client";
 import {
   TASK_DUE_GROUPS,
@@ -278,29 +276,5 @@ describe("listWorkspaceTaskGroupsByDue and listTaskDueGroupPage", () => {
     await expect(listTaskDueGroupPage({ group: "late", limit: 101 }, NOW)).rejects.toMatchObject({
       code: "invalid_input",
     });
-  });
-});
-
-describe("getWorkspaceProps due grouping", () => {
-  it("serves due tasks and counts for ?grupo=prazo and keeps the default status view intact", async () => {
-    const client = await createClient({ name: fx.name(), slug: fx.slug() });
-    const today = toAgentDayKey(new Date());
-    const dueToday = await insertTaskRow({
-      clientId: client.id,
-      title: "Vence hoje",
-      dueAt: `${today}T12:00:00.000Z`,
-    });
-
-    const dueProps = await getWorkspaceProps({ grupo: "prazo", cliente: client.slug });
-    expect(dueProps.filter.groupBy).toBe("due");
-    expect(dueProps.tasks.map((task) => task.id)).toEqual([dueToday.id]);
-    expect(dueProps.statusCounts.not_started).toBe(1);
-    expect(dueProps.dueCounts?.late ?? 0).toBe(0);
-    expect(dueProps.dueCounts?.today).toBe(1);
-
-    const defaultProps = await getWorkspaceProps({ cliente: client.slug });
-    expect(defaultProps.filter.groupBy).toBeUndefined();
-    expect(defaultProps.dueCounts).toBeUndefined();
-    expect(defaultProps.tasks.map((task) => task.id)).toEqual([dueToday.id]);
   });
 });

@@ -33,7 +33,16 @@ function tallyByStatus(
   return counts;
 }
 
-/** Header subtitle of every screen but "Hoje" (todayCopy.ts), aligned to the active view and task filters. */
+/** Channel, health and SLA of a client, for the line under its name. */
+export function clientFacts(client: ClientSummary): string[] {
+  return [
+    CHANNEL_LABELS[client.channel],
+    HEALTH_LABELS[client.healthStatus],
+    client.slaTargetMinutes ? `SLA de ${formatSla(client.slaTargetMinutes)}` : null,
+  ].filter((value): value is string => Boolean(value));
+}
+
+/** Header subtitle of every screen but "Hoje" (todayCopy.ts), Alertas (alertPhrases.ts) and the groups of Tarefas, aligned to the active view and task filters. */
 export function formatWorkspaceSubtitle({
   navView,
   selectedClient,
@@ -54,13 +63,7 @@ export function formatWorkspaceSubtitle({
   if (navView === "director") {
     return "Consolidado por cliente · inclui tarefas principais, entregas e etapas";
   }
-  const clientPrefix = selectedClient
-    ? [
-        CHANNEL_LABELS[selectedClient.channel],
-        HEALTH_LABELS[selectedClient.healthStatus],
-        selectedClient.slaTargetMinutes ? `SLA de ${formatSla(selectedClient.slaTargetMinutes)}` : null,
-      ].filter((value): value is string => Boolean(value))
-    : [];
+  const clientPrefix = selectedClient ? clientFacts(selectedClient) : [];
 
   const counts = tallyByStatus(statusCounts, tasks);
   const totalMatching = TASK_STATUSES.reduce((sum, status) => sum + counts[status], 0);

@@ -145,8 +145,8 @@ describe("Navigation scroll reset and heading/title hierarchy (F-07, F-22)", () 
 
     const h1s = host!.querySelectorAll("h1");
     expect(h1s).toHaveLength(1);
-    expect(h1s[0]!.textContent?.trim()).toBe("Minhas Tarefas");
-    expect(document.title).toBe("Minhas Tarefas · Inout");
+    expect(h1s[0]!.textContent?.trim()).toBe("Tarefas");
+    expect(document.title).toBe("Tarefas · Inout");
 
     const outerMain = host!.querySelector<HTMLElement>('[role="main"]');
     const scrollContainer = outerMain?.querySelector<HTMLElement>(".astryx-layout-content") ?? null;
@@ -190,8 +190,8 @@ describe("Navigation scroll reset and heading/title hierarchy (F-07, F-22)", () 
     scrollContainer!.scrollTop = 450;
     await renderWorkspace(null);
     expect(scrollContainer!.scrollTop).toBe(0);
-    expect(host!.querySelector("h1")?.textContent?.trim()).toBe("Minhas Tarefas");
-    expect(document.title).toBe("Minhas Tarefas · Inout");
+    expect(host!.querySelector("h1")?.textContent?.trim()).toBe("Tarefas");
+    expect(document.title).toBe("Tarefas · Inout");
   });
 
   it("starts CompanionPanel at H2, below the page title", async () => {

@@ -114,9 +114,13 @@ describe("what an address opens, with the session and the database", { timeout: 
     await open({ cliente: loja.slug });
     expect(heading()).toBe(loja.name);
     expect(current().join()).toContain(loja.name);
+    // One group at a time counts only what is with the person; the list by stage still shows the team's.
+    expect(host.textContent).toContain(`${fx.run} da pessoa`);
+    expect(host.textContent).not.toContain(`${fx.run} de ninguém`);
+    await open({ cliente: loja.slug, grupo: "etapa" });
     expect(host.textContent).toContain(`${fx.run} de ninguém`);
     await open({ visao: "tarefas" });
-    expect(heading()).toBe("Minhas Tarefas");
+    expect(heading()).toBe("Tarefas");
     expect(current()).toEqual(["Tarefas"]);
   });
 

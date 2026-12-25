@@ -13,6 +13,7 @@ import {
   type AgentRun,
   type AgentRunTrigger,
   type PriorityViewer,
+  type ResolvedAlerts,
   type Task,
   type TaskPriority,
   type WorstAlert,
@@ -48,16 +49,9 @@ function parseAlertPage(page: unknown): { limit?: number; offset?: number } {
   return { limit, offset };
 }
 
-/**
- * Alerts with their client and account names, critical first, then most recently notified. The
- * optional page (limit/offset) slices in the database, so the history view never loads everything.
- */
-export async function listAgentAlerts(
-  filter: unknown = {}, page: unknown = {}, db: Pick<Database, "select"> = getDb().db,
-): Promise<AgentAlertListItem[]> {
-  const { states } = parseAlertFilter(filter);
-  const { limit, offset } = parseAlertPage(page);
-  const query = db
+/** Alerts with the names of their client and account and the code of their task, for whoever adds the condition. */
+function selectListItems(db: Pick<Database, "select">) {
+  return db
     .select({
       alert: agentAlerts,
       clientName: clients.name,
@@ -68,19 +62,62 @@ export async function listAgentAlerts(
     .from(agentAlerts)
     .leftJoin(clients, eq(agentAlerts.clientId, clients.id))
     .leftJoin(adAccounts, eq(agentAlerts.adAccountId, adAccounts.id))
-    .leftJoin(tasks, eq(agentAlerts.createdTaskId, tasks.id))
+    .leftJoin(tasks, eq(agentAlerts.createdTaskId, tasks.id));
+}
+
+function toListItem({ alert, ...names }: Awaited<ReturnType<typeof selectListItems>>[number]): AgentAlertListItem {
+  return { ...alert, ...names };
+}
+
+/**
+ * Alerts with their client and account names, critical first, then most recently notified. The
+ * optional page (limit/offset) slices in the database, so the history view never loads everything.
+ */
+export async function listAgentAlerts(
+  filter: unknown = {}, page: unknown = {}, db: Pick<Database, "select"> = getDb().db,
+): Promise<AgentAlertListItem[]> {
+  const { states } = parseAlertFilter(filter);
+  const { limit, offset } = parseAlertPage(page);
+  const query = selectListItems(db)
     .where(states ? inArray(agentAlerts.state, states) : undefined)
     .orderBy(SEVERITY_RANK, desc(agentAlerts.lastNotifiedAt), desc(agentAlerts.createdAt), asc(agentAlerts.id));
   if (limit !== undefined) query.limit(limit);
   if (offset !== undefined) query.offset(offset);
   const rows = await query;
-  return rows.map((row) => ({
-    ...row.alert,
-    clientName: row.clientName,
-    clientSlug: row.clientSlug,
-    accountName: row.accountName,
-    createdTaskCode: row.createdTaskCode ?? null,
-  }));
+  return rows.map(toListItem);
+}
+
+const RESOLVED_LINES = 2;
+
+/**
+ * The last resolved alerts for the alerts view: those of one kind resolved on the same day are one line. The day is of
+ * updated_at, which stands for the resolution as it does in the text of a resolved alert.
+ */
+export async function getResolvedAlerts(): Promise<ResolvedAlerts> {
+  const { db } = getDb();
+  const day = sql`(${agentAlerts.updatedAt} at time zone 'America/Sao_Paulo')::date`;
+  const newest = sql`max(${agentAlerts.updatedAt})`;
+  const groups = await db
+    .select({
+      id: sql<string>`(array_agg(${agentAlerts.id} order by ${agentAlerts.updatedAt} desc, ${agentAlerts.id}))[1]`,
+      count: sql<number>`count(*)::int`,
+      accounts: sql<number>`count(distinct ${agentAlerts.adAccountId})::int`,
+      clientNames: sql<string[]>`coalesce(array_agg(distinct ${clients.name}) filter (where ${clients.name} is not null), '{}')`,
+      total: sql<number>`(sum(count(*)) over ())::int`,
+    })
+    .from(agentAlerts)
+    .leftJoin(clients, eq(agentAlerts.clientId, clients.id))
+    .where(eq(agentAlerts.state, "resolved"))
+    .groupBy(agentAlerts.kind, day)
+    .orderBy(desc(newest), asc(agentAlerts.kind))
+    .limit(RESOLVED_LINES);
+  if (groups.length === 0) return { total: 0, lines: [] };
+  const rows = await selectListItems(db).where(inArray(agentAlerts.id, groups.map(({ id }) => id)));
+  const lines = groups.flatMap(({ id, count, accounts, clientNames }) => {
+    const row = rows.find(({ alert }) => alert.id === id);
+    return row ? [{ alert: toListItem(row), count, accounts, clientNames }] : [];
+  });
+  return { total: groups[0]!.total, lines };
 }
 
 /** The first open alert in the order of listAgentAlerts, among the ones the person answers for (alertScopeFor). */
@@ -103,29 +140,11 @@ export async function getWorstOpenAlert({ userId, isAdmin }: PriorityViewer): Pr
 export async function getAgentAlertForTask(taskId: unknown): Promise<AgentAlertListItem | null> {
   const id = parseId(taskId, "Tarefa");
   const { db } = getDb();
-  const [row] = await db
-    .select({
-      alert: agentAlerts,
-      clientName: clients.name,
-      clientSlug: clients.slug,
-      accountName: adAccounts.name,
-      createdTaskCode: tasks.code,
-    })
-    .from(agentAlerts)
-    .leftJoin(clients, eq(agentAlerts.clientId, clients.id))
-    .leftJoin(adAccounts, eq(agentAlerts.adAccountId, adAccounts.id))
-    .leftJoin(tasks, eq(agentAlerts.createdTaskId, tasks.id))
+  const [row] = await selectListItems(db)
     .where(eq(agentAlerts.createdTaskId, id))
     .orderBy(desc(agentAlerts.createdAt), asc(agentAlerts.id))
     .limit(1);
-  if (!row) return null;
-  return {
-    ...row.alert,
-    clientName: row.clientName,
-    clientSlug: row.clientSlug,
-    accountName: row.accountName,
-    createdTaskCode: row.createdTaskCode ?? null,
-  };
+  return row ? toListItem(row) : null;
 }
 
 /**

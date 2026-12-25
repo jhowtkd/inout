@@ -830,7 +830,7 @@ export function Workspace({
         today,
         onOpenTask: openTaskPanel,
         notice: navView === "today" ? todayNotice : null,
-        onNoticeAction: ({ action }) => showView(action.view),
+        onNoticeAction: ({ action }) => action && showView(action.view),
       }}
       header={
         <HStack hAlign="between" vAlign="center" gap={3} wrap="wrap" width="100%">

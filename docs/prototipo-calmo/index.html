@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Inout: protótipo do redesenho calmo</title>
+<script>
+// Antes do primeiro desenho, para a página não piscar no tema errado. Sem parâmetro, vale o tema do sistema.
+{
+  const pedido = new URLSearchParams(location.search).get("tema");
+  if (pedido === "claro" || pedido === "escuro") document.documentElement.dataset.tema = pedido;
+}
+</script>
+<!-- Mesma origem que docs/prototipo/ já usa. Sem internet, a página cai na fonte do sistema. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;800&display=swap">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<a class="pular" href="#conteudo" data-pular>Pular para o conteúdo</a>
+
+<main id="lista" class="papel" tabindex="-1">
+  <h1>Protótipo do redesenho calmo</h1>
+  <p class="sub">Referência visual da issue #160, com pessoas, clientes e números inventados. Não é o app: nada aqui grava nem envia.</p>
+  <h2>As 12 telas</h2>
+  <ol class="telas">
+    <li><a href="#hoje">Hoje</a></li>
+    <li><a href="#hoje-cheio">Hoje em dia cheio</a></li>
+    <li><a href="#tarefas">Tarefas</a></li>
+    <li><a href="#tarefa">Tarefa aberta</a></li>
+    <li><a href="#tarefa-sem-tipo">Tarefa aberta sem tipo de atividade</a></li>
+    <li><a href="#alertas">Alertas</a></li>
+    <li><a href="#clientes">Clientes</a></li>
+    <li><a href="#cliente">Página do cliente</a></li>
+    <li><a href="#cobranca">Cobrança por WhatsApp</a></li>
+    <li><a href="#cobranca-email">Cobrança por e-mail</a></li>
+    <li><a href="#assuntos">Assuntos parados</a></li>
+    <li><a href="#diretoria">Diretoria</a></li>
+  </ol>
+  <h2>Referência</h2>
+  <p><a href="#fundamentos">Fundamentos</a>: cores, degradê, símbolo do agente, sombras, ícones das etapas, vidro, doca e textos de cobrança.</p>
+  <h2>Como abrir um estado</h2>
+  <ul>
+    <li>Tema: <code>?tema=claro</code> ou <code>?tema=escuro</code>. Sem isso, vale o do sistema.</li>
+    <li>Agente aberto no celular (menos de 1280 px): <code>?agente=aberto</code></li>
+    <li>Juntos: <a href="?tema=escuro&amp;agente=aberto#cobranca"><code>?tema=escuro&amp;agente=aberto#cobranca</code></a></li>
+    <li>Dentro de uma tela, o avatar abre o menu com a troca de tema e a volta a esta lista.</li>
+  </ul>
+  <p><button type="button" class="botao" data-tema-trocar>Trocar tema</button></p>
+  <noscript><p>As telas precisam de JavaScript ligado.</p></noscript>
+</main>
+
+<div id="app"></div>
+<p id="aviso" role="status"></p>
+
+<script src="dados.js"></script>
+<script src="telas.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

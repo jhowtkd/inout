@@ -20,7 +20,7 @@ export function ProfileMenu({ user, isAdmin }: { user: AuthUser; isAdmin: boolea
       renderTrigger={(trigger) => (
         <Button {...trigger} className="inout-frame-profile" variant="ghost" size="lg" width="100%" label={`Perfil de ${name}`}>
           <HStack as="span" gap={3} vAlign="center" width="100%">
-            <Avatar name={name} src={user.avatarUrl ?? undefined} size={32} />
+            <Avatar name={name} src={user.avatarUrl ?? undefined} size={32} tooltip={false} />
             <Text as="span" color="secondary" maxLines={1}>
               {name}
             </Text>

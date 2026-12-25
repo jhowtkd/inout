@@ -266,6 +266,11 @@ describe("three box frame (#166)", { timeout: 20_000 }, () => {
       );
     });
 
+    it("is a single stop of the keyboard: nothing inside the button takes the focus", async () => {
+      await render();
+      expect(control("Perfil de Pessoa Membro", menu())!.querySelectorAll("[tabindex]")).toHaveLength(0);
+    });
+
     it("switches the theme and signs out", async () => {
       await render();
       const [theme] = await openProfile("Pessoa Membro");

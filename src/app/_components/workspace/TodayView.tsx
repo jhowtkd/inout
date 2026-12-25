@@ -197,7 +197,7 @@ export function TodayView({
           </Card>
         ) : (
           <Card padding={0}>
-            <Table density="balanced" verticalAlign="middle">
+            <Table className="inout-today-table" density="balanced" verticalAlign="middle">
               <TableHeader>
                 <TableRow>
                   <TableHeaderCell scope="col">Cliente</TableHeaderCell>

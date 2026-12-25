@@ -301,7 +301,7 @@ export function ActivityTypesManager({
               O catálogo do que uma tarefa pode ser. Arquivar esconde dos seletores sem perder o histórico.
             </Text>
           </VStack>
-          <Link href="/">Voltar às tarefas</Link>
+          <Link href="/?visao=tarefas">Voltar às tarefas</Link>
         </HStack>
       ) : null}
 

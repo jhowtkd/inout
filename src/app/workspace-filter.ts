@@ -23,6 +23,15 @@ export interface WorkspaceFilter {
   otherClients?: boolean;
 }
 
+/** Every filter off and no task open. */
+export const EMPTY_WORKSPACE_FILTER: WorkspaceFilter = {
+  clientSlug: null,
+  status: null,
+  workstreamId: null,
+  search: "",
+  taskCode: null,
+};
+
 export const FILTER_PARAMS = { client: "cliente", status: "status", workstream: "frente", search: "busca" } as const;
 export const VIEW_PARAM = "visao";
 export const TASK_PARAM = "tarefa";
@@ -56,12 +65,28 @@ export function normalizeSearch(value: string): string {
   return cut.trimEnd();
 }
 
+const VIEW_VALUES: Record<WorkspaceView, string> = {
+  today: "hoje",
+  tasks: "tarefas",
+  alerts: "alertas",
+  director: "diretoria",
+};
+
+/** Parameters that only make sense on the task list: one of them, without `visao`, still opens the list. */
+const LIST_PARAMS = [...Object.values(FILTER_PARAMS), GROUP_PARAM, OVERDUE_PARAM];
+
+function asksForList(value: (name: string) => string | null | undefined): boolean {
+  return LIST_PARAMS.some((name) => Boolean(value(name)?.trim()));
+}
+
+/**
+ * The screen an address opens: the one in `visao`; without it, the task list when the address filters it
+ * (links shared before "/" opened "Hoje"), and "Hoje" otherwise.
+ */
 export function parseWorkspaceView(params: SearchParams): WorkspaceView {
-  const view = first(params[VIEW_PARAM])?.trim();
-  if (view === "hoje") return "today";
-  if (view === "alertas") return "alerts";
-  if (view === "diretoria") return "director";
-  return "tasks";
+  const asked = first(params[VIEW_PARAM])?.trim();
+  const view = (Object.keys(VIEW_VALUES) as WorkspaceView[]).find((key) => VIEW_VALUES[key] === asked);
+  return view ?? (asksForList((name) => first(params[name])) ? "tasks" : "today");
 }
 
 export function parseWorkspaceFilter(params: SearchParams): WorkspaceFilter {
@@ -99,4 +124,11 @@ export function workspaceFilterQuery(filter: WorkspaceFilter): string {
   if (filter.taskCode) query.set(TASK_PARAM, filter.taskCode);
   const text = query.toString();
   return text ? `?${text}` : "";
+}
+
+/** The address of a screen with a filter. The list leaves `visao` out when a filter already asks for it. */
+export function workspaceAddress(filter: WorkspaceFilter, view: WorkspaceView): string {
+  const query = new URLSearchParams(workspaceFilterQuery(filter));
+  if (view !== "tasks" || !asksForList((name) => query.get(name))) query.set(VIEW_PARAM, VIEW_VALUES[view]);
+  return `/?${query}`;
 }

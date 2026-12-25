@@ -41,20 +41,23 @@ export const PATHS = [
           await page.getByRole("heading", { level: 1, name: "Minhas Tarefas" }).waitFor();
           await page.locator("[data-task-row-id]").first().waitFor();
         };
-        await tasks();
+        const menu = page.getByRole("navigation", { name: "Principal" });
+        await today();
         // The view changes before its address does, and reloading opens whatever the address says
-        await page.getByRole("button", { name: "Hoje", exact: true }).click();
+        await menu.getByRole("button", { name: "Tarefas", exact: true }).click();
+        await tasks();
+        await page.waitForURL("/?visao=tarefas");
+        await reload(page);
+        await tasks();
+        await menu.getByRole("button", { name: "Hoje", exact: true }).click();
         await today();
         await page.waitForURL("/?visao=hoje");
         await reload(page);
         await today();
-        await page.getByRole("button", { name: /^Minhas Tarefas/ }).click();
-        await tasks();
-        await page.waitForURL("/");
-        await reload(page);
-        await tasks();
         // Only the administrator is offered the settings
-        const settings = page.getByRole("link", { name: "Tipos de atividade" });
+        await menu.getByRole("button", { name: /^Perfil de / }).click();
+        await page.getByRole("menuitem", { name: "Sair" }).waitFor();
+        const settings = page.getByRole("menuitem", { name: "Tipos de atividade" });
         await until(`o menu de administração é o de ${person}`, async () => (await settings.count()) === (person === "admin" ? 1 : 0));
       };
       await Promise.all([look("admin", "na agência toda, contando subtarefas"), look("membro", "atribuídas a você, contando subtarefas")]);
@@ -63,14 +66,17 @@ export const PATHS = [
   {
     name: "Criar uma tarefa e concluí-la",
     async walk({ open, reload, until }) {
-      const page = await open("membro");
+      const page = await open("membro", "/?visao=tarefas");
       const title = `Tarefa da verify ${Date.now()}`;
       const row = page.locator("[data-task-row-id]").filter({ hasText: title });
 
-      await page.getByRole("textbox", { name: "Nova tarefa" }).fill(title);
-      await page.getByRole("combobox", { name: "Cliente", exact: true }).click();
+      await page.getByRole("button", { name: "Nova tarefa", exact: true }).click();
+      const form = page.getByRole("dialog", { name: "Nova tarefa" });
+      await form.getByRole("textbox", { name: "Nova tarefa" }).fill(title);
+      await form.getByRole("combobox", { name: "Cliente", exact: true }).click();
       await page.getByRole("option").first().click();
-      await page.getByRole("button", { name: "Adicionar", exact: true }).click();
+      await form.getByRole("button", { name: "Adicionar", exact: true }).click();
+      await form.waitFor({ state: "hidden" });
       await row.waitFor();
       await reload(page);
       const code = codeIn(await row.innerText());
@@ -78,7 +84,7 @@ export const PATHS = [
       // First step on the list's checkbox, the others on the panel, which needs a type to leave Briefing
       await row.getByRole("checkbox").click();
       await notice(page, `${code} → Briefing`);
-      await page.goto(`/?tarefa=${code}`, { waitUntil: "networkidle" });
+      await page.goto(`/?visao=tarefas&tarefa=${code}`, { waitUntil: "networkidle" });
       const panel = panelOf(page, code);
       await panel.getByRole("button", { name: /^Tipo de atividade/ }).click();
       await page.getByRole("option", { name: "Design", exact: true }).click();
@@ -97,7 +103,7 @@ export const PATHS = [
   {
     name: "Abrir uma tarefa, editar, salvar, recarregar e ver o valor gravado",
     async walk({ open, reload, until }) {
-      const page = await open("admin");
+      const page = await open("admin", "/?visao=tarefas");
       const first = page.getByRole("button", { name: /^Abrir: IN-\d+ — / }).first();
       const code = codeIn(await first.getAttribute("aria-label"));
       const panel = panelOf(page, code);

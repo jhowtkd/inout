@@ -36,15 +36,6 @@ const NOT_A_DATE = "não é uma data válida";
 
 const toasts = () => showToast.mock.calls.map(([options]) => String(options.body));
 
-/** Holds the next create until the test answers it. */
-function holdNextSend() {
-  let answer!: (value: unknown) => void;
-  createMock.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)) as never);
-  return async (value: unknown) => {
-    await act(async () => answer(value));
-  };
-}
-
 const ok = { ok: true, data: null };
 const refused = (fieldErrors: Record<string, string>) => ({ ok: false, error: "x", fieldErrors });
 
@@ -119,6 +110,17 @@ describe("quick create draft per client", { timeout: 20_000 }, () => {
     host.remove();
   });
 
+  /** "Nova tarefa" on top opens the form, and creating closes it; each case looks at the form as it is reopened. */
+  async function openForm() {
+    if (host.querySelector('input[placeholder="Nova tarefa"]')) return;
+    const button = [...host.querySelectorAll("button")].find((item) => item.textContent?.trim() === "Nova tarefa")!;
+    await act(async () => button.click());
+  }
+
+  async function closeForm() {
+    await act(async () => host.querySelector<HTMLElement>('dialog button[aria-label="Fechar"]')!.click());
+  }
+
   /** The page for a client's address, or "Minhas Tarefas" when there is none. */
   async function open(
     page: ClientSummary | null,
@@ -141,6 +143,17 @@ describe("quick create draft per client", { timeout: 20_000 }, () => {
       }),
     };
     await act(async () => root.render(createElement(InternationalizationProvider, props)));
+    await openForm();
+  }
+
+  /** Holds the next create until the test answers it. */
+  function holdNextSend() {
+    let answer!: (value: unknown) => void;
+    createMock.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)) as never);
+    return async (value: unknown) => {
+      await act(async () => answer(value));
+      await openForm();
+    };
   }
 
   const input = (placeholder: string) => host.querySelector<HTMLInputElement>(`input[placeholder="${placeholder}"]`)!;
@@ -194,11 +207,13 @@ describe("quick create draft per client", { timeout: 20_000 }, () => {
     await act(async () => {
       input("Nova tarefa").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     });
+    await openForm();
   }
 
   async function clickAdd() {
     const button = [...host.querySelectorAll("button")].find((element) => element.textContent?.trim() === "Adicionar")!;
     await act(async () => button.click());
+    await openForm();
   }
 
   async function clickText(text: string) {
@@ -294,9 +309,11 @@ describe("quick create draft per client", { timeout: 20_000 }, () => {
   it("keeps each draft while another view replaces the task list", async () => {
     await open(A);
     await type("Nova tarefa", "Tarefa do A");
-    await clickText("Alertas do Agente");
+    await closeForm();
     expect(host.querySelector('input[placeholder="Nova tarefa"]')).toBeNull();
+    await clickText("Alertas");
     await clickText(A.name);
+    await openForm();
     expect(title()).toBe("Tarefa do A");
   });
 
@@ -320,6 +337,7 @@ describe("quick create draft per client", { timeout: 20_000 }, () => {
     await open(B);
     await type("Nova tarefa", "Tarefa do B");
     await act(async () => finish({ ok: true, data: null } as never));
+    await openForm();
     expect(title()).toBe("Tarefa do B");
     await open(A);
     expect(title()).toBe("");
@@ -775,8 +793,10 @@ describe("quick create draft per client", { timeout: 20_000 }, () => {
     await open(A);
     const answer = holdNextSend();
     await pressEnter();
-    await clickText("Alertas do Agente");
+    await closeForm();
+    await clickText("Alertas");
     await clickText(A.name);
+    await openForm();
     await type("Nova tarefa", "Fechar relatório");
     await answer(refused({ title: "Título: obrigatório." }));
     expect(bar().textContent).not.toContain("Título: obrigatório.");

@@ -11,6 +11,7 @@ import type { AuthUser } from "@/auth/users";
 import { closeSharedDb } from "@/db/client";
 import { createClient, createTask, updateClient } from "@/data";
 import { createFixtures } from "./fixtures";
+import { QuickCreateHarness } from "./quick-create-harness";
 
 const fx = createFixtures();
 
@@ -22,7 +23,7 @@ afterAll(() => closeSharedDb());
 const DISABLED = 'aria-disabled="true"';
 
 // The quick create bar renders title, client selector, priority and the submit button in order; the client
-// selector sits between its label and the priority label, so slicing there isolates it even on the full page.
+// selector sits between its label and the priority label, so slicing there isolates it.
 // The search starts at the bar title field, so the first "Cliente" found is the selector label before its
 // combobox button, not the placeholder text inside the button.
 function clientSelectorSlice(html: string): string {
@@ -59,19 +60,26 @@ describe("page client missing (page path)", () => {
     expect(props.pageClientSlug).toBe(loja.slug);
     expect(props.filter.clientSlug).toBeNull();
 
-    // The page hands the signed-in user to the workspace alongside those props; a fictional user stands in
-    const user: AuthUser = { id: "user-ficticio", email: "equipe@agencia.example.test", name: "Equipe Fictícia", avatarUrl: null, role: "member" };
-    const html = renderToStaticMarkup(createElement(Workspace, { user, ...props }));
-
-    // The bar's reducer starts with no destination for this address: an empty selector and a blocked submit
-    const selector = clientSelectorSlice(html);
+    // The form, as "Nova tarefa" opens it with those props: an empty selector and a blocked submit
+    const form = renderToStaticMarkup(
+      createElement(QuickCreateHarness, {
+        clients: props.clients,
+        workstreams: props.workstreams,
+        selectedClient: null,
+        pageClientSlug: props.pageClientSlug,
+      }),
+    );
+    const selector = clientSelectorSlice(form);
     expect(selector).toContain('role="combobox"');
     expect(selector).toContain(">Cliente</span>");
     expect(selector).not.toContain(clinica.name);
     expect(selector).not.toContain(DISABLED);
-    expect(submitButtonTag(html)).toContain(DISABLED);
+    expect(submitButtonTag(form)).toContain(DISABLED);
 
-    // The task list keeps showing the unfiltered view, as before this fix
+    // The task list keeps showing the unfiltered view, as before this fix. The page hands the signed-in user to the workspace alongside those props; a fictional user stands in
+    const user: AuthUser = { id: "user-ficticio", email: "equipe@agencia.example.test", name: "Equipe Fictícia", avatarUrl: null, role: "member" };
+    const html = renderToStaticMarkup(createElement(Workspace, { user, ...props }));
+
     expect(html).toContain(taskTitle);
   });
 });

@@ -167,7 +167,7 @@ describe("Navigation scroll reset and heading/title hierarchy (F-07, F-22)", () 
 
     scrollContainer!.scrollTop = 900;
     outerMain!.scrollTop = 120;
-    await clickNavItem("Resumo Diretoria");
+    await clickNavItem("Diretoria");
     expect(scrollContainer!.scrollTop).toBe(0);
     expect(outerMain!.scrollTop).toBe(0);
     expect(scrollToSpy).toHaveBeenCalledWith({ top: 0 });
@@ -175,7 +175,7 @@ describe("Navigation scroll reset and heading/title hierarchy (F-07, F-22)", () 
     expect(document.title).toBe("Resumo Executivo · Diretoria · Inout");
 
     scrollContainer!.scrollTop = 750;
-    await clickNavItem("Alertas do Agente");
+    await clickNavItem("Alertas");
     expect(scrollContainer!.scrollTop).toBe(0);
     expect(host!.querySelector("h1")?.textContent?.trim()).toBe("Alertas Preventivos do Agente");
     expect(document.title).toBe("Alertas Preventivos do Agente · Inout");

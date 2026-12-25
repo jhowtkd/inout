@@ -30,8 +30,8 @@ function run(overrides: Partial<AgentRun> = {}): AgentRun {
 describe("EmptyStates (Estados.dc.html)", () => {
   it("shows the fixed guidance without a client name", () => {
     const html = renderToStaticMarkup(createElement(NoTasksState));
-    expect(html).toContain("Escreva o título e tecle Enter para criar a tarefa em &quot;Não iniciado&quot;.");
-    expect(html).toContain("Se a barra mostrar o campo Cliente, confira a escolha ou preencha o campo se estiver vazio.");
+    expect(html).toContain("Em &quot;Nova tarefa&quot;, escreva o título e tecle Enter para criar a tarefa em &quot;Não iniciado&quot;.");
+    expect(html).toContain("Se aparecer o campo Cliente, confira a escolha ou preencha o campo se estiver vazio.");
     expect(html).toContain("Sem esse campo, vale o cliente da página.");
   });
 
@@ -39,7 +39,7 @@ describe("EmptyStates (Estados.dc.html)", () => {
     const html = renderToStaticMarkup(createElement(NoClientsState, { onCreateClient: () => undefined }));
     expect(html).toContain("Cadastre o primeiro cliente");
     expect(html).toContain(
-      "Cada cliente é um espaço com as próprias tarefas. Depois do cadastro, crie a primeira tarefa na barra acima da lista.",
+      "Cada cliente é um espaço com as próprias tarefas. Depois do cadastro, crie a primeira em &quot;Nova tarefa&quot;.",
     );
     expect(html).toContain("Cadastrar cliente");
   });

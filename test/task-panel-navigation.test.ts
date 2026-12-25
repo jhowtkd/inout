@@ -301,7 +301,7 @@ describe("Workspace task panel navigation", () => {
     await act(async () => {
       headerCloseButton().click();
     });
-    expect(lastUrl()).toBe("/");
+    expect(lastUrl()).toBe("/?visao=tarefas");
   });
 
   it("explains a code that does not exist and closes from the empty state", async () => {
@@ -325,7 +325,7 @@ describe("Workspace task panel navigation", () => {
     await act(async () => {
       close!.click();
     });
-    expect(lastUrl()).toBe("/");
+    expect(lastUrl()).toBe("/?visao=tarefas");
   });
 
   it("keeps the alerts view behind the panel and returns to it when closing", async () => {
@@ -476,10 +476,10 @@ describe("Workspace task panel navigation", () => {
     await act(async () => {
       root.render(createElement(Workspace, { ...base, initialView: "today", filter: { ...EMPTY }, todayOverview: hoje }));
     });
-    await clickText("Alertas do Agente");
+    await clickText("Alertas");
     expect(lastUrl()).toBe("/?visao=alertas");
     await clickText("Voltar às tarefas");
-    expect(lastUrl()).toBe("/");
+    expect(lastUrl()).toBe("/?visao=tarefas");
   });
 
   it("drops the overdue slice on the way to the alerts", async () => {
@@ -488,7 +488,7 @@ describe("Workspace task panel navigation", () => {
         createElement(Workspace, { ...base, filter: { ...EMPTY, overdue: "todas", clientSlug: loja.slug }, overdueList: [] }),
       );
     });
-    await clickText("Alertas do Agente");
+    await clickText("Alertas");
     expect(lastUrl()).toBe(`/?cliente=${loja.slug}&visao=alertas`);
   });
 
@@ -647,7 +647,7 @@ describe("Workspace task panel navigation", () => {
     expect(lastUrl()).toContain("tarefa=IN-310");
     expect(host.textContent).toContain("Carregando tarefa…");
 
-    // Palette "Nova tarefa": closes the panel, goes to the task list and focuses the quick create title.
+    // Palette "Nova tarefa": the form opens over the screen that is there, with the focus on the title.
     await act(async () => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true, cancelable: true }));
     });
@@ -662,7 +662,8 @@ describe("Workspace task panel navigation", () => {
     const active = document.activeElement as HTMLInputElement | null;
     expect(active?.tagName).toBe("INPUT");
     expect(active?.getAttribute("placeholder")).toBe("Nova tarefa");
-    expect(lastUrl()).not.toContain("tarefa=");
+    expect(lastUrl()).toContain("tarefa=IN-310");
+    await act(async () => (active!.closest("dialog")!.querySelector("button") as HTMLElement).click());
 
     // Client and alerts actions from the palette.
     const trigger = host.querySelector<HTMLButtonElement>('button[aria-label="Buscar ou executar um comando"]');

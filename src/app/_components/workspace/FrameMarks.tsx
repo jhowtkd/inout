@@ -1,0 +1,70 @@
+import type { ReactNode, SVGProps } from "react";
+
+// Drawings of the approved prototype (docs/prototipo-calmo/telas.js). They take the color of whoever holds them.
+
+function lineIcon(paths: ReactNode) {
+  return function LineIcon(props: SVGProps<SVGSVGElement>) {
+    return (
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={2.2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+        {...props}
+      >
+        {paths}
+      </svg>
+    );
+  };
+}
+
+export const TodayIcon = lineIcon(
+  <>
+    <circle cx="12" cy="12" r="4" />
+    <path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4" />
+  </>,
+);
+
+export const TasksIcon = lineIcon(
+  <>
+    <circle cx="12" cy="12" r="9" />
+    <path d="m8 12.3 2.7 2.7L16 9.6" />
+  </>,
+);
+
+export const AlertsIcon = lineIcon(
+  <>
+    <path d="M12 4 2.8 20h18.4L12 4Z" />
+    <path d="M12 10v4.5M12 17.2v.1" />
+  </>,
+);
+
+export const DirectorIcon = lineIcon(<path d="M6 16v-5M12 16V4.5M18 16V8M3.5 20.5h17" />);
+
+export const PlusIcon = lineIcon(<path d="M12 5v14M5 12h14" />);
+
+/** The Inout mark: the name goes beside it, so it is decoration. */
+export function InoutMark() {
+  return (
+    <svg width={20} height={20} viewBox="0 0 20 20" aria-hidden="true">
+      <rect width="20" height="20" rx="5" fill="var(--color-title)" />
+      <rect x="5" y="5" width="4" height="10" rx="1" fill="var(--color-on-action)" />
+      <rect x="11.6" y="5.6" width="2.8" height="8.8" rx=".6" fill="none" stroke="var(--color-on-action)" strokeWidth={1.2} />
+    </svg>
+  );
+}
+
+const ANGLE = "M7.8 18 12.14 10.67Q12.6 9.9 13.5 9.9H15.6L11.3 18 15.6 26.1H13.5Q12.6 26.1 12.14 25.33Z";
+
+/** The agent's symbol, the one place of a screen with the brand gradient (frame.css). */
+export function AgentMark() {
+  return (
+    <svg className="inout-agent-mark" width={36} height={36} viewBox="0 0 36 36" fill="currentColor" aria-hidden="true">
+      <path d={ANGLE} />
+      <path d={ANGLE} transform="matrix(-1 0 0 1 36 0)" />
+    </svg>
+  );
+}

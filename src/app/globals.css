@@ -2,6 +2,7 @@
 @import "@astryxdesign/core/astryx.css";
 @import "./motion.css";
 @import "./glass.css";
+@import "./frame.css";
 
 /* F-18: the DateInput calendar toggle is a bare 16px icon button; give the button a 24px target, icon unchanged. */
 button:has(> .astryx-date-input-toggle-icon) {

@@ -382,6 +382,9 @@ describe("TaskEditor draft cleanup on delete (#41)", () => {
 
 describe("Workspace loading feedback during navigation (F-03)", () => {
   it("shows aria-busy and searching status while keeping QuickCreateBar active", async () => {
+    // Below 1280 px, where the bar is part of the list; wider, it opens over the page.
+    const desktop = window.matchMedia;
+    window.matchMedia = ((query: string) => ({ ...desktop(query), matches: query.includes("1279") })) as typeof desktop;
     const sample = fullTask({ title: "Campanha em pauta" });
     const { container, cleanup } = await mounted(
       createElement(TaskAreaHarness, {
@@ -407,12 +410,15 @@ describe("Workspace loading feedback during navigation (F-03)", () => {
       expect(busyRegion).not.toBeNull();
       const status = busyRegion!.querySelector('[role="status"]');
       expect(status?.textContent).toContain("Buscando tarefas…");
+      const newTask = [...container.querySelectorAll("button")].find((button) => button.textContent === "Nova tarefa");
+      await click(newTask!);
       const quickInput = [...container.querySelectorAll<HTMLInputElement>("input")].find((input) =>
         input.placeholder.includes("Nova tarefa"),
       );
       expect(quickInput?.disabled).toBe(false);
     } finally {
       await cleanup();
+      window.matchMedia = desktop;
     }
   });
 

@@ -13,6 +13,7 @@ vi.mock("@/app/actions", () => ({ searchTasksAction: hoisted.searchTasksAction }
 
 import { Providers } from "@/app/providers";
 import { CommandPalette } from "@/app/_components/workspace/CommandPalette";
+import type { WorkspaceView } from "@/app/workspace-filter";
 import type { ClientSummary } from "@/data/types";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -64,9 +65,7 @@ function stubMatchMedia(isPhone = false) {
 type Callbacks = {
   onOpenTask: ReturnType<typeof vi.fn<(code: string) => void>>;
   onOpenClient: ReturnType<typeof vi.fn<(slug: string) => void>>;
-  onOpenToday: ReturnType<typeof vi.fn<() => void>>;
-  onOpenAlerts: ReturnType<typeof vi.fn<() => void>>;
-  onOpenDirector: ReturnType<typeof vi.fn<() => void>>;
+  onOpenView: ReturnType<typeof vi.fn<(view: WorkspaceView) => void>>;
   onNewTask: ReturnType<typeof vi.fn<() => void>>;
 };
 
@@ -82,9 +81,7 @@ describe("CommandPalette UI", () => {
     callbacks = {
       onOpenTask: vi.fn<(code: string) => void>(),
       onOpenClient: vi.fn<(slug: string) => void>(),
-      onOpenToday: vi.fn(),
-      onOpenAlerts: vi.fn<() => void>(),
-      onOpenDirector: vi.fn<() => void>(),
+      onOpenView: vi.fn<(view: WorkspaceView) => void>(),
       onNewTask: vi.fn<() => void>(),
     };
     host = document.createElement("div");
@@ -103,9 +100,7 @@ describe("CommandPalette UI", () => {
       clients: [client],
       onOpenTask: (code: string) => callbacks.onOpenTask(code),
       onOpenClient: (slug: string) => callbacks.onOpenClient(slug),
-      onOpenToday: () => callbacks.onOpenToday(),
-      onOpenAlerts: () => callbacks.onOpenAlerts(),
-      onOpenDirector: () => callbacks.onOpenDirector(),
+      onOpenView: (view: WorkspaceView) => callbacks.onOpenView(view),
       onNewTask: () => callbacks.onNewTask(),
     });
 
@@ -180,7 +175,8 @@ describe("CommandPalette UI", () => {
     expect(text).toContain("Clientes");
     expect(text).toContain("Loja Aurora");
     expect(text).toContain("Ações");
-    expect(text).toContain("Ir para Alertas do agente");
+    expect(text).toContain("Ir para Tarefas");
+    expect(text).toContain("Ir para Alertas");
     expect(text).toContain("Usar tema escuro");
     expect(text).toContain("Nova tarefa");
     expect(text).toContain("navegar");
@@ -538,21 +534,16 @@ describe("CommandPalette UI", () => {
     expect(callbacks.onOpenClient).toHaveBeenCalledWith("loja-aurora");
     expect(isOpen()).toBe(false);
 
-    await openWithClick();
-    option = dialog()!.querySelector<HTMLElement>('[role="option"][data-value="action:today"]');
-    await act(async () => {
-      option!.click();
-    });
-    await settle();
-    expect(callbacks.onOpenToday).toHaveBeenCalledTimes(1);
-
-    await openWithClick();
-    option = dialog()!.querySelector<HTMLElement>('[role="option"][data-value="action:alerts"]');
-    await act(async () => {
-      option!.click();
-    });
-    await settle();
-    expect(callbacks.onOpenAlerts).toHaveBeenCalledTimes(1);
+    for (const view of ["today", "tasks", "alerts", "director"]) {
+      await openWithClick();
+      option = dialog()!.querySelector<HTMLElement>(`[role="option"][data-value="action:${view}"]`);
+      await act(async () => {
+        option!.click();
+      });
+      await settle();
+      expect(callbacks.onOpenView).toHaveBeenLastCalledWith(view);
+    }
+    expect(callbacks.onOpenView).toHaveBeenCalledTimes(4);
 
     await openWithClick();
     option = dialog()!.querySelector<HTMLElement>('[role="option"][data-value="action:new-task"]');

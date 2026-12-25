@@ -2,7 +2,7 @@
 
 Gerenciador de tarefas para times de agência em que cada pessoa tem um agente que cruza as tarefas com o que está no ar e avisa antes da falha. Vai substituir o ClickUp do time e roda em uma VPS com Docker Compose. O repositório é público: nada de dado de cliente nem de segredo aqui.
 
-Hoje o repositório tem a fundação (web em Next.js com App Router, worker em Node para a fila dos agentes, Postgres e o módulo de banco compartilhado em `src/db`, com Drizzle), o gerenciador de clientes e tarefas na rota `/` (com a fila de prioridades "Comece por aqui" no topo, o painel de detalhe com link direto `?tarefa=IN-123` e a visão "Hoje" em `?visao=hoje`), o login com Google (OpenID Connect do Workspace da agência, sem senha local) e o agente de Meta Ads, que roda no worker e lê as contas pela Nekt (veja "Agente de Meta Ads").
+Hoje o repositório tem a fundação (web em Next.js com App Router, worker em Node para a fila dos agentes, Postgres e o módulo de banco compartilhado em `src/db`, com Drizzle), o gerenciador de clientes e tarefas na rota `/` (com a fila de prioridades "Comece por aqui" no topo, o painel de detalhe com link direto `?tarefa=IN-123` e a visão "Hoje", que é a página inicial), o login com Google (OpenID Connect do Workspace da agência, sem senha local) e o agente de Meta Ads, que roda no worker e lê as contas pela Nekt (veja "Agente de Meta Ads").
 
 ## Pré-requisitos
 
@@ -90,6 +90,18 @@ Na imagem de produção (sem tsx nem fonte), o CLI vai empacotado junto com a mi
 docker compose run --rm migrate node dist/auth/revoke-cli.js <google_sub_ou_email>
 ```
 
+## Moldura e endereços
+
+`WorkspaceFrame.tsx` é a moldura de toda tela com sessão, também de "Tipos de atividade": recebe menu, topo, agente, cabeçalho, conteúdo, rodapé e diálogos, e só decide onde cada parte fica. O que cada parte mostra é da tela que a preenche (`Workspace.tsx`, `ActivityTypesShell.tsx`).
+
+- **De 1280 px em diante, três caixas** (#166, desenho em `docs/prototipo-calmo`): menu de 256 px, conteúdo de 680 px e agente de 256 px, com a mesma altura. As medidas estão em `src/app/frame.css`, em px de propósito, porque o corte também é. Entre 1280 e 1440 px só margens e intervalos encolhem; acima disso só a margem cresce. Rola só o conteúdo.
+- **Menu** (`FrameMenu.tsx`): Hoje, Tarefas, Alertas (com os abertos) e Diretoria, a lista de clientes (com o botão "Novo cliente"), que fica ali até ganhar tela própria (#177), e o perfil. No menu do perfil (`ProfileMenu.tsx`) ficam o e-mail, "Trocar tema", "Tipos de atividade" (só admin) e "Sair".
+- **Topo de toda tela**: "Buscar" (a paleta) e "Nova tarefa", que abre a criação rápida num diálogo (`QuickCreateDialog.tsx`) por cima da tela em que a pessoa está.
+- **Agente**: sempre à direita, sem recolher; a preferência que o navegador guardava (`inout:desktop-companion-open`) não é mais lida. Aparecer em mais telas não muda o que vai para a OpenAI, a frequência nem a cota: em "Tipos de atividade" a página só lê a conversa e a cota já gravadas.
+- **Abaixo de 1280 px** vale a tela anterior: `AppSideNav.tsx`, busca e "Assistente" no cabeçalho, criação rápida recolhida sobre a lista e, no telefone, as abas (veja "Telefone"). Cruzar 1280 px troca só o que está em volta: a tela aberta continua montada.
+- **Endereços** (`src/app/workspace-filter.ts`): `/` abre "Hoje" em qualquer largura. `visao` aceita `hoje`, `tarefas`, `alertas` e `diretoria`; sem ela, um endereço com cliente, status, frente, busca, grupo ou atraso continua abrindo a lista, então os links antigos com filtro valem. `workspaceAddress` é o único lugar que escreve endereço.
+- Testes: `test/workspace-frame.test.ts` (menu, perfil, topo, agente, marcos e a troca em 1280 px), `test/workspace-address.test.ts` (endereços) e `test/home-screen.test.ts` (do endereço e da pessoa até a tela, com banco).
+
 ## Assistente
 
 O chat de "Seu agente" roda só na web, independente do status do worker. Configure no `.env` do servidor:
@@ -98,7 +110,7 @@ Para desligar o chat, esvazie a chave e recrie a web. O painel indica "Assistent
 
 - As ações em `src/app/assistant-actions.ts` exigem sessão. Os dados operacionais têm a mesma visibilidade da área de trabalho; "eu" é o ID da sessão. Histórico privado por usuário, não por e-mail.
 - `src/assistant/tools.ts`: somente leitura de tarefas, filhas, eventos e responsáveis, clientes e frentes, alertas abertos, contas e verbas. Gasto Meta Ads só de `ad_account_daily`, até ontem, com o último dia observado; sem Nekt. Datas em America/Sao_Paulo.
-- O painel "Seu agente" é só a conversa: no topo o estado da última rodada; na primeira abertura, o texto "Pergunte sobre tarefas, clientes, alertas e verbas. O agente só lê: não altera nada." e as perguntas sugeridas; "Nova conversa" aparece quando há conversa. Os números do dia ficam na visão "Hoje" e os avisos em "Alertas do Agente".
+- O painel do agente ("Agente" na moldura de três caixas, "Seu agente" na folha) é só a conversa: no topo o estado da última rodada; na primeira abertura, o texto "Pergunte sobre tarefas, clientes, alertas e verbas. O agente só lê: não altera nada." e as perguntas sugeridas; "Nova conversa" aparece quando há conversa. Os números do dia ficam na visão "Hoje" e os avisos em "Alertas do Agente".
 - Ao habilitar, a web envia à OpenAI (Responses, `store: false`) pergunta, cliente/frente em tela, até 10 mensagens anteriores e resultados das ferramentas, inclusive trechos de descrições. Não inclua segredos nas perguntas nem nas tarefas. O assistente cita título e código; códigos em texto comum viram link que abre o painel da tarefa (UX-28, abaixo).
 - 2.000 caracteres por pergunta, 30 perguntas por pessoa em uma hora móvel (inclusive falhas e em andamento), 60 s para o laço, até 6 rodadas de ferramentas. Até 50 tarefas por busca (com o total), ordenadas por prazo: só passadas da mais recente para a mais antiga, nas demais as abertas vêm antes das concluídas, do prazo mais antigo em diante (sem prazo no fim de cada parte). O prompt pede no máximo 5 itens por lista, com a contagem total; datas em DD/MM, com o ano (DD/MM/AA) quando não for o ano corrente. Descrição de até 4.000 caracteres, 20 eventos recentes e teto de 48.000 caracteres por resultado.
 - O painel só mostra a cota quando restam 5 perguntas ou menos ("Restam 5 de 30 perguntas nesta hora. Cada uma volta 1 h depois de usada."), atualizada pelo retorno de cada pergunta. Com a cota esgotada, troca o chat por "Cota da hora esgotada", "Restam 0 de 30 perguntas nesta hora. Cada uma volta 1 h depois de usada. A tela Hoje e os alertas seguem funcionando." e o tempo até liberar ("Próxima pergunta liberada em 12 min", ou "em até 1 hora" quando o servidor não manda o horário), sem caixa de pergunta.
@@ -144,7 +156,7 @@ Um alerta aberto (`state = 'open'`) que ainda não virou tarefa entra sozinho: c
 
 ## Visão "Hoje"
 
-`?visao=hoje` (item "Hoje" no menu, aba "Hoje" no telefone e "Ir para Hoje" na paleta) mostra quanto está atrasado e onde se concentra. É contagem no banco (`getTodayOverview`, em `src/data/today.ts`), calculada a cada carga, sem IA e sem chamada externa. Se o dia vira com "Hoje" ou a lista de atrasadas na tela (ou a aba volta em outro dia), a página pede os dados de novo. Toda troca de visão escreve o endereço, então recarregar abre o que estava na tela.
+A página inicial (`/` ou `?visao=hoje`; item "Hoje" no menu, aba "Hoje" no telefone e "Ir para Hoje" na paleta) mostra quanto está atrasado e onde se concentra. É contagem no banco (`getTodayOverview`, em `src/data/today.ts`), calculada a cada carga, sem IA e sem chamada externa. Se o dia vira com "Hoje" ou a lista de atrasadas na tela (ou a aba volta em outro dia), a página pede os dados de novo. Toda troca de visão escreve o endereço, então recarregar abre o que estava na tela.
 
 - **O que conta**: tarefas abertas de clientes não arquivados, em qualquer nível (filha conta como tarefa), **sem as guarda-chuva que têm filhas** (o trabalho está nelas); a guarda-chuva **sem filhas** conta quando está atrasada, para nenhum prazo perdido sumir da contagem (diferente de "Comece por aqui", que deixa todas de fora). Ela não entra em "até domingo". Atrasada é prazo antes de hoje em America/Sao_Paulo, nas faixas de 1 a 7, 8 a 30 e mais de 30 dias; "até domingo" vai de hoje a domingo inclusive. Alerta é só o `open`.
 - **Quem vê o quê**: admin vê a agência toda e os alertas sem cliente; os demais veem as tarefas atribuídas a eles e os alertas dos clientes em que têm alguma tarefa. O rótulo diz qual é o caso.
@@ -195,12 +207,12 @@ O avanço continua um passo por vez no fluxo de 8 etapas (`nextPipelineStatus` +
 
 ## Paleta de comandos
 
-O botão do cabeçalho "Buscar ou executar…" (com `Kbd`) e as teclas **Ctrl K** / **Cmd K** abrem a `CommandPalette` do Astryx. O atalho ignora eventos quando o foco está em campo de texto (`input`, `textarea`, `select` ou `contenteditable`), para não roubar um Ctrl K de quem está digitando.
+O botão "Buscar", no topo de toda tela (abaixo de 1280 px, "Buscar ou executar…" no cabeçalho), e as teclas **Ctrl K** / **Cmd K** abrem a `CommandPalette` do Astryx. O atalho ignora eventos quando o foco está em campo de texto (`input`, `textarea`, `select` ou `contenteditable`), para não roubar um Ctrl K de quem está digitando.
 
-- **Abrir é local e imediato**: `bootstrap()` devolve só clientes e as cinco ações (Ir para Hoje, Ir para Alertas do agente, Ir para Resumo da diretoria, Usar tema escuro/claro conforme o modo atual, Nova tarefa), sem chamada ao servidor. O rodapé mostra "↑↓ navegar, Enter abrir, Esc fechar".
+- **Abrir é local e imediato**: `bootstrap()` devolve só clientes e as seis ações (Ir para Hoje, Ir para Tarefas, Ir para Alertas, Ir para Diretoria, Usar tema escuro/claro conforme o modo atual, Nova tarefa), sem chamada ao servidor. O rodapé mostra "↑↓ navegar, Enter abrir, Esc fechar".
 - **Busca de tarefas**: `searchTasksAction` (somente leitura, com sessão no corpo) chama `searchTasksForPalette` (`src/data/tasks.ts`). A busca usa `listTasksForSearch` como base, então encontra **filhas e netas**, mantém a visibilidade da lista (clientes não arquivados, todos os status), casa por código ou título sem acento e sem diferenciar maiúsculas (`foldForSearch`, a mesma regra da busca da lista) e devolve no máximo 8 resultados (`PALETTE_TASK_LIMIT`); código exato/prefixo vem antes de título. A fonte da paleta (`paletteSearch.ts`) espera **200 ms** depois da última tecla (`PALETTE_SEARCH_DELAY_MS`) antes de chamar a ação, cancela buscas antigas e filtra clientes e ações localmente; se a ação falhar, ainda mostra os resultados locais.
 - **Enter**: só vem destacada (e anunciada) a tarefa que é o único resultado da busca vigente; com vários resultados, ou quando o único é cliente ou ação, a escolha é pelas setas. Enter não faz nada enquanto a busca carrega.
-- **Grupos e escolha**: Tarefas, Clientes e Ações (nessa ordem). Escolher tarefa abre o painel em `?tarefa=`; cliente navega para o espaço dele; as ações trocam a visão, alternam o tema (`useThemeMode`) e "Nova tarefa" fecha o painel se estiver aberto, vai para a lista e foca o título da criação rápida (sinal `focusSignal` em `QuickCreateBar`).
+- **Grupos e escolha**: Tarefas, Clientes e Ações (nessa ordem). Escolher tarefa abre o painel em `?tarefa=`; cliente navega para o espaço dele; as ações trocam a visão, alternam o tema (`useThemeMode`) e "Nova tarefa" abre o diálogo da criação rápida por cima da tela atual; abaixo de 1280 px, fecha o painel se estiver aberto, vai para a lista e foca o título (sinal `focusSignal` em `QuickCreateBar`).
 
 ## Busca da lista
 
@@ -222,8 +234,9 @@ No cabeçalho da lista ("Minhas Tarefas" e tela do cliente), o `SegmentedControl
 
 ## Criação rápida: um rascunho por cliente
 
-Cada cliente guarda o próprio rascunho da barra "Nova tarefa" (título, frente, prioridade e prazo); trocar de cliente, pela página ou pelo seletor, mostra o rascunho daquele cliente, e voltar traz o anterior. O que está na tela é o que é enviado: destino e rascunho saem só do reducer (`quickCreateClient.ts`). O estado é memória do `Workspace` (`useQuickCreate.ts`): sobrevive à troca de tela e some ao recarregar a página.
+Cada cliente guarda o próprio rascunho de "Nova tarefa" (título, frente, prioridade e prazo); trocar de cliente, pela página ou pelo seletor, mostra o rascunho daquele cliente, e voltar traz o anterior. O que está na tela é o que é enviado: destino e rascunho saem só do reducer (`quickCreateClient.ts`). O estado é memória do `Workspace` (`useQuickCreate.ts`): sobrevive à troca de tela e some ao recarregar a página.
 
+- De 1280 px em diante o formulário (`QuickCreateBar`, com `isInDialog`) abre num diálogo pelo topo. Fechar guarda o rascunho; criar fecha o diálogo, avisa "Tarefa criada: …" e devolve o foco a "Nova tarefa". Uma recusa, ou outro título digitado durante o envio, o mantém aberto. Abaixo disso é a barra que se abre sobre a lista.
 - Fora da página de um cliente não há destino automático. A escolha do seletor volta junto com o rascunho enquanto ele tem título ou prazo; um envio bem-sucedido a esquece.
 - Texto digitado sem cliente acompanha a primeira escolha, a menos que o cliente escolhido já tenha um rascunho com texto. A prioridade do cliente escolhido fica, salvo se a pessoa escolheu uma antes dele.
 - Se o cliente em tela é arquivado, o texto fica sem destino até uma nova escolha. Se já havia um rascunho sem cliente, os dois são mantidos: o do arquivado aparece no endereço dele e o outro em "Minhas Tarefas".
@@ -279,13 +292,13 @@ As seis animações:
 
 ## Telefone
 
-Em telas de até 767 px (mesmo corte de `useIsPhone`), a área de trabalho ganha a barra de abas inferior pelo `footer` do `Layout` (`LayoutFooter` + `TabList` com `layout="fill"`): **Hoje**, **Tarefas**, **Alertas** e **Agente** (D7), com o contador de avisos abertos no selo de Alertas. As abas levam só o nome (e o contador), sem ícone: com ícones as quatro não cabem em 360 px. No telefone o botão "Assistente" do cabeçalho some e o painel do agente abre como `BottomSheet` ("Seu agente") a partir da aba Agente; em tablet (até 1279 px) o botão do cabeçalho continua e o agente abre sob demanda na folha, sem apagar a preferência do painel fixo do desktop (UX-31). A criação rápida também nasce recolhida nas larguras compactas. Em telas baixas (até 480 px de altura) os filtros do cabeçalho se recolhem e a rolagem reserva a barra inferior mais a margem segura (`scroll-padding-bottom` em `.inout-phone-scroll`, `src/app/globals.css`), para a prioridade focada rolar acima da barra (UX-07). Na linha da subtarefa, o conteúdo cede e o "Editar" nunca encolhe (`flexShrink: 0`); o contador de filhas idem (UX-06).
+Em telas de até 767 px (mesmo corte de `useIsPhone`), a área de trabalho ganha a barra de abas inferior pelo `footer` do `Layout` (`LayoutFooter` + `TabList` com `layout="fill"`): **Hoje**, **Tarefas**, **Alertas** e **Agente** (D7), com o contador de avisos abertos no selo de Alertas. As abas levam só o nome (e o contador), sem ícone: com ícones as quatro não cabem em 360 px. No telefone o botão "Assistente" do cabeçalho some e o painel do agente abre como `BottomSheet` ("Seu agente") a partir da aba Agente; em tablet (até 1279 px) o botão do cabeçalho continua e o agente abre sob demanda na folha (UX-31). A criação rápida também nasce recolhida nas larguras compactas. Em telas baixas (até 480 px de altura) os filtros do cabeçalho se recolhem e a rolagem reserva a barra inferior mais a margem segura (`scroll-padding-bottom` em `.inout-phone-scroll`, `src/app/globals.css`), para a prioridade focada rolar acima da barra (UX-07). Na linha da subtarefa, o conteúdo cede e o "Editar" nunca encolhe (`flexShrink: 0`); o contador de filhas idem (UX-06).
 
 - **Cartões de prioridade**: no telefone `PriorityBlock` troca a lista por um cartão por item ("Comece por aqui"), com número, `StatusDot`, título/contexto/motivos e a ação em botão de largura total. As ações continuam "Abrir", "Criar tarefa corretiva" e "Ver alertas", com os mesmos rótulos acessíveis; o bloco só aparece sem filtro restritivo, como no computador.
 - **Criação rápida recolhida**: no telefone o `QuickCreateBar` nasce como botão "Nova tarefa" (`aria-expanded`); expandir mostra o formulário com o rascunho preservado ao recolher. O `focusSignal` da paleta de comandos expande antes de focar o título. É o que mantém o primeiro cartão de prioridades dentro da primeira tela em 390 x 844.
 - **Folha do agente**: só a conversa, com o estado da última rodada no topo. Fechar devolve o foco ao botão que abriu (aba Agente ou cabeçalho).
 - **Toque e navegação**: os controles novos no telefone usam `size="lg"` (44 px no tema): botão "Nova tarefa", campos e botões da criação rápida, botões das prioridades, "Ver todas" da visão Hoje e os controles da folha (fechar, nova conversa, perguntas sugeridas). A aba selecionada mantém `aria-current`, a aba Agente fica selecionada enquanto a folha está aberta e trocar para Tarefas preserva cliente e filtros (não chama `showAllTasks`).
-- Testes: `test/phone-nav.test.ts` (barra, folha, aba Hoje e desktop intacto), `test/priority-block.test.ts` (cartões no telefone), `test/inline-editor-and-quick-create.test.ts` (recolher/expandir e foco), `test/dates.test.ts` (`formatTime`).
+- Testes: `test/phone-nav.test.ts` (barra, folha, aba Hoje e nada disso no computador), `test/priority-block.test.ts` (cartões no telefone), `test/inline-editor-and-quick-create.test.ts` (recolher/expandir e foco), `test/dates.test.ts` (`formatTime`).
 
 ## Alvos de toque (F-18)
 

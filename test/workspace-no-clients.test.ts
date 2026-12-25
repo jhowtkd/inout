@@ -2,7 +2,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { renderToStaticMarkup } from "react-dom/server";
 
 vi.mock("next/cache", () => ({ refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
@@ -48,8 +47,6 @@ import type { ClientSummary, CompanionSummary } from "@/data/types";
   })) as typeof window.matchMedia;
 }
 
-const DISABLED = 'aria-disabled="true"';
-
 const user: AuthUser = {
   id: "user-ficticio",
   email: "equipe@agencia.example.test",
@@ -80,25 +77,6 @@ function client(id: string, name: string, slug: string): ClientSummary {
 const LOJA = client("loja-id", "Loja Vento Sul", "loja-vento-sul");
 const NOVO = client("novo-id", "Padaria Aurora", "padaria-aurora");
 
-function workspaceHtml(args: {
-  clients: ClientSummary[];
-  filterClientSlug: string | null;
-  pageClientSlug: string | null;
-}): string {
-  return renderToStaticMarkup(
-    createElement(Workspace, {
-      user,
-      clients: args.clients,
-      tasks: [],
-      summary,
-      activityTypes: [],
-      workstreams: [],
-      filter: { clientSlug: args.filterClientSlug, status: null, workstreamId: null, search: "", taskCode: null },
-      pageClientSlug: args.pageClientSlug,
-    }),
-  );
-}
-
 function workspaceElement(args: {
   clients: ClientSummary[];
   filterClientSlug: string | null;
@@ -116,12 +94,13 @@ function workspaceElement(args: {
   });
 }
 
-function submitButtonTag(html: string): string {
-  const label = html.indexOf(">Adicionar<");
-  if (label < 0) throw new Error("submit button not found");
-  const open = html.lastIndexOf("<button", label);
-  const close = html.indexOf(">", open);
-  return html.slice(open, close + 1);
+/** "Nova tarefa" on top of the page opens the form. */
+async function openForm(container: HTMLElement): Promise<void> {
+  const button = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+    (candidate) => candidate.textContent.trim() === "Nova tarefa",
+  );
+  if (!button) throw new Error("new task button not found");
+  await act(async () => button.click());
 }
 
 function titleInput(container: HTMLElement): HTMLInputElement {
@@ -171,12 +150,20 @@ describe("Workspace with no active clients", () => {
     hoisted.createTaskAction.mockClear();
   });
 
-  it("keeps the quick create bar and blocks its send instead of dropping it with the list", () => {
-    const html = workspaceHtml({ clients: [], filterClientSlug: null, pageClientSlug: null });
-    // The bar (title field) is still there, above the message that there is no active client yet
-    expect(html).toContain('placeholder="Nova tarefa"');
-    expect(html).toContain("Cadastre o primeiro cliente");
-    expect(submitButtonTag(html)).toContain(DISABLED);
+  it("keeps the quick create form and blocks its send while there is no client", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(workspaceElement({ clients: [], filterClientSlug: null, pageClientSlug: null })));
+      expect(container.textContent).toContain("Cadastre o primeiro cliente");
+      await openForm(container);
+      expect(titleInput(container)).toBeDefined();
+      expect(submitButton(container).getAttribute("aria-disabled")).toBe("true");
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
   });
 
   it("keeps the typed title on one mounted screen when the list empties and a new client arrives, without sending", async () => {
@@ -194,6 +181,7 @@ describe("Workspace with no active clients", () => {
         );
       });
 
+      await openForm(container);
       await typeTitle(container, "tarefa da loja");
       expect(titleInput(container).value).toBe("tarefa da loja");
 

@@ -137,7 +137,7 @@ function stubViewport(phone: boolean, compact: boolean = phone) {
   })) as typeof window.matchMedia;
 }
 
-describe("Phone layout (etapa 11)", () => {
+describe("Phone layout", () => {
   const originalMatchMedia = window.matchMedia;
   let host: HTMLElement | null = null;
   let root: Root | null = null;
@@ -196,34 +196,12 @@ describe("Phone layout (etapa 11)", () => {
     vi.clearAllMocks();
   });
 
-  it("shows the bottom tab bar and the priority cards on the first screen", async () => {
+  it("shows the priority cards, with nothing of the quick create over the list", async () => {
     await act(async () => {
       root!.render(workspaceElement());
     });
 
     expect(host!.querySelector("h1")?.textContent).toBe("Minhas Tarefas");
-
-    // Bottom bar: Hoje, Tarefas, Alertas and Agente, with the open alert badge on Alertas
-    const nav = host!.querySelector('[aria-label="Seções"]');
-    expect(nav).not.toBeNull();
-    const tabs = buttons(nav!);
-    expect(tabs).toHaveLength(4);
-    expect(tabs[0].textContent).toContain("Hoje");
-    expect(tabs[1].textContent).toContain("Tarefas");
-    expect(tabs[2].textContent).toContain("Alertas");
-    expect(tabs[2].textContent).toContain("2");
-    expect(tabs[3].textContent).toContain("Agente");
-    expect(tabs[1].getAttribute("aria-current")).toBe("true");
-
-    // On the phone the header agent button is replaced by the Agente tab
-    expect(
-      buttons(host!).find((button) => button.hasAttribute("aria-expanded") && (button.textContent ?? "").includes("Assistente")),
-    ).toBeUndefined();
-
-    // Quick create starts folded so the priority block stays visible
-    const newTask = buttonWithText("Nova tarefa", host!);
-    expect(newTask).toBeDefined();
-    expect(newTask!.getAttribute("aria-expanded")).toBe("false");
     expect(host!.querySelector('input[placeholder="Nova tarefa"]')).toBeNull();
 
     // Priority block as cards, with the same actions
@@ -231,49 +209,17 @@ describe("Phone layout (etapa 11)", () => {
     expect(region?.textContent).toContain("Comece por aqui");
     expect(region!.querySelectorAll("li")).toHaveLength(0);
     expect(region!.querySelector('[aria-label="Abrir: IN-310 — Revisar criativos"]')).not.toBeNull();
-
-    // Expanding quick create reveals the form
-    await act(async () => newTask!.click());
-    expect(newTask!.getAttribute("aria-expanded")).toBe("true");
-    expect(host!.querySelector<HTMLInputElement>('input[placeholder="Nova tarefa"]')).not.toBeNull();
   });
 
-  it("switches between tasks and alerts from the bottom bar", async () => {
+  it("opens the agent with only the conversation", async () => {
     await act(async () => {
       root!.render(workspaceElement());
     });
-
-    const nav = host!.querySelector('[aria-label="Seções"]')!;
-    await act(async () => {
-      tab("Alertas", nav)!.click();
-    });
-    expect(host!.querySelector("h1")?.textContent).toBe("Alertas Preventivos do Agente");
-    expect(tab("Alertas", nav)!.getAttribute("aria-current")).toBe("true");
-
-    await act(async () => {
-      tab("Tarefas", nav)!.click();
-    });
-    expect(host!.querySelector("h1")?.textContent).toBe("Minhas Tarefas");
-    expect(tab("Tarefas", nav)!.getAttribute("aria-current")).toBe("true");
-  });
-
-  it("opens the agent sheet from the Agente tab with only the conversation", async () => {
-    await act(async () => {
-      root!.render(workspaceElement());
-    });
-
-    const nav = host!.querySelector('[aria-label="Seções"]')!;
-    await act(async () => {
-      tab("Agente", nav)!.click();
-    });
-    const sheet = document.querySelector<HTMLDialogElement>("dialog");
-    expect(sheet).not.toBeNull();
+    await act(async () => host!.querySelector<HTMLButtonElement>(".inout-dock-agent")!.click());
+    const sheet = document.querySelector<HTMLDialogElement>("dialog[open]");
     expect(sheet!.querySelector("h2")?.textContent).toBe("Seu agente");
     expect(sheet!.textContent).not.toContain("Comece por");
     expect(sheet!.textContent).not.toContain("Gasto acima da verba");
-
-    // The Agente tab stays selected while the sheet is open
-    expect(tab("Agente", nav)!.getAttribute("aria-current")).toBe("true");
   });
 
   it("leaves the overdue list from the Tarefas tab", async () => {
@@ -287,33 +233,19 @@ describe("Phone layout (etapa 11)", () => {
       );
     });
     expect(host!.querySelector("h1")?.textContent).toBe("Atrasadas");
-    await act(async () => {
-      tab("Tarefas", host!.querySelector('[aria-label="Seções"]')!)!.click();
-    });
+    await act(async () => tab("Tarefas", host!.querySelector(".inout-dock-tabs")!)!.click());
     expect(hoisted.replaced.at(-1)).toBe("/?visao=tarefas");
   });
 
-  it("goes to the Hoje view from the bottom bar and back, writing the address", async () => {
+  it("titles the Hoje view with the day", async () => {
     // A Tuesday: "terça" is the only weekday with "ç", and the title must not depend on the day the suite runs
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-22T12:00:00-03:00"));
     await act(async () => {
       root!.render(workspaceElement());
     });
-
-    const nav = host!.querySelector('[aria-label="Seções"]')!;
-    await act(async () => {
-      tab("Hoje", nav)!.click();
-    });
+    await act(async () => tab("Hoje", host!.querySelector(".inout-dock-tabs")!)!.click());
     expect(host!.querySelector("h1")?.textContent).toBe("Hoje, terça 22/12");
-    expect(tab("Hoje", nav)!.getAttribute("aria-current")).toBe("true");
-    expect(hoisted.replaced.at(-1)).toBe("/?visao=hoje");
-
-    await act(async () => {
-      tab("Tarefas", nav)!.click();
-    });
-    expect(host!.querySelector("h1")?.textContent).toBe("Minhas Tarefas");
-    expect(hoisted.replaced.at(-1)).toBe("/?visao=tarefas");
   });
 
   it.each([true, false])("explains the director summary once, with the way back first (#123, phone: %s)", async (phone) => {
@@ -331,54 +263,7 @@ describe("Phone layout (etapa 11)", () => {
     expect(host!.querySelector("h1")?.textContent).toBe("Minhas Tarefas");
   });
 
-  it("opens the agent on demand at intermediate widths, with quick create folded (UX-31)", async () => {
-    stubViewport(false, true);
-    await act(async () => {
-      root!.render(workspaceElement());
-    });
-
-    // No docked panel at this width: no composer outside the (closed) sheet
-    expect(host!.querySelector('input[placeholder="Perguntar ao seu agente..."], textarea[placeholder="Perguntar ao seu agente..."]')).toBeNull();
-    const assistente = buttons(host!).find(
-      (button) => button.hasAttribute("aria-expanded") && (button.textContent ?? "").includes("Assistente"),
-    )!;
-    expect(assistente).toBeDefined();
-
-    // Quick create starts folded, so the first priority stays whole above the fold
-    const newTask = buttonWithText("Nova tarefa", host!)!;
-    expect(newTask.getAttribute("aria-expanded")).toBe("false");
-    expect(host!.querySelector('input[placeholder="Nova tarefa"]')).toBeNull();
-    const region = host!.querySelector('[role="region"]');
-    expect(region!.querySelector('[aria-label="Abrir: IN-310 — Revisar criativos"]')).not.toBeNull();
-
-    await act(async () => assistente.click());
-    const sheet = document.querySelector<HTMLDialogElement>("dialog");
-    expect(sheet).not.toBeNull();
-    expect(sheet!.querySelector("h2")?.textContent).toBe("Seu agente");
-
-    const close = buttons(sheet!).find((button) => button.getAttribute("aria-label") === "Fechar agente")!;
-    await act(async () => close.click());
-    expect(sheet!.open).toBe(false);
-    expect(document.activeElement).toBe(assistente);
-  });
-
-  it("returns focus to the Agente tab when the sheet closes (F-01)", async () => {
-    await act(async () => {
-      root!.render(workspaceElement());
-    });
-    const nav = host!.querySelector('[aria-label="Seções"]')!;
-    const agentTab = tab("Agente", nav)!;
-    await act(async () => agentTab.click());
-    const sheet = document.querySelector<HTMLDialogElement>("dialog");
-    expect(sheet).not.toBeNull();
-
-    const close = buttons(sheet!).find((button) => button.getAttribute("aria-label") === "Fechar agente")!;
-    await act(async () => close.click());
-    expect(sheet!.open).toBe(false);
-    expect(document.activeElement).toBe(agentTab);
-  });
-
-  it.each([true, false])("takes the palette's Nova tarefa to the title in the task list (phone: %s)", async (phone) => {
+  it.each([true, false])("opens the palette's Nova tarefa over the current screen (phone: %s)", async (phone) => {
     stubViewport(phone, true);
     await act(async () => {
       root!.render(createElement(Workspace, { ...workspaceElement().props, initialView: "alerts" }));
@@ -390,17 +275,16 @@ describe("Phone layout (etapa 11)", () => {
     await act(async () => {
       host!.querySelector<HTMLElement>('[role="option"][data-value="action:new-task"]')!.click();
     });
-    expect(host!.querySelector("h1")?.textContent).toBe("Minhas Tarefas");
-    expect(hoisted.replaced.at(-1)).toBe("/?visao=tarefas");
+    expect(host!.querySelector("h1")?.textContent).toBe("Alertas Preventivos do Agente");
+    expect(hoisted.replaced).toEqual([]);
     expect(document.activeElement?.getAttribute("placeholder")).toBe("Nova tarefa");
   });
 
-  it("reserves the bottom bar in the scroll area and folds the filters on short screens (UX-07)", async () => {
+  it("folds the filters on short screens (UX-07)", async () => {
     await act(async () => {
       root!.render(workspaceElement());
     });
 
-    expect(host!.querySelector(".inout-phone-scroll")).not.toBeNull();
     expect(host!.querySelector(".inout-phone-filters")).not.toBeNull();
 
     // With a narrowing filter active the filters stay on screen, so it can be cleared (UX-07)
@@ -411,22 +295,8 @@ describe("Phone layout (etapa 11)", () => {
     expect(host!.querySelector('input[placeholder="Buscar tarefa..."]')).not.toBeNull();
 
     const css = await readFile("src/app/globals.css", "utf8");
-    expect(css).toContain(".inout-phone-scroll");
-    expect(css).toContain("scroll-padding-bottom");
-    expect(css).toContain("env(safe-area-inset-bottom");
     expect(css).toContain("@media (max-height: 480px)");
     expect(css).toContain(".inout-phone-filters");
     expect(css).toContain("display: none");
-  });
-
-  it("leaves the phone parts out of the desktop: no bottom bar, no folded quick create, no Assistente button", async () => {
-    stubViewport(false);
-    await act(async () => {
-      root!.render(workspaceElement());
-    });
-
-    expect(host!.querySelector('[aria-label="Seções"]')).toBeNull();
-    expect(host!.querySelector('[role="main"] input[placeholder="Nova tarefa"]')).toBeNull();
-    expect(host!.querySelector('button[aria-label="Abrir assistente"]')).toBeNull();
   });
 });

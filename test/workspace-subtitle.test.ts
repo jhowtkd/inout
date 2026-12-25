@@ -18,7 +18,7 @@ vi.mock("@/app/actions", () => ({
   createCorrectiveTaskAction: vi.fn(async () => ({ ok: true as const, data: null })),
 }));
 
-import { AppSideNav } from "@/app/_components/workspace/AppSideNav";
+import { FrameMenu } from "@/app/_components/workspace/FrameMenu";
 import { DirectorSummary } from "@/app/_components/workspace/DirectorSummary";
 import { TaskItem } from "@/app/_components/workspace/TaskItem";
 import { formatWorkspaceSubtitle } from "@/app/_components/workspace/workspaceSubtitle";
@@ -253,15 +253,14 @@ describe("F-13 and F-14 UI rendering", () => {
     expect(openHtml).toContain("Atrasada · 1 de dez.");
   });
 
-  it("aligns AppSideNav and DirectorSummary scope wording (F-13)", () => {
+  it("aligns the menu and DirectorSummary scope wording (F-13)", () => {
     const sideNavHtml = renderToStaticMarkup(
-      createElement(AppSideNav, {
+      createElement(FrameMenu, {
         user: USER,
         clients: [
           client({ id: "c1", name: "Cliente A", slug: "cliente-a", openTaskCount: 12, openRootTaskCount: 3 }),
           client({ id: "c2", name: "Cliente B", slug: "cliente-b", openTaskCount: 7 }),
         ],
-        openTaskCount: 261,
         alertCount: 2,
         navView: "tasks",
         selectedSlug: null,
@@ -274,7 +273,6 @@ describe("F-13 and F-14 UI rendering", () => {
     expect(sideNavHtml).toContain(">3<");
     expect(sideNavHtml).not.toContain(">12<");
     expect(sideNavHtml).toContain(">7<");
-    expect(sideNavHtml).toContain(">261<");
 
     const directorHtml = renderToStaticMarkup(
       createElement(DirectorSummary, {

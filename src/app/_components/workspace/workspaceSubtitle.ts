@@ -7,7 +7,7 @@ import {
   type TaskStatus,
   type WorkspaceTask,
 } from "@/data/types";
-import type { NavView } from "./AppSideNav";
+import type { NavView } from "./ClientNav";
 import { CHANNEL_LABELS, HEALTH_LABELS, STATUS_LABELS, formatCount, formatSla } from "./labels";
 
 function openScope(root: number, all: number | undefined): string {

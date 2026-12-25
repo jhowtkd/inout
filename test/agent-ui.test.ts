@@ -518,11 +518,9 @@ describe("AgentAlertsView", () => {
     expect(text.match(/Nekt, sincronizado em 11\/12 às 06:05; dados do Meta Ads até 9 de dez\./g)).toHaveLength(1);
     expect(text).toContain("Nekt, sincronizado em 10/12 às 06:04");
     expect(text).toContain("Nekt · sem dados");
-    expect(text).toContain("Dados atrasados — Aurora · Meta Principal");
-    expect(text).toContain("Fonte com falha — Aurora · Meta Principal");
-    // The severity labels of the two kinds: attention for late data, critical for a failed source.
-    const dots = [...host!.querySelectorAll("[aria-label]")].map((element) => element.getAttribute("aria-label"));
-    expect(dots).toEqual(expect.arrayContaining(["Crítico", "Atenção"]));
+    // The severity of each in words: attention for late data, critical for a failed source.
+    expect(text).toContain("Dados atrasadosAtenção · Padaria Aurora · Aurora · Meta Principal");
+    expect(text).toContain("Fonte com falhaCrítico · Padaria Aurora · Aurora · Meta Principal");
   });
 
   it("loads other states on demand instead of carrying the whole history", async () => {
@@ -534,7 +532,7 @@ describe("AgentAlertsView", () => {
     expect(host!.textContent).toContain("Gasto de dezembro acima da verba");
     expect(host!.textContent).not.toContain("Ritmo abaixo do planejado");
     await act(async () => {
-      click("Mostrar todos");
+      click("Ver todos, inclusive os vistos");
     });
     expect(host!.textContent).toContain("Ritmo abaixo do planejado");
     expect(hoisted.listAgentAlertsAction).toHaveBeenCalledWith(expect.objectContaining({ state: "all", offset: 0 }));
@@ -549,7 +547,7 @@ describe("AgentAlertsView", () => {
       root!.render(createElement(AgentAlertsView, { ...props, alerts: [] }));
     });
     await act(async () => {
-      click("Mostrar todos");
+      click("Ver todos, inclusive os vistos");
     });
     expect(host!.textContent).toContain("Histórico 0");
     expect(host!.textContent).toContain("Carregar mais");
@@ -572,7 +570,7 @@ describe("AgentAlertsView", () => {
       root!.render(createElement(AgentAlertsView, { ...props, alerts: [] }));
     });
     await act(async () => {
-      click("Mostrar todos");
+      click("Ver todos, inclusive os vistos");
     });
     expect(host!.textContent).toContain("Não foi possível carregar os avisos");
   });
@@ -587,7 +585,7 @@ describe("AgentAlertsView", () => {
       root!.render(createElement(AgentAlertsView, { ...props, alerts: [] }));
     });
     await act(async () => {
-      click("Mostrar todos");
+      click("Ver todos, inclusive os vistos");
     });
     expect(buttonLabels()).toContain("Marcar como visto");
 
@@ -608,7 +606,7 @@ describe("AgentAlertsView", () => {
       root!.render(createElement(AgentAlertsView, { ...props, alerts: [] }));
     });
     await act(async () => {
-      click("Mostrar todos");
+      click("Ver todos, inclusive os vistos");
     });
     expect(buttonLabels()).toContain("Criar tarefa corretiva");
 
@@ -621,9 +619,8 @@ describe("AgentAlertsView", () => {
     });
     expect(hoisted.createCorrectiveTaskAction).toHaveBeenCalledWith("alerta-1");
     expect(hoisted.listAgentAlertsAction).toHaveBeenLastCalledWith(expect.objectContaining({ state: "all", offset: 0 }));
-    expect(buttonLabels()).toContain("Abrir tarefa");
+    expect(buttonLabels()).toContain("Abrir tarefa IN-101");
     expect(buttonLabels()).not.toContain("Criar tarefa corretiva");
-    expect(host!.textContent).toContain("IN-101");
   });
 
   it("discards a stale page that arrives after the post-action reload", async () => {
@@ -635,7 +632,7 @@ describe("AgentAlertsView", () => {
       root!.render(createElement(AgentAlertsView, { ...props, alerts: [] }));
     });
     await act(async () => {
-      click("Mostrar todos");
+      click("Ver todos, inclusive os vistos");
     });
 
     let releaseStale!: (value: { ok: boolean; data: unknown[] }) => void;
@@ -674,7 +671,7 @@ describe("AgentAlertsView", () => {
         root!.render(createElement(AgentAlertsView, { ...props, alerts: [] }));
       });
       await act(async () => {
-        click("Mostrar todos");
+        click("Ver todos, inclusive os vistos");
       });
       expect(buttonLabels()).toContain("Marcar como visto");
 
@@ -740,7 +737,7 @@ describe("AgentAlertsView", () => {
       root!.render(createElement(AgentAlertsView, { ...props, lastRun: failed, alerts: [alert()] }));
     });
     const text = host!.textContent ?? "";
-    expect(text).toContain("Agente de Meta Ads · falha na última rodada");
+    expect(text).toContain("Falha na última verificação");
     expect(text).toContain("Falha na coleta");
     expect(text).toContain(failureCopy);
     expect(text.split("Falha na coleta")).toHaveLength(2);

@@ -1,0 +1,104 @@
+/*
+ * "Alertas" (#176), with the measures of the approved prototype (docs/prototipo-calmo/estilo.css, .alertas and
+ * .orientacao). Unlayered, like frame.css; every color is a token.
+ */
+.inout-alert-mark {
+  flex: none;
+  color: var(--color-icon-secondary);
+}
+
+.inout-alert-mark[data-failure] {
+  color: var(--color-icon-error);
+}
+
+.inout-alerts > .astryx-collapsible {
+  padding: 0;
+}
+
+.inout-alerts > .astryx-collapsible > .astryx-collapsible-trigger {
+  min-height: 5.5rem;
+  padding: var(--spacing-2) var(--spacing-5) var(--spacing-2) var(--spacing-6);
+}
+
+/* The card clips what goes past its edge, so the focus ring is drawn inside it. */
+.inout-alerts > .astryx-collapsible > .astryx-collapsible-trigger:focus-visible {
+  outline-offset: -3px;
+}
+
+/* Unfolded, the row stays close to what it says below. */
+.inout-alerts > .astryx-collapsible > .astryx-collapsible-trigger[aria-expanded="true"] {
+  min-height: 0;
+  padding-block: var(--spacing-5) var(--spacing-1);
+}
+
+/* The date goes under the words when the browser font leaves no room for both. */
+.inout-alert-row {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-1) var(--spacing-4);
+}
+
+.inout-alert-words {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-1) var(--spacing-4);
+  min-width: 0;
+  padding-inline-end: var(--spacing-2);
+}
+
+.inout-alert-words > :first-child {
+  flex: 1 1 9rem;
+  min-width: 0;
+}
+
+/* Aligned with the words of the row, past the drawing. */
+.inout-alert-body {
+  padding: 0 var(--spacing-5) var(--spacing-6) calc(var(--spacing-6) + 24px + var(--spacing-4));
+}
+
+.inout-alert-resolved {
+  min-height: 4.25rem;
+}
+
+.inout-alert-resolved .inout-alert-words {
+  padding-inline-end: 0;
+}
+
+/* A label wider than its button breaks into lines instead of losing its end. */
+.inout-alert-actions .astryx-button {
+  height: auto;
+  min-height: var(--size-element-lg);
+}
+
+.inout-alert-actions .astryx-button * {
+  overflow: visible;
+  white-space: normal;
+  text-wrap: wrap;
+}
+
+@media (max-width: 767px) {
+  .inout-alerts > .astryx-collapsible > .astryx-collapsible-trigger {
+    min-height: 4.25rem;
+    padding: var(--spacing-3) var(--spacing-4);
+  }
+
+  .inout-alert-body {
+    padding: 0 var(--spacing-4) var(--spacing-4);
+  }
+
+  /* The main action as wide as the card, and the other two sharing the line below. */
+  .inout-alert-actions > * {
+    flex: 1 1 auto;
+  }
+
+  .inout-alert-actions > [data-main] {
+    flex-basis: 100%;
+  }
+
+  .inout-alert-check,
+  .inout-alert-check .astryx-button {
+    width: 100%;
+  }
+}

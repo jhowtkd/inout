@@ -457,10 +457,9 @@ describe("AlertActions open task", () => {
       alertFixture({ state: "acknowledged", createdTaskId: "task-1", createdTaskCode: "IN-101" }),
       onOpenTask,
     );
-    expect(host.textContent).toContain("IN-101");
     expect(button("Criar tarefa corretiva")).toBeNull();
     expect(button("Marcar como visto")).toBeNull();
-    const open = button("Abrir tarefa");
+    const open = button("Abrir tarefa IN-101");
     expect(open).not.toBeNull();
     expect((open as HTMLButtonElement).disabled).toBe(false);
     await act(async () => {
@@ -480,7 +479,7 @@ describe("AlertActions open task", () => {
     expect(onOpenTask).not.toHaveBeenCalled();
 
     await renderAlert(alertFixture({ state: "acknowledged", createdTaskId: "task-1", createdTaskCode: "IN-101" }));
-    expect(button("Abrir tarefa")!.getAttribute("aria-disabled")).toBe("true");
+    expect(button("Abrir tarefa IN-101")!.getAttribute("aria-disabled")).toBe("true");
   });
 
   it("keeps filing the corrective task when no task exists yet", async () => {

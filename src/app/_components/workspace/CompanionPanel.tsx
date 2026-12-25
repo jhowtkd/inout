@@ -125,15 +125,17 @@ export function CompanionPanel({
         <Section paddingInline={5} paddingBlock={3} dividers={isDocked ? [] : ["bottom"]}>
           <VStack as="section" gap={3} hAlign="start" aria-label="Recado do agente">
             <Text>{notice.text}</Text>
-            <Button
-              size={isCompact ? "lg" : "md"}
-              variant="secondary"
-              label={notice.action.label}
-              onClick={() => {
-                onClose?.();
-                onNoticeAction?.(notice);
-              }}
-            />
+            {notice.action ? (
+              <Button
+                size={isCompact ? "lg" : "md"}
+                variant="secondary"
+                label={notice.action.label}
+                onClick={() => {
+                  onClose?.();
+                  onNoticeAction?.(notice);
+                }}
+              />
+            ) : null}
           </VStack>
         </Section>
       ) : null}

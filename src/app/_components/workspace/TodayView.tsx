@@ -114,7 +114,7 @@ function StartRow({
         </Text>
       }
       description={
-        <Text color="secondary">{[startContext(item, today), isPhone ? due : null].filter(Boolean).join(" · ")}</Text>
+        <Text color="secondary">{[startContext(item, today, isPhone), isPhone ? due : null].filter(Boolean).join(" · ")}</Text>
       }
       endContent={
         isPhone && !isFirst ? undefined : (

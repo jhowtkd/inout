@@ -608,6 +608,23 @@ export interface WorstAlert {
   clientName: string | null;
 }
 
+/** Alerts of one kind resolved on the same day, as one line of the alerts view. */
+export interface ResolvedAlertLine {
+  /** The last one resolved, which stands for the line when it is alone. */
+  alert: AgentAlertListItem;
+  count: number;
+  /** Distinct accounts among them; an alert of no account counts in none. */
+  accounts: number;
+  /** Every client in the line, by name. */
+  clientNames: string[];
+}
+
+/** The last resolved alerts, and how many there are in all. */
+export interface ResolvedAlerts {
+  total: number;
+  lines: ResolvedAlertLine[];
+}
+
 /** Overdue tasks by who holds them: the two add up to `overdue` of the "Hoje" view. */
 export interface OverdueSplit {
   withAgency: number;

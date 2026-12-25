@@ -3,14 +3,13 @@
 import { useState } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { HStack } from "@astryxdesign/core/Layout";
-import { Text } from "@astryxdesign/core/Text";
 import { useToast } from "@astryxdesign/core/Toast";
 import { acknowledgeAlertAction, createCorrectiveTaskAction } from "@/app/actions";
 import type { AgentAlertListItem } from "@/data/types";
 import { useActionFeedback } from "./useActionFeedback";
 
 /**
- * The one row of actions of an alert, shared by the Companion banners and the alerts view: file
+ * The actions of an alert, the main one first: file
  * the corrective task (once, in the alert client), mark as seen (while open) and open what the alert is
  * about: its ad account when one is linked, only the client otherwise. Alerts without a client (a missed
  * round) only carry the seen action.
@@ -62,34 +61,35 @@ export function AlertActions({
   };
 
   return (
-    <HStack gap={2} wrap="wrap">
+    <HStack className="inout-alert-actions" gap={3} vAlign="center" wrap="wrap">
       {alert.createdTaskId ? (
-        <HStack gap={1.5} vAlign="center">
-          {alert.createdTaskCode ? (
-            <Text type="code" color="secondary">
-              {alert.createdTaskCode}
-            </Text>
-          ) : null}
-          <Button
-            size="sm"
-            variant="secondary"
-            label="Abrir tarefa"
-            isDisabled={!alert.createdTaskCode || !onOpenTask}
-            onClick={() => {
-              if (alert.createdTaskCode) onOpenTask?.(alert.createdTaskCode);
-            }}
-          />
-        </HStack>
+        <Button
+          data-main=""
+          size="lg"
+          variant="primary"
+          label={alert.createdTaskCode ? `Abrir tarefa ${alert.createdTaskCode}` : "Abrir tarefa"}
+          isDisabled={!alert.createdTaskCode || !onOpenTask}
+          onClick={() => {
+            if (alert.createdTaskCode) onOpenTask?.(alert.createdTaskCode);
+          }}
+        />
       ) : alert.state !== "resolved" && alert.clientId ? (
-        <Button size="sm" variant="secondary" label="Criar tarefa corretiva" isLoading={busy === "task"} onClick={fileTask} />
-      ) : null}
-      {alert.state === "open" ? (
-        <Button size="sm" variant="secondary" label="Marcar como visto" isLoading={busy === "seen"} onClick={markSeen} />
+        <Button
+          data-main=""
+          size="lg"
+          variant="primary"
+          label="Criar tarefa corretiva"
+          isLoading={busy === "task"}
+          onClick={fileTask}
+        />
       ) : null}
       {alert.clientId && alert.adAccountId ? (
-        <Button size="sm" variant="ghost" label="Abrir conta" onClick={() => onOpenAccount(alert)} />
+        <Button size="lg" variant="secondary" label="Abrir conta" onClick={() => onOpenAccount(alert)} />
       ) : alert.clientSlug ? (
-        <Button size="sm" variant="ghost" label="Abrir cliente" onClick={() => onOpenClient(alert.clientSlug!)} />
+        <Button size="lg" variant="secondary" label="Abrir cliente" onClick={() => onOpenClient(alert.clientSlug!)} />
+      ) : null}
+      {alert.state === "open" ? (
+        <Button size="lg" variant="ghost" label="Marcar como visto" isLoading={busy === "seen"} onClick={markSeen} />
       ) : null}
     </HStack>
   );

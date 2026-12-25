@@ -14,6 +14,7 @@ export async function GET(request: NextRequest) {
     callbackUrl: new URL(request.url),
     oauthCookie: request.cookies.get(config.oauthCookieName)?.value,
     config,
+    forwardedFor: request.headers.get("x-forwarded-for"),
   });
   if (!result.ok) {
     // The attempt cookie is left alone: a stale return must not kill the attempt in progress. It

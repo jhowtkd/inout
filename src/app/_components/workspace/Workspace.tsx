@@ -33,6 +33,7 @@ import type {
   OverdueTask,
   PriorityItem,
   PriorityTaskItem,
+  ResolvedAlerts,
   TaskDueGroup,
   TaskLine,
   TaskListSlice,
@@ -46,6 +47,8 @@ import { AdAccountsDialog } from "./AdAccountsDialog";
 import { AgentAlertsView } from "./AgentAlertsView";
 import { ClientActions } from "./ClientActions";
 import type { AgentNotice } from "./agentNotice";
+import { alertsSentence, alertsTitle } from "./alertPhrases";
+import { quietState } from "./quietState";
 import type { NavView } from "./ClientNav";
 import { ClientFormDialog } from "./ClientFormDialog";
 import { CommandPalette } from "./CommandPalette";
@@ -236,6 +239,8 @@ export function Workspace({
   activityTypes,
   workstreams,
   alerts = [],
+  resolvedAlerts,
+  alertsNotice = null,
   director,
   directorOverdue = null,
   agentRun = null,
@@ -268,6 +273,10 @@ export function Workspace({
   workstreams: Workstream[];
   /** Every agent alert; defaulted so tests focused elsewhere omit the agent. */
   alerts?: AgentAlertListItem[];
+  /** The last resolved ones, summed up for "Alertas"; defaulted there. */
+  resolvedAlerts?: ResolvedAlerts;
+  /** What the agent says in "Alertas"; null when no rule applies. */
+  alertsNotice?: AgentNotice | null;
   /** Director summary snapshot (accounts, spend through yesterday, budgets); defaulted for tests. */
   director?: DirectorSummaryData;
   /** Overdue block of Diretoria; defaulted so tests focused elsewhere omit it. */
@@ -276,7 +285,7 @@ export function Workspace({
   agentRun?: AgentRun | null;
   /** When `agentRun` was read; defaulted for tests. */
   agentRunReadAt?: Date;
-  /** Latest "Rodar agora" request with its answering run; defaulted for tests. */
+  /** Latest "Verificar agora" request with its answering run; defaulted for tests. */
   agentRunRequest?: AgentRunRequestWithRun | null;
   /** Newest sync instant recorded in the agent alerts; defaulted so tests focused elsewhere omit the agent. */
   agentSyncedAt?: Date | null;
@@ -694,7 +703,7 @@ export function Workspace({
       : navView === "director"
       ? "Resumo Executivo · Diretoria"
       : navView === "alerts"
-        ? "Alertas Preventivos do Agente"
+        ? alertsTitle(openAlerts)
         : isOverdueList
           ? `Atrasadas${overdueScope ? ` · ${overdueScope}` : ""}`
           : behindList || (isOpeningPlainList && requested.behind)
@@ -703,8 +712,13 @@ export function Workspace({
             ? "Atrasadas"
             : (selectedClient?.name ?? "Minhas Tarefas");
 
-  // The tab names the screen and the day; the phrase of the day is for whoever is looking at it.
-  const tabTitle = navView === "today" ? formatTodayTitle(dataDay ?? today) : headerTitle;
+  // The tab names the screen (and the day); the phrase is for whoever is looking at it.
+  const tabTitle =
+    navView === "today"
+      ? formatTodayTitle(dataDay ?? today)
+      : navView === "alerts"
+        ? "Alertas Preventivos do Agente"
+        : headerTitle;
   useEffect(() => {
     document.title = `${tabTitle} · Inout`;
   }, [tabTitle]);
@@ -724,6 +738,8 @@ export function Workspace({
   }, [navView, filter.clientSlug, filter.overdue, filter.behind?.group, filter.behind?.day]);
 
   const isToday = navView === "today";
+  // The redesigned screens open with a phrase about what is in them.
+  const hasPhrase = isToday || navView === "alerts";
   const isAgencyWide = agenda?.isAgencyWide ?? todayOverview?.isAgencyWide ?? user.role === "admin";
   const listSubtitle = formatWorkspaceSubtitle({
     navView,
@@ -740,6 +756,8 @@ export function Workspace({
     ? "Carregando tarefas…"
     : isToday
       ? agenda && daySubtitle(agenda)
+    : navView === "alerts"
+      ? alertsSentence(openAlerts, quietState(agentRun, agentRunReadAt ?? new Date()))
     : behindList
       ? sliceSubtitle(behindList.lines.length, behindList.slice, isAgencyWide)
     : isMissingClient
@@ -829,19 +847,19 @@ export function Workspace({
         lastRunReadAt: agentRunReadAt,
         today,
         onOpenTask: openTaskPanel,
-        notice: navView === "today" ? todayNotice : null,
-        onNoticeAction: ({ action }) => showView(action.view),
+        notice: navView === "today" ? todayNotice : navView === "alerts" ? alertsNotice : null,
+        onNoticeAction: ({ action }) => action && showView(action.view),
       }}
       header={
         <HStack hAlign="between" vAlign="center" gap={3} wrap="wrap" width="100%">
-          <VStack gap={isToday ? 2 : 0.5}>
+          <VStack gap={hasPhrase ? 2 : 0.5}>
             <HStack gap={2} vAlign="center">
-              <Heading level={1} {...(isToday ? { type: isPhone ? "display-3" : "display-1", weight: "bold" } : {})}>
+              <Heading level={1} {...(hasPhrase ? { type: isPhone ? "display-3" : "display-1", weight: "bold" } : {})}>
                 {headerTitle}
               </Heading>
               {isNavigating ? <Spinner size="sm" aria-label="Carregando" /> : null}
             </HStack>
-            <Text {...(isToday ? { type: "large", weight: "normal" } : { type: "supporting" })} color="secondary">
+            <Text {...(hasPhrase ? { type: "large", weight: "normal" } : { type: "supporting" })} color="secondary">
               {headerSubtitle}
             </Text>
             {isToday && !isAgencyWide ? (
@@ -992,6 +1010,7 @@ export function Workspace({
       ) : navView === "alerts" ? (
         <AgentAlertsView
           alerts={alerts}
+          resolved={resolvedAlerts}
           lastRun={agentRun}
           runRequest={agentRunRequest}
           isAdmin={user.role === "admin"}

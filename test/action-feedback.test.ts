@@ -544,7 +544,8 @@ describe("other action feedback", () => {
     expect(messages()).toEqual(["Cliente indisponível"]);
     actions.createTaskAction.mockResolvedValueOnce({ ok: true, data: task });
     await press("Adicionar");
-    expect(messages()).not.toContain("Cliente indisponível");
+    // This test never types a title, so the notice ends at the colon
+    expect(messages()).toEqual(["Tarefa criada:"]);
   });
 
   it("replaces client creation and edit errors independently", async () => {

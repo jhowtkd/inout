@@ -1,0 +1,28 @@
+/*
+ * Solid boxes for the two conditions a theme cannot express (Tema Sintaxe, #160):
+ * a browser without backdrop-filter, and a person who reduces transparency.
+ * More contrast is a theme adaptation, in conteudoMartechTheme.ts.
+ *
+ * Unlayered on purpose: it wins over the Astryx theme layer. Only tokens change
+ * here, so every glass box follows at once; keep the glass tokens in step with
+ * the adaptation.
+ */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  [data-astryx-theme],
+  [data-astryx-media] {
+    --glass-card: var(--color-background-surface);
+    --glass-panel: linear-gradient(var(--color-background-surface), var(--color-background-surface));
+    --glass-filter: none;
+    --glass-dock: var(--color-background-surface);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  [data-astryx-theme],
+  [data-astryx-media] {
+    --glass-card: var(--color-background-surface);
+    --glass-panel: linear-gradient(var(--color-background-surface), var(--color-background-surface));
+    --glass-filter: none;
+    --glass-dock: var(--color-background-surface);
+  }
+}

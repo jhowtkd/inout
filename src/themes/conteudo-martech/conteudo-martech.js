@@ -32,22 +32,22 @@ export const conteudoMartechTheme = {
     "--font-size-4xl": "2.1875rem",
     "--font-size-5xl": "2.625rem",
     "--text-heading-1-size": "var(--font-size-2xl)",
-    "--text-heading-1-weight": "var(--font-weight-semibold)",
+    "--text-heading-1-weight": "var(--font-weight-bold)",
     "--text-heading-1-leading": "1.3333",
     "--text-heading-2-size": "var(--font-size-xl)",
-    "--text-heading-2-weight": "var(--font-weight-semibold)",
+    "--text-heading-2-weight": "var(--font-weight-bold)",
     "--text-heading-2-leading": "1.4",
     "--text-heading-3-size": "var(--font-size-lg)",
-    "--text-heading-3-weight": "var(--font-weight-medium)",
+    "--text-heading-3-weight": "var(--font-weight-bold)",
     "--text-heading-3-leading": "1.4118",
     "--text-heading-4-size": "var(--font-size-base)",
-    "--text-heading-4-weight": "var(--font-weight-medium)",
+    "--text-heading-4-weight": "var(--font-weight-bold)",
     "--text-heading-4-leading": "1.4286",
     "--text-heading-5-size": "var(--font-size-sm)",
-    "--text-heading-5-weight": "var(--font-weight-semibold)",
+    "--text-heading-5-weight": "var(--font-weight-bold)",
     "--text-heading-5-leading": "1.6667",
     "--text-heading-6-size": "var(--font-size-xs)",
-    "--text-heading-6-weight": "var(--font-weight-semibold)",
+    "--text-heading-6-weight": "var(--font-weight-bold)",
     "--text-heading-6-leading": "1.6",
     "--text-body-size": "var(--font-size-base)",
     "--text-body-weight": "var(--font-weight-normal)",
@@ -92,8 +92,8 @@ export const conteudoMartechTheme = {
     "--_astryx-pre-tempo-duration-slow": "600ms",
     "--_astryx-pre-tempo-duration-slow-max": "800ms",
     "--_astryx-motion-tempo": "1",
-    "--font-family-body": "\"Inter Variable\", -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif",
-    "--font-family-heading": "\"Inter Variable\", -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif",
+    "--font-family-body": "\"Montserrat Variable\", -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif",
+    "--font-family-heading": "\"Montserrat Variable\", -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif",
     "--font-family-code": "ui-monospace, \"SF Mono\", Monaco, Consolas, \"Liberation Mono\", \"Courier New\", monospace",
     "--color-syntax-keyword": "light-dark(#6b187c, #efa8ff)",
     "--color-syntax-string": "light-dark(#0b5615, #a4d6a3)",
@@ -114,54 +114,54 @@ export const conteudoMartechTheme = {
     "--color-syntax-diff-header": "transparent",
     "--color-syntax-added-marker": "var(--color-syntax-punctuation)",
     "--color-syntax-removed-marker": "var(--color-syntax-punctuation)",
-    "--color-background-surface": "light-dark(#FFFFFF, #111214)",
-    "--color-background-body": "light-dark(#F2F2F3, #07080A)",
-    "--color-background-card": "light-dark(#FFFFFF, #111214)",
-    "--color-background-popover": "light-dark(#FFFFFF, #1B1C1E)",
-    "--color-background-muted": "light-dark(#F2F2F3, #1B1C1E)",
-    "--color-accent": "light-dark(#56C2FF, #56C2FF)",
-    "--color-accent-muted": "light-dark(#56C2FF26, #56C2FF33)",
-    "--color-neutral": "light-dark(#0000000F, #ffffff1A)",
-    "--color-overlay": "light-dark(#00000080, #000000CC)",
-    "--color-overlay-hover": "light-dark(#0000000D, #ffffff0D)",
-    "--color-overlay-pressed": "light-dark(#0000001A, #ffffff1A)",
-    "--color-text-primary": "light-dark(#07080A, #FFFFFF)",
-    "--color-text-secondary": "light-dark(#545454, #9C9C9D)",
-    "--color-text-disabled": "light-dark(#6A6B6C, #6A6B6C)",
-    "--color-text-accent": "light-dark(#0B6FA8, #56C2FF)",
-    "--color-on-dark": "#ffffff",
-    "--color-on-light": "#111111",
-    "--color-on-accent": "light-dark(#07080A, #07080A)",
-    "--color-on-success": "light-dark(#FFFFFF, #07080A)",
-    "--color-on-error": "light-dark(#FFFFFF, #07080A)",
-    "--color-on-warning": "light-dark(#07080A, #07080A)",
+    "--color-background-surface": "light-dark(#FFFFFF, #1B2145)",
+    "--color-background-body": "light-dark(#F7F7F9, #101426)",
+    "--color-background-card": "light-dark(#FFFFFF, #1B2145)",
+    "--color-background-popover": "light-dark(#FFFFFF, #1B2145)",
+    "--color-background-muted": "light-dark(#ECEDF1, #2D3251)",
+    "--color-accent": "light-dark(#8139DE, #45FFFF)",
+    "--color-accent-muted": "light-dark(#8139DE24, #45FFFF33)",
+    "--color-neutral": "light-dark(#21274F14, #FFFFFF1A)",
+    "--color-overlay": "light-dark(#10142680, #090B18CC)",
+    "--color-overlay-hover": "light-dark(#21274F0D, #FFFFFF0D)",
+    "--color-overlay-pressed": "light-dark(#21274F1A, #FFFFFF1A)",
+    "--color-text-primary": "light-dark(#101426, #F4F5FA)",
+    "--color-text-secondary": "light-dark(#5C5E6B, #C5C9DF)",
+    "--color-text-disabled": "light-dark(#6F7180, #9A9FBA)",
+    "--color-text-accent": "light-dark(#6B2BB8, #45FFFF)",
+    "--color-on-dark": "#FFFFFF",
+    "--color-on-light": "#101426",
+    "--color-on-accent": "light-dark(#FFFFFF, #101426)",
+    "--color-on-success": "light-dark(#FFFFFF, #101426)",
+    "--color-on-error": "light-dark(#FFFFFF, #101426)",
+    "--color-on-warning": "light-dark(#FFFFFF, #101426)",
     "--color-info": "light-dark(#0B6FA8, #56C2FF)",
     "--color-info-muted": "light-dark(#56C2FF33, #56C2FF33)",
-    "--color-on-info": "light-dark(#FFFFFF, #07080A)",
+    "--color-on-info": "light-dark(#FFFFFF, #101426)",
     "--color-text-info": "light-dark(#0B6FA8, #56C2FF)",
     "--color-text-success": "light-dark(#177245, #59D499)",
-    "--color-text-warning": "light-dark(#8A6100, #FFC531)",
-    "--color-text-error": "light-dark(#C42323, #FF6363)",
-    "--color-on-info-muted": "light-dark(#003978, #a1caff)",
-    "--color-on-success-muted": "light-dark(#00490b, #90ca90)",
-    "--color-on-warning-muted": "light-dark(#4b3900, #eec448)",
-    "--color-on-error-muted": "light-dark(#76000c, #ffaea7)",
-    "--color-icon-accent": "light-dark(#0B6FA8, #56C2FF)",
-    "--color-icon-primary": "light-dark(#07080A, #FFFFFF)",
-    "--color-icon-secondary": "light-dark(#545454, #9C9C9D)",
-    "--color-icon-disabled": "light-dark(#919191, #525252)",
+    "--color-text-warning": "light-dark(#9A5B00, #FFC766)",
+    "--color-text-error": "light-dark(#B8193A, #FF8299)",
+    "--color-on-info-muted": "light-dark(#09547F, #8FD6FF)",
+    "--color-on-success-muted": "light-dark(#0F5A35, #59D499)",
+    "--color-on-warning-muted": "light-dark(#7A4800, #FFC766)",
+    "--color-on-error-muted": "light-dark(#96122D, #FFA9B8)",
+    "--color-icon-accent": "light-dark(#6B2BB8, #45FFFF)",
+    "--color-icon-primary": "light-dark(#101426, #F4F5FA)",
+    "--color-icon-secondary": "light-dark(#5C5E6B, #C5C9DF)",
+    "--color-icon-disabled": "light-dark(#6F7180, #9A9FBA)",
     "--color-success": "light-dark(#177245, #59D499)",
-    "--color-warning": "light-dark(#FFC531, #FFC531)",
-    "--color-error": "light-dark(#C42323, #FF6363)",
+    "--color-warning": "light-dark(#9A5B00, #FFC766)",
+    "--color-error": "light-dark(#B8193A, #FF8299)",
     "--color-success-muted": "light-dark(#59D49933, #59D49926)",
-    "--color-error-muted": "light-dark(#C4232324, #FF636333)",
-    "--color-warning-muted": "light-dark(#FFC53140, #FFC53133)",
-    "--color-border": "light-dark(#DCDCDE, #262626)",
-    "--color-border-emphasized": "light-dark(#C9C9CC, #2F3031)",
-    "--color-border-control": "light-dark(#8E8F91, #6A6B6C)",
-    "--color-skeleton": "light-dark(#d4d4d4, #525252)",
-    "--color-shadow": "light-dark(#0000001A, #0000004D)",
-    "--color-tint-hover": "light-dark(#000000, #ffffff)",
+    "--color-error-muted": "light-dark(#B8193A1A, #FF829926)",
+    "--color-warning-muted": "light-dark(#FFC7664D, #FFC76626)",
+    "--color-border": "light-dark(#E3E4EA, #313656)",
+    "--color-border-emphasized": "light-dark(#D3D5DE, #454A65)",
+    "--color-border-control": "light-dark(#7C7E8D, #8289AE)",
+    "--color-skeleton": "light-dark(#E5E6EB, #313656)",
+    "--color-shadow": "light-dark(#1014261A, #0000004D)",
+    "--color-tint-hover": "light-dark(#101426, #FFFFFF)",
     "--color-background-red": "light-dark(#ffc4be, #5b2b28)",
     "--color-border-red": "light-dark(#ffaea7, #fa6762)",
     "--color-icon-red": "light-dark(#76000c, #ff9890)",
@@ -190,34 +190,39 @@ export const conteudoMartechTheme = {
     "--color-border-blue": "light-dark(#a1caff, #5aa0f8)",
     "--color-icon-blue": "light-dark(#003978, #88bcff)",
     "--color-text-blue": "light-dark(#003978, #a1caff)",
-    "--color-background-purple": "light-dark(#E3F3FC, #56C2FF26)",
-    "--color-border-purple": "light-dark(#A9DCF7, #56C2FF)",
-    "--color-icon-purple": "light-dark(#0B6FA8, #56C2FF)",
-    "--color-text-purple": "light-dark(#0B6FA8, #56C2FF)",
+    "--color-background-purple": "light-dark(#B479FF33, #45FFFF1F)",
+    "--color-border-purple": "light-dark(#B479FF, #45FFFF)",
+    "--color-icon-purple": "light-dark(#6B2BB8, #45FFFF)",
+    "--color-text-purple": "light-dark(#6B2BB8, #45FFFF)",
     "--color-background-pink": "light-dark(#ffc0d7, #572b3d)",
     "--color-border-pink": "light-dark(#ffc0d7, #fc78b1)",
     "--color-icon-pink": "light-dark(#70003f, #fd92bd)",
     "--color-text-pink": "light-dark(#70003f, #ffa9ca)",
-    "--color-background-gray": "light-dark(#e2e2e2, #303030)",
-    "--color-border-gray": "light-dark(#d4d4d4, #262626)",
-    "--color-icon-gray": "light-dark(#474747, #9e9e9e)",
-    "--color-text-gray": "light-dark(#1b1b1b, #d4d4d4)",
+    "--color-background-gray": "light-dark(#E2E8EB, #2D3251)",
+    "--color-border-gray": "light-dark(#D3D5DE, #454A65)",
+    "--color-icon-gray": "light-dark(#5C5E6B, #C5C9DF)",
+    "--color-text-gray": "light-dark(#21274F, #F4F5FA)",
     "--radius-none": "0px",
     "--radius-inner": "4px",
-    "--radius-element": "4px",
+    "--radius-element": "10px",
     "--radius-container": "16px",
     "--radius-page": "16px",
-    "--radius-chat": "12px",
+    "--radius-chat": "14px",
     "--radius-full": "9999px",
-    "--shadow-low": "0 1px 3px light-dark(rgba(7, 8, 10, 0.06), rgba(0, 0, 0, 0.35)), 0 1px 2px light-dark(rgba(7, 8, 10, 0.04), rgba(0, 0, 0, 0.25))",
-    "--shadow-med": "0 4px 12px light-dark(rgba(7, 8, 10, 0.08), rgba(0, 0, 0, 0.45))",
-    "--shadow-high": "0 4px 6px light-dark(oklch(0 0 0 / 10%), oklch(0 0 0 / 50%)), 0 12px 24px light-dark(oklch(0 0 0 / 15%), oklch(0 0 0 / 70%)), inset 0 0 0 1px light-dark(transparent, oklch(1 0 0 / 15%))",
+    "--shadow-low": "0 8px 24px light-dark(rgb(16 20 38 / 0.13), rgb(0 0 0 / 0.5))",
+    "--shadow-med": "0 14px 32px light-dark(rgb(16 20 38 / 0.3), rgb(0 0 0 / 0.78))",
+    "--shadow-high": "0 18px 48px light-dark(rgb(16 20 38 / 0.34), rgb(0 0 0 / 0.85))",
     "--shadow-inset-hover": "inset 0px 0px 0px 2px #0074e24D",
     "--shadow-inset-selected": "inset 0px 0px 0px 2px #0074e280",
     "--shadow-inset-success": "inset 0px 0px 0px 2px #2f7d334D",
     "--shadow-inset-warning": "inset 0px 0px 0px 2px #f8d36a4D",
     "--shadow-inset-error": "inset 0px 0px 0px 2px #de47454D",
-    "--focus-outline-color": "light-dark(#0B6FA8, #56C2FF)",
+    "--font-weight-bold": "800",
+    "--color-background-inverted": "light-dark(#21274F, #FFFFFF)",
+    "--color-background-error-inverted": "light-dark(#B8193A, #B8193A)",
+    "--focus-outline-color": "light-dark(#8139DE, #45FFFF)",
+    "--focus-outline-width": "3px",
+    "--focus-outline-offset": "2px",
     "--size-element-sm": "32px",
     "--size-element-md": "36px",
     "--size-element-lg": "44px",
@@ -228,12 +233,54 @@ export const conteudoMartechTheme = {
   },
   localTokens: {
     "--astryx-theme-neutral-color-status-fill-accent": "light-dark(#0074e2, #6d9cfe)",
+    "--color-title": "light-dark(#21274F, #FFFFFF)",
+    "--color-action": "light-dark(#21274F, #45FFFF)",
+    "--color-action-pressed": "light-dark(#343C70, #1FDDE0)",
+    "--color-on-action": "light-dark(#FFFFFF, #101426)",
+    "--color-action-secondary": "light-dark(#E2E8EB, #1A334C)",
+    "--color-action-secondary-pressed": "light-dark(#CDD6DB, #24476A)",
+    "--color-on-action-secondary": "light-dark(#21274F, #45FFFF)",
+    "--color-background-disabled": "light-dark(#EDEEF2, #2D3251)",
+    "--color-background-field": "light-dark(#E3EDF1, #29344F)",
+    "--color-background-selected": "light-dark(#FFFFFF, #3B4270)",
+    "--color-brand": "light-dark(#B479FF, #45FFFF)",
+    "--color-on-brand": "#101426",
+    "--color-avatar": "#B479FF",
+    "--gradient-brand": "linear-gradient(90deg, #B479FF, #45FFFF)",
+    "--backdrop-image": "radial-gradient(49.3% 58.3% at 24.6% 86.9%, light-dark(rgb(180 121 255 / 0.183), rgb(180 121 255 / 0.265)), transparent), radial-gradient(57.8% 69.7% at 79.2% 54%, light-dark(rgb(69 255 255 / 0.162), rgb(69 255 255 / 0.142)), transparent)",
+    "--glass-card": "light-dark(rgb(255 255 255 / 0.74), rgb(24 30 58 / 0.9))",
+    "--glass-panel": "linear-gradient(light-dark(rgb(255 255 255 / 0.74), rgb(46 51 91 / 0.55)), light-dark(rgb(255 255 255 / 0.46), rgb(25 28 49 / 0.55)))",
+    "--glass-dock": "light-dark(rgb(255 255 255 / 0.82), rgb(30 36 74 / 0.82))",
+    "--glass-filter": "blur(28px) saturate(1.5)",
+    "--glass-edge": "inset 0 1px 0 light-dark(#FFFFFF, #454A65), inset 0 -1px 0 light-dark(rgb(255 255 255 / 0.5), #282D4B)",
+    "--radius-dock": "24px",
     "--ease-spring": "cubic-bezier(0.34, 1.56, 0.64, 1)",
     "--duration-pulse": "1600ms",
     "--duration-toast": "280ms"
   },
   __localTokenOwners: {
     "--astryx-theme-neutral-color-status-fill-accent": "neutral",
+    "--color-title": "conteudo-martech",
+    "--color-action": "conteudo-martech",
+    "--color-action-pressed": "conteudo-martech",
+    "--color-on-action": "conteudo-martech",
+    "--color-action-secondary": "conteudo-martech",
+    "--color-action-secondary-pressed": "conteudo-martech",
+    "--color-on-action-secondary": "conteudo-martech",
+    "--color-background-disabled": "conteudo-martech",
+    "--color-background-field": "conteudo-martech",
+    "--color-background-selected": "conteudo-martech",
+    "--color-brand": "conteudo-martech",
+    "--color-on-brand": "conteudo-martech",
+    "--color-avatar": "conteudo-martech",
+    "--gradient-brand": "conteudo-martech",
+    "--backdrop-image": "conteudo-martech",
+    "--glass-card": "conteudo-martech",
+    "--glass-panel": "conteudo-martech",
+    "--glass-dock": "conteudo-martech",
+    "--glass-filter": "conteudo-martech",
+    "--glass-edge": "conteudo-martech",
+    "--radius-dock": "conteudo-martech",
     "--ease-spring": "conteudo-martech",
     "--duration-pulse": "conteudo-martech",
     "--duration-toast": "conteudo-martech"
@@ -245,7 +292,8 @@ export const conteudoMartechTheme = {
         "fontFamily": "var(--font-family-heading)",
         "fontSize": "var(--text-heading-1-size)",
         "fontWeight": "var(--text-heading-1-weight)",
-        "lineHeight": "var(--text-heading-1-leading)"
+        "lineHeight": "var(--text-heading-1-leading)",
+        "letterSpacing": "-0.02em"
       },
       "level:2": {
         "fontFamily": "var(--font-family-heading)",
@@ -291,6 +339,9 @@ export const conteudoMartechTheme = {
         "fontFamily": "var(--font-family-heading)",
         "fontSize": "var(--text-display-3-size)",
         "lineHeight": "var(--text-display-3-leading)"
+      },
+      "base": {
+        "--color-text-primary": "var(--color-title)"
       }
     },
     "text": {
@@ -340,7 +391,7 @@ export const conteudoMartechTheme = {
     },
     "item": {
       "selected": {
-        "--color-text-secondary": "light-dark(#474747, #c6c6c6)"
+        "--color-text-secondary": "light-dark(#5C5E6B, #C5C9DF)"
       }
     },
     "tree-list-item": {
@@ -365,38 +416,50 @@ export const conteudoMartechTheme = {
       },
       "base": {
         "borderRadius": "var(--radius-element)",
-        "fontWeight": "var(--font-weight-medium)",
-        "paddingInline": "var(--spacing-3)"
+        "fontWeight": "var(--font-weight-bold)",
+        "paddingInline": "var(--spacing-3)",
+        "textUnderlineOffset": "3px"
       },
       "size:md": {
         "paddingInline": "var(--spacing-4)"
       },
       "variant:primary": {
-        "backgroundColor": "light-dark(#07080A, #E6E6E6)",
-        "color": "light-dark(#FFFFFF, #07080A)",
+        "backgroundColor": "var(--color-action)",
+        "color": "var(--color-on-action)",
         ":hover": {
-          "backgroundColor": "light-dark(#2F3031, #FFFFFF)"
+          "textDecoration": "underline"
         },
         ":active:where(:not(:disabled,[aria-disabled=\"true\"]))": {
-          "backgroundColor": "light-dark(#444546, #C9C9CA)"
+          "backgroundColor": "var(--color-action-pressed)"
+        },
+        ":is(:disabled,[aria-disabled=\"true\"]):not([aria-busy=\"true\"])": {
+          "backgroundColor": "var(--color-background-disabled)",
+          "color": "var(--color-text-secondary)",
+          "opacity": "1"
         }
       },
       "variant:secondary": {
-        "backgroundColor": "light-dark(#EAEAEB, #262626)",
-        "color": "var(--color-text-primary)",
+        "backgroundColor": "var(--color-action-secondary)",
+        "color": "var(--color-on-action-secondary)",
         ":hover": {
-          "backgroundColor": "light-dark(#DCDCDE, #2F3031)"
+          "textDecoration": "underline"
         },
         ":active:where(:not(:disabled,[aria-disabled=\"true\"]))": {
-          "backgroundColor": "light-dark(#C9C9CC, #3A3B3C)"
+          "backgroundColor": "var(--color-action-secondary-pressed)"
+        },
+        ":is(:disabled,[aria-disabled=\"true\"]):not([aria-busy=\"true\"])": {
+          "backgroundColor": "var(--color-background-disabled)",
+          "color": "var(--color-text-secondary)",
+          "opacity": "1"
         }
       },
       "variant:ghost": {
         ":hover": {
-          "backgroundColor": "light-dark(#EAEAEB, #262626)"
+          "backgroundColor": "var(--color-background-muted)",
+          "textDecoration": "underline"
         },
         ":active:where(:not(:disabled,[aria-disabled=\"true\"]))": {
-          "backgroundColor": "light-dark(#DCDCDE, #2F3031)"
+          "backgroundColor": "var(--color-border-emphasized)"
         }
       }
     },
@@ -451,12 +514,15 @@ export const conteudoMartechTheme = {
     },
     "segmented-control": {
       "base": {
-        "padding": "var(--spacing-1)"
+        "padding": "var(--spacing-1)",
+        "borderRadius": "var(--radius-full)",
+        "backgroundColor": "light-dark(#E2E8EB, #232845)"
       }
     },
     "segmented-control-item": {
       "base": {
-        "--color-text-secondary": "light-dark(#474747, #c6c6c6)"
+        "--color-text-secondary": "light-dark(#5C5E6B, #C5C9DF)",
+        "borderRadius": "var(--radius-full)"
       },
       "size:sm": {
         "height": "max(calc(var(--size-element-sm) - 8px), 1lh)"
@@ -468,7 +534,9 @@ export const conteudoMartechTheme = {
         "height": "max(calc(var(--size-element-lg) - 8px), 1lh)"
       },
       "selected": {
-        "boxShadow": "none"
+        "boxShadow": "none",
+        "backgroundColor": "var(--color-background-selected)",
+        "color": "var(--color-title)"
       }
     },
     "switch": {
@@ -483,17 +551,17 @@ export const conteudoMartechTheme = {
     },
     "progress-bar-fill": {
       "variant:neutral": {
-        "backgroundColor": "light-dark(var(--color-text-secondary), #b9b9b9)"
+        "backgroundColor": "var(--color-text-secondary)"
       },
       "variant:disabled": {
-        "backgroundColor": "light-dark(var(--color-text-secondary), #b9b9b9)"
+        "backgroundColor": "var(--color-text-secondary)"
       }
     },
     "card": {
       "base": {
         "padding": "var(--spacing-3)",
         "borderRadius": "var(--radius-container)",
-        "boxShadow": "var(--shadow-low)",
+        "boxShadow": "var(--glass-edge), var(--shadow-low)",
         "--astryx-card-padding": "var(--spacing-5)"
       },
       "variant:blue": {
@@ -522,25 +590,113 @@ export const conteudoMartechTheme = {
       },
       "variant:yellow": {
         "--color-text-secondary": "light-dark(#474747, #b9b9b9)"
+      },
+      "elevation:med": {
+        "boxShadow": "var(--glass-edge), var(--shadow-med)"
+      },
+      "elevation:high": {
+        "boxShadow": "var(--glass-edge), var(--shadow-high)"
+      },
+      "variant:default": {
+        "backgroundColor": "var(--glass-card)",
+        ":has(.astryx-table)": {
+          "backgroundColor": "var(--color-background-card)",
+          "boxShadow": "0 0 0 1px var(--color-border), var(--shadow-low)"
+        },
+        ":is(.astryx-card *, .astryx-layout-panel *, .astryx-drawer *, .astryx-dialog *, .astryx-bottom-sheet *, .astryx-popover *)": {
+          "backgroundColor": "var(--color-background-surface)",
+          "boxShadow": "inset 0 0 0 1px var(--color-border)"
+        }
       }
     },
     "section": {
       "base": {
         "padding": "var(--spacing-3)",
         "--astryx-section-padding": "var(--spacing-5)"
+      },
+      "variant:section": {
+        ":is(.astryx-layout-panel *)": {
+          "backgroundColor": "transparent"
+        }
+      }
+    },
+    "app-shell": {
+      "base": {
+        "backgroundImage": "var(--backdrop-image)"
+      }
+    },
+    "layout-content": {
+      "base": {
+        "backgroundColor": "transparent"
+      }
+    },
+    "layout-panel": {
+      "base": {
+        "backgroundImage": "var(--glass-panel)",
+        "boxShadow": "var(--glass-edge)",
+        "WebkitBackdropFilter": "var(--glass-filter)",
+        "backdropFilter": "var(--glass-filter)"
+      }
+    },
+    "app-shell-sidenav": {
+      "base": {
+        "backgroundImage": "none",
+        "boxShadow": "none",
+        "WebkitBackdropFilter": "none",
+        "backdropFilter": "none"
+      }
+    },
+    "avatar": {
+      "base": {
+        "backgroundColor": "var(--color-avatar)"
+      }
+    },
+    "avatar-fallback": {
+      "base": {
+        "color": "var(--color-on-brand)",
+        "fontWeight": "var(--font-weight-bold)"
+      }
+    },
+    "link": {
+      "base": {
+        "textDecoration": "underline",
+        "textUnderlineOffset": "3px"
+      }
+    },
+    "checkbox-indicator": {
+      "checked": {
+        "backgroundColor": "var(--color-action)",
+        "borderColor": "var(--color-action)",
+        "color": "var(--color-on-action)"
+      }
+    },
+    "checkbox-indicator-check": {
+      "base": {
+        "color": "var(--color-on-action)"
       }
     },
     "side-nav": {
       "base": {
-        "backgroundColor": "var(--color-background-body)",
+        "backgroundColor": "var(--color-background-surface)",
         "minHeight": "100%",
         "paddingBlock": "var(--spacing-3)",
         "paddingInline": "var(--spacing-2)"
       },
       "mode:topbar": {
+        "backgroundColor": "var(--color-background-body)",
         "paddingBlock": "0",
         "paddingInline": "var(--spacing-4)",
         "minHeight": "auto"
+      }
+    },
+    "side-nav-item": {
+      "selected": {
+        "backgroundColor": "var(--color-background-muted)",
+        "color": "var(--color-title)",
+        "backgroundImage": "linear-gradient(var(--color-brand), var(--color-brand))",
+        "backgroundPosition": "left center",
+        "backgroundRepeat": "no-repeat",
+        "backgroundSize": "3px 16px"
       }
     },
     "side-nav-section": {
@@ -596,8 +752,15 @@ export const conteudoMartechTheme = {
         "paddingInline": "var(--spacing-2)"
       }
     },
+    "chat-message-bubble": {
+      "sender:user": {
+        "backgroundColor": "var(--color-background-muted)",
+        "borderEndEndRadius": "var(--radius-inner)"
+      }
+    },
     "chat-composer": {
       "base": {
+        "--color-background-popover": "var(--color-background-field)",
         "paddingInline": "var(--spacing-3)",
         "paddingBlockEnd": "var(--spacing-3)"
       }
@@ -643,6 +806,23 @@ export const conteudoMartechTheme = {
             }
           }
         }
+      },
+      {
+        "when": {
+          "contrast": "more"
+        },
+        "value": {
+          "tokens": {
+            "--color-border": "var(--color-text-secondary)"
+          },
+          "localTokens": {
+            "--glass-card": "var(--color-background-surface)",
+            "--glass-panel": "linear-gradient(var(--color-background-surface), var(--color-background-surface))",
+            "--glass-dock": "var(--color-background-surface)",
+            "--glass-filter": "none",
+            "--glass-edge": "inset 0 0 0 1px var(--color-text-secondary)"
+          }
+        }
       }
     ]
   },
@@ -653,19 +833,19 @@ export const conteudoMartechTheme = {
         "ratio": 1.2
       },
       "body": {
-        "family": "Inter Variable",
+        "family": "Montserrat Variable",
         "fallbacks": "-apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif"
       },
       "heading": {
-        "family": "Inter Variable",
+        "family": "Montserrat Variable",
         "fallbacks": "-apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif",
         "weights": {
-          "1": "semibold",
-          "2": "semibold",
-          "3": "medium",
-          "4": "medium"
+          "1": "bold",
+          "2": "bold",
+          "3": "bold",
+          "4": "bold"
         },
-        "weight": "semibold"
+        "weight": "bold"
       },
       "code": {
         "family": "ui-monospace",

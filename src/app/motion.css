@@ -88,7 +88,7 @@
   }
 }
 
-/* Item novo na lista: entra de cima com um clarão azul (a cor do agente) que some. */
+/* Item novo na lista: entra de cima com um clarão na cor de acento que some. */
 .inout-agent-enter {
   animation: inout-agent-enter var(--duration-slow) var(--ease-entrance);
 }
@@ -135,7 +135,7 @@
   }
 }
 
-/* Fala do agente: pulso de 1,6 s enquanto trabalha e cursor azul ao fim do texto. */
+/* Fala do agente: pulso de 1,6 s enquanto trabalha e cursor na cor de acento ao fim do texto. */
 .astryx-status-dot {
   animation-duration: var(--duration-pulse);
   animation-timing-function: ease-out;
@@ -157,7 +157,7 @@
   }
 }
 
-/* Agente respondendo: três pontos azuis pulsam em onda (Estados.dc.html). */
+/* Agente respondendo: três pontos na cor de acento pulsam em onda (Estados.dc.html). */
 .inout-thinking-dots-dot {
   display: inline-block;
   width: 0.3125rem;

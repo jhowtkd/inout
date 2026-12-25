@@ -1,0 +1,133 @@
+/*
+ * "Hoje" (#170), with the measures of the approved prototype (docs/prototipo-calmo/estilo.css, .semana and .linhas).
+ * Unlayered, like frame.css; every color is a token.
+ */
+.inout-stage {
+  flex: none;
+  color: var(--color-icon-secondary);
+}
+
+.inout-stage[data-highlighted] {
+  color: var(--color-accent);
+}
+
+.inout-today-week {
+  display: flex;
+  align-items: center;
+  min-height: 9rem;
+  padding-inline: var(--spacing-5);
+}
+
+/* Where the browser font grows past the seven columns, the words stop growing instead of running into each other. */
+.inout-today-week ol {
+  container-type: inline-size;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.inout-today-week li {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.inout-today-week li > .astryx-button {
+  height: auto;
+  padding: 0;
+  /* "12 prazos" is a little wider than a column on a phone. */
+  overflow: visible;
+  font-weight: var(--font-weight-normal);
+}
+
+.inout-today-week li .astryx-text {
+  font-size: min(var(--font-size-base), 5.6cqi);
+}
+
+.inout-today-week li .inout-today-number {
+  display: grid;
+  place-items: center;
+  width: min(2.5rem, 13cqi);
+  height: min(2.5rem, 13cqi);
+  border-radius: var(--radius-full);
+  font-size: min(1rem, 5.6cqi);
+}
+
+.inout-today-count {
+  min-height: 1.25rem;
+  white-space: nowrap;
+}
+
+.inout-today-week [data-busy] .inout-today-number {
+  font-weight: var(--font-weight-bold);
+}
+
+.inout-today-week [data-next] .inout-today-number {
+  box-shadow: inset 0 0 0 2px var(--color-accent);
+}
+
+.inout-today-week [aria-current] .inout-today-number {
+  background-color: var(--color-action);
+  color: var(--color-on-action);
+  font-weight: var(--font-weight-bold);
+}
+
+.inout-today-week :is([aria-current], [data-next]) .inout-today-count {
+  color: var(--color-text-accent);
+}
+
+.inout-today-heading {
+  font-size: var(--font-size-lg);
+}
+
+.inout-today-row {
+  min-height: 5.5rem;
+}
+
+/* 24 px of target for a line of text; a finger gets 44. */
+.inout-today-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.5rem;
+}
+
+.inout-today-left .astryx-button {
+  padding-inline: var(--spacing-2);
+  color: var(--color-text-secondary);
+  font-weight: var(--font-weight-normal);
+}
+
+@media (max-width: 767px) {
+  .inout-today-week {
+    min-height: 0;
+    padding: var(--spacing-3) var(--spacing-1);
+  }
+
+  .inout-today-week li :is(.inout-today-count, .inout-today-unit) {
+    font-size: min(var(--font-size-sm), 5.6cqi);
+  }
+
+  .inout-today-link {
+    min-height: 2.75rem;
+  }
+
+  /* The action goes under the words, as wide as the row. */
+  .inout-today-row {
+    flex-wrap: wrap;
+    min-height: 4.25rem;
+  }
+
+  .inout-today-row > :has(.inout-today-end),
+  .inout-today-end,
+  .inout-today-end .astryx-button {
+    flex: 1 0 100%;
+    width: 100%;
+  }
+}
+
+/* Narrow columns, or a large font in them: the number alone. The name of the button still says what it counts. */
+@container (max-width: 19rem) {
+  .inout-today-unit {
+    display: none;
+  }
+}

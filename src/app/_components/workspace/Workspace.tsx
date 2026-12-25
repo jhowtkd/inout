@@ -15,7 +15,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { useToast } from "@astryxdesign/core/Toast";
 import { listAdAccountsAction } from "@/app/actions";
-import { normalizeSearch, workspaceAddress, type WorkspaceFilter } from "@/app/workspace-filter";
+import { normalizeSearch, opensPlainList, workspaceAddress, type WorkspaceFilter } from "@/app/workspace-filter";
 import type { AuthUser } from "@/auth/users";
 import type {
   ActivityType,
@@ -34,7 +34,10 @@ import type {
   PriorityItem,
   PriorityTaskItem,
   TaskDueGroup,
+  TaskLine,
+  TaskListSlice,
   TaskStatus,
+  TodayAgenda,
   TodayOverview,
   WorkspaceTask,
   Workstream,
@@ -42,6 +45,7 @@ import type {
 import { AdAccountsDialog } from "./AdAccountsDialog";
 import { AgentAlertsView } from "./AgentAlertsView";
 import { ClientActions } from "./ClientActions";
+import type { AgentNotice } from "./agentNotice";
 import type { NavView } from "./ClientNav";
 import { ClientFormDialog } from "./ClientFormDialog";
 import { CommandPalette } from "./CommandPalette";
@@ -68,6 +72,7 @@ import { TaskDueGroups } from "./TaskDueGroups";
 import { TaskGroups } from "./TaskGroups";
 import { useListExpansion } from "./useListExpansion";
 import { TaskPanel, type TaskPanelData, type TaskPanelView } from "./TaskPanel";
+import { dayTitle, daySubtitle, sliceSubtitle, sliceTitle } from "./todayCopy";
 import { TodayView } from "./TodayView";
 import type { AssistantQuota, Chat } from "@/assistant/history";
 import { useAssistant } from "./useAssistant";
@@ -78,13 +83,14 @@ import { WorkspaceFrame } from "./WorkspaceFrame";
 const ALL_OPTION = "all";
 const SEARCH_DEBOUNCE_MS = 300;
 
-/** The same filter without the overdue slice "Hoje" opened. */
-function withoutOverdue(filter: WorkspaceFilter): WorkspaceFilter {
+/** The same filter without the plain list a number opened. */
+function withoutPlainList(filter: WorkspaceFilter): WorkspaceFilter {
   const next = { ...filter };
   delete next.overdue;
   delete next.otherClients;
   delete next.holder;
   delete next.fromDirector;
+  delete next.behind;
   return next;
 }
 
@@ -244,6 +250,9 @@ export function Workspace({
   taskPanel = null,
   todayOverview = null,
   overdueList = null,
+  agenda = null,
+  todayNotice = null,
+  linesBehind = null,
 }: {
   user: AuthUser;
   initialChat?: Chat | null;
@@ -282,7 +291,13 @@ export function Workspace({
   initialView?: NavView;
   /** Task requested by the direct link (?tarefa=IN-123); defaulted so tests focused elsewhere omit it. */
   taskPanel?: TaskPanelData | null;
-  /** Numbers of the "Hoje" view; defaulted so tests focused elsewhere omit it. */
+  /** The day of the viewer, for "Hoje"; defaulted so tests focused elsewhere omit it. */
+  agenda?: TodayAgenda | null;
+  /** What the agent says in "Hoje"; null when no rule applies. */
+  todayNotice?: AgentNotice | null;
+  /** The list behind a number of "Hoje", when the address asks for one. */
+  linesBehind?: TaskLine[] | null;
+  /** Late work by age and client; defaulted so tests focused elsewhere omit it. */
   todayOverview?: TodayOverview | null;
   /** The overdue list asked for in the address; defaulted so tests focused elsewhere omit it. */
   overdueList?: OverdueTask[] | null;
@@ -290,6 +305,7 @@ export function Workspace({
   const router = useRouter();
   const showToast = useToast();
   const isCompact = useIsCompact();
+  const isPhone = useIsPhone();
   const [isNavigating, startNavigation] = useTransition();
   const today = useToday();
   const [navView, setNavView] = useState<NavView>(initialView);
@@ -298,11 +314,11 @@ export function Workspace({
   const [syncedView, setSyncedView] = useState<NavView>(initialView);
   // The screen the last in-app push left behind: an in-app back button may walk the history only when
   // the entry behind is exactly the screen it names; otherwise (sibling view, direct link) it replaces.
-  // The overdue slice rides in the "tasks" view, so it needs its own key beside the views.
-  type HistoryOrigin = NavView | "overdue";
+  // The list behind a number rides in the "tasks" view, so it needs its own key beside the views.
+  type HistoryOrigin = NavView | "plainList";
   const historyOriginRef = useRef<HistoryOrigin | null>(null);
   const screenKey = (view: NavView, from: WorkspaceFilter): HistoryOrigin =>
-    view === "tasks" && from.overdue ? "overdue" : view;
+    view === "tasks" && opensPlainList(from) ? "plainList" : view;
   if (initialView !== syncedView) {
     setSyncedView(initialView);
     setNavView(initialView);
@@ -517,7 +533,7 @@ export function Workspace({
   const openClient = (slug: string) => {
     setFocusedAlert(null);
     setNavView("tasks");
-    navigateFilter({ clientSlug: slug, workstreamId: null, overdue: undefined, otherClients: undefined });
+    navigateFilter({ clientSlug: slug, workstreamId: null, overdue: undefined, otherClients: undefined, behind: undefined });
   };
 
   const openTaskPanel = (code: string) => {
@@ -562,13 +578,13 @@ export function Workspace({
     setFocusedAlert(null);
     const base = navigationBase(filterSync, filter);
     if (panelCode) setPanelOverride({ closed: true });
-    if (base.overdue) {
+    if (opensPlainList(base)) {
       historyOriginRef.current = mode === "push" ? screenKey(navView, base) : null;
       // Its client was picked by the number clicked, so it does not survive the way back to the screen of that
       // number; a client that is gone does not survive the way out at all.
       const isWayBack = view === "today" || (view === "director" && base.fromDirector);
       const keepsClient = !isWayBack && clients.some((client) => client.slug === base.clientSlug);
-      const next = { ...withoutOverdue(base), ...(keepsClient ? {} : { clientSlug: null }), taskCode: null };
+      const next = { ...withoutPlainList(base), ...(keepsClient ? {} : { clientSlug: null }), taskCode: null };
       if (view === "tasks") navigate(next, mode);
       else navigatePanel(next, view, mode);
     } else if (view !== navView || panelCode) {
@@ -584,7 +600,7 @@ export function Workspace({
     if (view === "tasks") {
       setFocusedAlert(null);
       const alreadyHere =
-        navView === "tasks" && !panelCode && !navigationBase(filterSync, filter).overdue;
+        navView === "tasks" && !panelCode && !opensPlainList(navigationBase(filterSync, filter));
       showAllTasks(alreadyHere ? "replace" : "push");
       return;
     }
@@ -599,25 +615,24 @@ export function Workspace({
   };
 
   // A number of "Hoje" or of Diretoria: the list behind it, with no other filter.
-  const openOverdue = ({ slice, clientSlug, otherClients, holder }: OverdueTarget) => {
+  const openPlainList = (slice: Partial<WorkspaceFilter>) => {
     setFocusedAlert(null);
     // A task still loading would otherwise keep the panel waiting for an answer that never comes.
     if (panelCode) setPanelOverride({ closed: true });
     historyOriginRef.current = navView;
     setNavView("tasks");
     setSearchText("");
-    navigate({
+    navigate({ clientSlug: null, status: null, workstreamId: null, search: "", taskCode: null, ...slice }, "push");
+  };
+  const openBehind = (behind: TaskListSlice) => openPlainList({ behind });
+  const openOverdue = ({ slice, clientSlug, otherClients, holder }: OverdueTarget) =>
+    openPlainList({
       clientSlug: clientSlug ?? null,
-      status: null,
-      workstreamId: null,
-      search: "",
-      taskCode: null,
       overdue: slice,
       ...(otherClients ? { otherClients: true } : {}),
       ...(holder ? { holder } : {}),
       ...(navView === "director" ? { fromDirector: true } : {}),
-    }, "push");
-  };
+    });
 
   // An in-app back button ("Voltar para Hoje", "Voltar para Diretoria", "Voltar às tarefas"): when the entry behind is exactly
   // the screen it names (it was pushed from there in-app), walk back to it — no duplicate entry, and
@@ -635,16 +650,17 @@ export function Workspace({
     }
     showView(target, "replace");
   };
+  const behindList = navView === "tasks" && filter.behind && linesBehind ? { slice: filter.behind, lines: linesBehind } : null;
   const isOverdueList = navView === "tasks" && Boolean(filter.overdue) && overdueList !== null;
-  const isOpeningOverdue =
-    navView === "tasks" && !filter.overdue && Boolean(navigationBase(filterSync, filter).overdue);
+  const requested = navigationBase(filterSync, filter);
+  const isOpeningPlainList = navView === "tasks" && !opensPlainList(filter) && opensPlainList(requested);
   const overdueScope = selectedClient?.name ?? (filter.otherClients ? "outros clientes" : null);
 
   // "Hoje", Diretoria and the list behind their numbers are counted on the server: once the day turns (or the tab comes back on
   // another day) they are yesterday's.
-  const dataDay = todayOverview?.today;
+  const dataDay = agenda?.today ?? todayOverview?.today;
   const showsDayCounts =
-    navView === "today" || navView === "director" || (navView === "tasks" && Boolean(filter.overdue));
+    navView === "today" || navView === "director" || (navView === "tasks" && opensPlainList(filter));
   const refreshedDay = useRef<string | null>(null);
   useEffect(() => {
     if (!showsDayCounts || !dataDay || dataDay === today || refreshedDay.current === today) return;
@@ -672,20 +688,26 @@ export function Workspace({
 
   const headerTitle =
     navView === "today"
-      ? formatTodayTitle(todayOverview?.today ?? today)
+      ? agenda
+        ? dayTitle(agenda)
+        : "Hoje"
       : navView === "director"
       ? "Resumo Executivo · Diretoria"
       : navView === "alerts"
         ? "Alertas Preventivos do Agente"
         : isOverdueList
           ? `Atrasadas${overdueScope ? ` · ${overdueScope}` : ""}`
-          : isOpeningOverdue
+          : behindList || (isOpeningPlainList && requested.behind)
+            ? sliceTitle(behindList?.slice ?? requested.behind!, dataDay ?? today)
+          : isOpeningPlainList
             ? "Atrasadas"
             : (selectedClient?.name ?? "Minhas Tarefas");
 
+  // The tab names the screen and the day; the phrase of the day is for whoever is looking at it.
+  const tabTitle = navView === "today" ? formatTodayTitle(dataDay ?? today) : headerTitle;
   useEffect(() => {
-    document.title = `${headerTitle} · Inout`;
-  }, [headerTitle]);
+    document.title = `${tabTitle} · Inout`;
+  }, [tabTitle]);
 
   useEffect(() => {
     const resetElement = (element: Element | null | undefined) => {
@@ -699,9 +721,10 @@ export function Workspace({
     // From 1280 px on it is the outer LayoutContent[role="main"] of the AppShell that scrolls; below, the page.
     resetElement(container.parentElement?.closest('[role="main"]'));
     resetElement(document.documentElement);
-  }, [navView, filter.clientSlug, filter.overdue]);
+  }, [navView, filter.clientSlug, filter.overdue, filter.behind?.group, filter.behind?.day]);
 
-  const isAgencyWide = todayOverview?.isAgencyWide ?? user.role === "admin";
+  const isToday = navView === "today";
+  const isAgencyWide = agenda?.isAgencyWide ?? todayOverview?.isAgencyWide ?? user.role === "admin";
   const listSubtitle = formatWorkspaceSubtitle({
     navView,
     selectedClient,
@@ -710,12 +733,15 @@ export function Workspace({
     tasks,
     summary,
     openAlertCount: openAlerts.length,
-    isAgencyWide,
   });
   // The address may name a client that is gone: the empty list is not "nothing late anywhere".
   const isMissingClient = isOverdueList && pageClientSlug !== null && !selectedClient;
-  const headerSubtitle = isOpeningOverdue
+  const headerSubtitle = isOpeningPlainList
     ? "Carregando tarefas…"
+    : isToday
+      ? agenda && daySubtitle(agenda)
+    : behindList
+      ? sliceSubtitle(behindList.lines.length, behindList.slice, isAgencyWide)
     : isMissingClient
       ? "Cliente não encontrado ou arquivado"
     : isOverdueList && filter.overdue
@@ -803,87 +829,98 @@ export function Workspace({
         lastRunReadAt: agentRunReadAt,
         today,
         onOpenTask: openTaskPanel,
+        notice: navView === "today" ? todayNotice : null,
+        onNoticeAction: ({ action }) => showView(action.view),
       }}
       header={
         <HStack hAlign="between" vAlign="center" gap={3} wrap="wrap" width="100%">
-          <VStack gap={0.5}>
+          <VStack gap={isToday ? 2 : 0.5}>
             <HStack gap={2} vAlign="center">
-              <Heading level={1}>{headerTitle}</Heading>
+              <Heading level={1} {...(isToday ? { type: isPhone ? "display-3" : "display-1", weight: "bold" } : {})}>
+                {headerTitle}
+              </Heading>
               {isNavigating ? <Spinner size="sm" aria-label="Carregando" /> : null}
             </HStack>
-            <Text type="supporting" color="secondary">
+            <Text {...(isToday ? { type: "large", weight: "normal" } : { type: "supporting" })} color="secondary">
               {headerSubtitle}
             </Text>
-          </VStack>
-          <HStack gap={2} vAlign="center" wrap="wrap">
-            {navView === "tasks" && selectedClient ? (
-              <ClientActions
-                client={selectedClient}
-                workstreams={workstreams}
-                isAdmin={user.role === "admin"}
-                onEdit={() => setClientDialog({ mode: "edit", client: selectedClient })}
-                onRemoved={showAllTasks}
-                onManageAccounts={() => openAccounts(selectedClient)}
-              />
+            {isToday && !isAgencyWide ? (
+              <Text type="supporting" color="secondary">
+                Aqui aparecem só as suas tarefas.
+              </Text>
             ) : null}
-            {navView === "tasks" && !isOverdueList && !isOpeningOverdue ? (
-              // Short screens fold the filters away (globals.css) only while no filter is active, so an
-              // active narrowing (status, front or search) always stays visible enough to clear.
-              <HStack
-                gap={2}
-                vAlign="center"
-                wrap="wrap"
-                className={hasNarrowingFilter ? undefined : "inout-phone-filters"}
-              >
-                <Selector
-                  label="Filtrar por status"
-                  isLabelHidden
-                  size="md"
-                  options={[{ value: ALL_OPTION, label: "Todos os status" }, ...STATUS_OPTIONS]}
-                  value={filter.status ?? ALL_OPTION}
-                  onChange={(value) => navigateFilter({ status: isTaskStatus(value) ? value : null })}
-                  width={170}
+          </VStack>
+          {navView === "tasks" ? (
+            <HStack gap={2} vAlign="center" wrap="wrap">
+              {selectedClient ? (
+                <ClientActions
+                  client={selectedClient}
+                  workstreams={workstreams}
+                  isAdmin={user.role === "admin"}
+                  onEdit={() => setClientDialog({ mode: "edit", client: selectedClient })}
+                  onRemoved={showAllTasks}
+                  onManageAccounts={() => openAccounts(selectedClient)}
                 />
-                {frontOptions.length > 0 ? (
+              ) : null}
+              {!isOverdueList && !behindList && !isOpeningPlainList ? (
+                // Short screens fold the filters away (globals.css) only while no filter is active, so an
+                // active narrowing (status, front or search) always stays visible enough to clear.
+                <HStack
+                  gap={2}
+                  vAlign="center"
+                  wrap="wrap"
+                  className={hasNarrowingFilter ? undefined : "inout-phone-filters"}
+                >
                   <Selector
-                    label={front ? `Filtrar por frente: ${frontLabel(front)}` : "Filtrar por frente"}
+                    label="Filtrar por status"
                     isLabelHidden
                     size="md"
-                    options={[{ value: ALL_OPTION, label: "Todas as frentes" }, ...frontOptions]}
-                    value={filter.workstreamId ?? ALL_OPTION}
-                    onChange={(value) => navigateFilter({ workstreamId: value === ALL_OPTION ? null : value })}
+                    options={[{ value: ALL_OPTION, label: "Todos os status" }, ...STATUS_OPTIONS]}
+                    value={filter.status ?? ALL_OPTION}
+                    onChange={(value) => navigateFilter({ status: isTaskStatus(value) ? value : null })}
                     width={170}
                   />
-                ) : null}
-                <TextInput
-                  label="Buscar tarefa"
-                  isLabelHidden
-                  type="search"
-                  size="md"
-                  startIcon="search"
-                  placeholder="Buscar tarefa..."
-                  hasClear
-                  width={240}
-                  value={searchText}
-                  onChange={setSearchText}
-                />
-                <HStack gap={2} vAlign="center">
-                  <Text as="span" type="supporting" color="secondary">
-                    Agrupar por
-                  </Text>
-                  <SegmentedControl
-                    label="Agrupar por"
+                  {frontOptions.length > 0 ? (
+                    <Selector
+                      label={front ? `Filtrar por frente: ${frontLabel(front)}` : "Filtrar por frente"}
+                      isLabelHidden
+                      size="md"
+                      options={[{ value: ALL_OPTION, label: "Todas as frentes" }, ...frontOptions]}
+                      value={filter.workstreamId ?? ALL_OPTION}
+                      onChange={(value) => navigateFilter({ workstreamId: value === ALL_OPTION ? null : value })}
+                      width={170}
+                    />
+                  ) : null}
+                  <TextInput
+                    label="Buscar tarefa"
+                    isLabelHidden
+                    type="search"
                     size="md"
-                    value={filter.groupBy === "due" ? "due" : "status"}
-                    onChange={(value) => navigateFilter({ groupBy: value === "due" ? "due" : "status" })}
-                  >
-                    <SegmentedControlItem value="status" label="Etapa" />
-                    <SegmentedControlItem value="due" label="Prazo" />
-                  </SegmentedControl>
+                    startIcon="search"
+                    placeholder="Buscar tarefa..."
+                    hasClear
+                    width={240}
+                    value={searchText}
+                    onChange={setSearchText}
+                  />
+                  <HStack gap={2} vAlign="center">
+                    <Text as="span" type="supporting" color="secondary">
+                      Agrupar por
+                    </Text>
+                    <SegmentedControl
+                      label="Agrupar por"
+                      size="md"
+                      value={filter.groupBy === "due" ? "due" : "status"}
+                      onChange={(value) => navigateFilter({ groupBy: value === "due" ? "due" : "status" })}
+                    >
+                      <SegmentedControlItem value="status" label="Etapa" />
+                      <SegmentedControlItem value="due" label="Prazo" />
+                    </SegmentedControl>
+                  </HStack>
                 </HStack>
-              </HStack>
-            ) : null}
-          </HStack>
+              ) : null}
+            </HStack>
+          ) : null}
         </HStack>
       }
       overlays={
@@ -933,13 +970,13 @@ export function Workspace({
       }
     >
       {navView === "today" ? (
-        todayOverview ? (
+        agenda ? (
           <TodayView
-            overview={todayOverview}
-            lastRun={agentRun}
-            lastRunReadAt={agentRunReadAt}
-            onOpenOverdue={openOverdue}
+            agenda={agenda}
             onOpenTask={openTaskPanel}
+            onOpenList={openBehind}
+            onOpenTasks={() => goToView("tasks")}
+            onOpenDirector={() => showView("director")}
           />
         ) : null
       ) : navView === "director" ? (
@@ -974,8 +1011,17 @@ export function Workspace({
           backLabel={filter.fromDirector ? "Voltar para Diretoria" : "Voltar para Hoje"}
           onBack={() => backToView(filter.fromDirector ? "director" : "today")}
         />
-      ) : isOpeningOverdue ? (
-        <Spinner size="sm" aria-label="Carregando atrasadas" />
+      ) : behindList ? (
+        <OverdueList
+          tasks={behindList.lines}
+          today={today}
+          onOpenTask={openTaskPanel}
+          backLabel="Voltar para Hoje"
+          onBack={() => backToView("today")}
+          emptyText="Nenhuma tarefa neste recorte."
+        />
+      ) : isOpeningPlainList ? (
+        <Spinner size="sm" aria-label="Carregando tarefas" />
       ) : (
         taskArea
       )}

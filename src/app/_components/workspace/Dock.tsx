@@ -28,6 +28,7 @@ export function Dock({
   lastRun,
   lastRunReadAt,
   isAsking,
+  notice,
   isAgentOpen,
   onOpenAgent,
   agentRef,
@@ -36,6 +37,8 @@ export function Dock({
   lastRunReadAt?: Date;
   /** A question is on its way. */
   isAsking: boolean;
+  /** What the agent says about this screen; without it, the invitation. */
+  notice?: string;
   isAgentOpen: boolean;
   onOpenAgent: () => void;
   agentRef: Ref<HTMLButtonElement>;
@@ -55,6 +58,7 @@ export function Dock({
     };
   }, []);
 
+  const words = notice ?? INVITATION;
   const now = new Date();
   const status = describeAgentStatus({ lastRun, now, readAt: lastRunReadAt ?? now, isActive: isAsking });
   return (
@@ -65,7 +69,7 @@ export function Dock({
         variant="ghost"
         size="lg"
         width="100%"
-        label={`Abrir o agente: ${status.text}. ${INVITATION}`}
+        label={`Abrir o agente: ${status.text}. ${words}`}
         aria-haspopup="dialog"
         aria-expanded={isAgentOpen}
         onClick={onOpenAgent}
@@ -80,8 +84,8 @@ export function Dock({
                   {status.text}
                 </Text>
               </HStack>{" "}
-              <Text as="span" color="primary" maxLines={1}>
-                {INVITATION}
+              <Text as="span" color="primary" maxLines={notice ? 2 : 1}>
+                {words}
               </Text>
             </VStack>
           </StackItem>

@@ -12,6 +12,7 @@ import { Section } from "@astryxdesign/core/Section";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { Text } from "@astryxdesign/core/Text";
 import type { AgentRun } from "@/data/types";
+import type { AgentNotice } from "./agentNotice";
 import { AgentStatus } from "./AgentStatus";
 import { AgentMark } from "./FrameMarks";
 import { formatDayKeyBR, formatDayKeyShort, toDayKey } from "./dates";
@@ -60,6 +61,8 @@ export function CompanionPanel({
   onClose,
   onOpenTask,
   isDocked = false,
+  notice = null,
+  onNoticeAction,
 }: {
   assistant?: ReturnType<typeof useAssistant>;
   lastRun: AgentRun | null;
@@ -71,6 +74,9 @@ export function CompanionPanel({
   onClose?: () => void;
   /** The agent's box of the three box layout: 256 px, always there, so it shows its symbol and never closes. */
   isDocked?: boolean;
+  /** What the agent says about the screen beside it. It does not depend on the chat: it stays when the chat is off. */
+  notice?: AgentNotice | null;
+  onNoticeAction?: (notice: AgentNotice) => void;
 }) {
   const isCompact = useIsCompact();
   // Like useToday: each side renders with its own clock (they agree except at a minute boundary).
@@ -114,6 +120,23 @@ export function CompanionPanel({
           {isDocked ? newChat : null}
         </VStack>
       </Section>
+
+      {notice ? (
+        <Section paddingInline={5} paddingBlock={3} dividers={isDocked ? [] : ["bottom"]}>
+          <VStack as="section" gap={3} hAlign="start" aria-label="Recado do agente">
+            <Text>{notice.text}</Text>
+            <Button
+              size={isCompact ? "lg" : "md"}
+              variant="secondary"
+              label={notice.action.label}
+              onClick={() => {
+                onClose?.();
+                onNoticeAction?.(notice);
+              }}
+            />
+          </VStack>
+        </Section>
+      ) : null}
 
       {!assistant ? (
         <Section paddingInline={5} paddingBlock={3}>

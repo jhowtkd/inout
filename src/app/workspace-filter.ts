@@ -1,4 +1,13 @@
-import { OVERDUE_SLICES, TASK_STATUSES, type OverdueHolder, type OverdueSlice, type TaskStatus } from "@/data/types";
+import {
+  OVERDUE_SLICES,
+  TASK_STATUSES,
+  isDayKey,
+  type OverdueHolder,
+  type OverdueSlice,
+  type TaskCountGroup,
+  type TaskListSlice,
+  type TaskStatus,
+} from "@/data/types";
 
 /**
  * Filters of the work area live in the URL (?cliente=<slug>&status=<status>&frente=<id>&busca=<texto>), so a
@@ -25,6 +34,8 @@ export interface WorkspaceFilter {
   holder?: OverdueHolder;
   /** With `overdue`: the list was opened from Diretoria, so its back button leads there (?de=diretoria). */
   fromDirector?: boolean;
+  /** The list behind a number of "Hoje" (?lista=atrasadas…, ?dia=2026-12-18, ?exceto=IN-1,IN-2); it replaces the task list. */
+  behind?: TaskListSlice;
 }
 
 /** Every filter off and no task open. */
@@ -45,12 +56,25 @@ export const OTHER_CLIENTS_PARAM = "clientes";
 export const HOLDER_PARAM = "com";
 export const ORIGIN_PARAM = "de";
 
+export const GROUP_LIST_PARAM = "lista";
+export const DAY_PARAM = "dia";
+export const EXCEPT_PARAM = "exceto";
+
+const GROUP_VALUES: Record<TaskCountGroup, string> = {
+  overdue: "atrasadas",
+  upcoming: "a-vencer",
+  undated: "sem-prazo",
+  with_client: "com-cliente",
+};
+
 const HOLDER_VALUES: Record<OverdueHolder, string> = { agency: "agencia", client: "cliente" };
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const TASK_CODE = /^IN-\d{1,9}$/i;
+/** "Hoje" leaves out the tasks it shows, never more than a few. */
+const MAX_EXCEPT = 10;
 
 function first(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
@@ -97,6 +121,21 @@ export function parseWorkspaceView(params: SearchParams): WorkspaceView {
   return view ?? (asksForList((name) => first(params[name])) ? "tasks" : "today");
 }
 
+/** Whether the address asks for a plain list behind a number, which replaces the filtered task list. */
+export function opensPlainList(filter: WorkspaceFilter): boolean {
+  return Boolean(filter.overdue || filter.behind);
+}
+
+function parseBehind(params: SearchParams): TaskListSlice | undefined {
+  const asked = first(params[GROUP_LIST_PARAM])?.trim();
+  const group = (Object.keys(GROUP_VALUES) as TaskCountGroup[]).find((key) => GROUP_VALUES[key] === asked);
+  const day = first(params[DAY_PARAM])?.trim() ?? "";
+  if (!group && !isDayKey(day)) return undefined;
+  const codes = (first(params[EXCEPT_PARAM]) ?? "").split(",").map((code) => code.trim().toUpperCase());
+  const except = [...new Set(codes)].filter((code) => TASK_CODE.test(code)).slice(0, MAX_EXCEPT);
+  return { ...(group ? { group } : { day }), ...(except.length > 0 ? { except } : {}) };
+}
+
 export function parseWorkspaceFilter(params: SearchParams): WorkspaceFilter {
   const clientSlug = first(params[FILTER_PARAMS.client])?.trim();
   const status = first(params[FILTER_PARAMS.status]);
@@ -108,6 +147,7 @@ export function parseWorkspaceFilter(params: SearchParams): WorkspaceFilter {
   const otherClients = !clientSlug && first(params[OTHER_CLIENTS_PARAM])?.trim() === "outros";
   const askedHolder = first(params[HOLDER_PARAM])?.trim();
   const holder = (Object.keys(HOLDER_VALUES) as OverdueHolder[]).find((key) => HOLDER_VALUES[key] === askedHolder);
+  const behind = overdue ? undefined : parseBehind(params);
   const fromDirector = first(params[ORIGIN_PARAM])?.trim() === VIEW_VALUES.director;
   return {
     clientSlug: clientSlug && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(clientSlug) ? clientSlug : null,
@@ -124,6 +164,7 @@ export function parseWorkspaceFilter(params: SearchParams): WorkspaceFilter {
           ...(fromDirector ? { fromDirector: true } : {}),
         }
       : {}),
+    ...(behind ? { behind } : {}),
   };
 }
 
@@ -140,6 +181,12 @@ export function workspaceFilterQuery(filter: WorkspaceFilter): string {
     if (filter.otherClients) query.set(OTHER_CLIENTS_PARAM, "outros");
     if (filter.holder) query.set(HOLDER_PARAM, HOLDER_VALUES[filter.holder]);
     if (filter.fromDirector) query.set(ORIGIN_PARAM, VIEW_VALUES.director);
+  }
+  if (filter.behind) {
+    const { group, day, except } = filter.behind;
+    if (group) query.set(GROUP_LIST_PARAM, GROUP_VALUES[group]);
+    else if (day) query.set(DAY_PARAM, day);
+    if (except?.length) query.set(EXCEPT_PARAM, except.join(","));
   }
   if (filter.taskCode) query.set(TASK_PARAM, filter.taskCode);
   const text = query.toString();

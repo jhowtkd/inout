@@ -1,199 +1,334 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+// "Hoje" (#170), from the address and the person to the screen, with the database: the phrase of the day, the week,
+// what to start by, and every number opening a list with exactly that many tasks.
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { eq } from "drizzle-orm";
 
-import { TodayView } from "@/app/_components/workspace/TodayView";
-import type { TodayCounts, TodayOverview } from "@/data/types";
+const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), back: vi.fn() }));
+vi.mock("next/cache", () => ({ refresh: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
+
+import { Workspace } from "@/app/_components/workspace/Workspace";
+import { Providers } from "@/app/providers";
+import { getWorkspaceProps } from "@/app/workspace-props";
+import { createClient, type PriorityViewer } from "@/data";
+import { getDb } from "@/db/client";
+import { agentAlerts, clients, tasks, users } from "@/db/schema";
+import { setupAgentTestDb, teardownAgentTestDb } from "./agent-test-db";
+import { createFixtures, insertTaskRow } from "./fixtures";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-function counts(values: Partial<TodayCounts> = {}): TodayCounts {
-  return { upToWeek: 0, upToMonth: 0, older: 0, overdue: 0, dueByWeekEnd: 0, alerts: 0, criticalAlerts: 0, ...values };
-}
+// The admin numbers are global, so this file runs on a database of its own.
+const fx = createFixtures();
+beforeAll(() => setupAgentTestDb("today_view"), 60_000);
+afterAll(() => teardownAgentTestDb());
 
-const OVERVIEW: TodayOverview = {
-  today: "2026-12-18",
-  isAgencyWide: true,
-  totals: counts({ upToWeek: 9, upToMonth: 23, older: 96, overdue: 128, dueByWeekEnd: 6, alerts: 2, criticalAlerts: 1 }),
-  clients: [
-    {
-      ...counts({ upToWeek: 4, upToMonth: 9, older: 28, overdue: 41, dueByWeekEnd: 2 }),
-      clientId: "a",
-      clientName: "Cliente A",
-      clientSlug: "cliente-a",
-    },
-  ],
-  others: { ...counts({ upToWeek: 5, upToMonth: 14, older: 68, overdue: 87, dueByWeekEnd: 4 }), clientCount: 9 },
-  withoutClient: counts({ alerts: 2, criticalAlerts: 1 }),
-  recent: [{ id: "t1", code: "IN-2041", title: "Enviar relatório", clientName: "Cliente A", dueAt: new Date("2026-12-17T15:00:00Z") }],
-};
+// Tuesday, 2026-12-15, 10:00 in São Paulo (UTC-3): the week goes from Monday 14 to Sunday 20.
+const NOW = new Date("2026-12-15T13:00:00Z");
+type Person = PriorityViewer & { user: typeof users.$inferSelect };
 
-describe("TodayView", () => {
-  const originalMatchMedia = window.matchMedia;
+describe("Hoje", { timeout: 60_000 }, () => {
   let host: HTMLElement;
   let root: Root;
-  // Inner width left by both side panels at 1280x720 in audit #78 (N-01).
-  let containerWidth: number | null = null;
+  let clientId: string;
 
-  class FakeResizeObserver {
-    constructor(private callback: ResizeObserverCallback) {}
-    observe() {
-      if (containerWidth !== null) this.callback([{ contentRect: { width: containerWidth } } as ResizeObserverEntry], this as unknown as ResizeObserver);
-    }
-    unobserve() {}
-    disconnect() {}
-  }
-  const handlers = { onOpenOverdue: vi.fn(), onOpenTask: vi.fn() };
-
-  function viewport(phone: boolean) {
-    window.matchMedia = ((query: string) => ({
-      matches: phone && query.includes("767"),
-      media: query,
-      onchange: null,
-      addEventListener: () => undefined,
-      removeEventListener: () => undefined,
-      addListener: () => undefined,
-      removeListener: () => undefined,
-      dispatchEvent: () => false,
-    })) as typeof window.matchMedia;
-  }
-
-  async function render(overview: TodayOverview, phone = false) {
-    viewport(phone);
-    await act(async () => root.render(createElement(TodayView, { overview, ...handlers })));
-  }
-
-  const button = (text: string) =>
-    [...host.querySelectorAll("button")].find((element) => (element.textContent ?? "").includes(text));
-  const click = async (text: string) => {
-    const found = button(text);
-    expect(found, text).toBeDefined();
-    await act(async () => found!.click());
-  };
-
-  beforeEach(() => {
-    containerWidth = null;
-    globalThis.ResizeObserver = FakeResizeObserver as unknown as typeof ResizeObserver;
+  beforeEach(async () => {
+    // Only the date: the database driver needs the real timers.
+    vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
+    for (const call of Object.values(router)) call.mockReset();
     host = document.createElement("div");
     document.body.appendChild(host);
     root = createRoot(host);
+    clientId = (await createClient({ name: "Padaria Fictícia", slug: fx.slug() })).id;
   });
-
   afterEach(async () => {
     await act(async () => root.unmount());
     host.remove();
-    window.matchMedia = originalMatchMedia;
-    delete (globalThis as { ResizeObserver?: unknown }).ResizeObserver;
-    vi.clearAllMocks();
+    vi.useRealTimers();
+    const { db } = getDb();
+    await db.delete(agentAlerts);
+    await db.delete(tasks);
+    await db.delete(clients);
   });
 
-  it("shows the total, the three ages and the table by client on the desktop", async () => {
-    await render(OVERVIEW);
-    const text = host.textContent ?? "";
-    for (const value of ["128", "tarefas atrasadas", "na agência toda, contando subtarefas", "há até 7 dias", "de 8 a 30 dias", "há mais de 30 dias"]) {
-      expect(text).toContain(value);
+  async function person(isAdmin: boolean): Promise<Person> {
+    const { id } = await fx.createUser();
+    const role = isAdmin ? "admin" : "member";
+    const [user] = await getDb().db.update(users).set({ role }).where(eq(users.id, id)).returning();
+    return { userId: id, isAdmin, user };
+  }
+
+  type Extra = Partial<Parameters<typeof insertTaskRow>[0]> & { assigneeId?: string };
+  async function add(title: string, day: string | null, { assigneeId, ...values }: Extra = {}) {
+    const row = await insertTaskRow({ clientId, title, status: "todo", dueAt: day && `${day}T15:00:00Z`, ...values });
+    if (assigneeId) await getDb().db.update(tasks).set({ assigneeId }).where(eq(tasks.id, row.id));
+    return row;
+  }
+  const times = async (count: number, title: string, day: string | null, extra?: Extra) => {
+    for (let index = 1; index <= count; index += 1) await add(`${title} ${index}`, day, extra);
+  };
+
+  const read = (address: string, who: Person, now = new Date()) =>
+    getWorkspaceProps(Object.fromEntries(new URL(address, "http://inout.test").searchParams), who, now);
+
+  let visit = 0;
+  async function open(address: string, who: Person, { isPhone = false, isLanding = false } = {}) {
+    window.matchMedia = ((query: string) => ({
+      matches: isPhone && /767|1279/.test(query),
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    })) as unknown as typeof window.matchMedia;
+    if (!isLanding) visit += 1;
+    const props = await read(address, who);
+    await act(async () => root.render(createElement(Providers, null, createElement(Workspace, { key: visit, user: who.user, ...props }))));
+    return props;
+  }
+
+  const main = () => host.querySelector<HTMLElement>("main, [role=main]")!;
+  const heading = () => host.querySelector("h1")?.textContent?.trim();
+  const nameOf = (element: Element) => element.getAttribute("aria-label") ?? element.textContent!.trim();
+  const buttons = () => [...main().querySelectorAll("button")];
+  const button = (name: string | RegExp) =>
+    buttons().find((item) => (typeof name === "string" ? nameOf(item) === name : name.test(nameOf(item))));
+  const click = async (name: string | RegExp) => {
+    const found = button(name);
+    expect(found, String(name)).toBeDefined();
+    await act(async () => found!.click());
+    return String((router.push.mock.calls.at(-1) ?? router.replace.mock.calls.at(-1))?.[0]);
+  };
+  const rows = () => [...main().querySelectorAll("ul li")].map((row) => row.textContent);
+  const week = () => [...main().querySelectorAll('ol[aria-label="Prazos da semana"] > li')];
+
+  /** Clicks every number of the screen and checks that the address it opens lists exactly that many tasks. */
+  async function checkEveryNumber(who: Person) {
+    await open("/", who);
+    const names = buttons().map(nameOf).filter((name) => /^(Mais |Ver as )?\d|: abrir a lista$/.test(name));
+    for (const name of names) {
+      await open("/", who);
+      router.push.mockClear();
+      const { linesBehind } = await read(await click(name), who);
+      expect(linesBehind, name).toHaveLength(Number((/(\d+) prazo/.exec(name) ?? /(\d+)/.exec(name))![1]));
     }
-    expect([...host.querySelectorAll("thead th")].map((cell) => cell.textContent)).toEqual([
-      "Cliente",
-      "até 7 d",
-      "8–30 d",
-      "+30 d",
-      "Atrasadas",
-      "Até dom.",
-      "Alertas",
+    return names;
+  }
+
+  it("says nothing is due, names the next deadline and offers what to resume, with the first to continue", async () => {
+    await add("Vitrine de outono", "2026-12-17");
+    await add("Campanha antiga", "2026-03-09", { status: "in_progress", priority: "urgent" });
+    await add("Relatório parado", "2026-11-03");
+    await times(3, "Outra atrasada", "2026-12-01");
+    await times(2, "Com o cliente", null, { status: "awaiting_client" });
+    await add("Ideia solta", null);
+    const admin = await person(true);
+    await open("/", admin);
+
+    expect(heading()).toBe("Nada vence hoje");
+    expect(document.title).toBe("Hoje, terça 15/12 · Inout");
+    expect(main().textContent).toContain("O próximo prazo é na quinta: Vitrine de outono (Padaria Fictícia).");
+    expect(main().textContent).not.toContain("Aqui aparecem só as suas tarefas");
+    expect(main().querySelector("h2")?.textContent).toBe("Bom momento para retomar uma destas");
+    expect(rows()).toEqual([
+      "Campanha antigaPadaria Fictícia · Urgenteera para 9 marContinuar",
+      "Relatório paradoPadaria Fictíciaera para 3 nov",
+      "Outra atrasada 1Padaria Fictíciaera para 1 dez",
     ]);
-    const lines = [...host.querySelectorAll("tbody tr")].map((row) => row.textContent);
-    // Name, the three ages, overdue, due until Sunday and alerts, one cell after the other.
-    expect(lines).toEqual(["Cliente A4928412—", "Outros 9 clientes51468874—", "Sem cliente000002"]);
-    expect(host.querySelector("tfoot")?.textContent).toBe("Total9239612862");
-
-    await click("Cliente A");
-    await click("Outros 9 clientes");
-    await click("Ver todas");
-    await click("Ver as 9");
-    for (const age of ["há até 7 dias", "de 8 a 30 dias", "há mais de 30 dias"]) {
-      const card = host.querySelector<HTMLElement>(`[aria-label$="${age}: abrir a lista de atrasadas"]`);
-      expect(card, age).not.toBeNull();
-      await act(async () => card!.click());
-    }
-    expect(handlers.onOpenOverdue.mock.calls.map(([target]) => target)).toEqual([
-      { slice: "todas", clientSlug: "cliente-a" },
-      { slice: "todas", otherClients: true },
-      { slice: "todas" },
-      { slice: "ate7" },
-      { slice: "ate7" },
-      { slice: "8a30" },
-      { slice: "mais30" },
+    // The week, with today marked and the next deadline named.
+    expect(week().map((day) => day.textContent)).toEqual([
+      "seg 14 sem prazo", "ter 15 sem prazo", "qua 16 sem prazo", "qui 17 1 prazo", "sex 18 sem prazo", "sáb 19 sem prazo", "dom 20 sem prazo",
     ]);
-    expect(text).toContain("Cliente A · venceu 17/12 · IN-2041");
-    await click("IN-2041");
-    expect(handlers.onOpenTask).toHaveBeenCalledWith("IN-2041");
+    expect(week().map((day) => day.getAttribute("aria-current"))).toEqual([null, "date", null, null, null, null, null]);
+    // Neither the table by client nor the ages: they live in Diretoria.
+    expect(main().querySelector("table")).toBeNull();
+    expect(main().textContent).not.toContain("há até 7 dias");
+
+    expect(await checkEveryNumber(admin)).toEqual([
+      "qui 17, 1 prazo: abrir a lista", "2 outras atrasadas", "2 com o cliente", "1 sem prazo",
+    ]);
+    await open("/", admin);
+    expect(await click("Ver o atraso por cliente na Diretoria")).toBe("/?visao=diretoria");
+    await open("/", admin);
+    expect(await click("Ver todas")).toBe("/?visao=tarefas");
+    await open("/", admin);
+    router.push.mockClear();
+    expect(await click("Continuar: Campanha antiga")).toMatch(/^\/\?tarefa=IN-\d+&visao=hoje$/);
   });
 
-  it("lists the clients instead of the table when both panels squeeze the container to 597 px", async () => {
-    containerWidth = 597;
-    await render(OVERVIEW);
-    expect(host.querySelector("table")).toBeNull();
-    const text = host.textContent ?? "";
-    expect(text).toContain("128 tarefas atrasadas");
-    expect(text).toContain("Cliente A");
-    expect(text).toContain("41 atrasadas");
-    expect(text).toContain("2 alertas");
-    expect(text).toContain("Outros 9 clientes");
-    expect(text).toContain("Sem cliente");
-    await click("Cliente A");
-    expect(handlers.onOpenOverdue).toHaveBeenCalledWith({ slice: "todas", clientSlug: "cliente-a" });
+  it("does not promise tasks to resume when the queue has none", async () => {
+    await add("Vitrine de outono", "2026-12-17");
+    await open("/", await person(true));
+    expect(heading()).toBe("Nada vence hoje");
+    expect(main().querySelector("h2")?.textContent).toBe("Comece por aqui");
+    expect(main().textContent).toContain("Nenhuma tarefa pede prioridade agora.");
+    expect(main().textContent).toContain("Nada atrasado, sem prazo ou com o cliente.");
   });
 
-  it("keeps the table when the container fits it", async () => {
-    containerWidth = 900;
-    await render(OVERVIEW);
-    expect(host.querySelector("table")).not.toBeNull();
+  it("says nothing else is left when the suggestion is the only late task", async () => {
+    await add("Relatório parado", "2026-11-03");
+    await open("/", await person(true));
+    expect(rows()).toEqual(["Relatório paradoPadaria Fictíciaera para 3 novComeçar"]);
+    expect(main().textContent).toContain("Nada mais atrasado, sem prazo ou com o cliente.");
   });
 
-  it("lists the clients instead of the table on the phone", async () => {
-    await render({ ...OVERVIEW, isAgencyWide: false }, true);
-    expect(host.querySelector("table")).toBeNull();
-    const text = host.textContent ?? "";
-    expect(text).toContain("atribuídas a você");
-    expect(text).toContain("Atrasadas por cliente");
-    expect(text).toContain("4 nos últimos 7 dias · 2 até domingo");
-    expect(text).toContain("Nunca rodou");
-    await click("Cliente A");
-    expect(handlers.onOpenOverdue).toHaveBeenCalledWith({ slice: "todas", clientSlug: "cliente-a" });
+  it.each([
+    [1, "Um prazo hoje"],
+    [3, "Três prazos hoje"],
+  ])("says how many are due with %i, and what comes after today", async (count, title) => {
+    await times(count, "De hoje", "2026-12-15");
+    await add("Da outra semana", "2027-01-04");
+    const admin = await person(true);
+    await open("/", admin);
+    expect(heading()).toBe(title);
+    expect(main().textContent).toContain("Depois de hoje, o próximo é em 4 jan 2027: Da outra semana (Padaria Fictícia).");
+    // Due today alone does not reach the queue: the line under it leads there.
+    expect(main().textContent).toContain("Nenhuma tarefa pede prioridade agora.");
+    const words = count === 1 ? "1 prazo" : `${count} prazos`;
+    expect(await checkEveryNumber(admin)).toEqual([`ter 15, ${words}: abrir a lista`, `${count} para hoje`]);
   });
 
-  it.each([false, true])("says every number together with its metric (#123, phone: %s)", async (phone) => {
-    await render(OVERVIEW, phone);
-    const headings = () => [...host.querySelectorAll("h2")].map((heading) => heading.textContent);
-    expect(headings()[0]).toBe("128 tarefas atrasadas");
-    for (const heading of headings()) expect(heading).toMatch(/\p{L}/u);
-
-    // The card button says the number and the metric; the visible copy must not be read again on its own.
-    const card = host.querySelector('[aria-label="9 há até 7 dias: abrir a lista de atrasadas"]');
-    expect(card?.parentElement?.querySelector('[aria-hidden="true"]')?.textContent).toBe("9há até 7 dias");
-
-    // On the phone the number sits outside the row's button, so the button itself has to say it.
-    if (phone) expect(button("Cliente A")?.textContent).toBe("Cliente A41 atrasadas · 4 nos últimos 7 dias · 2 até domingo");
-
-    // A text node with only the space is dropped from the accessible name: it must lead the words.
-    const total = host.querySelector("h2")!;
-    expect([...total.childNodes].map((node) => node.textContent)).toEqual(["128", " tarefas atrasadas"]);
-
-    await render({ ...OVERVIEW, totals: counts({ upToWeek: 1, overdue: 1 }) }, phone);
-    expect(headings()[0]).toBe("1 tarefa atrasada");
-    await render({ ...OVERVIEW, totals: counts() }, phone);
-    expect(headings()[0]).toBe("0 tarefas atrasadas");
-    expect(host.querySelector('[aria-label="0 há até 7 dias: abrir a lista de atrasadas"]')).not.toBeNull();
+  it("keeps a full day to what is due today, names the next free day and counts what is left", async () => {
+    await add("Atrasada urgente", "2026-12-01", { priority: "urgent" });
+    await add("Quarta", "2026-12-16");
+    await times(8, "De hoje", "2026-12-15");
+    await add("De hoje, alta", "2026-12-15", { priority: "high" });
+    const admin = await person(true);
+    await open("/", admin);
+    expect(heading()).toBe("Hoje está cheio");
+    expect(main().textContent).toContain("São 9 prazos, e quinta está livre.");
+    expect(main().querySelector("h2")?.textContent).toBe("Comece por estas três");
+    expect(rows()).toEqual([
+      "De hoje, altaPadaria Fictícia · Prioridade altavence hojeComeçar",
+      "De hoje 1Padaria Fictíciavence hoje",
+      "De hoje 2Padaria Fictíciavence hoje",
+    ]);
+    expect(week()[3].textContent).toBe("qui 17 livre");
+    expect(week()[4].textContent).toBe("sex 18 sem prazo");
+    expect(main().textContent).not.toContain("atrasada");
+    expect(await checkEveryNumber(admin)).toEqual([
+      "ter 15, 9 prazos: abrir a lista", "qua 16, 1 prazo: abrir a lista", "Mais 6 para hoje", "Ver as 9 de hoje",
+    ]);
   });
 
-  it("says so when there is nothing late", async () => {
-    await render({ ...OVERVIEW, totals: counts(), clients: [], others: null, withoutClient: null, recent: [] });
-    const text = host.textContent ?? "";
-    expect(text).toContain("Nada atrasado, nada vencendo até domingo e nenhum alerta aberto.");
-    expect(text).toContain("Nada atrasou nos últimos 7 dias.");
-    expect(button("Ver todas")).toBeUndefined();
-    expect(host.querySelector("table")).toBeNull();
+  it("promises no free day when the week has none", async () => {
+    await times(4, "De hoje", "2026-12-15");
+    for (const day of ["2026-12-16", "2026-12-17", "2026-12-18"]) await add("Outro dia", day);
+    const admin = await person(true);
+    await open("/", admin);
+    expect(main().textContent).toContain("São 4 prazos, e nenhum outro dia útil desta semana está livre.");
+    expect(main().textContent).not.toContain("livre.livre");
+
+    // On Friday there is no business day left to talk about.
+    vi.setSystemTime(new Date("2026-12-18T13:00:00Z"));
+    await times(3, "De sexta", "2026-12-18");
+    await open("/", admin);
+    expect(main().textContent).toContain("São 4 prazos.");
+  });
+
+  it("shows a member only their own work, and says so", async () => {
+    const member = await person(false);
+    await add("Minha", "2026-12-16", { assigneeId: member.userId });
+    await add("Minha atrasada", "2026-12-01", { assigneeId: member.userId });
+    await times(5, "Da equipe", "2026-12-15");
+    await open("/", member);
+    expect(heading()).toBe("Nada vence hoje");
+    expect(main().textContent).toContain("O próximo prazo é amanhã: Minha (Padaria Fictícia).");
+    expect(main().textContent).toContain("Aqui aparecem só as suas tarefas.");
+    expect(main().querySelector("h2")?.textContent).toBe("Bom momento para retomar esta");
+    expect(await checkEveryNumber(member)).toEqual(["qua 16, 1 prazo: abrir a lista"]);
+  });
+
+  it("explains itself to a person without any task and leads to Tarefas", async () => {
+    await times(4, "Da equipe", "2026-12-15");
+    await open("/", await person(false));
+    expect(heading()).toBe("Nada vence hoje");
+    expect(main().textContent).toContain("Nenhuma tarefa aberta está com você.");
+    expect(main().querySelector("h2")?.textContent).toBe("Nenhuma tarefa está com você");
+    expect(week()).toEqual([]);
+    expect(await click("Ver tarefas")).toBe("/?visao=tarefas");
+  });
+
+  it("opens the list of a number with its own title, back to Hoje, without the late work in red", async () => {
+    await times(5, "Atrasada", "2026-12-01");
+    const admin = await person(true);
+    await open("/", admin);
+    const address = await click("2 outras atrasadas");
+    expect(address).toMatch(/^\/\?lista=atrasadas&exceto=IN-\d+%2CIN-\d+%2CIN-\d+&visao=tarefas$/);
+    expect(heading()).toBe("Atrasadas");
+
+    await open(address, admin, { isLanding: true });
+    expect(main().textContent).toContain("2 tarefas · com a agência · sem as 3 que Hoje já mostra · na agência toda, contando subtarefas");
+    expect(rows()).toHaveLength(2);
+    expect(rows()[0]).toContain("era para 1 dez");
+    expect(main().querySelector('[data-variant="error"]')).toBeNull();
+    expect(host.querySelector('input[placeholder="Buscar tarefa..."]')).toBeNull();
+    await click("Voltar para Hoje");
+    expect(router.back).toHaveBeenCalledTimes(1);
+
+    // Reloaded, there is no entry of ours behind.
+    await open(address, admin);
+    router.push.mockClear();
+    expect(await click("Voltar para Hoje")).toBe("/?visao=hoje");
+    expect(router.replace).toHaveBeenLastCalledWith("/?visao=hoje", { scroll: false });
+  });
+
+  it("asks for the day again when it turns with Hoje open, and then shows the new one", async () => {
+    await add("De quarta", "2026-12-16");
+    const admin = await person(true);
+    await open("/", admin);
+    expect(router.refresh).not.toHaveBeenCalled();
+    // 00:00 of Wednesday in São Paulo.
+    vi.setSystemTime(new Date("2026-12-16T03:00:00Z"));
+    await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+    expect(router.refresh).toHaveBeenCalledTimes(1);
+    expect(heading()).toBe("Nada vence hoje");
+    await open("/", admin, { isLanding: true });
+    expect(heading()).toBe("Um prazo hoje");
+    expect(document.title).toBe("Hoje, quarta 16/12 · Inout");
+  });
+
+  describe("what the agent says", () => {
+    const alert = (title: string, severity: "critical" | "warning", client: string | null) =>
+      getDb().db.insert(agentAlerts).values({
+        agent: "meta_ads", clientId: client, kind: "pace_above", severity, state: "open", title, detail: "Fictício.", metrics: {},
+        dedupeKey: `${fx.run}-${title}`,
+      });
+    const notices = () => [...host.querySelectorAll('[aria-label="Recado do agente"]')];
+
+    it("shows the most severe open alert beside Hoje, with the chat off, and leads to the alerts", async () => {
+      await alert("Gasto abaixo do ritmo", "warning", clientId);
+      await alert("Conta parada", "critical", clientId);
+      const admin = await person(true);
+      await open("/", admin);
+      expect(notices().map((item) => item.textContent)).toEqual(["Padaria Fictícia: Conta paradaVer alertas"]);
+      expect(host.textContent).toContain("Assistente não configurado");
+      await act(async () => notices()[0].querySelector("button")!.click());
+      expect(router.push).toHaveBeenLastCalledWith("/?visao=alertas", { scroll: false });
+      // The rules of the other screens come with each of them.
+      expect(notices()).toEqual([]);
+    });
+
+    it("says it in the dock on a phone, and invites to ask when there is nothing to say", async () => {
+      const admin = await person(true);
+      await open("/", admin, { isPhone: true });
+      const line = () => host.querySelector(".inout-dock-agent")!;
+      expect(line().textContent).toContain("Pergunte ao agente");
+      await alert("Conta parada", "critical", clientId);
+      await open("/", admin, { isPhone: true });
+      expect(line().textContent).toContain("Padaria Fictícia: Conta parada");
+      expect(line().getAttribute("aria-label")).toBe("Abrir o agente: Nunca rodou. Padaria Fictícia: Conta parada");
+    });
+
+    it("keeps from a member the alerts of clients that are not theirs", async () => {
+      await alert("Conta parada", "critical", clientId);
+      const member = await person(false);
+      await open("/", member);
+      expect(notices()).toEqual([]);
+      await add("Minha", null, { assigneeId: member.userId });
+      await open("/", member);
+      expect(notices()).toHaveLength(1);
+    });
   });
 });

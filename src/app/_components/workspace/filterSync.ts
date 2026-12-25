@@ -4,6 +4,7 @@
 // that matches no request (browser back/forward) adopts the URL.
 
 import { normalizeSearch, type WorkspaceFilter } from "@/app/workspace-filter";
+import type { TaskListSlice } from "@/data/types";
 
 export interface FilterSyncState {
   /** The last filter from the URL this component accounted for. */
@@ -11,6 +12,9 @@ export interface FilterSyncState {
   /** Filters our own navigations sent that have not landed in the URL yet, oldest first. */
   requested: readonly WorkspaceFilter[];
 }
+
+const sameSlice = (a: TaskListSlice = {}, b: TaskListSlice = {}) =>
+  a.group === b.group && a.day === b.day && String(a.except ?? "") === String(b.except ?? "");
 
 /** Whether two filters ask for the same view. */
 export function sameWorkspaceFilter(a: WorkspaceFilter, b: WorkspaceFilter): boolean {
@@ -23,6 +27,7 @@ export function sameWorkspaceFilter(a: WorkspaceFilter, b: WorkspaceFilter): boo
     a.overdue === b.overdue &&
     Boolean(a.otherClients) === Boolean(b.otherClients) &&
     a.holder === b.holder &&
+    sameSlice(a.behind, b.behind) &&
     Boolean(a.fromDirector) === Boolean(b.fromDirector) &&
     (a.groupBy ?? "status") === (b.groupBy ?? "status")
   );

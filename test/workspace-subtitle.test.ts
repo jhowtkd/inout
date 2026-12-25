@@ -182,30 +182,8 @@ describe("formatWorkspaceSubtitle (F-13)", () => {
     ).toBe("Meta Ads · Saudável · SLA de 4 h · 3 tarefas encontradas em A fazer");
   });
 
-  it("never leaks task counts into alerts or director views", () => {
+  it("never leaks task counts into the director view", () => {
     const summary: CompanionSummary = { openTaskCount: 703, openRootTaskCount: 261, warnings: [], warningCount: 0 };
-    expect(
-      formatWorkspaceSubtitle({
-        navView: "alerts",
-        selectedClient: client(),
-        filter: BASE_FILTER,
-        tasks: [],
-        summary,
-        openAlertCount: 2,
-      }),
-    ).toBe("2 alertas abertos em mídia paga");
-
-    expect(
-      formatWorkspaceSubtitle({
-        navView: "alerts",
-        selectedClient: null,
-        filter: BASE_FILTER,
-        tasks: [],
-        summary,
-        openAlertCount: 0,
-      }),
-    ).toBe("Nenhum alerta aberto em mídia paga");
-
     expect(
       formatWorkspaceSubtitle({
         navView: "director",

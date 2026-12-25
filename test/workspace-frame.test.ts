@@ -553,7 +553,7 @@ describe("three box frame (#166)", { timeout: 20_000 }, () => {
       const button = control("Nova tarefa", banner())!;
       await click(button);
       expect(document.activeElement).toBe(titleField());
-      expect(host.querySelector("h1")?.textContent).toContain("Alertas");
+      expect(host.querySelector("h1")?.textContent).toBe("Dois alertas abertos");
       expect(addresses()).toEqual([]);
       await type(titleField()!, "Rascunho guardado");
       await click(control("Fechar", document.querySelector("dialog[open]")!));

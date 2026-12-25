@@ -7,6 +7,7 @@ import {
   getLastAgentSync,
   getLatestAgentRunRequest,
   getOverdueOverview,
+  getResolvedAlerts,
   getTaskByCode,
   getTodayAgenda,
   getWorstOpenAlert,
@@ -34,6 +35,7 @@ import type {
   OverdueTask,
   PriorityItem,
   PriorityViewer,
+  ResolvedAlerts,
   TaskDueCounts,
   TaskLine,
   TaskStatusCounts,
@@ -42,7 +44,7 @@ import type {
   WorkspaceTask,
   Workstream,
 } from "@/data/types";
-import { todayNotice, type AgentNotice } from "./_components/workspace/agentNotice";
+import { alertsNotice, todayNotice, type AgentNotice } from "./_components/workspace/agentNotice";
 import type { TaskPanelData } from "./_components/workspace/TaskPanel";
 import { FILTER_PARAMS, parseWorkspaceFilter, parseWorkspaceView, type WorkspaceFilter, type WorkspaceView } from "./workspace-filter";
 
@@ -59,6 +61,10 @@ export interface WorkspaceProps {
   workstreams: Workstream[];
   /** Open agent alerts, critical first; the alerts view pages the other states on demand. */
   alerts: AgentAlertListItem[];
+  /** The last resolved alerts, summed up for the alerts view. */
+  resolvedAlerts: ResolvedAlerts;
+  /** What the agent says in "Alertas"; null when no rule applies. */
+  alertsNotice: AgentNotice | null;
   /** Accounts of the director summary: month spend through yesterday, budget and pace. */
   director: DirectorSummaryData;
   /** The day of the viewer, for "Hoje"; null without one. */
@@ -77,7 +83,7 @@ export interface WorkspaceProps {
   agentRun: AgentRun | null;
   /** When `agentRun` was read, so the screen judges lateness against it and not the browser clock. */
   agentRunReadAt: Date;
-  /** Latest "Rodar agora" request with the round that answered it, or null when nobody ever asked. */
+  /** Latest "Verificar agora" request with the round that answered it, or null when nobody ever asked. */
   agentRunRequest: AgentRunRequestWithRun | null;
   /** Newest sync instant the agent recorded in its alerts, for the source line; null when none did. */
   agentSyncedAt: Date | null;
@@ -179,6 +185,7 @@ export async function getWorkspaceProps(
     agenda,
     worstAlert,
     linesBehind,
+    resolvedAlerts,
   ] = await Promise.all([
       filter.groupBy === "due" ? Promise.resolve(null) : listWorkspaceTaskGroups(taskFilter),
       filter.groupBy === "due" ? listWorkspaceTaskGroupsByDue(taskFilter, {}, now) : Promise.resolve(null),
@@ -216,6 +223,7 @@ export async function getWorkspaceProps(
       viewer ? getTodayAgenda(viewer, now) : null,
       viewer ? getWorstOpenAlert(viewer) : null,
       viewer && filter.behind ? listTasksBehind(viewer, filter.behind, now) : null,
+      getResolvedAlerts(),
     ]);
 
   const clientAlertSeverity = buildClientAlertSeverity(alerts);
@@ -230,6 +238,8 @@ export async function getWorkspaceProps(
     activityTypes,
     workstreams,
     alerts,
+    resolvedAlerts,
+    alertsNotice: alertsNotice(alerts, toAgentDayKey(now)),
     director,
     todayOverview: overview?.today ?? null,
     directorOverdue: overview?.overdue ?? null,

@@ -340,16 +340,16 @@ describe("Workspace task panel navigation", () => {
         }),
       );
     });
-    expect(host.querySelector("h1")?.textContent).toBe("Alertas Preventivos do Agente");
+    expect(host.querySelector("h1")?.textContent).toBe("Nenhum alerta aberto");
 
-    const showAll = Array.from(host.querySelectorAll("button")).find((b) => b.textContent?.trim() === "Mostrar todos");
+    const showAll = Array.from(host.querySelectorAll("button")).find((b) => b.textContent?.trim() === "Ver todos, inclusive os vistos");
     expect(showAll).toBeDefined();
     await act(async () => {
       showAll!.click();
     });
     await act(async () => {});
 
-    const openTask = Array.from(host.querySelectorAll("button")).find((b) => b.textContent?.trim() === "Abrir tarefa");
+    const openTask = Array.from(host.querySelectorAll("button")).find((b) => b.textContent?.trim() === "Abrir tarefa IN-310");
     expect(openTask).toBeDefined();
     expect(openTask!.getAttribute("aria-disabled")).not.toBe("true");
     await act(async () => {
@@ -360,7 +360,7 @@ describe("Workspace task panel navigation", () => {
     const openedUrl = lastUrl();
     expect(openedUrl).toContain("visao=alertas");
     expect(openedUrl).toContain("tarefa=IN-310");
-    expect(host.querySelector("h1")?.textContent).toBe("Alertas Preventivos do Agente");
+    expect(host.querySelector("h1")?.textContent).toBe("Nenhum alerta aberto");
     expect(panelDialog()).not.toBeNull();
 
     await act(async () => {
@@ -373,7 +373,7 @@ describe("Workspace task panel navigation", () => {
         }),
       );
     });
-    expect(host.querySelector("h1")?.textContent).toBe("Alertas Preventivos do Agente");
+    expect(host.querySelector("h1")?.textContent).toBe("Nenhum alerta aberto");
     expect(host.textContent).toContain("Revisar criativos");
 
     await act(async () => {
@@ -663,7 +663,7 @@ describe("Workspace task panel navigation", () => {
     await act(async () => {
       alertsOption!.click();
     });
-    expect(host.querySelector("h1")?.textContent).toBe("Alertas Preventivos do Agente");
+    expect(host.querySelector("h1")?.textContent).toBe("Nenhum alerta aberto");
   });
 
   it("returns from the task badge to the alert that created it", async () => {

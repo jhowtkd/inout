@@ -1,17 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
+import { Collapsible, CollapsibleGroup } from "@astryxdesign/core/Collapsible";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
+import { Heading } from "@astryxdesign/core/Heading";
 import { HStack, VStack } from "@astryxdesign/core/Layout";
+import { Link } from "@astryxdesign/core/Link";
 import { List, ListItem } from "@astryxdesign/core/List";
 import { Selector } from "@astryxdesign/core/Selector";
-import { StatusDot } from "@astryxdesign/core/StatusDot";
-import { Table, proportional, useTableStickyColumns, type TableColumn } from "@astryxdesign/core/Table";
 import { Text } from "@astryxdesign/core/Text";
+import { addDaysKey } from "@/agent/calendar";
 import { formatSyncStamp } from "@/agent/format";
 import { listAgentAlertsAction } from "@/app/actions";
 import type {
@@ -20,92 +22,71 @@ import type {
   AgentAlertState,
   AgentRun,
   AgentRunRequestWithRun,
+  ResolvedAlerts,
 } from "@/data/types";
 import { AlertActions } from "./AlertActions";
 import { AgentRunRequestButton } from "./AgentRunRequestButton";
 import { presentAlert } from "./alertCopy";
 import { AlertTechnicalDetails } from "./AlertDetails";
+import { AlertMark } from "./AlertMark";
 import { AlertPaceBar } from "./AlertPaceBar";
+import { byUrgency, clientNames, resolvedTitle, rowTitle } from "./alertPhrases";
+import { formatDayKeyPlain, formatTime, toDayKey } from "./dates";
 import { AgentAlertsEmptyState } from "./EmptyStates";
 import {
   ALERT_STATE_LABELS,
   ALERT_STATE_OPTIONS,
   COLLECTION_FAILED_DESCRIPTION,
   COLLECTION_FAILED_TITLE,
-  SEVERITY_DOT_VARIANT,
   SEVERITY_LABELS,
+  formatCount,
   isAlertState,
   plural,
-  timeAgo,
 } from "./labels";
 import { quietState } from "./quietState";
-import { useElementWidth, useIsPhone } from "./useViewport";
-
-interface AlertRow extends Record<string, unknown> {
-  id: string;
-  alert: AgentAlertListItem;
-}
+import { useToday } from "./useToday";
+import { useIsPhone } from "./useViewport";
 
 const ALL_STATES = "all";
-const ALERT_STICKY_END = ["actions"];
-// Below this the table's column minimums (200 + 140 + 190, measured at 530 px in audit #78)
-// no longer fit, and the sticky actions column covers the client/account name at the end of
-// the horizontal scroll — so the view falls back to the phone list, which wraps the names.
-const ALERT_TABLE_MIN_WIDTH = 560;
 const FOCUSED_ALERT_LABEL = "Aviso vinculado à tarefa";
 
 /** History page size for the non-open states (the open alerts ship with the page). */
 export const ALERTS_PAGE_LIMIT = 50;
 
-interface AgentRunSummary {
-  dot: "neutral" | "accent" | "success" | "warning" | "error";
-  pulsing: boolean;
-  dotLabel: string;
-  text: string;
-}
+const NOTHING_RESOLVED: ResolvedAlerts = { total: 0, lines: [] };
+const LIST_TITLES: Record<Exclude<AgentAlertState, "open"> | typeof ALL_STATES, string> = {
+  acknowledged: "Alertas vistos",
+  resolved: "Alertas resolvidos",
+  all: "Todos os alertas",
+};
 
-/** Status line above the alerts list: what the latest round did, mirroring the Companion status. */
-function agentRunSummary(lastRun: AgentRun | null, now: Date): AgentRunSummary {
-  if (!lastRun) {
-    return {
-      dot: "neutral",
-      pulsing: false,
-      dotLabel: "Agente nunca rodou",
-      text: "Agente de Meta Ads · nunca rodou",
-    };
+/** The last check in words: when it was and up to which day the numbers go (yesterday, for a round that worked). */
+function lastCheck(lastRun: AgentRun | null, now: Date, today: string): { title: string; through: string | null } {
+  if (!lastRun) return { title: "Nenhuma verificação ainda", through: null };
+  const at = lastRun.finishedAt ?? lastRun.startedAt;
+  const day = toDayKey(at);
+  const when = `${day === today ? "hoje" : `em ${formatDayKeyPlain(day, today)}`} às ${formatTime(at)}`;
+  switch (quietState(lastRun, now)) {
+    case "running":
+      return { title: "Verificação em andamento", through: null };
+    case "failed":
+      return { title: `Falha na última verificação, ${when}`, through: null };
+    default:
+      return {
+        title: `Verificado ${when}${quietState(lastRun, now) === "stale" ? ", com atraso" : ""}`,
+        through: `Dados até ${formatDayKeyPlain(addDaysKey(toDayKey(lastRun.startedAt), -1), today)}`,
+      };
   }
-  if (lastRun.status === "running") {
-    return {
-      dot: "accent",
-      pulsing: true,
-      dotLabel: "Rodada em andamento",
-      text: "Agente de Meta Ads · rodada em andamento",
-    };
-  }
-  if (lastRun.status === "failed") {
-    return {
-      dot: "error",
-      pulsing: false,
-      dotLabel: COLLECTION_FAILED_TITLE,
-      text: "Agente de Meta Ads · falha na última rodada",
-    };
-  }
-  const when = lastRun.finishedAt ?? lastRun.startedAt;
-  const state = quietState(lastRun, now);
-  return {
-    dot: state === "stale" ? "warning" : "success",
-    pulsing: false,
-    dotLabel: state === "stale" ? "Rodada atrasada" : "Agente online",
-    text: `Agente de Meta Ads · última rodada ${timeAgo(when, now)}`,
-  };
 }
 
 /**
- * "Alertas do Agente" view: the open alerts ship with the page; every other state loads from the
- * database one page at a time, so years of history never travel to the browser at once.
+ * "Alertas" (#176): the open alerts, one unfolded at a time, the last resolved ones and the last check. The title and
+ * the sentence above them are the header of the screen (alertPhrases.ts). The open alerts ship with the page; the list
+ * by state loads from the database one page at a time, so years of history never travel to the browser at once.
  */
 export function AgentAlertsView({
   alerts,
+  resolved = NOTHING_RESOLVED,
   lastRun,
   runRequest = null,
   isAdmin = false,
@@ -118,10 +99,12 @@ export function AgentAlertsView({
   onRunFinished,
 }: {
   alerts: AgentAlertListItem[];
+  /** The last resolved ones, summed up; defaulted so tests focused elsewhere omit them. */
+  resolved?: ResolvedAlerts;
   lastRun: AgentRun | null;
-  /** Latest "Rodar agora" request, shown with the button for admins. */
+  /** Latest "Verificar agora" request, shown with the button for admins. */
   runRequest?: AgentRunRequestWithRun | null;
-  /** Only administrators see and use "Rodar agora" (D4). */
+  /** Only administrators see and use "Verificar agora" (D4). */
   isAdmin?: boolean;
   /** Newest sync instant recorded by the agent, shown in the always-visible source line. */
   syncedAt?: Date | null;
@@ -137,10 +120,12 @@ export function AgentAlertsView({
   onRunFinished?: () => void;
 }) {
   const isPhone = useIsPhone();
-  const [containerRef, containerWidth] = useElementWidth<HTMLDivElement>();
-  const useList = isPhone || (containerWidth !== null && containerWidth < ALERT_TABLE_MIN_WIDTH);
-  const stickyColumns = useTableStickyColumns<AlertRow>({ endKeys: ALERT_STICKY_END });
-  const tablePlugins = useMemo(() => ({ stickyColumns }), [stickyColumns]);
+  const today = useToday();
+  const listRef = useRef<HTMLElement | null>(null);
+  // Where the keyboard goes once what it was on leaves the screen: a row by its place, or the list itself (-1).
+  const refocusRef = useRef<{ index: number; gone?: string } | null>(null);
+  // The row the person opened; "" when they closed it, null while it is up to the screen.
+  const [openId, setOpenId] = useState<string | null>(null);
 
   const initialFilter: AgentAlertState | typeof ALL_STATES = focusAlert?.state ?? "open";
   const [stateFilter, setStateFilter] = useState<AgentAlertState | typeof ALL_STATES>(initialFilter);
@@ -167,6 +152,7 @@ export function AgentAlertsView({
   // old filter; the effect below only starts the page load for the non-open states.
   if (focusAlert !== syncedFocus) {
     setSyncedFocus(focusAlert);
+    setOpenId(null);
     if (focusAlert) {
       const next = focusAlert.state;
       setStateFilter(next);
@@ -269,6 +255,9 @@ export function AgentAlertsView({
     (value: string | null): void => {
       requestId.current += 1;
       const next = isAlertState(value) ? value : ALL_STATES;
+      // The open alerts and the list by state are two arrangements: the control that switched them is gone.
+      refocusRef.current = (next === "open") !== (stateFilterRef.current === "open") ? { index: -1 } : null;
+      setOpenId(null);
       setStateFilter(next);
       setFetched([]);
       setHasMore(false);
@@ -292,11 +281,6 @@ export function AgentAlertsView({
     }, 0);
     return () => clearTimeout(timer);
   }, [focusAlert, fetchRows]);
-
-  function loadMore(): void {
-    if (showingOpen || isLoading) return;
-    loadRows(stateFilter, fetched.length + ALERTS_PAGE_LIMIT, fetched);
-  }
 
   function retry(): void {
     if (showingOpen) return;
@@ -331,7 +315,7 @@ export function AgentAlertsView({
     reloadAfterAction();
   }, [onRunFinished, reloadAfterAction]);
 
-  const visible = showingOpen ? alerts : fetched;
+  const visible = useMemo(() => (showingOpen ? byUrgency(alerts) : fetched), [showingOpen, alerts, fetched]);
   // Long histories page 50 at a time: if the focused alert fell outside the first page of its
   // state, it is still shown at the top so the way back from the task never lands on nothing.
   const focusedOutsidePage =
@@ -349,6 +333,16 @@ export function AgentAlertsView({
     [focusedOutsidePage, visible],
   );
 
+  useEffect(() => {
+    const target = refocusRef.current;
+    if (!target || rows.some((alert) => alert.id === target.gone)) return;
+    refocusRef.current = null;
+    // An alert that left by itself only gives the keyboard back if nobody took it elsewhere meanwhile.
+    if (target.gone && document.activeElement !== document.body) return;
+    const row = listRef.current?.querySelectorAll("[data-alert-id]")[target.index];
+    (row?.querySelector("button") ?? listRef.current)?.focus();
+  }, [rows, stateFilter]);
+
   const focusedId = focusAlert?.id ?? null;
   useEffect(() => {
     if (!focusedId || !rows.some((alert) => alert.id === focusedId)) return;
@@ -360,93 +354,24 @@ export function AgentAlertsView({
     }
   }, [focusedId, rows]);
 
-  const columns: TableColumn<AlertRow>[] = [
-    {
-      key: "alert",
-      header: "Aviso",
-      width: proportional(2, { minWidth: 200 }),
-      renderCell: ({ alert }) => {
-        const presented = presentAlert(alert);
-        const isFocused = focusAlert?.id === alert.id;
-        return (
-          <HStack gap={2} vAlign="start">
-            <StatusDot variant={SEVERITY_DOT_VARIANT[alert.severity]} label={SEVERITY_LABELS[alert.severity]} />
-            <VStack gap={1} style={{ minWidth: 0 }} data-alert-id={alert.id}>
-              <HStack gap={1.5} vAlign="center" wrap="wrap">
-                <Text weight="semibold">{presented.title}</Text>
-                {isFocused ? <Badge variant="purple" label={FOCUSED_ALERT_LABEL} /> : null}
-              </HStack>
-              <Text type="supporting" color="secondary">
-                {presented.summary}
-              </Text>
-              <Text type="supporting" color="secondary">
-                {presented.dates}
-              </Text>
-              <AlertPaceBar alert={alert} />
-              {presented.action ? <Text type="supporting">{presented.action}</Text> : null}
-              <AlertTechnicalDetails lines={presented.technical} />
-            </VStack>
-          </HStack>
-        );
-      },
-    },
-    {
-      key: "client",
-      header: "Cliente e estado",
-      width: proportional(1.4, { minWidth: 140 }),
-      renderCell: ({ alert }) => (
-        <VStack gap={0.5} style={{ minWidth: 0 }}>
-          <Text>{alert.clientName ?? "Todas as contas"}</Text>
-          {alert.accountName ? (
-            <Text type="supporting" color="secondary">
-              {alert.accountName}
-            </Text>
-          ) : null}
-          <Text type="supporting" color="secondary">
-            {ALERT_STATE_LABELS[alert.state]}
-          </Text>
-        </VStack>
-      ),
-    },
-    {
-      key: "actions",
-      header: "Ações",
-      width: proportional(1.9, { minWidth: 190 }),
-      renderCell: ({ alert }) => (
-        <AlertActions
-          alert={alert}
-          onOpenClient={onOpenClient}
-          onOpenAccount={openAccount}
-          onOpenTask={onOpenTask}
-          onActionDone={reloadAfterAction}
-        />
-      ),
-    },
-  ];
+  function loadMore(): void {
+    if (showingOpen || isLoading) return;
+    refocusRef.current = { index: rows.length };
+    loadRows(stateFilter, fetched.length + ALERTS_PAGE_LIMIT, fetched);
+  }
+
+  const hasRow = (id: string | null) => rows.some((alert) => alert.id === id);
+  // The most urgent one starts open; in the history, only the one the person came back for.
+  const firstOpen = hasRow(focusedId) ? focusedId! : showingOpen ? (rows[0]?.id ?? "") : "";
+  const unfolded = openId === "" || hasRow(openId) ? openId! : firstOpen;
 
   const now = new Date();
-  const run = agentRunSummary(lastRun, now);
-  const sourceLine = syncedAt
-    ? `Fonte: Nekt, sincronizado em ${formatSyncStamp(syncedAt)}`
-    : "Fonte: Nekt";
+  const check = lastCheck(lastRun, now, today);
+  const source = syncedAt ? `Fonte: Nekt, sincronizado em ${formatSyncStamp(syncedAt)}` : "Fonte: Nekt";
   const isEmptyOpen = showingOpen && rows.length === 0;
 
   return (
-    <div ref={containerRef}>
-    <VStack gap={5} paddingBlockEnd={6}>
-      <HStack hAlign="between" vAlign="center" wrap="wrap" gap={2}>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <StatusDot variant={run.dot} label={run.dotLabel} isPulsing={run.pulsing} />
-          <Text type="supporting" weight="medium">
-            {run.text}
-          </Text>
-          <Text type="supporting" color="secondary">
-            {sourceLine}
-          </Text>
-        </HStack>
-        {isAdmin ? <AgentRunRequestButton initialRequest={runRequest} onRunFinished={handleRunFinished} /> : null}
-      </HStack>
-
+    <VStack gap={isPhone ? 5 : 6} paddingBlockEnd={6}>
       {lastRun?.status === "failed" && !isEmptyOpen ? (
         <Banner
           status="warning"
@@ -456,119 +381,230 @@ export function AgentAlertsView({
         />
       ) : null}
 
-      <HStack hAlign="between" vAlign="center" wrap="wrap" gap={2}>
-        <Text type="body" color="secondary">
-          {plural(rows.length, "aviso do agente", "avisos do agente")}
-          {hasMore && !showingOpen ? " (mostrando os primeiros)" : ""}
-        </Text>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <Selector
-            label="Filtrar por estado"
-            isLabelHidden
-            size="md"
-            options={ALERT_STATE_OPTIONS}
-            value={stateFilter}
-            onChange={changeFilter}
-            width={170}
-          />
-          <Button size="sm" variant="secondary" label="Mostrar todos" onClick={() => changeFilter(ALL_STATES)} />
-          <Button size="sm" variant="secondary" label="Voltar às tarefas" onClick={onBack} />
-        </HStack>
-      </HStack>
+      <VStack
+        as="section"
+        ref={listRef}
+        tabIndex={-1}
+        className="inout-alerts-section"
+        gap={3}
+        aria-label={showingOpen ? "Alertas abertos" : LIST_TITLES[stateFilter]}
+      >
+        {showingOpen ? null : (
+          <HStack hAlign="between" vAlign="center" wrap="wrap" gap={3}>
+            <VStack gap={0.5}>
+              <Heading level={2} className="inout-today-heading">
+                {LIST_TITLES[stateFilter]}
+              </Heading>
+              {rows.length > 0 ? (
+                <Text color="secondary">
+                  {`${plural(rows.length, "aviso", "avisos")}${hasMore ? " (mostrando os primeiros)" : ""}`}
+                </Text>
+              ) : null}
+            </VStack>
+            <HStack gap={2} vAlign="center" wrap="wrap">
+              <Selector
+                label="Filtrar por estado"
+                isLabelHidden
+                size="lg"
+                options={ALERT_STATE_OPTIONS}
+                value={stateFilter}
+                onChange={changeFilter}
+                width={180}
+              />
+              <Button size="lg" variant="secondary" label="Voltar aos abertos" onClick={() => changeFilter("open")} />
+            </HStack>
+          </HStack>
+        )}
 
-      {isEmptyOpen ? (
-        <AgentAlertsEmptyState lastRun={lastRun} onBack={onBack} />
-      ) : loadError && !showingOpen ? (
-        <EmptyState
-          title="Não foi possível carregar os avisos"
-          description="Tente de novo em alguns segundos."
-          actions={<Button size="sm" variant="secondary" label="Tentar de novo" onClick={retry} />}
-        />
-      ) : rows.length === 0 ? (
-        isLoading ? (
-          <Text type="supporting" color="secondary">
-            Carregando avisos…
-          </Text>
-        ) : (
-          <EmptyState
-            title="Nenhum aviso neste estado"
-            description="Ajuste o filtro de estado para ver os outros avisos."
-          />
-        )
-      ) : (
-        <Card padding={0}>
-          {useList ? (
-            <List hasDividers edge="bleed" density="balanced">
-              {rows.map((alert) => {
-                const presented = presentAlert(alert);
-                const isFocused = focusAlert?.id === alert.id;
-                return (
-                  <ListItem
-                    key={alert.id}
-                    align="start"
-                    startContent={
-                      <StatusDot variant={SEVERITY_DOT_VARIANT[alert.severity]} label={SEVERITY_LABELS[alert.severity]} />
-                    }
-                    label={
-                      <HStack gap={2} hAlign="between" vAlign="center" wrap="wrap">
-                        <Text weight="semibold">{presented.title}</Text>
-                        <Text type="supporting" color="secondary">
-                          {ALERT_STATE_LABELS[alert.state]}
-                        </Text>
-                      </HStack>
-                    }
-                    description={
-                      <VStack gap={2} data-alert-id={alert.id}>
-                        <Text type="supporting" color="secondary">
-                          {[alert.clientName ?? "Todas as contas", alert.accountName].filter(Boolean).join(" · ")}
-                        </Text>
-                        {isFocused ? <Badge variant="purple" label={FOCUSED_ALERT_LABEL} /> : null}
-                        <Text type="supporting" color="secondary">
-                          {presented.summary}
-                        </Text>
-                        <Text type="supporting" color="secondary">
-                          {presented.dates}
-                        </Text>
-                        <AlertPaceBar alert={alert} />
-                        {presented.action ? <Text type="supporting">{presented.action}</Text> : null}
-                        <AlertActions
-                          alert={alert}
-                          onOpenClient={onOpenClient}
-                          onOpenAccount={openAccount}
-                          onOpenTask={onOpenTask}
-                          onActionDone={reloadAfterAction}
-                        />
-                        <AlertTechnicalDetails lines={presented.technical} />
-                      </VStack>
-                    }
-                  />
-                );
-              })}
-            </List>
+        <Card padding={rows.length > 0 && !loadError ? 0 : 6} elevation="high">
+          {isEmptyOpen ? (
+            <AgentAlertsEmptyState lastRun={lastRun} onBack={onBack} />
+          ) : loadError ? (
+            <EmptyState
+              headingLevel={3}
+              title="Não foi possível carregar os avisos"
+              description="Tente de novo em alguns segundos."
+              actions={<Button size="lg" variant="secondary" label="Tentar de novo" onClick={retry} />}
+            />
+          ) : rows.length > 0 ? (
+            <CollapsibleGroup
+              type="single"
+              className="inout-alerts"
+              hasDividers
+              value={unfolded}
+              onChange={(value) => setOpenId(String(value))}
+            >
+              {rows.map((alert) => (
+                <AlertItem
+                  key={alert.id}
+                  alert={alert}
+                  today={today}
+                  isFocused={focusedId === alert.id}
+                  showsState={!showingOpen}
+                  actions={
+                    <AlertActions
+                      alert={alert}
+                      onOpenClient={onOpenClient}
+                      onOpenAccount={openAccount}
+                      onOpenTask={onOpenTask}
+                      onActionDone={() => {
+                        // A seen alert leaves the open ones, and the next most urgent opens in its place.
+                        if (stateFilterRef.current === "open") refocusRef.current = { index: 0, gone: alert.id };
+                        reloadAfterAction();
+                      }}
+                    />
+                  }
+                />
+              ))}
+            </CollapsibleGroup>
+          ) : isLoading ? (
+            <Text color="secondary">Carregando avisos…</Text>
           ) : (
-            <Table
-              data={rows.map((alert) => ({ id: alert.id, alert }))}
-              columns={columns}
-              idKey="id"
-              hasHover
-              density="balanced"
-              verticalAlign="top"
-              plugins={tablePlugins}
+            <EmptyState
+              headingLevel={3}
+              title="Nenhum aviso neste estado"
+              description="Ajuste o filtro de estado para ver os outros avisos."
             />
           )}
         </Card>
-      )}
-      {isLoading && rows.length > 0 ? (
-        <Text type="supporting" color="secondary">
-          Carregando avisos…
-        </Text>
+        {isLoading && rows.length > 0 && !hasMore ? <Text color="secondary">Carregando avisos…</Text> : null}
+        {hasMore && !showingOpen && !loadError ? (
+          <HStack hAlign="center">
+            <Button size="lg" variant="secondary" label="Carregar mais" isLoading={isLoading} onClick={loadMore} />
+          </HStack>
+        ) : null}
+      </VStack>
+
+      {showingOpen && resolved.total > 0 ? (
+        <VStack as="section" gap={3} aria-label="Resolvidos">
+          <HStack hAlign="between" vAlign="center" gap={3} wrap="wrap">
+            <Heading level={2} className="inout-today-heading">
+              Resolvidos
+            </Heading>
+            <Link
+              className="inout-today-link"
+              isStandalone
+              hasUnderline
+              aria-label={`${resolved.total === 1 ? "Ver o" : `Ver os ${formatCount(resolved.total)}`} ${resolved.total === 1 ? "resolvido" : "resolvidos"}`}
+              onClick={() => changeFilter("resolved")}
+            >
+              {resolved.total === 1 ? "Ver o alerta" : `Ver os ${formatCount(resolved.total)}`}
+            </Link>
+          </HStack>
+          <Card padding={0}>
+            <List hasDividers edge="bleed">
+              {resolved.lines.map(({ alert, count, accounts, clientNames: names }) => (
+                <ListItem
+                  key={alert.id}
+                  className="inout-alert-resolved"
+                  startContent={<AlertMark alert={alert} />}
+                  label={
+                    <span className="inout-alert-words">
+                      <VStack as="span" gap={0.5}>
+                        <Text as="span" size="lg" weight="bold">
+                          {count === 1 ? rowTitle(alert) : resolvedTitle({ kind: alert.kind, count, accounts })}
+                        </Text>
+                        <Text as="span" color="secondary">
+                          {count === 1 || names.length === 0 ? whose(alert) : clientNames(names)}
+                        </Text>
+                      </VStack>
+                      <Text as="span" color="secondary">
+                        {formatDayKeyPlain(toDayKey(alert.updatedAt), today)}
+                      </Text>
+                    </span>
+                  }
+                />
+              ))}
+            </List>
+          </Card>
+        </VStack>
       ) : null}
-      {hasMore && !showingOpen && !isLoading && !loadError ? (
-        <HStack hAlign="center">
-          <Button size="sm" variant="secondary" label="Carregar mais" onClick={loadMore} />
+
+      <Card padding={isPhone ? 4 : 5}>
+        <HStack as="section" aria-label="Última verificação" hAlign="between" vAlign="center" gap={3} wrap="wrap">
+          <VStack gap={0.5}>
+            <Text size="lg" weight="bold">
+              {check.title}
+            </Text>
+            <Text color="secondary">{[check.through, source].filter(Boolean).join(" · ")}</Text>
+          </VStack>
+          {isAdmin ? <AgentRunRequestButton initialRequest={runRequest} onRunFinished={handleRunFinished} /> : null}
         </HStack>
-      ) : null}
+      </Card>
+
+      <HStack hAlign="between" gap={3} wrap="wrap">
+        {showingOpen ? (
+          <Link className="inout-today-link" isStandalone hasUnderline onClick={() => changeFilter(ALL_STATES)}>
+            Ver todos, inclusive os vistos
+          </Link>
+        ) : null}
+        {isEmptyOpen ? null : (
+          <Link className="inout-today-link" isStandalone hasUnderline onClick={onBack}>
+            Voltar às tarefas
+          </Link>
+        )}
+      </HStack>
     </VStack>
-    </div>
+  );
+}
+
+function whose(alert: AgentAlertListItem): string {
+  return [alert.clientName ?? "Todas as contas", alert.accountName].filter(Boolean).join(" · ");
+}
+
+/** One alert: what it is, whose and since when. Unfolded, what to check and what can be done about it. */
+function AlertItem({
+  alert,
+  today,
+  isFocused,
+  showsState,
+  actions,
+}: {
+  alert: AgentAlertListItem;
+  today: string;
+  isFocused: boolean;
+  /** Among other states, each row says its own. */
+  showsState: boolean;
+  actions: ReactNode;
+}) {
+  const presented = presentAlert(alert);
+  const isResolved = alert.state === "resolved";
+  const day = formatDayKeyPlain(toDayKey(isResolved ? alert.updatedAt : alert.createdAt), today);
+  return (
+    <Collapsible
+      value={alert.id}
+      data-alert-id={alert.id}
+      trigger={
+        <span className="inout-alert-row">
+          <AlertMark alert={alert} />
+          <span className="inout-alert-words">
+            <VStack as="span" gap={0.5}>
+              <Text as="span" size="lg" weight="bold">
+                {rowTitle(alert)}
+              </Text>
+              <Text as="span" color="secondary">
+                {[showsState ? ALERT_STATE_LABELS[alert.state] : null, SEVERITY_LABELS[alert.severity], whose(alert)]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </Text>
+            </VStack>
+            <Text as="span" color="secondary">
+              {isResolved ? day : `desde ${day}`}
+            </Text>
+          </span>
+        </span>
+      }
+    >
+      <VStack className="inout-alert-body" gap={4}>
+        {isFocused ? <Badge variant="purple" label={FOCUSED_ALERT_LABEL} /> : null}
+        <VStack gap={2}>
+          <Text>{[presented.summary, presented.action].filter(Boolean).join(" ")}</Text>
+          <Text color="secondary">{presented.dates}</Text>
+        </VStack>
+        <AlertPaceBar alert={alert} />
+        {actions}
+        <AlertTechnicalDetails lines={presented.technical} />
+      </VStack>
+    </Collapsible>
   );
 }

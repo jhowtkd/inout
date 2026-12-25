@@ -177,7 +177,7 @@ describe("Navigation scroll reset and heading/title hierarchy (F-07, F-22)", () 
     scrollContainer!.scrollTop = 750;
     await clickNavItem("Alertas");
     expect(scrollContainer!.scrollTop).toBe(0);
-    expect(host!.querySelector("h1")?.textContent?.trim()).toBe("Alertas Preventivos do Agente");
+    expect(host!.querySelector("h1")?.textContent?.trim()).toBe("Nenhum alerta aberto");
     expect(document.title).toBe("Alertas Preventivos do Agente · Inout");
 
     scrollContainer!.scrollTop = 600;

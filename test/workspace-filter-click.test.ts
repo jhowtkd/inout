@@ -419,11 +419,10 @@ await act(async () => {
       await act(async () => {});
       hoisted.replaced.length = 0;
 
-      // The Companion stays beside the view, so click the table row action, not the banner one.
-      const table = container.querySelector("table") as HTMLElement | null;
-      if (!table) throw new Error("alerts table not found");
+      const alert = container.querySelector<HTMLElement>("[data-alert-id]");
+      if (!alert) throw new Error("open alert not found");
       await act(async () => {
-        buttonByLabel(table, "Abrir cliente").dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+        buttonByLabel(alert, "Abrir cliente").dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
       });
       await act(async () => {});
 

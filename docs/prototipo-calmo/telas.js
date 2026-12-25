@@ -38,13 +38,15 @@ window.TELAS = (() => {
     return `<svg class="etapa${destaque ? " destaque" : ""}" viewBox="0 0 20 20" role="img" aria-label="${ETAPAS[n]}"><title>${ETAPAS[n]}</title>${miolo}</svg>`;
   };
 
+  // O ângulo da esquerda; o da direita é o espelho dele. As quinas de fora são levemente arredondadas.
+  const ANGULO = "M7.8 18 12.14 10.67Q12.6 9.9 13.5 9.9H15.6L11.3 18 15.6 26.1H13.5Q12.6 26.1 12.14 25.33Z";
   let gradientes = 0;
   const simbolo = (tamanho = 36) => {
     const id = `marca-${++gradientes}`;
     return `<svg class="simbolo" width="${tamanho}" height="${tamanho}" viewBox="0 0 36 36" aria-hidden="true">
-      <defs><linearGradient id="${id}"><stop stop-color="#b17dff"/><stop offset=".45" stop-color="#a28fff"/><stop offset="1" stop-color="#45ffff"/></linearGradient></defs>
+      <defs><linearGradient id="${id}"><stop stop-color="#b479ff"/><stop offset="1" stop-color="#45ffff"/></linearGradient></defs>
       <rect width="36" height="36" rx="9" fill="url(#${id})"/>
-      <path d="M12.3 11h3.2l-3 7 3 7h-3.2l-3-7zM23.7 11h-3.2l3 7-3 7h3.2l3-7z" fill="#101426"/></svg>`;
+      ${["", ' transform="matrix(-1 0 0 1 36 0)"'].map((espelho) => `<path${espelho} d="${ANGULO}" fill="#101426"/>`).join("")}</svg>`;
   };
   const logo = () => `<span class="logo"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
     <rect width="20" height="20" rx="5" class="logo-fundo"/><rect x="5" y="5" width="4" height="10" rx="1" class="logo-cheia"/><rect x="11.6" y="5.6" width="2.8" height="8.8" rx=".6" class="logo-vazia"/></svg>Inout</span>`;
@@ -159,7 +161,7 @@ window.TELAS = (() => {
       <section class="caixa-etapa bloco" aria-label="Etapa">
         <div class="cabeca-etapa">${etapa(n, true)}<button type="button" class="troca-etapa" data-inerte>${ETAPAS[n]}${icone("divisa")}</button><span class="apoio">etapa ${n + 1} de 8</span></div>
         <div class="tracos" aria-hidden="true">${ETAPAS.map((_, i) => `<i class="${i <= n ? "cheio" : ""}"></i>`).join("")}</div>
-        ${falta && `<p class="apoio" data-falta role="status">${falta}</p>`}${caixaTipo}
+        ${falta && `<p class="falta" data-falta role="status">${falta}</p>`}${caixaTipo}
         ${botao(`Avançar para ${proxima}`, { tipo: "principal", attr: `data-inerte data-avancar ${bloqueada ? "disabled" : ""}` })}
       </section>
       <dl class="campos bloco">${campo("Prazo", prazo)}${outros}</dl>
@@ -387,7 +389,7 @@ window.TELAS = (() => {
     ["--fundo", "Fundo da página"], ["--mancha-lilas", "Mancha lilás, no centro"], ["--mancha-ciano", "Mancha ciano, no centro"],
     ["--solida", "Superfície sólida"], ["--titulo", "Título"], ["--texto", "Texto"], ["--apoio", "Texto de apoio"],
     ["--principal", "Botão principal"], ["--principal-texto", "Texto do botão principal"],
-    ["--segundo", "Botão secundário"], ["--segundo-texto", "Texto do botão secundário"],
+    ["--segundo", "Botão secundário"], ["--segundo-texto", "Texto do botão secundário"], ["--segundo-agente", "Botão secundário no agente"],
     ["--desligado", "Botão desabilitado"], ["--destaque", "Destaque"], ["--barra-etapa", "Barra de etapa"], ["--barra-vazia", "Barra de etapa vazia"],
     ["--ligacao", "Link"], ["--marcador", "Marcador do item ativo e selo de Alertas"], ["--ativo", "Fundo do item ativo"], ["--divisor", "Divisor"],
     ["--avatar", "Avatar"], ["--campo", "Campo de texto"], ["--passado", "Dia que já passou"], ["--neutra", "Barra neutra"], ["--foco", "Foco do teclado"], ["--erro", "Erro de formulário e de sistema"], ["--atencao", "Atenção"],
@@ -412,7 +414,7 @@ window.TELAS = (() => {
 
       <h2>Símbolo do agente e degradê</h2>
       <div class="marcas">${simbolo(108)}${simbolo(36)}<div class="degrade" aria-hidden="true"></div></div>
-      <p>Quadrado de 36 px com raio 9. Degradê linear, da esquerda para a direita: #b17dff, #a28fff em 45% e #45ffff. Dentro, dois ângulos opostos em #101426, de ponta seca, cada um com 6 x 14 px e 5 px de vão entre eles, no centro do quadrado. Aparece uma vez por tela.</p>
+      <p>Quadrado de 36 px com raio 9. Degradê linear de duas cores, da esquerda para a direita: #b479ff a #45ffff. Dentro, dois ângulos opostos em #101426, cada um com 7,8 x 16,2 px. O da esquerda é o polígono (7,8 18), (12,6 9,9), (15,6 9,9), (11,3 18), (15,6 26,1), (12,6 26,1), com as duas quinas de fora levemente arredondadas; o da direita é o espelho. Aparece uma vez por tela.</p>
       <p><strong>Provisório:</strong> o uso deste desenho como logo Sintaxe espera a confirmação do dono.</p>
       <h3>Logo Inout</h3>
       ${dupla(logo())}
@@ -452,8 +454,8 @@ window.TELAS = (() => {
         <li>Título de seção: 39 px abaixo do cartão de cima e 15 acima do próprio cartão; em Tarefas, 27 e 11. O link “Ver os N” fica na mesma linha.</li>
         <li>Linha de lista: 88 px em Hoje, Página do cliente, Diretoria e alerta fechado; 68 px em Tarefas, Clientes e Cobrança; 52 px em Assuntos. O divisor vai de borda a borda.</li>
         <li>Rodapé de 88 px (68 em Tarefas), que termina sempre em y 816, 24 px abaixo do último cartão.</li>
-        <li>Menu: logo centrado em y 128 e primeiro item de 168 a 212. Cartão da semana e cartões de barra: 144 px.</li>
-        <li>Tarefa aberta: respiro de 32 px, cartão da etapa de y 220 a 371 e os quatro campos em x 412, 574, 752 e 848.</li>
+        <li>Menu: logo centrado em y 128, primeiro item de 168 a 212 e os demais a cada 48. Cartão da semana e cartões de barra: 144 px.</li>
+        <li>Tarefa aberta: respiro lateral de 32 px, linha de ações centrada em y 122, título em y 179, cartão da etapa de y 220 a 371 e os quatro campos em x 412, 574, 752 e 848.</li>
         <li>Seletor em pílula de 40 px. Caixa de marcar de 20 px com raio 4 e contorno de 1,5. Barras de proporção de 28 px com raio 4.</li>
       </ul>
       <h3>Doca, 390 x 844</h3>
@@ -488,6 +490,8 @@ window.TELAS = (() => {
     tarefa: "Tarefa aberta", "tarefa-sem-tipo": "Tarefa sem tipo de atividade", alertas: "Alertas", clientes: "Clientes", cliente: "Clínica Girassol",
     cobranca: "Cobrança por WhatsApp", "cobranca-email": "Cobrança por e-mail", assuntos: "Assuntos parados", diretoria: "Diretoria", fundamentos: "Fundamentos",
   };
-  const desenhar = (rota, estado) => (rota === "fundamentos" ? fundamentos() : moldura(rota, estado));
+  // Valor em reais nunca quebra no meio.
+  const juntarReais = (html) => html.replace(/R\$ ([\d,]+)(?: mil)?/g, (valor) => valor.replaceAll(" ", "&nbsp;"));
+  const desenhar = (rota, estado) => juntarReais(rota === "fundamentos" ? fundamentos() : moldura(rota, estado));
   return { ROTAS, desenhar };
 })();

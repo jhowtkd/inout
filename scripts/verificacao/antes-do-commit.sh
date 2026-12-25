@@ -106,6 +106,7 @@ finish() {
   trap - EXIT
   set +e
   exec >&3 2>&3
+  if [[ $phase == trava ]]; then waited=$SECONDS; fi # it never came: all the time was wait
   if declare -F encerrar >/dev/null && ! encerrar; then
     echo "ATENÇÃO: veja acima o que o encerramento apontou. Contêiner de outra thread que parou durante o teste também aparece ali."
   fi

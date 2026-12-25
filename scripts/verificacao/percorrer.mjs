@@ -98,7 +98,8 @@ async function report(label, { name, walk }) {
 // The paths do not depend on each other and walk side by side; the touched screen goes alone, over whatever they left
 for (const print of await Promise.all(PATHS.map((path, index) => report(`caminho ${index + 1}`, path)))) print();
 if (existsSync("tela.mjs")) {
-  const { default: walk } = await import("./tela.mjs");
+  // Loaded inside the path: a script that does not load breaks like any other step, and the paths keep their answers
+  const walk = async (tools) => (await import("./tela.mjs")).default(tools);
   (await report("tela tocada", { name: "a tela que a mudança tocou", walk }))();
 }
 await browser.close();

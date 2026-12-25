@@ -198,7 +198,7 @@ describe.concurrent("o que a verify responde", { timeout: 60_000 }, () => {
     await box.stage("src/app/page.tsx", "x\n");
     const holder = spawn("flock", [join(box.home, ".t3/fabrica-verificacao.lock"), "sh", "-c", "echo pronto; exec sleep 60"], { env: box.env, detached: true });
     await new Promise((resolve) => holder.stdout.once("data", resolve));
-    expect(await unverified(box, "a trava da máquina não veio", "--espera", "1")).toMatch(/espera da trava \d+s \| carga \d+ → \d+ em \d+ CPUs\n$/);
+    expect(await unverified(box, "a trava da máquina não veio", "--espera", "1")).toMatch(/espera da trava [1-9]\d*s \| carga \d+ → \d+ em \d+ CPUs\n$/);
     process.kill(-holder.pid!);
     await new Promise((resolve) => holder.once("close", resolve));
     expect(await box.verify()).toMatchObject({ code: 0, out: expect.stringContaining("tentativa 1 de 3") });
@@ -229,6 +229,30 @@ describe.concurrent("o que a verify responde", { timeout: 60_000 }, () => {
     await unverified(box, "o que está preparado mudou durante o teste");
     await box.answer("during", "true");
     expect(await box.verify()).toMatchObject({ code: 0, out: expect.stringContaining("tentativa 1 de 3") });
+  });
+});
+
+describe("o navegador", () => {
+  it("roteiro de tela que não carrega é quebra, e não cala o que os caminhos responderam", async ({ onTestFinished }) => {
+    const folder = await realpath(await mkdtemp(join(tmpdir(), "percorrer-")));
+    onTestFinished(() => rm(folder, { recursive: true, force: true }));
+    const library = join(folder, "node_modules/playwright-core");
+    await mkdir(library, { recursive: true });
+    await writeFile(join(library, "package.json"), '{ "type": "module", "main": "index.js" }');
+    // A browser that opens nothing: every path breaks at its first step
+    await writeFile(join(library, "index.js"), 'export const chromium = { launch: async () => ({ newContext: async () => { throw new Error("sem navegador"); }, close: async () => {} }) };');
+    await writeFile(join(folder, "sessoes.json"), "{}");
+    await cp("scripts/verificacao/caminhos.mjs", join(folder, "caminhos.mjs"));
+    const script = await readFile("scripts/verificacao/percorrer.mjs", "utf8");
+    await writeFile(join(folder, "percorrer.mjs"), script.replace("/sessao/sessoes.json", join(folder, "sessoes.json")));
+    await writeFile(join(folder, "tela.mjs"), "export default async ( => {};\n");
+
+    const { code, out } = await new Promise<{ code: unknown; out: string }>((resolve) => {
+      execFile(process.execPath, ["percorrer.mjs"], { cwd: folder }, (error, stdout, stderr) => resolve({ code: error?.code, out: stdout + stderr }));
+    });
+
+    expect(code, out).toBe(1);
+    expect(out).toMatch(/\nRESUMO=caminho 1 QUEBRADO, caminho 2 QUEBRADO, caminho 3 QUEBRADO, tela tocada QUEBRADO\n$/);
   });
 });
 

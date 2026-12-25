@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { getDb, type Database, type DbTransaction } from "@/db/client";
 import { adAccounts, agentAlerts, agentRuns, clients, tasks, users } from "@/db/schema";
 import { DataError } from "./errors";
@@ -130,6 +130,23 @@ export async function getWorstOpenAlert({ userId, isAdmin }: PriorityViewer): Pr
     .orderBy(SEVERITY_RANK, desc(agentAlerts.lastNotifiedAt), desc(agentAlerts.createdAt), asc(agentAlerts.id))
     .limit(1);
   return row ?? null;
+}
+
+/** The open alerts of the clients the person answers for (alertScopeFor): the worst first and, in a severity, the oldest. */
+export async function listOpenClientAlerts(
+  { userId, isAdmin }: PriorityViewer,
+  db: Pick<Database, "select"> = getDb().db,
+): Promise<AgentAlertListItem[]> {
+  const rows = await selectListItems(db)
+    .where(
+      and(
+        eq(agentAlerts.state, "open"),
+        isNotNull(agentAlerts.clientId),
+        alertScopeFor({ userId: parseId(userId, "Usuário"), isAdmin }),
+      ),
+    )
+    .orderBy(SEVERITY_RANK, asc(agentAlerts.createdAt), asc(agentAlerts.id));
+  return rows.map(toListItem);
 }
 
 /**

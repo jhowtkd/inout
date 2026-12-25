@@ -1,0 +1,93 @@
+/*
+ * Frame of the three box layout (#166), with the measures of the approved prototype
+ * (docs/prototipo-calmo/estilo.css). WorkspaceFrame.tsx says what goes in each box.
+ *
+ * Unlayered on purpose, like motion.css: it places the Astryx shell without touching the components.
+ * Colors, shadows and corners come only from the theme. The boxes are in px because the breakpoint is:
+ * in rem, a larger browser font would push the three of them off a 1280 px window.
+ */
+@media (min-width: 1280px) {
+  .inout-frame,
+  .inout-frame-agent {
+    --inout-box: 256px;
+    --inout-center: 680px;
+    /* 24 px at 1280 and 64 px from 1440 on. What is left over is margin: 20, 60 and then as much as there is. */
+    --inout-gap: clamp(24px, 24px + (100vw - 1280px) * 0.25, 64px);
+    --inout-edge: calc((100vw - 2 * var(--inout-box) - var(--inout-center) - 2 * var(--inout-gap)) / 2);
+    --inout-top: 88px;
+    /* A very short window gives up the bottom margin before the boxes. */
+    --inout-bottom: clamp(20px, 100dvh - 448px, 84px);
+  }
+
+  /* The shell keeps the menu and the content; the agent stands over the space left at the end. */
+  .inout-frame {
+    padding-inline: var(--inout-edge) calc(var(--inout-edge) + var(--inout-box));
+  }
+
+  .inout-frame .astryx-app-shell-sidenav {
+    width: var(--inout-box);
+    padding-block: var(--inout-top) var(--inout-bottom);
+    border: 0;
+    background: none;
+    overflow: visible;
+  }
+
+  .inout-frame-menu,
+  .inout-frame-agent {
+    border: 0;
+    border-radius: var(--radius-container);
+    background-color: transparent;
+    background-image: var(--glass-panel);
+    box-shadow: var(--shadow-low), var(--glass-edge);
+    -webkit-backdrop-filter: var(--glass-filter);
+    backdrop-filter: var(--glass-filter);
+  }
+
+  .inout-frame-menu {
+    width: 100%;
+  }
+
+  .inout-frame-agent {
+    position: fixed;
+    inset-block: var(--inout-top) var(--inout-bottom);
+    inset-inline-end: var(--inout-edge);
+    width: var(--inout-box);
+  }
+
+  .inout-frame-top {
+    position: fixed;
+    inset-block-start: 22px;
+    inset-inline-end: var(--inout-edge);
+  }
+
+  /* The page scrolls between the boxes, edge to edge, so no shadow is cut. The width is set, not filled:
+     a scrollbar that takes room takes it from the gap after the content. */
+  .inout-frame-sheet {
+    box-sizing: border-box;
+    width: calc(var(--inout-gap) + var(--inout-center));
+    min-height: 100%;
+    padding-block: var(--inout-top) var(--inout-bottom);
+    padding-inline-start: var(--inout-gap);
+  }
+
+  .inout-frame-new {
+    background-color: transparent;
+    color: var(--color-action);
+    box-shadow: inset 0 0 0 1.5px var(--color-action);
+  }
+}
+
+/* The server draws the three boxes first. Until the page reads a smaller window, what only exists in them stays out. */
+@media (max-width: 1279px) {
+  .inout-frame-top,
+  .inout-frame-agent {
+    display: none;
+  }
+}
+
+.inout-agent-mark {
+  flex: none;
+  border-radius: 25%;
+  background-image: var(--gradient-brand);
+  color: var(--color-on-brand);
+}

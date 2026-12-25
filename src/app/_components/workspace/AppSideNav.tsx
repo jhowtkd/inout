@@ -18,33 +18,71 @@ import { useIsPhone } from "./useViewport";
 
 export type NavView = WorkspaceView;
 
-/** Dark side navigation (prototype): identity, light/dark switch, operation views and the clients list. */
-export function AppSideNav({
-  user,
-  clients,
-  openTaskCount,
-  alertCount,
-  clientAlertSeverity = {},
-  navView,
-  selectedSlug,
-  isAdmin,
-  onNavigate,
-  onSelectClient,
-  onCreateClient,
-}: {
-  user: AuthUser;
+interface ClientNavProps {
   clients: ClientSummary[];
-  openTaskCount: number;
-  alertCount: number;
   /** Worst open alert severity per client; the dot shows it instead of the stored health. */
   clientAlertSeverity?: Partial<Record<string, AgentAlertSeverity>>;
   navView: NavView | "activityTypes";
   selectedSlug: string | null;
+  onSelectClient: (slug: string) => void;
+}
+
+/** What a menu needs: the same data draws this one (below 1280 px) and the one of the three boxes (FrameMenu). */
+export interface AppNavProps extends ClientNavProps {
+  user: AuthUser;
+  openTaskCount: number;
+  alertCount: number;
   isAdmin: boolean;
   onNavigate: (view: NavView) => void;
-  onSelectClient: (slug: string) => void;
   onCreateClient: () => void;
-}) {
+}
+
+/** One row per client: the dot tells its worst open alert, or its health. */
+export function ClientNavItems({
+  clients,
+  clientAlertSeverity = {},
+  navView,
+  selectedSlug,
+  onSelectClient,
+}: ClientNavProps) {
+  return clients.map((client) => {
+    const alertSeverity = clientAlertSeverity[client.id];
+    return (
+      <SideNavItem
+        key={client.id}
+        label={client.name}
+        icon={
+          alertSeverity ? (
+            <StatusDot
+              variant={SEVERITY_DOT_VARIANT[alertSeverity]}
+              label={`Alerta ${SEVERITY_LABELS[alertSeverity]} do agente`}
+            />
+          ) : (
+            <StatusDot
+              variant={HEALTH_DOT_VARIANT[client.healthStatus]}
+              label={`Saúde: ${HEALTH_LABELS[client.healthStatus]}`}
+            />
+          )
+        }
+        isSelected={navView === "tasks" && client.slug === selectedSlug}
+        endContent={<Badge label={String(client.openRootTaskCount ?? client.openTaskCount)} />}
+        onClick={() => onSelectClient(client.slug)}
+      />
+    );
+  });
+}
+
+/** Dark side navigation (prototype): identity, light/dark switch, operation views and the clients list. */
+export function AppSideNav({
+  user,
+  openTaskCount,
+  alertCount,
+  isAdmin,
+  onNavigate,
+  onCreateClient,
+  ...clients
+}: AppNavProps) {
+  const { navView, selectedSlug } = clients;
   const { mode, toggleMode } = useThemeMode();
   const isPhone = useIsPhone();
   const controlSize = isPhone ? "md" : "sm";
@@ -127,31 +165,7 @@ export function AppSideNav({
         ) : null}
 
         <SideNavSection title="Clientes (Espaços)">
-          {clients.map((client) => {
-            const alertSeverity = clientAlertSeverity[client.id];
-            return (
-              <SideNavItem
-                key={client.id}
-                label={client.name}
-                icon={
-                  alertSeverity ? (
-                    <StatusDot
-                      variant={SEVERITY_DOT_VARIANT[alertSeverity]}
-                      label={`Alerta ${SEVERITY_LABELS[alertSeverity]} do agente`}
-                    />
-                  ) : (
-                    <StatusDot
-                      variant={HEALTH_DOT_VARIANT[client.healthStatus]}
-                      label={`Saúde: ${HEALTH_LABELS[client.healthStatus]}`}
-                    />
-                  )
-                }
-                isSelected={navView === "tasks" && client.slug === selectedSlug}
-                endContent={<Badge label={String(client.openRootTaskCount ?? client.openTaskCount)} />}
-                onClick={() => onSelectClient(client.slug)}
-              />
-            );
-          })}
+          <ClientNavItems {...clients} />
         </SideNavSection>
       </SideNav>
     </Theme>

@@ -1,7 +1,7 @@
 "use client";
 
 import { ChatComposer, ChatLayout, ChatMessageList, ChatMessage, ChatMessageBubble } from "@astryxdesign/core/Chat";
-import { Fragment, useEffect, useState, type Ref } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { Divider } from "@astryxdesign/core/Divider";
@@ -13,6 +13,7 @@ import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { Text } from "@astryxdesign/core/Text";
 import type { AgentRun } from "@/data/types";
 import { AgentStatus } from "./AgentStatus";
+import { AgentMark } from "./FrameMarks";
 import { formatDayKeyBR, formatDayKeyShort, toDayKey } from "./dates";
 import { RevealingMarkdown } from "./RevealingMarkdown";
 import type { useAssistant } from "./useAssistant";
@@ -58,9 +59,7 @@ export function CompanionPanel({
   today,
   onClose,
   onOpenTask,
-  closeButtonRef,
-  closeLabel = "Fechar agente",
-  closeIcon = "close",
+  isDocked = false,
 }: {
   assistant?: ReturnType<typeof useAssistant>;
   lastRun: AgentRun | null;
@@ -70,9 +69,8 @@ export function CompanionPanel({
   lastRunReadAt?: Date;
   today: string;
   onClose?: () => void;
-  closeButtonRef?: Ref<HTMLButtonElement>;
-  closeLabel?: string;
-  closeIcon?: "close" | "chevronsRight";
+  /** The agent's box of the three box layout: 256 px, always there, so it shows its symbol and never closes. */
+  isDocked?: boolean;
 }) {
   const isPhone = useIsPhone();
   // Like useToday: each side renders with its own clock (they agree except at a minute boundary).
@@ -81,33 +79,39 @@ export function CompanionPanel({
   const quotaExhausted = quota !== null && quota.remaining <= 0;
   const hasConversation = Boolean(assistant && (assistant.turns.length || assistant.pending));
 
+  const newChat =
+    assistant && hasConversation ? (
+      <Button size={isPhone ? "lg" : "sm"} label="Nova conversa" onClick={assistant.reset} isDisabled={assistant.busy} />
+    ) : null;
+
   return (
     <VStack height="100%" gap={0}>
-      <Section paddingInline={5} paddingBlock={4} dividers={["bottom"]}>
-        <VStack gap={1.5}>
-          <HStack hAlign="between" vAlign="center" gap={2}>
-            <Heading level={2}>Seu agente</Heading>
-            <HStack gap={2} vAlign="center">
-              {assistant && hasConversation ? (
-                <Button size={isPhone ? "lg" : "sm"} label="Nova conversa" onClick={assistant.reset} isDisabled={assistant.busy} />
-              ) : null}
-              {onClose ? (
-                <Button
-                  size={isPhone ? "lg" : "sm"}
-                  variant="ghost"
-                  ref={closeButtonRef}
-                  label={closeLabel}
-                  tooltip={closeLabel}
-                  icon={<Icon icon={closeIcon} color="inherit" />}
-                  isIconOnly
-                  onClick={onClose}
-                />
-              ) : null}
-            </HStack>
+      <Section paddingInline={5} paddingBlock={isDocked ? 5 : 4} dividers={isDocked ? [] : ["bottom"]}>
+        <VStack gap={isDocked ? 3 : 1.5}>
+          <HStack hAlign={isDocked ? "start" : "between"} vAlign="center" gap={isDocked ? 3 : 2}>
+            {isDocked ? <AgentMark /> : null}
+            <Heading level={2}>{isDocked ? "Agente" : "Seu agente"}</Heading>
+            {isDocked ? null : (
+              <HStack gap={2} vAlign="center">
+                {newChat}
+                {onClose ? (
+                  <Button
+                    size={isPhone ? "lg" : "sm"}
+                    variant="ghost"
+                    label="Fechar agente"
+                    tooltip="Fechar agente"
+                    icon={<Icon icon="close" color="inherit" />}
+                    isIconOnly
+                    onClick={onClose}
+                  />
+                ) : null}
+              </HStack>
+            )}
           </HStack>
           <HStack gap={1.5} vAlign="center" wrap="wrap">
             <AgentStatus lastRun={lastRun} now={now} readAt={lastRunReadAt ?? now} isActive={Boolean(assistant?.pending)} />
           </HStack>
+          {isDocked ? newChat : null}
         </VStack>
       </Section>
 
@@ -158,7 +162,7 @@ export function CompanionPanel({
                 <ChatComposer
                   density="compact"
                   elevation="none"
-                  placeholder="Perguntar ao seu agente..."
+                  placeholder={isDocked ? "Pergunte ao agente" : "Perguntar ao seu agente..."}
                   value={assistant.draft}
                   onChange={value => assistant.edit(value)}
                   onSubmit={value => assistant.submit(value)}

@@ -21,6 +21,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { isImeKeyEvent } from "@astryxdesign/core/utils";
 import { searchTasksAction } from "@/app/actions";
 import { useThemeMode } from "@/app/providers";
+import type { WorkspaceView } from "@/app/workspace-filter";
 import type { ClientSummary } from "@/data/types";
 import {
   PALETTE_ACTION_IDS,
@@ -100,7 +101,7 @@ function PaletteInput() {
 }
 
 /**
- * Command palette launcher (prototype): header button with Kbd, Ctrl K / Cmd K shortcut and the Astryx
+ * Command palette launcher (prototype): header button, Ctrl K / Cmd K shortcut and the Astryx
  * CommandPalette dialog. Opening and bootstrap are local and immediate; task search waits 200 ms after
  * the last keystroke and goes through a read-only server action.
  */
@@ -108,18 +109,17 @@ export function CommandPalette({
   clients,
   onOpenTask,
   onOpenClient,
-  onOpenToday,
-  onOpenAlerts,
-  onOpenDirector,
+  onOpenView,
   onNewTask,
+  isQuiet = false,
 }: {
   clients: ClientSummary[];
   onOpenTask: (code: string) => void;
   onOpenClient: (slug: string) => void;
-  onOpenToday: () => void;
-  onOpenAlerts: () => void;
-  onOpenDirector: () => void;
+  onOpenView: (view: WorkspaceView) => void;
   onNewTask: () => void;
+  /** Top of the three box layout: just "Buscar", without the field look. */
+  isQuiet?: boolean;
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -172,9 +172,10 @@ export function CommandPalette({
       onOpenClient(value.slice("client:".length));
       return;
     }
-    if (value === PALETTE_ACTION_IDS.today) onOpenToday();
-    else if (value === PALETTE_ACTION_IDS.alerts) onOpenAlerts();
-    else if (value === PALETTE_ACTION_IDS.director) onOpenDirector();
+    if (value === PALETTE_ACTION_IDS.today) onOpenView("today");
+    else if (value === PALETTE_ACTION_IDS.tasks) onOpenView("tasks");
+    else if (value === PALETTE_ACTION_IDS.alerts) onOpenView("alerts");
+    else if (value === PALETTE_ACTION_IDS.director) onOpenView("director");
     else if (value === PALETTE_ACTION_IDS.theme) toggleMode();
     else if (value === PALETTE_ACTION_IDS.newTask) onNewTask();
   };
@@ -183,7 +184,22 @@ export function CommandPalette({
 
   return (
     <>
-      {isPhone ? (
+      {isQuiet ? (
+        <Button
+          ref={triggerRef}
+          variant="ghost"
+          size="lg"
+          label={triggerLabel}
+          tooltip="Tarefa, cliente ou comando (Ctrl ou Cmd K)"
+          icon={<Icon icon="search" />}
+          aria-haspopup="dialog"
+          aria-expanded={isOpen}
+          aria-keyshortcuts="Control+K Meta+K"
+          onClick={open}
+        >
+          Buscar
+        </Button>
+      ) : isPhone ? (
         <Button
           ref={triggerRef}
           variant="secondary"

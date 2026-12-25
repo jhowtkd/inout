@@ -73,7 +73,7 @@ export interface WorkspaceProps {
   filter: WorkspaceFilter;
   /** The client slug from the address, before the lookup erases it when the client left the list. */
   pageClientSlug: string | null;
-  /** Active view requested in the address (?visao=hoje|alertas|diretoria). */
+  /** Active view requested in the address (?visao=hoje|tarefas|alertas|diretoria). */
   initialView: WorkspaceView;
   /** Task requested by the direct link (?tarefa=IN-123); null task means the code does not exist. */
   taskPanel: TaskPanelData | null;

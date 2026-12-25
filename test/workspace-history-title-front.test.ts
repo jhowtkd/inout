@@ -241,7 +241,7 @@ describe("Workspace history, tab title and front filter context (#116)", () => {
   it("walks the history back from a view pushed over the tasks, instead of duplicating the tasks entry", async () => {
     await renderWorkspace({});
     const director = [...host.querySelectorAll<HTMLElement>("button")].find(
-      (element) => element.textContent?.includes("Resumo Diretoria"),
+      (element) => element.textContent?.includes("Diretoria"),
     );
     await act(async () => director!.click());
     expect(router.push).toHaveBeenLastCalledWith("/?visao=diretoria", { scroll: false });
@@ -271,7 +271,7 @@ describe("Workspace history, tab title and front filter context (#116)", () => {
     // From the overdue slice (which shares the "tasks" view) into Alerts, then "Voltar às tarefas":
     // the entry behind is the slice, not the task list — replace, never router.back().
     const alerts = [...host.querySelectorAll<HTMLElement>("button")].find(
-      (element) => element.textContent?.includes("Alertas do Agente"),
+      (element) => element.textContent?.includes("Alertas"),
     );
     await act(async () => alerts!.click());
     await renderWorkspace({ initialView: "alerts", todayOverview: OVERVIEW });
@@ -285,7 +285,7 @@ describe("Workspace history, tab title and front filter context (#116)", () => {
     expect(back, "Voltar às tarefas").toBeDefined();
     await act(async () => back!.click());
     expect(router.back).not.toHaveBeenCalled();
-    expect(router.replace).toHaveBeenLastCalledWith("/", { scroll: false });
+    expect(router.replace).toHaveBeenLastCalledWith("/?visao=tarefas", { scroll: false });
   });
 
   it("keeps the walked-back origin after opening a task panel over the overdue list", async () => {
@@ -335,7 +335,7 @@ describe("Workspace history, tab title and front filter context (#116)", () => {
     // the button names — replace wins over the history.
     await renderWorkspace({ initialView: "today", todayOverview: OVERVIEW });
     const alerts = [...host.querySelectorAll<HTMLElement>("button")].find(
-      (element) => element.textContent?.includes("Alertas do Agente"),
+      (element) => element.textContent?.includes("Alertas"),
     );
     await act(async () => alerts!.click());
     await renderWorkspace({ initialView: "alerts" });
@@ -350,7 +350,7 @@ describe("Workspace history, tab title and front filter context (#116)", () => {
     await act(async () => back!.click());
     expect(router.back).not.toHaveBeenCalled();
     expect(router.push).not.toHaveBeenCalled();
-    expect(router.replace).toHaveBeenLastCalledWith("/", { scroll: false });
+    expect(router.replace).toHaveBeenLastCalledWith("/?visao=tarefas", { scroll: false });
 
     // Direct link: no in-app entry behind the director view.
     await renderWorkspace({ initialView: "director" });
@@ -360,7 +360,7 @@ describe("Workspace history, tab title and front filter context (#116)", () => {
     );
     await act(async () => back!.click());
     expect(router.back).not.toHaveBeenCalled();
-    expect(router.replace).toHaveBeenLastCalledWith("/", { scroll: false });
+    expect(router.replace).toHaveBeenLastCalledWith("/?visao=tarefas", { scroll: false });
   });
 
   it("keeps the front's client in the closed filter and in its accessible name, for homonymous fronts", async () => {

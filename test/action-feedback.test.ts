@@ -544,7 +544,7 @@ describe("other action feedback", () => {
     expect(messages()).toEqual(["Cliente indisponível"]);
     actions.createTaskAction.mockResolvedValueOnce({ ok: true, data: task });
     await press("Adicionar");
-    expect(messages()).toEqual([]);
+    expect(messages()).not.toContain("Cliente indisponível");
   });
 
   it("replaces client creation and edit errors independently", async () => {

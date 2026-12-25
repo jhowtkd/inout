@@ -49,7 +49,6 @@ vi.mock("@/app/actions", () => ({
 }));
 
 import { Workspace } from "@/app/_components/workspace/Workspace";
-import { setDesktopCompanionOpen } from "@/app/_components/workspace/useDesktopCompanion";
 import type { AuthUser } from "@/auth/users";
 import type { AgentAlertListItem, ClientSummary, CompanionSummary, PriorityTaskItem } from "@/data/types";
 
@@ -176,8 +175,6 @@ describe("Phone layout (etapa 11)", () => {
 
   beforeEach(() => {
     hoisted.replaced.length = 0;
-    setDesktopCompanionOpen(true);
-    window.localStorage.clear();
     stubViewport(true);
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ overview: null })));
     host = document.createElement("div");
@@ -193,9 +190,6 @@ describe("Phone layout (etapa 11)", () => {
     }
     host?.remove();
     host = null;
-    window.localStorage.clear();
-    setDesktopCompanionOpen(true);
-    window.localStorage.clear();
     window.matchMedia = originalMatchMedia;
     vi.useRealTimers();
     vi.unstubAllGlobals();
@@ -296,7 +290,7 @@ describe("Phone layout (etapa 11)", () => {
     await act(async () => {
       tab("Tarefas", host!.querySelector('[aria-label="Seções"]')!)!.click();
     });
-    expect(hoisted.replaced.at(-1)).toBe("/");
+    expect(hoisted.replaced.at(-1)).toBe("/?visao=tarefas");
   });
 
   it("goes to the Hoje view from the bottom bar and back, writing the address", async () => {
@@ -319,7 +313,7 @@ describe("Phone layout (etapa 11)", () => {
       tab("Tarefas", nav)!.click();
     });
     expect(host!.querySelector("h1")?.textContent).toBe("Minhas Tarefas");
-    expect(hoisted.replaced.at(-1)).toBe("/");
+    expect(hoisted.replaced.at(-1)).toBe("/?visao=tarefas");
   });
 
   it.each([true, false])("explains the director summary once, with the way back first (#123, phone: %s)", async (phone) => {
@@ -337,9 +331,8 @@ describe("Phone layout (etapa 11)", () => {
     expect(host!.querySelector("h1")?.textContent).toBe("Minhas Tarefas");
   });
 
-  it("opens the agent on demand at intermediate widths, with quick create folded and the desktop preference kept (UX-31)", async () => {
+  it("opens the agent on demand at intermediate widths, with quick create folded (UX-31)", async () => {
     stubViewport(false, true);
-    setDesktopCompanionOpen(true);
     await act(async () => {
       root!.render(workspaceElement());
     });
@@ -358,45 +351,48 @@ describe("Phone layout (etapa 11)", () => {
     const region = host!.querySelector('[role="region"]');
     expect(region!.querySelector('[aria-label="Abrir: IN-310 — Revisar criativos"]')).not.toBeNull();
 
-    // Opening the sheet does not touch the stored desktop preference
     await act(async () => assistente.click());
     const sheet = document.querySelector<HTMLDialogElement>("dialog");
     expect(sheet).not.toBeNull();
     expect(sheet!.querySelector("h2")?.textContent).toBe("Seu agente");
-    expect(window.localStorage.getItem("inout:desktop-companion-open")).toBe("1");
 
     const close = buttons(sheet!).find((button) => button.getAttribute("aria-label") === "Fechar agente")!;
     await act(async () => close.click());
     expect(sheet!.open).toBe(false);
     expect(document.activeElement).toBe(assistente);
-    expect(window.localStorage.getItem("inout:desktop-companion-open")).toBe("1");
   });
 
-  it("returns focus to the Agente tab when the sheet closes, even with storage blocked (F-01)", async () => {
-    const getItem = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
-      throw new Error("blocked");
+  it("returns focus to the Agente tab when the sheet closes (F-01)", async () => {
+    await act(async () => {
+      root!.render(workspaceElement());
     });
-    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-      throw new Error("blocked");
-    });
-    try {
-      await act(async () => {
-        root!.render(workspaceElement());
-      });
-      const nav = host!.querySelector('[aria-label="Seções"]')!;
-      const agentTab = tab("Agente", nav)!;
-      await act(async () => agentTab.click());
-      const sheet = document.querySelector<HTMLDialogElement>("dialog");
-      expect(sheet).not.toBeNull();
+    const nav = host!.querySelector('[aria-label="Seções"]')!;
+    const agentTab = tab("Agente", nav)!;
+    await act(async () => agentTab.click());
+    const sheet = document.querySelector<HTMLDialogElement>("dialog");
+    expect(sheet).not.toBeNull();
 
-      const close = buttons(sheet!).find((button) => button.getAttribute("aria-label") === "Fechar agente")!;
-      await act(async () => close.click());
-      expect(sheet!.open).toBe(false);
-      expect(document.activeElement).toBe(agentTab);
-    } finally {
-      getItem.mockRestore();
-      setItem.mockRestore();
-    }
+    const close = buttons(sheet!).find((button) => button.getAttribute("aria-label") === "Fechar agente")!;
+    await act(async () => close.click());
+    expect(sheet!.open).toBe(false);
+    expect(document.activeElement).toBe(agentTab);
+  });
+
+  it.each([true, false])("takes the palette's Nova tarefa to the title in the task list (phone: %s)", async (phone) => {
+    stubViewport(phone, true);
+    await act(async () => {
+      root!.render(createElement(Workspace, { ...workspaceElement().props, initialView: "alerts" }));
+    });
+    await act(async () => {
+      host!.querySelector<HTMLButtonElement>('button[aria-label="Buscar ou executar um comando"]')!.click();
+    });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    await act(async () => {
+      host!.querySelector<HTMLElement>('[role="option"][data-value="action:new-task"]')!.click();
+    });
+    expect(host!.querySelector("h1")?.textContent).toBe("Minhas Tarefas");
+    expect(hoisted.replaced.at(-1)).toBe("/?visao=tarefas");
+    expect(document.activeElement?.getAttribute("placeholder")).toBe("Nova tarefa");
   });
 
   it("reserves the bottom bar in the scroll area and folds the filters on short screens (UX-07)", async () => {
@@ -423,18 +419,14 @@ describe("Phone layout (etapa 11)", () => {
     expect(css).toContain("display: none");
   });
 
-  it("keeps the desktop layout untouched: inline quick create, header button and no bottom bar", async () => {
+  it("leaves the phone parts out of the desktop: no bottom bar, no folded quick create, no Assistente button", async () => {
     stubViewport(false);
-    setDesktopCompanionOpen(false);
     await act(async () => {
       root!.render(workspaceElement());
     });
 
     expect(host!.querySelector('[aria-label="Seções"]')).toBeNull();
-    expect(host!.querySelector<HTMLInputElement>('input[placeholder="Nova tarefa"]')).not.toBeNull();
-    const assistente = buttons(host!).find(
-      (button) => button.hasAttribute("aria-expanded") && (button.textContent ?? "").includes("Assistente"),
-    );
-    expect(assistente).toBeDefined();
+    expect(host!.querySelector('[role="main"] input[placeholder="Nova tarefa"]')).toBeNull();
+    expect(host!.querySelector('button[aria-label="Abrir assistente"]')).toBeNull();
   });
 });

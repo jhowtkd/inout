@@ -20,7 +20,6 @@ vi.mock("@/app/actions", () => ({
 }));
 
 import { AgentAlertsView } from "@/app/_components/workspace/AgentAlertsView";
-import { DESKTOP_COMPANION_WIDTH } from "@/app/_components/workspace/useDesktopCompanion";
 import { DirectorSummary } from "@/app/_components/workspace/DirectorSummary";
 import { ActivityTypesManager } from "@/app/configuracoes/tipos-de-atividade/ActivityTypesManager";
 import type { ActivityType, AgentAlertListItem, ClientSummary, DirectorSummaryData } from "@/data/types";
@@ -187,8 +186,8 @@ describe("Responsive tables on desktop and phone", () => {
     it("fits all alert columns at 1280px with the desktop agent open", async () => {
       const host = await mount(view, false);
       const table = host.querySelector("table")!;
-      // Measured in Chrome: sidebar, agent, content padding and card borders.
-      const available = 1280 - 260 - DESKTOP_COMPANION_WIDTH - 2 * 24 - 2;
+      // The content box of src/app/frame.css, the same from 1280 px on, less the card borders.
+      const available = 680 - 2;
       expect(parseFloat(table.style.minWidth)).toBeLessThanOrEqual(available);
       for (const header of table.querySelectorAll("th")) {
         expect(header.style.width).toMatch(/%$/);

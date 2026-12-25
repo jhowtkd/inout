@@ -1,0 +1,90 @@
+import { describe, expect, it } from "vitest";
+import {
+  EMPTY_WORKSPACE_FILTER,
+  parseWorkspaceFilter,
+  parseWorkspaceView,
+  workspaceAddress,
+  type WorkspaceFilter,
+  type WorkspaceView,
+} from "@/app/workspace-filter";
+
+const FRONT = "0c1f7a52-6b1d-4c1e-9a53-0d6a3a0f6c11";
+
+/** What the page reads from an address, like Next.js hands it over. */
+function read(address: string): { view: WorkspaceView; filter: WorkspaceFilter } {
+  const params: Record<string, string> = Object.fromEntries(new URL(address, "http://inout.test").searchParams);
+  return { view: parseWorkspaceView(params), filter: parseWorkspaceFilter(params) };
+}
+
+describe("which screen an address opens (#166)", () => {
+  it.each([
+    ["/", "today"],
+    ["/?visao=hoje", "today"],
+    ["/?visao=tarefas", "tasks"],
+    ["/?visao=alertas", "alerts"],
+    ["/?visao=diretoria", "director"],
+    // Links shared before "/" opened Hoje still open the list they were filtering
+    ["/?cliente=loja-aurora", "tasks"],
+    ["/?status=todo", "tasks"],
+    [`/?frente=${FRONT}`, "tasks"],
+    ["/?busca=banner", "tasks"],
+    ["/?grupo=prazo", "tasks"],
+    ["/?atraso=ate7", "tasks"],
+    ["/?atraso=todas&clientes=outros", "tasks"],
+    // The task on its own opens over the first screen; with a screen or a filter it keeps the one behind
+    ["/?tarefa=IN-123", "today"],
+    ["/?visao=tarefas&tarefa=IN-123", "tasks"],
+    ["/?visao=alertas&tarefa=IN-123", "alerts"],
+    ["/?cliente=loja-aurora&tarefa=IN-123", "tasks"],
+    // An unknown screen is dropped, and what is left of the address decides
+    ["/?visao=desconhecida", "today"],
+    ["/?visao=desconhecida&busca=banner", "tasks"],
+    // An old link whose value no longer exists still asked for the list, now without that filter
+    ["/?status=etapa-que-nao-existe", "tasks"],
+    ["/?cliente=", "today"],
+  ] as const)("%s opens %s", (address, view) => {
+    expect(read(address).view).toBe(view);
+  });
+
+  it("drops an unknown screen value even when it comes twice", () => {
+    expect(parseWorkspaceView({ visao: ["alertas", "diretoria"] })).toBe("alerts");
+    expect(parseWorkspaceView({ visao: ["desconhecida", "diretoria"] })).toBe("today");
+  });
+});
+
+describe("the address of each screen (#166)", () => {
+  it.each([
+    ["today", {}, "/?visao=hoje"],
+    ["tasks", {}, "/?visao=tarefas"],
+    ["alerts", {}, "/?visao=alertas"],
+    ["director", {}, "/?visao=diretoria"],
+    // A filter already says "list", so the addresses people know stay as they are
+    ["tasks", { clientSlug: "loja-aurora" }, "/?cliente=loja-aurora"],
+    ["tasks", { groupBy: "due" }, "/?grupo=prazo"],
+    ["tasks", { overdue: "ate7", taskCode: "IN-7" }, "/?atraso=ate7&tarefa=IN-7"],
+    ["tasks", { taskCode: "IN-7" }, "/?tarefa=IN-7&visao=tarefas"],
+    ["today", { taskCode: "IN-7" }, "/?tarefa=IN-7&visao=hoje"],
+    ["alerts", { clientSlug: "loja-aurora", taskCode: "IN-7" }, "/?cliente=loja-aurora&tarefa=IN-7&visao=alertas"],
+  ] as const)("%s with %j is %s", (view, patch, address) => {
+    expect(workspaceAddress({ ...EMPTY_WORKSPACE_FILTER, ...patch } as WorkspaceFilter, view)).toBe(address);
+  });
+
+  it("reads back the screen and the filter it was written from", () => {
+    const filters: Partial<WorkspaceFilter>[] = [
+      {},
+      { clientSlug: "loja-aurora" },
+      { status: "todo", search: "banner & vídeo" },
+      { workstreamId: FRONT },
+      { groupBy: "due" },
+      { overdue: "todas", otherClients: true },
+      { taskCode: "IN-42" },
+      { clientSlug: "loja-aurora", taskCode: "IN-42" },
+    ];
+    for (const view of ["today", "tasks", "alerts", "director"] as const) {
+      for (const patch of filters) {
+        const filter = { ...EMPTY_WORKSPACE_FILTER, ...patch };
+        expect(read(workspaceAddress(filter, view)), `${view} ${JSON.stringify(patch)}`).toEqual({ view, filter });
+      }
+    }
+  });
+});

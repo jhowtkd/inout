@@ -52,9 +52,9 @@ import type { ActivityType, AgentAlertListItem, ClientSummary, CompanionSummary 
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-function stubMatchMedia(isPhone: boolean) {
+function stubMatchMedia({ isCompact }: { isCompact: boolean }) {
   window.matchMedia = ((query: string) => ({
-    matches: isPhone && query.includes("767"),
+    matches: isCompact && query.includes("1279"),
     media: query,
     onchange: null,
     addEventListener: () => undefined,
@@ -126,8 +126,8 @@ describe("parseWorkspaceView and buildClientAlertSeverity", () => {
     expect(parseWorkspaceView({ visao: "alertas" })).toBe("alerts");
     expect(parseWorkspaceView({ visao: "diretoria" })).toBe("director");
     expect(parseWorkspaceView({ visao: ["alertas", "diretoria"] })).toBe("alerts");
-    expect(parseWorkspaceView({ visao: "desconhecida" })).toBe("tasks");
-    expect(parseWorkspaceView({})).toBe("tasks");
+    expect(parseWorkspaceView({ visao: "desconhecida" })).toBe("today");
+    expect(parseWorkspaceView({})).toBe("today");
   });
 
   it("picks the worst open severity per client and skips closed or accountless alerts", () => {
@@ -175,7 +175,7 @@ describe("ActivityTypesShell and non-truncating table actions (F-05, F-06)", () 
     router.push.mockReset();
     router.replace.mockReset();
     router.refresh.mockReset();
-    stubMatchMedia(false);
+    stubMatchMedia({ isCompact: false });
     host = document.createElement("div");
     document.body.appendChild(host);
     root = createRoot(host);
@@ -190,7 +190,9 @@ describe("ActivityTypesShell and non-truncating table actions (F-05, F-06)", () 
     host = null;
   });
 
+  // Below 1280 px, where the menu still is the previous one; test/workspace-frame.test.ts covers the three boxes.
   it("renders Tipos de atividade inside AppShell with active selection, single heading and shell navigation", async () => {
+    stubMatchMedia({ isCompact: true });
     await act(async () => {
       root!.render(
         createElement(ActivityTypesShell, {
@@ -200,6 +202,11 @@ describe("ActivityTypesShell and non-truncating table actions (F-05, F-06)", () 
           openTaskCount: 2,
           alertCount: 1,
           clientAlertSeverity: { [sampleClient.id]: "warning" },
+          workstreams: [],
+          agentRun: null,
+          agentRunReadAt: new Date("2027-01-10T12:00:00.000Z"),
+          initialChat: null,
+          initialQuota: null,
         }),
       );
     });
@@ -208,7 +215,7 @@ describe("ActivityTypesShell and non-truncating table actions (F-05, F-06)", () 
     expect(activeNavItem?.textContent).toContain("Tipos de atividade");
 
     const backLink = [...host!.querySelectorAll("a")].find((link) => link.textContent?.includes("Voltar às tarefas"));
-    expect(backLink?.getAttribute("href")).toBe("/");
+    expect(backLink?.getAttribute("href")).toBe("/?visao=tarefas");
 
     const pageHeadings = [...host!.querySelectorAll("h1, h2")].filter(
       (heading) => heading.textContent?.trim() === "Tipos de atividade",
@@ -233,7 +240,7 @@ describe("ActivityTypesShell and non-truncating table actions (F-05, F-06)", () 
     expect(router.push).toHaveBeenLastCalledWith("/?visao=diretoria");
 
     await clickNav("Minhas Tarefas");
-    expect(router.push).toHaveBeenLastCalledWith("/");
+    expect(router.push).toHaveBeenLastCalledWith("/?visao=tarefas");
 
     await clickNav("Loja Aurora");
     expect(router.push).toHaveBeenLastCalledWith("/?cliente=loja-aurora");

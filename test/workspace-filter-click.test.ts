@@ -358,8 +358,8 @@ await act(async () => {
 
   it.each([
     [null, { client: LOJA.slug, front: FRONT_LOJA_ID }],
-    ["Alertas do Agente", { client: null, front: null }],
-    ["Resumo Diretoria", { client: null, front: null }],
+    ["Alertas", { client: null, front: null }],
+    ["Diretoria", { client: null, front: null }],
   ] as const)("sends only visible task filters to the chat after menu selection %s", async (menu, screen) => {
     const container = document.createElement("div");
     document.body.appendChild(container);
@@ -410,7 +410,7 @@ await act(async () => {
       });
 
       const alertsItem = [...container.querySelectorAll("button")].find((button) =>
-        button.textContent.includes("Alertas do Agente"),
+        button.textContent.includes("Alertas"),
       );
       if (!alertsItem) throw new Error("alerts side nav item not found");
       await act(async () => {

@@ -50,7 +50,8 @@
     estado.agente = aberto;
     trocarParametro("agente", aberto && "aberto");
     aplicarAgente();
-    app.querySelector(aberto ? "[data-agente=fechar]" : "[data-agente=abrir]")?.focus();
+    // O véu também fecha o agente, mas só o botão recebe foco.
+    app.querySelector(aberto ? "button[data-agente=fechar]" : "button[data-agente=abrir]")?.focus();
   };
 
   // Redesenha no lugar, sem perder a rolagem nem o foco (que volta pelo data-foco).
@@ -65,8 +66,9 @@
     if (foco) [...app.querySelectorAll(`[data-foco="${foco}"]`)].find((e) => e.offsetParent)?.focus({ preventScroll: true });
   };
 
+  // As rotas só têm letra, hífen e barra; endereço quebrado ou desconhecido cai na lista de telas.
   const navegar = (inicial) => {
-    const pedida = decodeURIComponent(location.hash.slice(1));
+    const pedida = location.hash.slice(1);
     estado.rota = Object.hasOwn(ROTAS, pedida) ? pedida : "";
     if (!inicial && estado.agente) { estado.agente = false; trocarParametro("agente"); }
     lista.hidden = Boolean(estado.rota);

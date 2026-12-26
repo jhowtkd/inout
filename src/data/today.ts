@@ -4,7 +4,7 @@ import { getDb, type Database } from "@/db/client";
 import { activityTypes, agentAlerts, clients, tasks } from "@/db/schema";
 import { DataError } from "./errors";
 import { alertScopeFor } from "./priorities";
-import { childlessUmbrellaStatus } from "./tasks";
+import { TASK_CODE_PATTERN, childlessUmbrellaStatus } from "./tasks";
 import {
   CLIENT_WAITING_STATUSES,
   OVERDUE_HOLDERS,
@@ -174,11 +174,22 @@ export async function getTodayOverview(
   );
 }
 
+/** The code of the top-level task of each task, itself included: two levels up, the most the writers allow. */
+const rootCode = sql`(
+  select coalesce(grandparent.code, parent.code, own.code)
+  from ${tasks} as own
+  left join ${tasks} as parent on parent.id = own.parent_id
+  left join ${tasks} as grandparent on grandparent.id = parent.parent_id
+  where own.id = ${tasks.id}
+)`;
+
 export interface OverdueListFilter {
   slice: OverdueSlice;
   clientId?: string;
   /** Only the tasks that wait on the agency, or on the client. */
   holder?: OverdueHolder;
+  /** Only this top-level task and what is below it: the tasks of a topic (listCollectionTopics). */
+  topicCode?: string;
   /** Only the clients the "Hoje" table adds up as "Outros N clientes". */
   otherClients?: boolean;
   /** With `otherClients`: the clients the table names, when the caller already has them. */
@@ -198,6 +209,9 @@ export async function listOverdueTasks(
   if (filter.holder !== undefined && !OVERDUE_HOLDERS.includes(filter.holder)) {
     throw new DataError("invalid_input", "Recorte inválido.");
   }
+  if (filter.topicCode !== undefined && !TASK_CODE_PATTERN.test(filter.topicCode)) {
+    throw new DataError("invalid_input", "Assunto inválido.");
+  }
   const clientId = filter.clientId === undefined ? undefined : parseId(filter.clientId, "Cliente");
   const { openWork, late, holder } = todayScope(viewer, now);
   const top = !filter.otherClients
@@ -210,6 +224,7 @@ export async function listOverdueTasks(
       late[filter.slice],
       filter.holder ? holder[filter.holder] : undefined,
       clientId ? eq(tasks.clientId, clientId) : undefined,
+      filter.topicCode ? sql`${filter.topicCode.toUpperCase()} = ${rootCode}` : undefined,
       top.length > 0 ? notInArray(tasks.clientId, top) : undefined,
     ),
     desc(tasks.dueAt),

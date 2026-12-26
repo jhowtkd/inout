@@ -275,11 +275,12 @@ O campo "Buscar tarefa" (`?busca=`), dentro de "Filtrar", procura em **título, 
 Cada cliente guarda o próprio rascunho de "Nova tarefa" (título, frente, prioridade e prazo); trocar de cliente, pela página ou pelo seletor, mostra o rascunho daquele cliente, e voltar traz o anterior. O que está na tela é o que é enviado: destino e rascunho saem só do reducer (`quickCreateClient.ts`). O estado é memória do `Workspace` (`useQuickCreate.ts`): sobrevive à troca de tela e some ao recarregar a página.
 
 - O formulário (`QuickCreateBar`) abre pelo topo, por cima de qualquer tela: num diálogo ou, no telefone, numa folha. Fechar guarda o rascunho; criar fecha o diálogo, avisa "Tarefa criada: …" e devolve o foco a "Nova tarefa". Uma recusa, ou outro título digitado durante o envio, o mantém aberto.
-- Fora da página de um cliente não há destino automático. A escolha do seletor volta junto com o rascunho enquanto ele tem título ou prazo; um envio bem-sucedido a esquece.
+- **Destino automático só onde a tela diz de qual cliente ela é**: a Página do cliente e a lista de Tarefas de um cliente (também a de atrasadas dele). O formulário mostra "Cliente: …" no alto. Em Hoje, Clientes, Alertas, Diretoria e nas listas de todos os clientes, a pessoa escolhe, mesmo que o endereço ainda guarde o filtro da última lista e mesmo com um cliente só; sem escolha, Enter não grava e o campo pede "Escolha um cliente.". Com uma tarefa aberta, vale a tela que está por baixo. Quem decide é o `Workspace` (`isOfOneClient`).
+- A escolha do seletor volta junto com o rascunho enquanto ele tem título ou prazo; um envio bem-sucedido a esquece.
 - Texto digitado sem cliente acompanha a primeira escolha, a menos que o cliente escolhido já tenha um rascunho com texto. A prioridade do cliente escolhido fica, salvo se a pessoa escolheu uma antes dele.
 - Se o cliente em tela é arquivado, o texto fica sem destino até uma nova escolha. Se já havia um rascunho sem cliente, os dois são mantidos: o do arquivado aparece no endereço dele e o outro em "Tarefas".
 - Durante um envio, o sucesso limpa só o título e o prazo que não foram editados desde o clique. Uma recusa vira aviso com o nome do cliente quando o rascunho enviado já não está na tela ou o campo recusado mudou; senão aparece no campo. Cada rascunho guarda os próprios erros.
-- Testes: `test/quick-create-client.test.ts` (regras) e `test/quick-create-drafts.test.ts` (ID recebido pela action).
+- Testes: `test/quick-create-client.test.ts` (regras), `test/quick-create-drafts.test.ts` (ID recebido pela action) e `test/quick-create-destination.test.ts` (destino em cada tela, por clique e por teclado).
 
 ## Clientes
 

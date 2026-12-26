@@ -513,7 +513,16 @@ export function Workspace({
   }, [searchText, filter, filterSync, router, navView]);
 
   const selectedClient = clients.find((client) => client.slug === filter.clientSlug) ?? null;
-  const quickCreate = useQuickCreate({ clients, selectedClient, pageClientSlug });
+  // "Nova tarefa" goes to a client on its own only where the screen is of that client: its page and its tasks. The other
+  // screens keep the filter of the list in the address for the way back, and the list behind a number is of every
+  // client. It follows the last address asked for, so an answer that lands late does not change the destination.
+  const requested = navigationBase(filterSync, filter);
+  const isOfOneClient = navView === "client" || (navView === "tasks" && !requested.behind);
+  const quickCreate = useQuickCreate({
+    clients,
+    selectedClient: (isOfOneClient && clients.find((client) => client.slug === requested.clientSlug)) || null,
+    pageClientSlug: !isOfOneClient ? null : requested.clientSlug === filter.clientSlug ? pageClientSlug : requested.clientSlug,
+  });
   const openAlerts = alerts.filter((alert) => alert.state === "open");
   const hasNarrowingFilter = Boolean(filter.status || filter.workstreamId || filter.search || filter.late);
   // Same list while the fronts do not change, so typing in the quick create does not redraw the task rows.
@@ -677,7 +686,6 @@ export function Workspace({
   const isOverdueList = navView === "tasks" && Boolean(filter.overdue) && overdueList !== null;
   // Another list, such as one a jump in the history lands on, starts again from its first lines.
   const plainListKey = workspaceFilterQuery({ ...filter, taskCode: null });
-  const requested = navigationBase(filterSync, filter);
   const isOpeningPlainList = navView === "tasks" && !opensPlainList(filter) && opensPlainList(requested);
   // The page that landed is of the client asked for last; until then its name is all there is to show.
   const isClientLanded = filter.clientSlug === requested.clientSlug;

@@ -541,8 +541,14 @@ describe("three box frame (#166)", { timeout: 20_000 }, () => {
       expect(document.activeElement).toBe(button);
       await click(button);
       expect(titleField()!.value).toBe("Rascunho guardado");
-      await click(control("Adicionar", document.querySelector("dialog[open]")!));
+      // Alertas is of no client, whatever the filter of the last list: the person picks one
+      const form = document.querySelector("dialog[open]")!;
+      const label = [...form.querySelectorAll("label")].find((element) => element.textContent?.trim() === "Cliente")!;
+      await click(document.getElementById(label.htmlFor)!);
+      await click([...document.querySelectorAll<HTMLElement>('[role="option"]')].find((option) => option.textContent?.trim() === vento.name));
+      await click(control("Adicionar", form));
       expect(actions.createTaskAction).toHaveBeenCalledTimes(1);
+      expect(actions.createTaskAction).toHaveBeenCalledWith(expect.objectContaining({ clientId: vento.id, title: "Rascunho guardado" }));
       expect(titleField()).toBeNull();
       expect(document.activeElement).toBe(button);
     });

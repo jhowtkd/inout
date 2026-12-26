@@ -168,6 +168,15 @@ describe("quickCreateReducer", () => {
     expect(quickCreateDestinationId(state)).toBe(PADARIA);
   });
 
+  it("archiving the client just left keeps its text with no destination, as leaving after it would", () => {
+    let state = typeTitle(start(ALL, LOJA), "da loja");
+    state = sync(state, ALL, null);
+    expect(shown(state)).toEqual([null, ""]);
+    state = sync(state, [CLINICA, PADARIA], null);
+    expect(shown(state)).toEqual([null, "da loja"]);
+    expect(shown(sync(state, ALL, LOJA))).toEqual([LOJA, ""]);
+  });
+
   it("a send clears title and due date, keeps priority and front, and forgets the home pick", () => {
     let state = choose(start(ALL, null), LOJA);
     state = quickCreateReducer(state, {
@@ -275,6 +284,8 @@ describe("quickCreateReducer property", () => {
       // Owner of every title, decided from the events alone: the client on screen when it was typed
       // (NO_CLIENT_KEY with none). Only two events may change it, both checked below.
       const owner = new Map<string, string>();
+      // The page client on screen last, whose text outlives it as if it still were.
+      let lastPage = state.pageClientId;
       const history: string[] = [`init page=${state.pageClientId}`];
       const fail = (reason: string) => {
         throw new Error(`sequence ${sequenceIndex}: ${reason}\nstate=${JSON.stringify(state)}\n${history.join("\n")}`);
@@ -306,6 +317,7 @@ describe("quickCreateReducer property", () => {
         }
 
         const [before, titleBefore] = shown(state);
+        const draftsBefore = state.drafts;
         state = quickCreateReducer(state, event);
         history.push(`${step}: ${JSON.stringify(event)} -> ${JSON.stringify(shown(state))}`);
         const [destination, title] = shown(state);
@@ -317,9 +329,12 @@ describe("quickCreateReducer property", () => {
         if (event.type === "clientChosen" && before === null && titleBefore && title === titleBefore) {
           owner.set(title, destination ?? NO_CLIENT_KEY);
         }
-        // A client that left the list leaves its text on screen with no destination.
-        if (event.type === "sync" && before !== null && !event.availableClientIds.includes(before)) {
-          if (state.drafts[NO_CLIENT_KEY]?.title === titleBefore && titleBefore) owner.set(titleBefore, NO_CLIENT_KEY);
+        // A client that left the list, on screen or on the last page, leaves its text with no destination.
+        if (event.type === "sync") {
+          const left = [before, lastPage].find((id) => id !== null && !event.availableClientIds.includes(id));
+          const text = left ? draftsBefore[left]?.title : "";
+          if (text && state.drafts[NO_CLIENT_KEY]?.title === text) owner.set(text, NO_CLIENT_KEY);
+          lastPage = state.pageClientId ?? (lastPage === left ? null : lastPage);
         }
         // With no destination the text on screen is nobody's, or held from the client that left the list.
         if (title && destination !== null && owner.get(title) !== destination) fail("title shown under another client");

@@ -24,10 +24,3 @@ button:has(> .astryx-date-input-toggle-icon) {
 .astryx-selector [role="combobox"] {
   min-height: 1.5rem;
 }
-
-/* Short screens (landscape phones): fold the header filters away so the list keeps the height. */
-@media (max-height: 480px) {
-  .inout-phone-filters {
-    display: none;
-  }
-}

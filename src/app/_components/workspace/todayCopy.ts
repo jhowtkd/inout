@@ -129,6 +129,9 @@ export const GROUP_TITLES: Record<TaskCountGroup, string> = {
   with_client: "Com o cliente",
 };
 
+/** With the agency, never started and late by more than STALLED_AFTER_DAYS. */
+export const STALLED_TITLE = "Paradas há muito tempo";
+
 /** Title of the list behind a number of "Hoje". */
 export function sliceTitle({ group, day }: TaskListSlice, today: string): string {
   if (group) return GROUP_TITLES[group];

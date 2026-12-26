@@ -1310,8 +1310,16 @@ export async function createTask(input: unknown, actor?: TaskActor, outerTx?: Db
  * Partial update. A status change moves a top-level task to the end of the new status group (children
  * keep their checklist position); a client, front or mother change moves the whole subtree with it.
  * Every change appends its events in the same transaction.
+ *
+ * `shownStatus` is the stage the person was looking at when they asked to advance: if the task is at another one by
+ * now, nothing is written. Without it, the change applies to whatever stage the task is at.
  */
-export async function updateTask(id: unknown, input: unknown, actor?: TaskActor): Promise<Task> {
+export async function updateTask(
+  id: unknown,
+  input: unknown,
+  actor?: TaskActor,
+  shownStatus?: unknown,
+): Promise<Task> {
   const taskId = parseId(id, "Tarefa");
   const reader = new InputReader(input, TASK_KEYS);
   const fields = readTaskFields(reader, "update");
@@ -1354,6 +1362,9 @@ export async function updateTask(id: unknown, input: unknown, actor?: TaskActor)
       const lockedDescendants = touchesPlacement ? await lockSubtree(tx, taskId) : [];
       const [current] = await tx.select().from(tasks).where(eq(tasks.id, taskId));
       if (!current) throw new DataError("not_found", "Tarefa não encontrada.");
+      if (shownStatus !== undefined && shownStatus !== current.status) {
+        throw new DataError("conflict", "Esta tarefa já mudou de etapa. Confira a etapa atual antes de avançar.");
+      }
 
       const text = readTaskText(reader, current);
       reader.done();
@@ -1580,8 +1591,13 @@ export async function updateTask(id: unknown, input: unknown, actor?: TaskActor)
   });
 }
 
-export function setTaskStatus(id: unknown, status: unknown, actor?: TaskActor): Promise<Task> {
-  return updateTask(id, { status }, actor);
+export function setTaskStatus(
+  id: unknown,
+  status: unknown,
+  actor?: TaskActor,
+  shownStatus?: unknown,
+): Promise<Task> {
+  return updateTask(id, { status }, actor, shownStatus);
 }
 
 /** How long after a status advance its author may undo it. The toast disappears sooner on purpose. */

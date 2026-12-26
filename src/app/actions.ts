@@ -77,7 +77,7 @@ import type { ActionResult } from "./action-result";
 async function run<T>(
   operation: string,
   action: () => Promise<T>,
-  { readOnly = false } = {},
+  { readOnly = false, refreshOnConflict = false } = {},
 ): Promise<ActionResult<T>> {
   try {
     const data = await action();
@@ -85,7 +85,11 @@ async function run<T>(
     return { ok: true, data };
   } catch (error) {
     if (error instanceof UnauthenticatedError) return { ok: false, error: error.message, fieldErrors: {} };
-    if (isDataError(error)) return { ok: false, error: error.message, fieldErrors: { ...error.fieldErrors } };
+    if (isDataError(error)) {
+      // The screen that asked is behind: the refusal takes the current page along
+      if (refreshOnConflict && error.code === "conflict") refresh();
+      return { ok: false, error: error.message, fieldErrors: { ...error.fieldErrors } };
+    }
     // Only the operation and the Postgres code: the raw message carries the query parameters (title,
     // description), which are client data and do not belong in the logs
     console.error("server action failed:", operation, pgErrorCode(error).code ?? "unknown");
@@ -147,18 +151,39 @@ export async function createTaskAction(input: CreateTaskInput): Promise<ActionRe
   });
 }
 
-export async function updateTaskAction(id: string, input: UpdateTaskInput): Promise<ActionResult<Task>> {
-  return run("updateTask", async () => {
-    const { user } = await requireAuth();
-    return updateTask(id, input, userActor(user.id));
-  });
+/** `shownStatus`: only for a change that is part of an advance, such as the missing type (see setTaskStatusAction). */
+export async function updateTaskAction(
+  id: string,
+  input: UpdateTaskInput,
+  shownStatus?: TaskStatus,
+): Promise<ActionResult<Task>> {
+  return run(
+    "updateTask",
+    async () => {
+      const { user } = await requireAuth();
+      return updateTask(id, input, userActor(user.id), shownStatus);
+    },
+    { refreshOnConflict: shownStatus !== undefined },
+  );
 }
 
-export async function setTaskStatusAction(id: string, status: TaskStatus): Promise<ActionResult<Task>> {
-  return run("setTaskStatus", async () => {
-    const { user } = await requireAuth();
-    return setTaskStatus(id, status, userActor(user.id));
-  });
+/**
+ * Advances a task with one click. `shownStatus` is the stage on the screen when the person clicked: an old tab would
+ * otherwise take the task back, because its next stage may be a valid return from where the task is now.
+ */
+export async function setTaskStatusAction(
+  id: string,
+  status: TaskStatus,
+  shownStatus: TaskStatus,
+): Promise<ActionResult<Task>> {
+  return run(
+    "setTaskStatus",
+    async () => {
+      const { user } = await requireAuth();
+      return setTaskStatus(id, status, userActor(user.id), shownStatus);
+    },
+    { refreshOnConflict: true },
+  );
 }
 
 /** Undoes the signed-in user's own last status advance, within the server's 10-second window. */

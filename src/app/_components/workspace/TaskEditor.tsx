@@ -689,7 +689,7 @@ export function TaskEditor({
       if (isTypeMissing) {
         // An update of its own: in a single one both events would have the same instant, and "Desfazer" asks for the
         // advance to be the last thing that happened to the task.
-        const typed = await runAction(updateTaskAction(task.id, { activityTypeId }), {
+        const typed = await runAction(updateTaskAction(task.id, { activityTypeId }, savedStage), {
           errorToastId: `task:advance:${task.id}`,
           hasInlineFieldErrors: true,
         });
@@ -700,7 +700,9 @@ export function TaskEditor({
         setOriginal((previous) => ({ ...previous, activityTypeId }));
         setTouched((previous) => new Set([...previous].filter((field) => field !== "activityType")));
       }
-      const result = await runAction(setTaskStatusAction(task.id, step.to), { errorToastId: `task:advance:${task.id}` });
+      const result = await runAction(setTaskStatusAction(task.id, step.to, savedStage), {
+        errorToastId: `task:advance:${task.id}`,
+      });
       if (result.ok) showUndo({ id: task.id, code: task.code }, savedStage, step.to);
     } finally {
       setIsAdvancing(false);

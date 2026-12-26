@@ -10,7 +10,7 @@ import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { Link } from "@astryxdesign/core/Link";
 import { List, ListItem } from "@astryxdesign/core/List";
 import { Text } from "@astryxdesign/core/Text";
-import type { ActiveClientPage, ClientPage, DirectorSummaryData, OverdueHolder } from "@/data/types";
+import type { ActiveClientPage, AgentAlertListItem, ClientPage, DirectorSummaryData, OverdueHolder } from "@/data/types";
 import { alertsTitle } from "./alertPhrases";
 import { accountTotals, alertsSince, lateHeading, lateTotal, taskWhere } from "./clientPageCopy";
 import { openTasksLabel } from "./clientsCopy";
@@ -83,7 +83,7 @@ export function ClientPageView({
   page,
   director,
   onOpenLate,
-  onOpenAlerts,
+  onOpenAlert,
   onOpenTask,
   onOpenTopic,
   onOpenTasks,
@@ -92,7 +92,8 @@ export function ClientPageView({
   director?: DirectorSummaryData;
   /** The late tasks with the agency, with the client or, without a holder, all of them. */
   onOpenLate: (holder?: OverdueHolder) => void;
-  onOpenAlerts: () => void;
+  /** The alerts view, with this alert open: the first one of the client. */
+  onOpenAlert: (alert: AgentAlertListItem) => void;
   onOpenTask: (code: string) => void;
   /** The late tasks of a topic that wait on the client. */
   onOpenTopic: (code: string) => void;
@@ -110,7 +111,7 @@ export function ClientPageView({
       title: alertsTitle(alerts),
       description: alertsSince(alerts, today),
       action: "Ver alertas",
-      onOpen: onOpenAlerts,
+      onOpen: () => onOpenAlert(alerts[0]),
     });
   }
   if (nextTask) {

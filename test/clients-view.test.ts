@@ -184,7 +184,7 @@ describe("what the agent says beside Clientes", () => {
 describe("ClientsView", () => {
   let host: HTMLElement;
   let root: Root;
-  const calls = { onOpenClient: vi.fn(), onOpenTasks: vi.fn(), onOpenAlerts: vi.fn(), onOpenWaiting: vi.fn(), onCreateClient: vi.fn() };
+  const calls = { onOpenClient: vi.fn(), onOpenTasks: vi.fn(), onOpenAlert: vi.fn(), onOpenWaiting: vi.fn(), onCreateClient: vi.fn() };
 
   beforeEach(() => {
     for (const call of [...Object.values(calls), actions.setClientArchivedAction]) call.mockReset();
@@ -224,7 +224,7 @@ describe("ClientsView", () => {
     ]);
     expect(rows("Por onde começar")[1].textContent).toContain("24 dez");
     await click(button("Ver alertas: Clínica Girassol"));
-    expect(calls.onOpenAlerts).toHaveBeenCalledOnce();
+    expect(calls.onOpenAlert).toHaveBeenCalledExactlyOnceWith((FULL.start[0].reason as { alerts: unknown[] }).alerts[0]);
     expect(calls.onOpenClient).not.toHaveBeenCalled();
   });
 

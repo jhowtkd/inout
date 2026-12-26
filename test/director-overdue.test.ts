@@ -206,9 +206,11 @@ describe("overdue tasks in Diretoria", { timeout: 60_000 }, () => {
       "4 há mais de 30 dias: abrir a lista de atrasadas",
       "4 atrasadas com o cliente, Cliente A",
     ]);
-    // Zero has nothing to open, but is still said with its measure.
+    // Zero has nothing to open and no place in the bar, but a screen reader still hears it with its measure.
     await open("/?visao=diretoria", member);
     expect(block().textContent).toContain("0 atrasadas com a agência");
+    const parts = [...block().querySelectorAll(".inout-overdue-bar-part")];
+    expect(parts.map((part) => part.querySelector("[aria-hidden]")!.textContent)).toEqual(["4Com o cliente"]);
   });
 
   it("turns the day at midnight in São Paulo, in the numbers and in the lists", async () => {

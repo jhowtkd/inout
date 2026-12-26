@@ -400,6 +400,7 @@ describe("Workspace task panel navigation", () => {
               clientName: "Loja",
               dueAt: new Date("2026-12-17T15:00:00Z"),
               parentTitle: "Campanha",
+              rootTitle: null,
             },
           ],
         }),

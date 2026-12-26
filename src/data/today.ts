@@ -250,6 +250,9 @@ export async function selectTaskLines(
       isUmbrella: activityTypes.isUmbrella,
       // A subtask says which task it sits under.
       parentTitle: sql<string | null>`(select parent.title from ${tasks} as parent where parent.id = ${tasks.parentId})`,
+      rootTitle: sql<string | null>`(
+        select root.title from ${tasks} as parent join ${tasks} as root on root.id = parent.parent_id where parent.id = ${tasks.parentId}
+      )`,
     })
     .from(tasks)
     .innerJoin(clients, eq(tasks.clientId, clients.id))

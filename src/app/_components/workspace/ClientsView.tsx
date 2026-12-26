@@ -10,7 +10,7 @@ import { List, ListItem } from "@astryxdesign/core/List";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { setClientArchivedAction } from "@/app/actions";
-import type { ClientListRow, ClientToStart, ClientWaiting, ClientsOverview } from "@/data/types";
+import type { AgentAlertListItem, ClientListRow, ClientToStart, ClientWaiting, ClientsOverview } from "@/data/types";
 import { clientInitials, countSentence, findClients, openTasksLabel, startDate, startReason } from "./clientsCopy";
 import { formatDayKeyPlain, toDayKey } from "./dates";
 import { NoClientsState } from "./EmptyStates";
@@ -64,14 +64,14 @@ function StartRow({
   isFirst,
   onOpenClient,
   onOpenTasks,
-  onOpenAlerts,
+  onOpenAlert,
 }: {
   client: ClientToStart;
   today: string;
   isFirst: boolean;
   onOpenClient: (slug: string) => void;
   onOpenTasks: (slug: string) => void;
-  onOpenAlerts: () => void;
+  onOpenAlert: (alert: AgentAlertListItem) => void;
 }) {
   const isPhone = useIsPhone();
   const { clientName, clientSlug, reason } = client;
@@ -93,7 +93,7 @@ function StartRow({
                 size="lg"
                 label={action}
                 aria-label={`${action}: ${clientName}`}
-                onClick={reason.kind === "alert" ? onOpenAlerts : () => onOpenTasks(clientSlug)}
+                onClick={reason.kind === "alert" ? () => onOpenAlert(reason.alerts[0]) : () => onOpenTasks(clientSlug)}
               />
             ) : null}
           </HStack>
@@ -204,14 +204,14 @@ export function ClientsView({
   overview,
   onOpenClient,
   onOpenTasks,
-  onOpenAlerts,
+  onOpenAlert,
   onOpenWaiting,
   onCreateClient,
 }: {
   overview: ClientsOverview;
   onOpenClient: (slug: string) => void;
   onOpenTasks: (slug: string) => void;
-  onOpenAlerts: () => void;
+  onOpenAlert: (alert: AgentAlertListItem) => void;
   /** The late tasks that wait on one client or, without a slug, on all of them. */
   onOpenWaiting: (slug?: string) => void;
   onCreateClient: () => void;
@@ -254,7 +254,7 @@ export function ClientsView({
                 isFirst={index === 0}
                 onOpenClient={onOpenClient}
                 onOpenTasks={onOpenTasks}
-                onOpenAlerts={onOpenAlerts}
+                onOpenAlert={onOpenAlert}
               />
             ))}
           </List>

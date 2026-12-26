@@ -36,28 +36,17 @@ export function overdueShare(overdue: number, open: number): string {
 
 const total = (split: OverdueSplit) => split.withAgency + split.withClient;
 
-/** "Com quem está": the two parts of the total as one bar. Each part is a button that opens what it counts. */
+/**
+ * "Com quem está": the two parts of the total as one bar. Each part is a button that opens what it counts. A zero has
+ * nothing to open and no place in the bar: the other part fills it, and only a screen reader hears the zero.
+ */
 export function HolderBar({ totals, onOpenOverdue }: { totals: OverdueSplit; onOpenOverdue: (target: OverdueTarget) => void }) {
   return (
     <HStack gap={0.5} className="inout-overdue-bar">
       {HOLDERS.map(({ key, holder, label, column }) => {
         const said = `${plural(totals[key], "atrasada", "atrasadas")} ${label}`;
-        const part = (
-          <VStack gap={2} aria-hidden="true">
-            <Text className="inout-overdue-bar-fill" weight="bold" color="inherit" hasTabularNumbers>
-              {formatCount(totals[key])}
-            </Text>
-            <Text className="inout-overdue-bar-label" color={holder === "agency" ? "primary" : "secondary"}>
-              {column}
-            </Text>
-          </VStack>
-        );
-        // Nothing to open behind a zero: it is said, not offered.
         return totals[key] === 0 ? (
-          <VStack key={key} className="inout-overdue-bar-part" data-holder={holder} data-empty="">
-            <VisuallyHidden>{said}</VisuallyHidden>
-            {part}
-          </VStack>
+          <VisuallyHidden key={key}>{said}</VisuallyHidden>
         ) : (
           <ClickableCard
             key={key}
@@ -69,7 +58,14 @@ export function HolderBar({ totals, onOpenOverdue }: { totals: OverdueSplit; onO
             label={said}
             onClick={() => onOpenOverdue({ slice: "todas", holder })}
           >
-            {part}
+            <VStack gap={2} aria-hidden="true">
+              <Text className="inout-overdue-bar-fill" weight="bold" color="inherit" hasTabularNumbers>
+                {formatCount(totals[key])}
+              </Text>
+              <Text className="inout-overdue-bar-label" color={holder === "agency" ? "primary" : "secondary"}>
+                {column}
+              </Text>
+            </VStack>
           </ClickableCard>
         );
       })}

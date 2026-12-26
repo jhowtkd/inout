@@ -43,7 +43,7 @@ import {
   isAlertState,
   plural,
 } from "./labels";
-import { quietState } from "./quietState";
+import { quietState, type QuietState } from "./quietState";
 import { useToday } from "./useToday";
 import { useIsPhone } from "./useViewport";
 
@@ -61,19 +61,19 @@ const LIST_TITLES: Record<Exclude<AgentAlertState, "open"> | typeof ALL_STATES, 
 };
 
 /** The last check in words: when it was and up to which day the numbers go (yesterday, for a round that worked). */
-function lastCheck(lastRun: AgentRun | null, now: Date, today: string): { title: string; through: string | null } {
+function lastCheck(lastRun: AgentRun | null, quiet: QuietState, today: string): { title: string; through: string | null } {
   if (!lastRun) return { title: "Nenhuma verificação ainda", through: null };
   const at = lastRun.finishedAt ?? lastRun.startedAt;
   const day = toDayKey(at);
   const when = `${day === today ? "hoje" : `em ${formatDayKeyPlain(day, today)}`} às ${formatTime(at)}`;
-  switch (quietState(lastRun, now)) {
+  switch (quiet) {
     case "running":
       return { title: "Verificação em andamento", through: null };
     case "failed":
       return { title: `Falha na última verificação, ${when}`, through: null };
     default:
       return {
-        title: `Verificado ${when}${quietState(lastRun, now) === "stale" ? ", com atraso" : ""}`,
+        title: `Verificado ${when}${quiet === "stale" ? ", com atraso" : ""}`,
         through: `Dados até ${formatDayKeyPlain(addDaysKey(toDayKey(lastRun.startedAt), -1), today)}`,
       };
   }
@@ -88,6 +88,7 @@ export function AgentAlertsView({
   alerts,
   resolved = NOTHING_RESOLVED,
   lastRun,
+  lastRunReadAt,
   runRequest = null,
   isAdmin = false,
   syncedAt = null,
@@ -102,13 +103,15 @@ export function AgentAlertsView({
   /** The last resolved ones, summed up; defaulted so tests focused elsewhere omit them. */
   resolved?: ResolvedAlerts;
   lastRun: AgentRun | null;
+  /** When `lastRun` was read: lateness is judged against it, like the title of the screen, and not the browser clock. */
+  lastRunReadAt?: Date;
   /** Latest "Verificar agora" request, shown with the button for admins. */
   runRequest?: AgentRunRequestWithRun | null;
   /** Only administrators see and use "Verificar agora" (D4). */
   isAdmin?: boolean;
   /** Newest sync instant recorded by the agent, shown in the always-visible source line. */
   syncedAt?: Date | null;
-  /** Alert led back from a task badge: switches the filter to its state and highlights it. */
+  /** The alert the person came for, from a task badge or from its client: the list goes to its state and opens it. */
   focusAlert?: AgentAlertListItem | null;
   onBack: () => void;
   onOpenClient: (slug: string) => void;
@@ -365,8 +368,8 @@ export function AgentAlertsView({
   const firstOpen = hasRow(focusedId) ? focusedId! : showingOpen ? (rows[0]?.id ?? "") : "";
   const unfolded = openId === "" || hasRow(openId) ? openId! : firstOpen;
 
-  const now = new Date();
-  const check = lastCheck(lastRun, now, today);
+  const quiet = quietState(lastRun, lastRunReadAt ?? new Date());
+  const check = lastCheck(lastRun, quiet, today);
   const source = syncedAt ? `Fonte: Nekt, sincronizado em ${formatSyncStamp(syncedAt)}` : "Fonte: Nekt";
   const isEmptyOpen = showingOpen && rows.length === 0;
 
@@ -418,7 +421,7 @@ export function AgentAlertsView({
 
         <Card padding={rows.length > 0 && !loadError ? 0 : 6} elevation="high">
           {isEmptyOpen ? (
-            <AgentAlertsEmptyState lastRun={lastRun} onBack={onBack} />
+            <AgentAlertsEmptyState lastRun={lastRun} readAt={lastRunReadAt} onBack={onBack} />
           ) : loadError ? (
             <EmptyState
               headingLevel={3}
@@ -596,7 +599,8 @@ function AlertItem({
       }
     >
       <VStack className="inout-alert-body" gap={4}>
-        {isFocused ? <Badge variant="purple" label={FOCUSED_ALERT_LABEL} /> : null}
+        {/* From Clientes the alert only comes open: there is no task to speak of */}
+        {isFocused && alert.createdTaskId ? <Badge variant="purple" label={FOCUSED_ALERT_LABEL} /> : null}
         <VStack gap={2}>
           <Text>{[presented.summary, presented.action].filter(Boolean).join(" ")}</Text>
           <Text color="secondary">{presented.dates}</Text>

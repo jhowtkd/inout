@@ -123,7 +123,7 @@ export async function getResolvedAlerts(): Promise<ResolvedAlerts> {
 /** The first open alert in the order of listAgentAlerts, among the ones the person answers for (alertScopeFor). */
 export async function getWorstOpenAlert({ userId, isAdmin }: PriorityViewer): Promise<WorstAlert | null> {
   const [row] = await getDb()
-    .db.select({ title: agentAlerts.title, severity: agentAlerts.severity, clientName: clients.name })
+    .db.select({ id: agentAlerts.id, title: agentAlerts.title, severity: agentAlerts.severity, clientName: clients.name })
     .from(agentAlerts)
     .leftJoin(clients, eq(agentAlerts.clientId, clients.id))
     .where(and(eq(agentAlerts.state, "open"), alertScopeFor({ userId: parseId(userId, "Usuário"), isAdmin })))

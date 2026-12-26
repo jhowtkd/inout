@@ -171,7 +171,7 @@ describe("what the agent says beside a client", () => {
 describe("ClientPageView", () => {
   let host: HTMLElement;
   let root: Root;
-  const calls = { onOpenLate: vi.fn(), onOpenAlerts: vi.fn(), onOpenTask: vi.fn(), onOpenTopic: vi.fn(), onOpenTasks: vi.fn() };
+  const calls = { onOpenLate: vi.fn(), onOpenAlert: vi.fn(), onOpenTask: vi.fn(), onOpenTopic: vi.fn(), onOpenTasks: vi.fn() };
   beforeEach(() => {
     for (const call of Object.values(calls)) call.mockReset();
     host = document.createElement("div");
@@ -203,7 +203,7 @@ describe("ClientPageView", () => {
     expect(steps()[1].textContent).toContain("era para 15 dez");
     expect(steps()[2].textContent).toContain("desde 12 nov");
     await click("Ver alertas: Duas contas sem gasto");
-    expect(calls.onOpenAlerts).toHaveBeenCalledOnce();
+    expect(calls.onOpenAlert).toHaveBeenCalledExactlyOnceWith(FULL.alerts[0]);
     await act(async () => steps()[1].querySelector("button")!.click());
     expect(calls.onOpenTask).toHaveBeenCalledExactlyOnceWith("IN-10");
     await act(async () => steps()[2].querySelector("button")!.click());
@@ -235,6 +235,11 @@ describe("ClientPageView", () => {
     await show({ ...FULL, overdue: { withAgency: 0, withClient: 5 } });
     expect(controls().map(nameOf).filter((name) => /atrasada/.test(name))).toEqual(["5 atrasadas com o cliente"]);
     expect(host.textContent).toContain("0 atrasadas com a agência");
+    const parts = () => [...host.querySelectorAll(".inout-overdue-bar-part")].map((part) => part.querySelector("[aria-hidden]")!.textContent);
+    expect(parts()).toEqual(["5Com o cliente"]);
+    await show({ ...FULL, overdue: { withAgency: 3, withClient: 0 } });
+    expect(parts()).toEqual(["3Com a agência"]);
+    expect(host.textContent).toContain("0 atrasadas com o cliente");
   });
 
   it("leaves the bar out without late work and says when nothing asks for action", async () => {

@@ -228,6 +228,29 @@ describe("Alertas", { timeout: 60_000 }, () => {
     expect(main().textContent).toContain("Nada em aberto por aqui");
   });
 
+  it("does not contradict itself when the hour of the round passes with the screen open", async () => {
+    // Wednesday, 8:15: the round of Tuesday is the last one there should be.
+    vi.setSystemTime(new Date("2026-12-16T11:15:00Z"));
+    const admin = await person("admin");
+    await open(admin);
+    expect(main().textContent).toContain("Nada em aberto por aqui");
+
+    // 8:45, and only the list is drawn again: whether today's round ran was not read yet.
+    vi.setSystemTime(new Date("2026-12-16T11:45:00Z"));
+    await click(button("Ver todos, inclusive os vistos"));
+    await click(button("Voltar aos abertos"));
+    expect(main().textContent).toContain("Nada pede atenção nas contas de anúncio.");
+    expect(main().textContent).toContain("Nada em aberto por aqui");
+    expect(main().textContent).not.toContain("Rodada atrasada");
+    expect(main().textContent).not.toContain("com atraso");
+
+    // Read again without a new round, the whole screen says it is late.
+    await draw(admin);
+    expect(main().textContent).toContain("Os dados podem estar desatualizados.");
+    expect(main().textContent).toContain("Rodada atrasada");
+    expect(main().textContent).toContain("com atraso");
+  });
+
   it("asks for a check with the same limits: one at a time, then 10 minutes apart", async () => {
     const admin = await person("admin");
     await open(admin);

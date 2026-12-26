@@ -65,7 +65,7 @@ describe("Clientes", { timeout: 60_000 }, () => {
       if (assigneeId) await getDb().db.update(tasks).set({ assigneeId }).where(eq(tasks.id, row.id));
     }
   }
-  const alertOf = (clientId: string) =>
+  const alertOf = (clientId: string | null, day = "2026-12-18") =>
     getDb().db.insert(agentAlerts).values({
       agent: "meta_ads",
       kind: "no_spend_active",
@@ -75,6 +75,7 @@ describe("Clientes", { timeout: 60_000 }, () => {
       metrics: {},
       dedupeKey: `${clientId}:no_spend_active`,
       clientId,
+      createdAt: new Date(`${day}T12:00:00Z`),
     });
 
   const read = (address: string, who: Person) =>
@@ -220,6 +221,22 @@ describe("Clientes", { timeout: 60_000 }, () => {
     await open("/?visao=clientes", await person(true));
     expect(main().textContent).toContain("Nenhum cliente ativo: todos estão arquivados.");
     expect(rowsOf("Clientes arquivados")).toEqual([expect.stringContaining("Reativar")]);
+  });
+
+  it.each([true, false])("opens the alert of the client whose button was pressed (admin: %s)", async (isAdmin) => {
+    const who = await person(isAdmin);
+    const { otica } = await agency(who.userId);
+    await getDb().db.delete(agentAlerts);
+    // First in Alertas: one of every account for the admin and, for the member, one of a client that is not theirs.
+    const [first] = await alertOf(isAdmin ? null : (await newClient("Escola Vizinha", "escola-vizinha")).id, "2026-12-01").returning();
+    const [own] = await alertOf(otica.id, "2026-12-10").returning();
+    await open("/?visao=clientes", who);
+    await click("Ver alertas: Ótica Farol");
+    expect(pushed()).toBe("/?visao=alertas");
+    const items = [...main().querySelectorAll("[data-alert-id]")];
+    expect(items.map((item) => item.getAttribute("data-alert-id"))).toEqual([first.id, own.id]);
+    expect(items.map((item) => item.querySelector("button")!.getAttribute("aria-expanded"))).toEqual(["false", "true"]);
+    expect(main().textContent).not.toContain("Aviso vinculado à tarefa");
   });
 
   it("asks for new data when the day turns with the screen open", async () => {

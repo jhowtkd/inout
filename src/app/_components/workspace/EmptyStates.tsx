@@ -17,6 +17,18 @@ export function NoClientsState({ onCreateClient }: { onCreateClient: () => void 
   );
 }
 
+/** Every client is archived: they come back, or a new one is made, in Clientes. */
+export function NoActiveClientState({ onOpenClients }: { onOpenClients: () => void }) {
+  return (
+    <EmptyState
+      headingLevel={2}
+      title="Nenhum cliente ativo"
+      description="Todos estão arquivados, e cada tarefa precisa de um cliente. Reative um ou cadastre outro em Clientes."
+      actions={<Button variant="primary" size="lg" label="Ver clientes" onClick={onOpenClients} />}
+    />
+  );
+}
+
 /** Clients exist but no task yet (in the whole workspace or in the selected client). */
 export function NoTasksState() {
   return (
@@ -40,9 +52,18 @@ export function NoResultsState({ onClear }: { onClear: () => void }) {
 }
 
 /** "Alertas do Agente" view without alerts: the quiet story matching the latest round. */
-export function AgentAlertsEmptyState({ lastRun, onBack }: { lastRun: AgentRun | null; onBack: () => void }) {
+export function AgentAlertsEmptyState({
+  lastRun,
+  readAt = new Date(),
+  onBack,
+}: {
+  lastRun: AgentRun | null;
+  /** When `lastRun` was read, which is what lateness is judged against. */
+  readAt?: Date;
+  onBack: () => void;
+}) {
   const back = <Button size="lg" variant="secondary" label="Voltar às tarefas" onClick={onBack} />;
-  switch (quietState(lastRun, new Date())) {
+  switch (quietState(lastRun, readAt)) {
     case "never":
       return (
         <EmptyState

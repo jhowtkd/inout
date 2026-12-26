@@ -7,6 +7,7 @@ import {
   isWithClient,
   type PriorityTaskItem,
   type TaskCountGroup,
+  type TaskLine,
   type TaskListSlice,
   type TodayAgenda,
 } from "@/data/types";
@@ -88,6 +89,11 @@ export function dueWords(dueAt: Date | null, today: string): string {
   return `${day < today ? "era para" : "para"} ${formatDayKeyPlain(day, today)}`;
 }
 
+/** Where a subtask sits: the task right above it and, when that one is a subtask too, the top-level one. */
+export function subtaskOf({ parentTitle, rootTitle }: Pick<TaskLine, "parentTitle" | "rootTitle">): string | null {
+  return parentTitle && `subtarefa de ${parentTitle}${rootTitle ? `, em ${rootTitle}` : ""}`;
+}
+
 /** Whose task it is and why it is here, or only the first reason. The deadline has a place of its own in the row. */
 export function startContext(item: PriorityTaskItem, today: string, onlyFirstReason = false): string {
   const reasons = item.reasons.filter((reason) => reason !== "overdue" && reason !== "due_today");
@@ -104,21 +110,26 @@ export function startContext(item: PriorityTaskItem, today: string, onlyFirstRea
 export function leftovers(agenda: TodayAgenda): { label: string; slice: TaskListSlice }[] {
   const { rest, tasks, today } = agenda;
   const kind = dayKind(agenda);
-  const codes = tasks.map(({ task }) => task.code);
-  const except = codes.length > 0 ? { except: codes } : {};
+  const groupOf = ({ dueAt, status }: PriorityTaskItem["task"]): TaskCountGroup =>
+    isWithClient(status) ? "with_client" : dueAt === null ? "undated" : toDayKey(dueAt) < today ? "overdue" : "upcoming";
+  // Only what the number itself left out: a task of another group may move into this one while the address lives on.
+  const without = (isCounted: (task: PriorityTaskItem["task"]) => boolean) => {
+    const codes = tasks.filter(({ task }) => isCounted(task)).map(({ task }) => task.code);
+    return codes.length > 0 ? { except: codes } : {};
+  };
+  const wholeOrRest = (group: TaskCountGroup): TaskListSlice => ({ group, ...without((task) => groupOf(task) === group) });
   const dueToday = {
     count: rest.today,
     label: rest.today < deadlinesToday(agenda) ? `Mais ${formatCount(rest.today)} para hoje` : `${formatCount(rest.today)} para hoje`,
-    slice: { day: today, ...except },
+    slice: { day: today, ...without((task) => groupOf(task) === "upcoming" && toDayKey(task.dueAt!) === today) },
   };
   if (kind === "full") return rest.today > 0 ? [dueToday] : [];
-  const hasLate = tasks.some(({ reasons, task }) => reasons.includes("overdue") && !isWithClient(task.status));
-  const late = hasLate ? ["outra atrasada", "outras atrasadas"] : ["atrasada", "atrasadas"];
+  const late = tasks.some(({ task }) => groupOf(task) === "overdue") ? ["outra atrasada", "outras atrasadas"] : ["atrasada", "atrasadas"];
   return [
     dueToday,
-    { count: rest.overdue, label: plural(rest.overdue, late[0], late[1]), slice: { group: "overdue" as const, ...except } },
-    { count: rest.with_client, label: `${formatCount(rest.with_client)} com o cliente`, slice: { group: "with_client" as const, ...except } },
-    { count: rest.undated, label: `${formatCount(rest.undated)} sem prazo`, slice: { group: "undated" as const, ...except } },
+    { count: rest.overdue, label: plural(rest.overdue, late[0], late[1]), slice: wholeOrRest("overdue") },
+    { count: rest.with_client, label: `${formatCount(rest.with_client)} com o cliente`, slice: wholeOrRest("with_client") },
+    { count: rest.undated, label: `${formatCount(rest.undated)} sem prazo`, slice: wholeOrRest("undated") },
   ].filter(({ count }) => count > 0);
 }
 

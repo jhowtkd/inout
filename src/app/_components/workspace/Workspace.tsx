@@ -520,7 +520,16 @@ export function Workspace({
   }, [searchText, filter, filterSync, router, navView]);
 
   const selectedClient = clients.find((client) => client.slug === filter.clientSlug) ?? null;
-  const quickCreate = useQuickCreate({ clients, selectedClient, pageClientSlug });
+  // "Nova tarefa" goes to a client on its own only where the screen is of that client: its page and its tasks. The other
+  // screens keep the filter of the list in the address for the way back, and the list behind a number is of every
+  // client. It follows the last address asked for, so an answer that lands late does not change the destination.
+  const requested = navigationBase(filterSync, filter);
+  const isOfOneClient = navView === "client" || (navView === "tasks" && !requested.behind);
+  const quickCreate = useQuickCreate({
+    clients,
+    selectedClient: (isOfOneClient && clients.find((client) => client.slug === requested.clientSlug)) || null,
+    pageClientSlug: !isOfOneClient ? null : requested.clientSlug === filter.clientSlug ? pageClientSlug : requested.clientSlug,
+  });
   const openAlerts = alerts.filter((alert) => alert.state === "open");
   const hasNarrowingFilter = Boolean(filter.status || filter.workstreamId || filter.search || filter.late);
   // Same list while the fronts do not change, so typing in the quick create does not redraw the task rows.
@@ -588,9 +597,9 @@ export function Workspace({
     }
   };
 
-  // The badge of a task created by an agent alert leads back to the alert: closes the panel, goes to
-  // the alerts view and focuses that alert in its state.
-  const openAlertFromTask = (alert: AgentAlertListItem) => {
+  // The badge of a task created by an agent alert, or the client an alert is about, leads to the alert: closes the
+  // panel, goes to the alerts view and focuses that alert in its state.
+  const openAlert = (alert: AgentAlertListItem) => {
     showView("alerts");
     setFocusedAlert(alert);
   };
@@ -622,8 +631,6 @@ export function Workspace({
     }
     setNavView(view);
   };
-
-  const openAlertsView = () => showView("alerts");
 
   const goToView = (view: NavView) => {
     if (view === "tasks") {
@@ -684,7 +691,6 @@ export function Workspace({
   const isOverdueList = navView === "tasks" && Boolean(filter.overdue) && overdueList !== null;
   // Another list, such as one a jump in the history lands on, starts again from its first lines.
   const plainListKey = workspaceFilterQuery({ ...filter, taskCode: null });
-  const requested = navigationBase(filterSync, filter);
   const isOpeningPlainList = navView === "tasks" && !opensPlainList(filter) && opensPlainList(requested);
   // The page that landed is of the client asked for last; until then its name is all there is to show.
   const isClientLanded = filter.clientSlug === requested.clientSlug;
@@ -983,7 +989,8 @@ export function Workspace({
               director: directorNotice,
             }[navView],
         onNoticeAction: ({ action }) => {
-          if (panel?.sourceAlert) openAlertFromTask(panel.sourceAlert);
+          const about = panel?.sourceAlert ?? alerts.find((alert) => alert.id === action?.alertId);
+          if (about) openAlert(about);
           else if (action?.view === "director") directorRef.current?.showMissingBudgets();
           else if (action) showView(action.view);
         },
@@ -1049,7 +1056,7 @@ export function Workspace({
             workstreams={workstreams}
             clients={clients}
             onClose={closeTaskPanel}
-            onOpenAlert={openAlertFromTask}
+            onOpenAlert={openAlert}
             onOpenTask={openTaskPanel}
           />
         ) : null
@@ -1098,7 +1105,7 @@ export function Workspace({
             page={activePage}
             director={director}
             onOpenLate={(holder) => openOverdue({ slice: "todas", clientSlug: filter.clientSlug!, holder })}
-            onOpenAlerts={openAlertsView}
+            onOpenAlert={openAlert}
             onOpenTask={openTaskPanel}
             onOpenTopic={(code) => openOverdue({ slice: "todas", clientSlug: filter.clientSlug!, holder: "client" }, code)}
             onOpenTasks={() => openList({ clientSlug: filter.clientSlug })}
@@ -1110,10 +1117,13 @@ export function Workspace({
         agenda ? (
           <TodayView
             agenda={agenda}
+            clients={clientsOverview?.clients ?? null}
             onOpenTask={openTaskPanel}
             onOpenList={openBehind}
             // With no open task in the groups, what is left to see (the team's, the completed) is by stage.
             onOpenTasks={() => (agenda.total === 0 ? openList({ byStage: true }) : goToView("tasks"))}
+            onOpenClients={() => showView("clients")}
+            onCreateClient={() => setClientDialog({ mode: "create" })}
             onOpenDirector={() => showView("director")}
           />
         ) : null
@@ -1123,7 +1133,7 @@ export function Workspace({
             overview={clientsOverview}
             onOpenClient={openClient}
             onOpenTasks={(slug) => openList({ clientSlug: slug })}
-            onOpenAlerts={openAlertsView}
+            onOpenAlert={openAlert}
             onOpenWaiting={(slug) => openOverdue({ slice: "todas", clientSlug: slug, holder: "client" })}
             onCreateClient={() => setClientDialog({ mode: "create" })}
           />
@@ -1145,6 +1155,7 @@ export function Workspace({
           alerts={alerts}
           resolved={resolvedAlerts}
           lastRun={agentRun}
+          lastRunReadAt={agentRunReadAt}
           runRequest={agentRunRequest}
           isAdmin={user.role === "admin"}
           syncedAt={agentSyncedAt}

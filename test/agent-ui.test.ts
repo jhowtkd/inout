@@ -816,7 +816,7 @@ describe("AgentAlertsView", () => {
   });
 
   it("keeps the focused alert at the top when the state page does not bring it", async () => {
-    const linked = alert({ id: "alerta-fora", state: "resolved", title: "Aviso antigo resolvido" });
+    const linked = alert({ id: "alerta-fora", state: "resolved", title: "Aviso antigo resolvido", createdTaskId: "tarefa-1" });
     hoisted.listAgentAlertsAction.mockResolvedValueOnce({
       ok: true,
       data: [alert({ id: "outro", state: "resolved", title: "Outro resolvido" })],
@@ -834,7 +834,7 @@ describe("AgentAlertsView", () => {
   });
 
   it("focuses an open alert without reloading the open list shipped with the page", async () => {
-    const linked = alert({ id: "alerta-aberto", state: "open" });
+    const linked = alert({ id: "alerta-aberto", state: "open", createdTaskId: "tarefa-1" });
     await act(async () => {
       root!.render(createElement(AgentAlertsView, { ...props, alerts: [linked], focusAlert: linked }));
     });

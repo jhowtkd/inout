@@ -1,6 +1,6 @@
 // What the agent says beside a screen: one fixed rule per screen, decided on the server from what is in the database.
 // Nothing here reaches OpenAI, spends quota or reads the text of a task. Each redesigned screen adds its rule here.
-import type { AgentAlertListItem, ClientsOverview, TaskWithDetails, WorstAlert } from "@/data/types";
+import type { AgentAlertListItem, ClientPage, ClientsOverview, TaskWithDetails, WorstAlert } from "@/data/types";
 import { formatDayKeyPlain, toDayKey } from "./dates";
 import { formatCount, plural } from "./labels";
 
@@ -67,4 +67,13 @@ export function clientsNotice({ mostWaiting, waitingTasks }: ClientsOverview): A
   }
   const tasks = plural(held, "tarefa atrasada que espera resposta", "tarefas atrasadas que esperam resposta");
   return { text: `${names} ${verb} ${tasks}. ${mostWaiting.length === 1 ? "É o único cliente" : "São os únicos clientes"} nessa situação.` };
+}
+
+/** The page of a client: the topic that has been waiting on the client for the longest, by the date and never the text. */
+export function clientNotice(page: ClientPage): AgentNotice | null {
+  if (page.state !== "active" || !page.oldestTopic) return null;
+  const { title, oldestDue } = page.oldestTopic;
+  const since = formatDayKeyPlain(toDayKey(oldestDue), page.today);
+  const rank = page.topicCount === 1 ? "é o único assunto parado com o cliente" : "é o assunto parado há mais tempo";
+  return { text: `${title} ${rank}: espera resposta desde ${since}.` };
 }

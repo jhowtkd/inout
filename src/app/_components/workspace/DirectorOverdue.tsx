@@ -35,7 +35,7 @@ export function overdueShare(overdue: number, open: number): string {
 const total = (split: OverdueSplit) => split.withAgency + split.withClient;
 
 /** "Com quem está": the two parts of the total as one bar. Each part is a button that opens what it counts. */
-function HolderBar({ totals, onOpenOverdue }: { totals: OverdueSplit; onOpenOverdue: (target: OverdueTarget) => void }) {
+export function HolderBar({ totals, onOpenOverdue }: { totals: OverdueSplit; onOpenOverdue: (target: OverdueTarget) => void }) {
   return (
     <HStack gap={0.5} className="inout-overdue-bar">
       {HOLDERS.map(({ key, holder, label, column }) => {

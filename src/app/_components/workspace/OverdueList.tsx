@@ -30,6 +30,7 @@ export function overdueSubtitle(
   isAgencyWide: boolean,
   isScoped = false,
   holder?: OverdueHolder,
+  topic?: string,
 ): string {
   // A list cut to some clients is everyone's work there, not the whole agency's.
   const whose = !isAgencyWide ? "atribuídas a você" : isScoped ? "de toda a equipe" : "na agência toda";
@@ -37,6 +38,7 @@ export function overdueSubtitle(
     `${formatCount(total)} ${total === 1 ? "tarefa atrasada" : "tarefas atrasadas"}`,
     holder ? HOLDER_LABELS[holder] : null,
     SLICE_LABELS[slice],
+    topic ? `assunto ${topic}` : null,
     `${whose}, contando subtarefas`,
   ]
     .filter(Boolean)

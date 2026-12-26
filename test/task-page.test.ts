@@ -443,6 +443,9 @@ describe("tarefa aberta", { timeout: 60_000 }, () => {
       await visit("/?visao=tarefas");
       document.documentElement.scrollTop = 250;
       await click(/Vitrine de outono/, main());
+      // Before the entry of the task exists: this is still the one of the list, which the browser would give back at the top.
+      expect(nav.state.calls).toEqual(["push"]);
+      expect(window.history.scrollRestoration).toBe("manual");
       await land();
       expect(headings()).toEqual(["Vitrine de outono"]);
       expect(page()!.closest("dialog")).toBeNull();
@@ -455,8 +458,19 @@ describe("tarefa aberta", { timeout: 60_000 }, () => {
       await click("Voltar para Tarefas", page()!);
       await land();
       expect(document.documentElement.scrollTop).toBe(250);
+      expect(window.history.scrollRestoration).toBe("auto");
       expect(document.activeElement?.closest("[data-task-row-id]")?.textContent).toContain("Vitrine de outono");
       expect(banner().textContent).toContain("Inout");
+    });
+
+    it("leaves the scroll to the browser again when the screen goes away with the task open", async () => {
+      await add("Vitrine de outono", "2026-12-10");
+      await visit("/?visao=tarefas");
+      await click(/Vitrine de outono/, main());
+      await land();
+      expect(window.history.scrollRestoration).toBe("manual");
+      await act(async () => root.render(null));
+      expect(window.history.scrollRestoration).toBe("auto");
     });
 
     it("brings the list back as it was with the tab of the dock", async () => {

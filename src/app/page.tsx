@@ -38,6 +38,8 @@ export async function generateMetadata({ searchParams }: { searchParams: SearchP
     base = sliceTitle(filter.behind, todayKey());
   } else if (view === "today") {
     base = formatTodayTitle(todayKey());
+  } else if (view === "client") {
+    base = ownerName ?? "Cliente";
   } else if (view === "clients") {
     base = "Clientes";
   } else if (view === "alerts") {

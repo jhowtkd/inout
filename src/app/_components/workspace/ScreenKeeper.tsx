@@ -40,6 +40,11 @@ export class ScreenKeeper extends Component<ScreenKeeperProps> {
   }
 
   componentDidUpdate(previous: ScreenKeeperProps) {
+    // The task covers the screen before its entry is in the history, so what the browser keeps for the entry of the
+    // screen is the top of the task. Below 1280 px, where the page scrolls, going back to it would undo the scroll
+    // given back here: while covered, the entry asks the browser to leave the scroll alone.
+    const mode = this.props.isCovered ? "manual" : "auto";
+    if (window.history.scrollRestoration !== mode) window.history.scrollRestoration = mode;
     if (!previous.isCovered || this.props.isCovered) return;
     const screen = this.props.screenRef.current;
     scrollers(screen).forEach((element, index) => (element.scrollTop = this.scroll[index] ?? 0));
@@ -56,6 +61,11 @@ export class ScreenKeeper extends Component<ScreenKeeperProps> {
     title.tabIndex = -1;
     title.style.outline = "none";
     title.focus({ preventScroll: true });
+  }
+
+  // Gone with a task still open (to "Tipos de atividade"): the browser takes the scroll back.
+  componentWillUnmount() {
+    window.history.scrollRestoration = "auto";
   }
 
   render() {

@@ -111,7 +111,11 @@ describe("what an address opens, with the session and the database", { timeout: 
 
   it("keeps opening the list from the links shared before, and from ?visao=tarefas", async () => {
     const loja = await lateTasks((await signIn("member")).id);
+    // The client alone is the page of the client (#178); any filter beside it keeps the list.
     await open({ cliente: loja.slug });
+    expect(heading()).toBe(loja.name);
+    expect(current()).toEqual(["Clientes"]);
+    await open({ cliente: loja.slug, busca: fx.run });
     expect(heading()).toBe(loja.name);
     expect(current()).toEqual(["Tarefas"]);
     // One group at a time counts only what is with the person; the list by stage still shows the team's.

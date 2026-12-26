@@ -19,6 +19,8 @@ export function useAssistant(
   options?: AssistantOptions,
 ) {
   const [chat, setChat] = useState(initial);
+  // The page could not read the conversation at first (#167), and now it did.
+  if (!chat && initial) setChat(initial);
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState<string | null>(null);
   const [resetting, setResetting] = useState(false);

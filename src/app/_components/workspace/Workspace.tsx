@@ -23,13 +23,13 @@ import {
   workspaceFilterQuery,
   type WorkspaceFilter,
 } from "@/app/workspace-filter";
+import type { WorkspacePart } from "@/app/workspace-parts";
 import type { AuthUser } from "@/auth/users";
 import type {
   ActivityType,
   AdAccount,
   AdAccountWithBudgets,
   AgentAlertListItem,
-  AgentRun,
   AgentRunRequestWithRun,
   Client,
   ClientPage,
@@ -54,7 +54,7 @@ import { AgentAlertsView } from "./AgentAlertsView";
 import { ClientActions } from "./ClientActions";
 import type { AgentNotice } from "./agentNotice";
 import { alertsSentence, alertsTitle } from "./alertPhrases";
-import { quietState } from "./quietState";
+import { quietState, type AgentRunRead } from "./quietState";
 import type { NavView } from "./frameNav";
 import { ClientFormDialog } from "./ClientFormDialog";
 import { ClientPageView, ClientUnavailable } from "./ClientPageView";
@@ -79,6 +79,7 @@ import {
   resolveFilterLanding,
   sameWorkspaceFilter,
 } from "./filterSync";
+import { PartFailure } from "./PartFailure";
 import { QuickCreateDialog } from "./QuickCreateDialog";
 import { useQuickCreate } from "./useQuickCreate";
 import { initialSearchSync, markSearchSubmitted, resolveSearchSync } from "./searchSync";
@@ -91,6 +92,7 @@ import { dayTitle, daySubtitle, sliceSubtitle, sliceTitle } from "./todayCopy";
 import { TodayView } from "./TodayView";
 import type { AssistantQuota, Chat } from "@/assistant/history";
 import { useAssistant } from "./useAssistant";
+import { useCatalog } from "./useCatalog";
 import { useToday } from "./useToday";
 import { useIsCompact, useIsPhone } from "./useViewport";
 import { WorkspaceFrame } from "./WorkspaceFrame";
@@ -216,16 +218,17 @@ export function WorkspaceTaskArea({
  * the page. This component only fills the frame and keeps view state.
  */
 export function Workspace({
+  failedParts = [],
   user,
   initialChat = null,
   initialQuota = null,
-  clients,
+  clients: landedClients,
   tasks,
   statusCounts,
   taskGroupList = null,
   summary,
-  activityTypes,
-  workstreams,
+  activityTypes: landedActivityTypes,
+  workstreams: landedWorkstreams,
   alerts = [],
   resolvedAlerts,
   alertsNotice = null,
@@ -251,6 +254,8 @@ export function Workspace({
   todayNotice = null,
   linesBehind = null,
 }: {
+  /** The parts the page could not read (#167): each says so in its own place, whatever its prop holds. */
+  failedParts?: readonly WorkspacePart[];
   user: AuthUser;
   initialChat?: Chat | null;
   /** Questions left in the rolling hour when the assistant is configured; null when it is off. */
@@ -260,13 +265,13 @@ export function Workspace({
   statusCounts?: Partial<Record<TaskStatus, number>>;
   /** The open group of Tarefas and the count of all four; without it, Tarefas is the list by stage. */
   taskGroupList?: TaskGroupList | null;
-  summary: CompanionSummary;
+  summary: CompanionSummary | null;
   activityTypes: ActivityType[];
   workstreams: Workstream[];
   /** Every agent alert; defaulted so tests focused elsewhere omit the agent. */
   alerts?: AgentAlertListItem[];
   /** The last resolved ones, summed up for "Alertas"; defaulted there. */
-  resolvedAlerts?: ResolvedAlerts;
+  resolvedAlerts?: ResolvedAlerts | null;
   /** What the agent says in "Alertas"; null when no rule applies. */
   alertsNotice?: AgentNotice | null;
   /** The screen "Clientes" for the viewer; defaulted so tests focused elsewhere omit it. */
@@ -278,13 +283,13 @@ export function Workspace({
   /** What the agent says in the page of a client; null when no rule applies. */
   clientNotice?: AgentNotice | null;
   /** Director summary snapshot (accounts, spend through yesterday, budgets); defaulted for tests. */
-  director?: DirectorSummaryData;
+  director?: DirectorSummaryData | null;
   /** What the agent says in "Diretoria"; null when no rule applies. */
   directorNotice?: AgentNotice | null;
   /** Overdue block of Diretoria; defaulted so tests focused elsewhere omit it. */
   directorOverdue?: DirectorOverdue | null;
   /** Latest Meta Ads round; defaulted so tests focused elsewhere omit the agent. */
-  agentRun?: AgentRun | null;
+  agentRun?: AgentRunRead;
   /** When `agentRun` was read; defaulted for tests. */
   agentRunReadAt?: Date;
   /** Latest "Verificar agora" request with its answering run; defaulted for tests. */
@@ -311,6 +316,11 @@ export function Workspace({
   /** Title of the topic that cuts that list, when one does. */
   overdueTopicTitle?: string | null;
 }) {
+  const hasFailed = (part: WorkspacePart) => failedParts.includes(part);
+  const { clients, activityTypes, workstreams } = useCatalog(
+    { clients: landedClients, activityTypes: landedActivityTypes, workstreams: landedWorkstreams },
+    hasFailed("catalog"),
+  );
   const router = useRouter();
   const showToast = useToast();
   const isCompact = useIsCompact();
@@ -348,6 +358,8 @@ export function Workspace({
   // What else reloads when an account changes: the alerts list that asked for the dialog.
   const [accountsOnChanged, setAccountsOnChanged] = useState<{ run: (account: AdAccount) => void } | null>(null);
   const [quota, setQuota] = useState<AssistantQuota | null>(initialQuota);
+  // It could not be read when the page opened, and now it was.
+  if (!quota && initialQuota) setQuota(initialQuota);
   // Alert the task panel badge leads back to; the alerts view switches to its state and highlights it.
   const [focusedAlert, setFocusedAlert] = useState<AgentAlertListItem | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
@@ -417,7 +429,11 @@ export function Workspace({
   const openAlertAccount = (alert: AgentAlertListItem, onChanged: (account: AdAccount) => void) => {
     const client = clients.find((candidate) => candidate.id === alert.clientId);
     if (!client) {
-      showToast({ body: "O cliente deste aviso está arquivado ou não existe mais." });
+      showToast({
+        body: hasFailed("catalog")
+          ? "Não foi possível carregar os clientes. Atualize a página e tente de novo."
+          : "O cliente deste aviso está arquivado ou não existe mais.",
+      });
       return;
     }
     openAccounts(client, alert.adAccountId, onChanged);
@@ -480,6 +496,7 @@ export function Workspace({
       ? {
           code: panelCode,
           task: taskPanel.task,
+          hasFailed: taskPanel.hasFailed,
           ...(taskPanel.sourceAlert ? { sourceAlert: taskPanel.sourceAlert } : {}),
           notice: taskPanel.notice,
           isLoading: false,
@@ -726,7 +743,9 @@ export function Workspace({
         ? directorTitle(director)
         : "Diretoria"
       : navView === "alerts"
-        ? alertsTitle(openAlerts)
+        ? hasFailed("alerts")
+          ? "Alertas"
+          : alertsTitle(openAlerts)
         : isOverdueList
           ? `Atrasadas${overdueScope ? ` · ${overdueScope}` : ""}`
           : behindList || (isOpeningPlainList && requested.behind)
@@ -775,17 +794,22 @@ export function Workspace({
     statusCounts,
     tasks,
     summary,
-    openAlertCount: openAlerts.length,
+    openAlertCount: hasFailed("alerts") ? null : openAlerts.length,
   });
   // The address may name a client that is gone: the empty list is not "nothing late anywhere".
   const isMissingClient = isOverdueList && pageClientSlug !== null && !selectedClient;
+  /** The list asked for could not be read: no number, filter or empty list stands in for it. */
+  const hasTasksFailed = navView === "tasks" && hasFailed("tasks") && !isOpeningPlainList && !gonePage;
   const isGrouped = navView === "tasks" && taskGroupList !== null;
   /** The filters and the way of seeing the list; a list behind a number has neither. */
-  const hasFilters = navView === "tasks" && !isOverdueList && !behindList && !isOpeningPlainList && !gonePage;
+  const hasFilters = navView === "tasks" && !hasTasksFailed && !isOverdueList && !behindList && !isOpeningPlainList && !gonePage;
   /** The redesigned screens (#160); the list of one client is named after its page, smaller. */
-  const hasLargeTitle = hasPhrase || (hasFilters && !selectedClient);
+  const hasLargeTitle =
+    hasPhrase || (hasFilters && !selectedClient) || (hasTasksFailed && !filter.clientSlug && !opensPlainList(filter));
   const headerSubtitle = isOpeningPlainList
     ? "Carregando tarefas…"
+    : hasTasksFailed
+      ? null
     : isToday
       ? agenda && daySubtitle(agenda)
     : isClients
@@ -795,7 +819,7 @@ export function Workspace({
         ? clientSentence(activePage)
         : gonePage && (gonePage.state === "archived" ? "Este cliente está arquivado." : "Nenhum cliente tem este endereço.")
     : navView === "alerts"
-      ? alertsSentence(openAlerts, quietState(agentRun, agentRunReadAt ?? new Date()))
+      ? !hasFailed("alerts") && alertsSentence(openAlerts, quietState(agentRun, agentRunReadAt ?? new Date()))
     : navView === "director"
       ? director && directorSentence(director)
     : behindList
@@ -939,7 +963,7 @@ export function Workspace({
       contentRef={contentRef}
       nav={{
         user,
-        alertCount: openAlerts.length,
+        alertCount: hasFailed("alerts") ? null : openAlerts.length,
         navView: navView === "client" ? "clients" : navView,
         isAdmin: user.role === "admin",
         onNavigate: openTab,
@@ -948,6 +972,7 @@ export function Workspace({
         <>
           <CommandPalette
             clients={clients}
+            hasClientsFailed={hasFailed("catalog")}
             onOpenTask={openTaskPanel}
             onOpenClient={openClient}
             onOpenView={goToView}
@@ -956,6 +981,7 @@ export function Workspace({
           <QuickCreateDialog
             isOpen={isNewTaskOpen}
             onOpenChange={setIsNewTaskOpen}
+            hasFailed={hasFailed("catalog")}
             clients={clients}
             workstreams={activeWorkstreams}
             today={today}
@@ -965,6 +991,7 @@ export function Workspace({
       }
       agent={{
         assistant,
+        hasFailed: hasFailed("assistant"),
         lastRun: agentRun,
         lastRunReadAt: agentRunReadAt,
         today,
@@ -1102,6 +1129,8 @@ export function Workspace({
             onOpenTopic={(code) => openOverdue({ slice: "todas", clientSlug: filter.clientSlug!, holder: "client" }, code)}
             onOpenTasks={() => openList({ clientSlug: filter.clientSlug })}
           />
+        ) : hasFailed("client") && isClientLanded ? (
+          <PartFailure title="Não foi possível carregar este cliente" />
         ) : (
           <Spinner size="sm" aria-label="Carregando cliente" />
         )
@@ -1118,6 +1147,8 @@ export function Workspace({
             onCreateClient={() => setClientDialog({ mode: "create" })}
             onOpenDirector={() => showView("director")}
           />
+        ) : hasFailed("today") ? (
+          <PartFailure title="Não foi possível carregar o seu dia" />
         ) : null
       ) : navView === "clients" ? (
         clientsOverview ? (
@@ -1129,6 +1160,8 @@ export function Workspace({
             onOpenWaiting={(slug) => openOverdue({ slice: "todas", clientSlug: slug, holder: "client" })}
             onCreateClient={() => setClientDialog({ mode: "create" })}
           />
+        ) : hasFailed("clients") ? (
+          <PartFailure title="Não foi possível carregar os clientes" />
         ) : null
       ) : navView === "director" ? (
         <DirectorSummary
@@ -1136,8 +1169,10 @@ export function Workspace({
           clients={clients}
           director={director}
           overdue={directorOverdue}
+          hasOverdueFailed={hasFailed("overdue")}
+          hasClientsFailed={hasFailed("catalog")}
           onOpenOverdue={openOverdue}
-          alerts={openAlerts}
+          alerts={hasFailed("alerts") ? null : openAlerts}
           onBack={() => backToView("tasks")}
           onOpenClient={openClient}
           onManageAccounts={openAccounts}
@@ -1145,6 +1180,7 @@ export function Workspace({
       ) : navView === "alerts" ? (
         <AgentAlertsView
           alerts={alerts}
+          hasFailed={hasFailed("alerts")}
           resolved={resolvedAlerts}
           lastRun={agentRun}
           lastRunReadAt={agentRunReadAt}
@@ -1158,6 +1194,8 @@ export function Workspace({
           onOpenTask={openTaskPanel}
           onRunFinished={() => router.refresh()}
         />
+      ) : hasTasksFailed ? (
+        <PartFailure title="Não foi possível carregar as tarefas" />
       ) : isOverdueList ? (
         <OverdueList
           key={plainListKey}

@@ -2,9 +2,8 @@ import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { Text } from "@astryxdesign/core/Text";
 import { formatDayKeyCompact, isBusinessDay, previousDayKey, toAgentDayKey } from "@/agent/calendar";
 import { lastSlotBefore } from "@/agent/schedule";
-import type { AgentRun } from "@/data/types";
 import { formatTime, formatWeekday } from "./dates";
-import { quietState } from "./quietState";
+import { quietState, type AgentRunRead } from "./quietState";
 
 export interface AgentStatusView {
   variant: "neutral" | "error" | "accent" | "success" | "warning";
@@ -17,7 +16,8 @@ export interface AgentStatusView {
 }
 
 interface AgentStatusInput {
-  lastRun: AgentRun | null;
+  /** "loading" while the page itself is on its way. */
+  lastRun: AgentRunRead | "loading";
   now: Date;
   /** When `lastRun` was read from the database; lateness is judged against it, not the browser clock. */
   readAt?: Date;
@@ -30,6 +30,10 @@ interface AgentStatusInput {
  */
 export function describeAgentStatus({ lastRun, now, readAt = now, isActive = false }: AgentStatusInput): AgentStatusView {
   const still = { isPulsing: false, isOffDay: false };
+  if (lastRun === "loading") return { ...still, variant: "neutral", label: "Carregando", text: "Carregando…" };
+  if (lastRun === "failed") {
+    return { ...still, variant: "neutral", label: "Estado do agente não carregado", text: "Estado não carregado" };
+  }
   if (!lastRun) return { ...still, variant: "neutral", label: "Agente nunca rodou", text: "Nunca rodou" };
   if (lastRun.status === "failed") {
     return { ...still, variant: "error", label: "Última rodada falhou", text: "Última rodada falhou" };

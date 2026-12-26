@@ -28,6 +28,7 @@ import { createClient, createTask } from "@/data";
 import { closeSharedDb, getDb } from "@/db/client";
 import { users } from "@/db/schema";
 import { createFixtures } from "./fixtures";
+import { landed } from "./page-helpers";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -79,7 +80,7 @@ describe("what an address opens, with the session and the database", { timeout: 
 
   const open = async (params: Record<string, string>) => {
     const page = await Home({ searchParams: Promise.resolve(params) });
-    await act(async () => root.render(createElement(Providers, null, page)));
+    await act(async () => root.render(createElement(Providers, null, await landed(page))));
   };
   const heading = () => host.querySelector("h1")?.textContent?.trim();
   const current = () => [...host.querySelectorAll('nav [aria-current="page"]')].map((item) => item.textContent?.trim());
@@ -135,7 +136,7 @@ describe("what an address opens, with the session and the database", { timeout: 
 
     await signIn("admin");
     const page = await ActivityTypesPage();
-    await act(async () => root.render(createElement(Providers, null, page)));
+    await act(async () => root.render(createElement(Providers, null, await landed(page))));
     expect(heading()).toBe("Tipos de atividade");
     expect(host.querySelector('[role="complementary"]')?.textContent).toContain("Assistente não configurado");
     expect(button("Nova tarefa")).toBeDefined();

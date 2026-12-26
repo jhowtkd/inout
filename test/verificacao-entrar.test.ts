@@ -308,7 +308,7 @@ describe("caminho certo", () => {
       cookieJar.name = cookies[key]!.name;
       cookieJar.value = cookies[key]!.value;
       const page = await Home({ searchParams: Promise.resolve({ visao: "hoje" }) });
-      expect(page.props.user).toMatchObject({ email: `${key}@example.test`, role });
+      expect(page.props.children.props.user).toMatchObject({ email: `${key}@example.test`, role });
     }
     cookieJar.value = "outro-token";
     await expect(Home({ searchParams: Promise.resolve({}) })).rejects.toThrow("redirected to /login");

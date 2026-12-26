@@ -234,6 +234,27 @@ describe("Página do cliente", { timeout: 60_000 }, () => {
     expect(router.replace).toHaveBeenLastCalledWith(PAGE, { scroll: false });
   });
 
+  it("lets the open task speak in place of the page, and the page again once it closes", async () => {
+    const { girassol } = await agency();
+    const novo = await add(girassol.id, "Site novo", null, { status: "briefing" });
+    const admin = await person(true);
+    const said = () => host.querySelector('[role="complementary"]')!.textContent;
+    const ofThePage = "Fachada é o assunto parado há mais tempo";
+    await open(PAGE, admin);
+    expect(said()).toContain(ofThePage);
+    // A task with nothing to say does not leave the notice of the page behind it
+    await click("Continuar: Campanha de março");
+    await open(pushed(), admin, { isLanding: true });
+    expect(said()).not.toContain(ofThePage);
+    await click("Fechar");
+    expect(said()).toContain(ofThePage);
+    await open(`${PAGE}&tarefa=${novo.code}`, admin);
+    expect(said()).toContain("Falta o tipo de atividade");
+    expect(said()).not.toContain(ofThePage);
+    await click("Fechar");
+    expect(said()).toContain(ofThePage);
+  });
+
   it("goes back to Clientes and leaves the client behind for the next screen", async () => {
     await agency();
     const admin = await person(true);

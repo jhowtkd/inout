@@ -218,7 +218,7 @@ describe("ActivityTypesShell and non-truncating table actions (F-05, F-06)", () 
         }),
       );
     });
-    expect(host!.textContent).toContain("Resumo Executivo · Diretoria");
+    expect(host!.querySelector("h1")!.textContent).toBe("Diretoria");
 
     await act(async () => root!.unmount());
     root = createRoot(host!);

@@ -1,13 +1,16 @@
 // What the agent says beside a screen: one fixed rule per screen, decided on the server from what is in the database.
 // Nothing here reaches OpenAI, spends quota or reads the text of a task. Each redesigned screen adds its rule here.
-import type { AgentAlertListItem, ClientPage, ClientsOverview, TaskWithDetails, WorstAlert } from "@/data/types";
+import { rankClientsBySpend } from "@/data/director-spend";
+import type { AgentAlertListItem, ClientPage, ClientsOverview, DirectorSummaryData, TaskWithDetails, WorstAlert } from "@/data/types";
 import { formatDayKeyPlain, toDayKey } from "./dates";
+import { monthName, roundMoney } from "./directorCopy";
 import { formatCount, plural } from "./labels";
 
 /** One message with at most one action. */
 export interface AgentNotice {
   text: string;
-  action?: { label: string; view: "alerts" };
+  /** A screen to open; "director" is already there, so it leads to the accounts without a budget. */
+  action?: { label: string; view: "alerts" | "director" };
 }
 
 /** "Hoje": the most severe open alert the person answers for. */
@@ -67,6 +70,22 @@ export function clientsNotice({ mostWaiting, waitingTasks }: ClientsOverview): A
   }
   const tasks = plural(held, "tarefa atrasada que espera resposta", "tarefas atrasadas que esperam resposta");
   return { text: `${names} ${verb} ${tasks}. ${mostWaiting.length === 1 ? "É o único cliente" : "São os únicos clientes"} nessa situação.` };
+}
+
+/** "Diretoria": the client that spends most among the ones with an account without a budget. */
+export function directorNotice({ accounts, month }: DirectorSummaryData): AgentNotice | null {
+  const ranked = rankClientsBySpend(accounts);
+  const client = ranked.find(({ spendCents, accountsWithoutBudget }) => spendCents && accountsWithoutBudget > 0);
+  if (!client) return null;
+  const spent = roundMoney(client.spendCents!);
+  const lacks = client.accountsWithoutBudget === client.accountCount ? "está sem verba definida" : "tem conta sem verba definida";
+  return {
+    text:
+      client === ranked[0]
+        ? `${client.clientName} tem o maior gasto de ${monthName(month)}, ${spent}, e ${lacks}.`
+        : `Entre os clientes com conta sem verba, ${client.clientName} é o que mais gastou em ${monthName(month)}: ${spent}.`,
+    action: { label: "Definir verbas", view: "director" },
+  };
 }
 
 /** The page of a client: the topic that has been waiting on the client for the longest, by the date and never the text. */

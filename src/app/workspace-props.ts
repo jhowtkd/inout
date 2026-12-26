@@ -49,6 +49,7 @@ import {
   alertsNotice,
   clientNotice,
   clientsNotice,
+  directorNotice,
   taskNotice,
   todayNotice,
   type AgentNotice,
@@ -84,6 +85,8 @@ export interface WorkspaceProps {
   clientNotice: AgentNotice | null;
   /** Accounts of the director summary: month spend through yesterday, budget and pace. */
   director: DirectorSummaryData;
+  /** What the agent says in "Diretoria"; null when no rule applies. */
+  directorNotice: AgentNotice | null;
   /** The day of the viewer, for "Hoje"; null without one. */
   agenda: TodayAgenda | null;
   /** What the agent says in "Hoje"; null when no rule applies. */
@@ -258,6 +261,7 @@ export async function getWorkspaceProps(
     clientPage,
     clientNotice: clientPage && clientNotice(clientPage),
     director,
+    directorNotice: directorNotice(director),
     todayOverview: overview?.today ?? null,
     directorOverdue: overview?.overdue ?? null,
     overdueList,

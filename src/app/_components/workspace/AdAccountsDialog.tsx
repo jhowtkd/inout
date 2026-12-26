@@ -48,6 +48,7 @@ export function AdAccountsDialog({
   client,
   accounts,
   focusAccountId = null,
+  focusReason = "alert",
   onClose,
   isLoading = false,
   loadError = false,
@@ -58,6 +59,8 @@ export function AdAccountsDialog({
   accounts: AdAccountWithBudgets[];
   /** Account to mark and focus (the one an alert is about). Never another one when it is not listed. */
   focusAccountId?: string | null;
+  /** Why that account: an alert is about it, or it has no budget (Diretoria). */
+  focusReason?: "alert" | "budget";
   onClose: () => void;
   /** True while the parent fetches the accounts of this client. */
   isLoading?: boolean;
@@ -110,7 +113,9 @@ export function AdAccountsDialog({
         ) : null}
         {isFocusMissing ? (
           <Text type="supporting" color="secondary" role="status">
-            A conta deste aviso não está na lista deste cliente.
+            {focusReason === "alert"
+              ? "A conta deste aviso não está na lista deste cliente."
+              : "A conta escolhida não está mais na lista deste cliente."}
           </Text>
         ) : null}
         {isLoading && accounts.length === 0 ? (
@@ -132,7 +137,9 @@ export function AdAccountsDialog({
               <AdAccountRow
                 key={account.id}
                 account={account}
-                isFocused={account.id === focusAccountId}
+                focusLabel={
+                  account.id !== focusAccountId ? null : focusReason === "alert" ? "Conta deste aviso" : "Conta escolhida"
+                }
                 onEdit={() => setForm({ account })}
                 onChanged={onChanged}
               />
@@ -146,15 +153,17 @@ export function AdAccountsDialog({
 
 function AdAccountRow({
   account,
-  isFocused,
+  focusLabel,
   onEdit,
   onChanged,
 }: {
   account: AdAccountWithBudgets;
-  isFocused: boolean;
+  /** What marks the account the dialog was opened for; null in the others. */
+  focusLabel: string | null;
   onEdit: () => void;
   onChanged?: (account: AdAccount) => void;
 }) {
+  const isFocused = focusLabel !== null;
   const runAction = useActionFeedback();
   const isPhone = useIsPhone();
   const controlSize = isPhone ? "md" : "sm";
@@ -206,7 +215,7 @@ function AdAccountRow({
       }
       description={
         <VStack gap={1.5} hAlign="start">
-          {isFocused ? <Badge variant="purple" label="Conta deste aviso" /> : null}
+          {focusLabel ? <Badge variant="purple" label={focusLabel} /> : null}
           <Text type="supporting">{parts.join(" · ")}</Text>
           <HStack gap={isPhone ? 2 : 1.5} wrap="wrap">
             <Button

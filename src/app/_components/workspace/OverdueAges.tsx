@@ -31,7 +31,7 @@ export function OverdueAges({
   onOpenOverdue: (target: OverdueTarget) => void;
 }) {
   return (
-    <Grid columns={3} gap={2}>
+    <Grid className="inout-overdue-ages" columns={3} gap={2}>
       {AGES.map((age) => (
         <ClickableCard
           key={age.key}

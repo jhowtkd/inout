@@ -157,7 +157,7 @@ const telas = [
   { nome: "hoje", rota: "/?visao=hoje", visiveis: titulo(/hoje/i) },
   { nome: "tarefas", rota: "/?visao=tarefas", visiveis: titulo("Tarefas") },
   { nome: "alertas", rota: "/?visao=alertas", visiveis: titulo(/alertas?/i) },
-  { nome: "diretoria", rota: "/?visao=diretoria", visiveis: titulo(/Diretoria$/) },
+  { nome: "diretoria", rota: "/?visao=diretoria", visiveis: titulo(/(até aqui|começa hoje)$/) },
 ];
 
 const fila = telas.flatMap(({ tamanhos = principais, pessoas = ["admin", "membro"], ...tela }) =>

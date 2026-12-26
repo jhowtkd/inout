@@ -19,8 +19,11 @@ const listTaskEventsAction = vi.fn(
     return { ok: true, data: { events: [] } };
   },
 );
+type SaveResult =
+  | { ok: true; data: Record<string, never> }
+  | { ok: false; error: string; fieldErrors: Record<string, string> };
 const updateTaskAction = vi.fn(
-  async (..._call: [taskId: string, changes: unknown]): Promise<{ ok: true; data: Record<string, never> }> => {
+  async (..._call: [taskId: string, changes: unknown]): Promise<SaveResult> => {
     void _call;
     return { ok: true, data: {} };
   },
@@ -28,6 +31,7 @@ const updateTaskAction = vi.fn(
 
 vi.mock("@/app/actions", () => ({
   updateTaskAction: (...args: [string, unknown]) => updateTaskAction(...args),
+  getTaskAction: async () => ({ ok: true, data: null }),
   deleteTaskAction: async () => ({ ok: true, data: null }),
   createTaskAction: async () => ({ ok: true, data: {} }),
   setTaskStatusAction: async () => ({ ok: true, data: {} }),
@@ -173,10 +177,10 @@ function editorElement(current: TaskWithDetails, types: ActivityType[] = []) {
   });
 }
 
-function saveButton(container: HTMLElement): HTMLElement {
-  const found = [...container.querySelectorAll("button")].find((button) => button.textContent === "Salvar");
-  if (!found) throw new Error("save button not found");
-  return found;
+/** Leaves the field, which is what saves a text. */
+async function leave(input: HTMLInputElement): Promise<void> {
+  await act(async () => input.focus());
+  await act(async () => input.blur());
 }
 
 function showMoreButton(container: HTMLElement): HTMLElement | undefined {
@@ -241,7 +245,7 @@ describe("r4 item 1: Mostrar mais while the activity reloads after a save", () =
 
       // Save a new title: the save writes event 8 and the activity starts reloading its first page.
       await typeInto(titleInputOf(container, "Antes"), "Depois");
-      await click(saveButton(container));
+      await leave(titleInputOf(container, "Depois"));
       expect(updateTaskAction).toHaveBeenCalledTimes(1);
       const after = { ...before, title: "Depois", updatedAt: new Date(before.updatedAt.getTime() + 1000) };
       await act(async () => root.render(editorElement(after)));
@@ -298,7 +302,7 @@ describe("r4 item 1: Mostrar mais while the activity reloads after a save", () =
   });
 });
 
-describe("r4 item 2: Salvar sends the status the selector shows", () => {
+describe("r4 item 2: a stage goes alone, and only when it is chosen", () => {
   function briefingWithType(): TaskWithDetails {
     return task({
       id: "briefing-task",
@@ -324,68 +328,38 @@ describe("r4 item 2: Salvar sends the status the selector shows", () => {
     });
   }
 
-  it("does not send A fazer after another person clears the type", async () => {
+  it("does not carry A fazer along after another person clears the type", async () => {
+    updateTaskAction.mockResolvedValueOnce({ ok: false, error: "Escolha o tipo.", fieldErrors: { status: "Escolha o tipo." } });
     const { container, root, cleanup } = await mounted(editorElement(briefingWithType(), [activityType()]));
     try {
       await clickOption(container, "Status", "A fazer");
-      expect(selectorText(container, "Status")).toBe("A fazer");
+      expect(updateTaskAction.mock.calls).toEqual([["briefing-task", { status: "todo" }]]);
+      expect(container.textContent).toContain("Escolha o tipo.");
 
       // Another person clears the type; the editor receives the refreshed task.
       await act(async () => {
         root.render(editorElement(briefingClearedByOther(), [activityType()]));
       });
-      await act(async () => {});
-      expect(selectorText(container, "Status")).toBe("Briefing");
-
+      updateTaskAction.mockClear();
       await typeInto(titleInputOf(container, "Tarefa"), "Título novo");
-      await click(saveButton(container));
-      expect(updateTaskAction).toHaveBeenCalledTimes(1);
-      const changes = updateTaskAction.mock.calls[0]?.[1] as Record<string, unknown>;
-      expect(changes.title).toBe("Título novo");
-      expect(changes).not.toHaveProperty("status");
+      await leave(titleInputOf(container, "Título novo"));
+      expect(updateTaskAction.mock.calls).toEqual([["briefing-task", { title: "Título novo" }]]);
     } finally {
       await cleanup();
     }
   });
 
-  it("does not send A fazer when a restored draft meets a task whose type was cleared", async () => {
+  it("comes back refused, and is not sent again by itself, when the editor is mounted again", async () => {
+    updateTaskAction.mockResolvedValueOnce({ ok: false, error: "Escolha o tipo.", fieldErrors: { status: "Escolha o tipo." } });
     const first = await mounted(editorElement(briefingWithType(), [activityType()]));
     await clickOption(first.container, "Status", "A fazer");
-    expect(selectorText(first.container, "Status")).toBe("A fazer");
-    // Unmounting keeps the stored draft (a group move remounts the editor the same way).
+    // Unmounting keeps what was refused (a group move remounts the editor the same way).
     await first.cleanup();
-
-    const { container, cleanup } = await mounted(editorElement(briefingClearedByOther(), [activityType()]));
+    const { container, cleanup } = await mounted(editorElement(briefingWithType(), [activityType()]));
     try {
-      expect(selectorText(container, "Status")).toBe("Briefing");
-      await typeInto(titleInputOf(container, "Tarefa"), "Título novo");
-      await click(saveButton(container));
-      expect(updateTaskAction).toHaveBeenCalledTimes(1);
-      const changes = updateTaskAction.mock.calls[0]?.[1] as Record<string, unknown>;
-      expect(changes.title).toBe("Título novo");
-      expect(changes).not.toHaveProperty("status");
-    } finally {
-      await cleanup();
-    }
-  });
-
-  it("control: still sends A fazer when the refreshed task keeps its type", async () => {
-    const { container, root, cleanup } = await mounted(editorElement(briefingWithType(), [activityType()]));
-    try {
-      await clickOption(container, "Status", "A fazer");
-      const refreshed = briefingWithType();
-      refreshed.updatedAt = new Date("2027-01-10T12:05:00.000Z");
-      await act(async () => {
-        root.render(editorElement(refreshed, [activityType()]));
-      });
-      await act(async () => {});
       expect(selectorText(container, "Status")).toBe("A fazer");
-
-      await typeInto(titleInputOf(container, "Tarefa"), "Título novo");
-      await click(saveButton(container));
-      const changes = updateTaskAction.mock.calls[0]?.[1] as Record<string, unknown>;
-      expect(changes.title).toBe("Título novo");
-      expect(changes.status).toBe("todo");
+      expect(container.textContent).toContain("Escolha o tipo.");
+      expect(updateTaskAction).toHaveBeenCalledTimes(1);
     } finally {
       await cleanup();
     }

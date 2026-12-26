@@ -13,7 +13,7 @@ import type { WorkspaceTask } from "@/data/types";
 import { dueLabel, dueState, overdueDescendantCount, overdueDescendantsText } from "./dates";
 import { errorStatus, withoutError } from "./fieldErrors";
 import { STATUS_DOT_VARIANT, STATUS_LABELS } from "./labels";
-import { clearEditorDraft, editorDraftKey, type DraftOrigin } from "./taskEditorState";
+import type { DraftOrigin } from "./taskEditorState";
 import { StageMark } from "./StageMark";
 import { dueWords } from "./todayCopy";
 import { useActionFeedback } from "./useActionFeedback";
@@ -145,8 +145,6 @@ export function ChildTaskRow<T extends WorkspaceTask>({
           aria-label={`${isExpanded ? "Fechar" : "Editar"} subtarefa ${child.code} — ${child.title}`}
           onClick={(event) => {
             if (!isExpanded) setOpener(event.currentTarget);
-            // An explicit close drops the draft; a remount (server refresh) keeps it.
-            if (isExpanded) clearEditorDraft(editorDraftKey(child.id, origin));
             editors.setExpanded(child, origin, !isExpanded);
           }}
         />
@@ -198,11 +196,9 @@ export function ChildTaskList<T extends WorkspaceTask>({
 export function AddChildInput({
   parentId,
   placeholder,
-  isDisabled,
 }: {
   parentId: string;
   placeholder: string;
-  isDisabled: boolean;
 }) {
   const runAction = useActionFeedback();
   const controlSize = useIsPhone() ? "md" : "sm";
@@ -211,7 +207,7 @@ export function AddChildInput({
   const [isSaving, setIsSaving] = useState(false);
 
   const add = async () => {
-    if (isSaving || isDisabled) return;
+    if (isSaving) return;
     setIsSaving(true);
     const result = await runAction(createTaskAction({ parentId, title }), {
       errorToastId: `task:add-child:${parentId}`,
@@ -242,7 +238,6 @@ export function AddChildInput({
           onEnter={add}
           width="100%"
           status={errorStatus(fieldErrors.title)}
-          isDisabled={isDisabled}
         />
       </StackItem>
       <StackItem size="static">
@@ -251,7 +246,6 @@ export function AddChildInput({
           variant="secondary"
           label="Adicionar"
           isLoading={isSaving}
-          isDisabled={isDisabled}
           onClick={add}
         />
       </StackItem>

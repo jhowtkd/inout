@@ -20,7 +20,9 @@ import type {
 import type { AgentNotice } from "./agentNotice";
 import { LinkIcon } from "./FrameMarks";
 import { scrollToTop } from "./ScreenKeeper";
-import { TaskEditor } from "./TaskEditor";
+import { TaskEditor, TaskMoreActions } from "./TaskEditor";
+import { editorDraftKey } from "./taskEditorState";
+import { SaveState } from "./TaskSaving";
 import { useIsCompact, useIsPhone } from "./useViewport";
 
 /** What the page loads for the direct link (?tarefa=IN-123); task is null when the code does not exist. */
@@ -64,6 +66,17 @@ function CopyLinkButton({ code }: { code: string }) {
   );
 }
 
+/** What there is to do with the task as a whole, and whether all of it is saved. */
+function TaskTopActions({ task, onDeleted }: { task: TaskWithDetails; onDeleted: () => void }) {
+  return (
+    <>
+      <SaveState sessionKey={editorDraftKey(task.id, "panel")} />
+      <CopyLinkButton code={task.code} />
+      <TaskMoreActions task={task} alignment="end" onDeleted={onDeleted} />
+    </>
+  );
+}
+
 function TaskPanelDetails({
   task,
   today,
@@ -88,7 +101,7 @@ function TaskPanelDetails({
 }) {
   const controlSize = useIsPhone() ? "md" : "sm";
   return (
-    <VStack gap={4}>
+    <VStack gap={4} className="inout-task-body">
       {task.rootTask && onOpenTask ? (
         <HStack gap={2} hAlign="start">
           <Button
@@ -135,8 +148,7 @@ function TaskPanelDetails({
 /**
  * The open task (#173), in the place of the screen it was opened from: beside the menu and the agent from 1280 px on,
  * a whole page with the way back on top below that. The address (?tarefa=IN-123) and the editor are the ones of
- * always. Each opening mounts it anew: closing with the X, "voltar" or Escape keeps the stored draft for the next
- * time, while "Fechar edição" clears it.
+ * always. Everything in it saves by itself (#174): closing with the X, "voltar" or Escape loses nothing.
  */
 export function TaskPanel({
   panel: view,
@@ -213,13 +225,17 @@ export function TaskPanel({
             >
               {backLabel}
             </Button>
-            {task ? <CopyLinkButton code={code} /> : null}
+            {task ? (
+              <HStack gap={1} vAlign="center">
+                <TaskTopActions task={task} onDeleted={onClose} />
+              </HStack>
+            ) : null}
           </>
         ) : (
           <>
             <TaskPlace code={code} task={task} />
-            <HStack>
-              {task ? <CopyLinkButton code={code} /> : null}
+            <HStack vAlign="center">
+              {task ? <TaskTopActions task={task} onDeleted={onClose} /> : null}
               <Button
                 variant="ghost"
                 isIconOnly

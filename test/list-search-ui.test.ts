@@ -212,7 +212,9 @@ const labelled = (prefix: string) => (button: HTMLButtonElement) =>
   (button.getAttribute("aria-label") ?? "").startsWith(prefix);
 const settle = () => act(async () => {});
 const STALE = "Não foi possível atualizar os detalhes";
-const retry = (button: HTMLButtonElement) => (button.textContent ?? "").includes("Tentar de novo");
+// The one of the notice: a field that was not saved has its own, named after the field.
+const retry = (button: HTMLButtonElement) =>
+  (button.textContent ?? "").includes("Tentar de novo") && !button.getAttribute("aria-label")?.startsWith("Tentar de novo: ");
 
 describe("search results in the list by stage", () => {
   const openGroup = "A fazer";

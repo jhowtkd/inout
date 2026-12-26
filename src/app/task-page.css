@@ -3,6 +3,7 @@
  * Unlayered, like frame.css; every color is a token.
  */
 .inout-task {
+  container: inout-task / inline-size;
   display: flex;
   flex-direction: column;
 }
@@ -82,7 +83,7 @@
   font-weight: 800;
 }
 
-.inout-task-stage .astryx-button {
+.inout-task-stage .astryx-button:not(.astryx-selector *) {
   height: auto;
   min-height: 2.75rem;
   padding-block: var(--spacing-2);
@@ -144,32 +145,79 @@
   line-height: 1.5rem;
 }
 
-/* "Salvar" stays in reach along the form: at the foot of the window or, below 1280 px, over the dock. */
+/* Where a field says "Salvando…" and "Salvo": over the end of its label, so nothing moves when it does. */
+.inout-saved-field {
+  position: relative;
+}
+
+.inout-saved-field > .inout-save-mark {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+}
+
+/* Too narrow for both, with a big font: the label stays, and the top of the task still says it. */
+.inout-task-fields > .inout-saved-field {
+  container-type: inline-size;
+}
+
+@container (max-width: 12rem) {
+  .inout-saved-field > .inout-save-mark {
+    display: none;
+  }
+}
+
+/* The address takes the line, and "Abrir" goes under it where both do not fit. */
+.inout-task .inout-task-link > .inout-saved-field {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+/* A phone with the browser's font at 200%: counted in letters, 390 px are only 12 rem. The words come first: the way
+   back gets a line of its own, the boxes give up part of their margin and a chosen option wraps. */
+@container inout-task (max-width: 18rem) {
+  .inout-task-top {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  .inout-task-top > * {
+    flex-shrink: 0;
+  }
+
+  .inout-task-top > :last-child {
+    margin-inline-start: auto;
+  }
+
+  .inout-task-stage,
+  .inout-task-block {
+    padding-inline: var(--spacing-2);
+  }
+
+  .inout-task .inout-task-link > .inout-saved-field {
+    flex-basis: 100%;
+  }
+
+  .inout-task .astryx-field-label {
+    flex-wrap: wrap;
+  }
+
+  .inout-task .astryx-selector button * {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* What is left to add, and the history: at the foot of the page when there is room to spare. */
+.inout-task-body,
+.inout-task-editor {
+  flex: 1 1 auto;
+}
+
 .inout-task-foot {
-  position: sticky;
-  z-index: 1;
-  inset-block-end: 0;
+  margin-block-start: auto;
 }
 
-/* What takes the focus stops above that foot, not under it. */
-.inout-task :is(a, button, input, textarea) {
-  scroll-margin-block-end: 5rem;
-}
-
-@media (max-width: 1279px) {
-  .inout-task-foot {
-    inset-block-end: calc(var(--inout-dock-room) + var(--spacing-2));
-  }
-
-  .inout-task-foot > * {
-    padding-inline: var(--spacing-4);
-    border-radius: var(--radius-container);
-  }
-}
-
-/* A low window (a phone lying down, a big font) has no room to spare: the foot waits at the end of the form. */
-@media (max-height: 30rem) {
-  .inout-task-foot {
-    position: static;
-  }
+.inout-task-foot [hidden] {
+  display: none;
 }

@@ -53,7 +53,7 @@ const actions = vi.hoisted(() => ({
   updateActivityTypeAction: vi.fn(),
   reorderActivityTypesAction: vi.fn(),
   listTaskGroupAction: vi.fn(async () => ({ ok: true, data: { tasks: [], hasMore: false } })),
-  getTaskAction: vi.fn(async () => ({ ok: false, error: "not mocked", fieldErrors: {} })),
+  getTaskAction: vi.fn(async () => ({ ok: true, data: null })),
 }));
 vi.mock("@/app/actions", () => actions);
 const router = { refresh: vi.fn() };
@@ -408,20 +408,25 @@ async function retry(action: ReturnType<typeof vi.fn>, label: string, inlineFiel
 }
 
 describe("other action feedback", () => {
-  it("keeps save and delete errors separate in the same editor", async () => {
+  it("says a save error beside its field and only a delete error in a toast", async () => {
     await render(editor());
+    actions.updateTaskAction.mockResolvedValueOnce(failure);
     await changeInput(task.title, "Outro título");
-    await retry(actions.updateTaskAction, "Salvar", "title");
+    const title = [...document.querySelectorAll("input")].find((item) => item.value === "Outro título")!;
+    await act(async () => title.focus());
+    await act(async () => title.blur());
+    expect(document.querySelector('[data-task-field="title"]')!.textContent).toContain(failure.error);
+    expect(messages()).toEqual([]);
     actions.deleteTaskAction.mockRejectedValueOnce(new Error());
     await press("Mais ações para IN-1");
     await press("Excluir tarefa");
     await press("Excluir", currentDialog());
-    expect(messages().sort()).toEqual(["Não foi possível falar com o servidor. Tente de novo.", "Salvar"]);
+    expect(messages()).toEqual(["Não foi possível falar com o servidor. Tente de novo."]);
     actions.deleteTaskAction.mockResolvedValueOnce({ ok: true, data: null });
     await press("Mais ações para IN-1");
     await press("Excluir tarefa");
     await press("Excluir", currentDialog());
-    expect(messages().sort()).toEqual(["IN-1 excluída.", "Salvar"]);
+    expect(messages()).toEqual(["IN-1 excluída."]);
   });
 
   it("clears a loading error without a success toast and reports a later paging error", async () => {
@@ -515,7 +520,7 @@ describe("other action feedback", () => {
   });
 
   it("replaces child creation errors", async () => {
-    await render(createElement(AddChildInput, { parentId: task.id, placeholder: "Filha", isDisabled: false }));
+    await render(createElement(AddChildInput, { parentId: task.id, placeholder: "Filha" }));
     await retry(actions.createTaskAction, "Adicionar", "title");
   });
 

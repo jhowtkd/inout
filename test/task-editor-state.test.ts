@@ -1,15 +1,22 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  buildTaskChanges,
   clearAllEditorDrafts,
-  clearTaskEditorDrafts,
+  discardSessions,
   editorDraftKey,
-  loadEditorDraft,
-  saveEditorDraft,
+  EditorSession,
+  fieldChange,
+  findSession,
+  keepSession,
+  releaseSessions,
+  saveSummary,
   snapshotTask,
-  type TaskEditorField,
+  storedValue,
   type TaskEditorValues,
 } from "@/app/_components/workspace/taskEditorState";
+import { plainTask } from "./editor-fields";
+
+afterEach(() => clearAllEditorDrafts());
 
 const ORIGINAL: TaskEditorValues = {
   title: "Título antigo",
@@ -25,110 +32,72 @@ const ORIGINAL: TaskEditorValues = {
   landingPageUrl: "",
 };
 
-function touched(...fields: TaskEditorField[]): ReadonlySet<TaskEditorField> {
-  return new Set(fields);
-}
-
-describe("buildTaskChanges", () => {
-  it("sends only the fields touched in this editing session", () => {
-    // Another person renamed the task to "Título novo" while I typed the description; my local title is stale
-    // ("Título antigo") and untouched, so saving sends my description without clobbering their title
-    const changes = buildTaskChanges(
-      ORIGINAL,
-      { ...ORIGINAL, description: "Minha descrição" },
-      touched("description"),
-    );
-    expect(changes).toEqual({ description: "Minha descrição" });
+describe("fieldChange", () => {
+  it("sends one field and never an old copy of another", () => {
+    const values = { ...ORIGINAL, title: "Título novo", status: "in_progress" as const, activityTypeId: "type-id" };
+    expect(fieldChange(values, "title")).toEqual({ title: "Título novo" });
+    expect(fieldChange(values, "status")).toEqual({ status: "in_progress" });
+    expect(fieldChange(values, "activityType")).toEqual({ activityTypeId: "type-id" });
+    expect(fieldChange(values, "workstream")).toEqual({ workstreamId: null });
   });
 
-  it("saves a typed title together with a changed status in one update", () => {
-    // The reported draft loss: a new title plus "Fazendo" reach "Salvar" as a single update, so the status
-    // change never reopens the editor with the old title
-    const changes = buildTaskChanges(
-      ORIGINAL,
-      { ...ORIGINAL, title: "Título novo", status: "in_progress" },
-      touched("title", "status"),
-    );
-    expect(changes).toEqual({ title: "Título novo", status: "in_progress" });
+  it("sends the day at noon, and null for an emptied one", () => {
+    expect(fieldChange({ ...ORIGINAL, dueDay: "2027-03-01" }, "dueAt")).toEqual({ dueAt: "2027-03-01T12:00:00.000Z" });
+    expect(fieldChange({ ...ORIGINAL, dueDay: undefined }, "dueAt")).toEqual({ dueAt: null });
+  });
+});
+
+describe("storedValue", () => {
+  it("does not see a change in spaces around the text, nor between blank and empty", () => {
+    expect(storedValue({ ...ORIGINAL, title: " Título antigo " }, "title")).toBe(storedValue(ORIGINAL, "title"));
+    expect(storedValue({ ...ORIGINAL, kvUrl: "   " }, "kvUrl")).toBeNull();
+  });
+});
+
+describe("EditorSession", () => {
+  const at = (minute: number) => new Date(Date.UTC(2027, 0, 10, 12, minute));
+
+  it("follows the server in the fields the person is not changing", () => {
+    const session = new EditorSession(plainTask({ title: "Antes", priority: "low", updatedAt: at(0) }));
+    session.edit("title", { title: "Digitando" });
+    session.sync(plainTask({ title: "De outra pessoa", priority: "high", updatedAt: at(1) }));
+    expect(session.state.values).toMatchObject({ title: "Digitando", priority: "high" });
+    // What the typing started from stays, so the save can tell that somebody else changed the title.
+    expect(session.state.saved).toMatchObject({ title: "Antes", priority: "high" });
   });
 
-  it("sends priority only when touched and changed", () => {
-    expect(
-      buildTaskChanges(ORIGINAL, { ...ORIGINAL, priority: "urgent" }, touched("priority")),
-    ).toEqual({ priority: "urgent" });
-    expect(buildTaskChanges(ORIGINAL, { ...ORIGINAL, priority: "urgent" }, touched())).toEqual({});
-    expect(buildTaskChanges(ORIGINAL, { ...ORIGINAL }, touched("status", "priority"))).toEqual({});
+  it("ignores a copy of the task older than its own last save", () => {
+    const session = new EditorSession(plainTask({ title: "Depois", updatedAt: at(5) }));
+    session.savedAt = at(5).getTime();
+    session.sync(plainTask({ title: "Antes", updatedAt: at(4) }));
+    expect(session.state.values.title).toBe("Depois");
   });
 
-  it("sends the type, the front and the links only when touched and changed", () => {
-    const draft: TaskEditorValues = {
-      ...ORIGINAL,
-      activityTypeId: "type-id",
-      workstreamId: "front-id",
-      copyUrl: "https://exemplo.test/copy",
-      kvUrl: "  ",
-    };
-    expect(buildTaskChanges(ORIGINAL, draft, touched("activityType", "workstream", "copyUrl", "kvUrl"))).toEqual({
-      activityTypeId: "type-id",
-      workstreamId: "front-id",
-      copyUrl: "https://exemplo.test/copy",
-    });
-    // Untouched selections are never sent, even when they differ
-    expect(buildTaskChanges(ORIGINAL, draft, touched())).toEqual({});
+  it("does not tidy the text under the caret", () => {
+    const session = new EditorSession(plainTask({ title: "Título" }));
+    session.typing = "title";
+    session.edit("title", { title: "Título " });
+    session.settle("title");
+    expect(session.state.values.title).toBe("Título ");
+    session.typing = null;
+    session.settle("title");
+    expect(session.state.values.title).toBe("Título");
   });
 
-  it("clears the type, the front and a link with null", () => {
-    const filled: TaskEditorValues = {
-      ...ORIGINAL,
-      activityTypeId: "type-id",
-      workstreamId: "front-id",
-      copyUrl: "https://exemplo.test/copy",
-    };
-    const cleared: TaskEditorValues = { ...filled, activityTypeId: null, workstreamId: null, copyUrl: "  " };
-    expect(
-      buildTaskChanges(filled, cleared, touched("activityType", "workstream", "copyUrl")),
-    ).toEqual({ activityTypeId: null, workstreamId: null, copyUrl: "  " });
-  });
-
-  it("sends every touched field that differs from the session start", () => {
-    const changes = buildTaskChanges(
-      ORIGINAL,
-      { ...ORIGINAL, title: "  Título novo  ", dueDay: undefined },
-      touched("title", "description", "dueAt"),
-    );
-    expect(changes).toEqual({ title: "  Título novo  ", dueAt: null });
-  });
-
-  it("sends nothing when no field was touched", () => {
-    expect(buildTaskChanges(ORIGINAL, { ...ORIGINAL }, touched())).toEqual({});
-  });
-
-  it("skips a touched field reverted to its original value", () => {
-    const changes = buildTaskChanges(ORIGINAL, { ...ORIGINAL, title: "Título antigo " }, touched("title"));
-    expect(changes).toEqual({});
-  });
-
-  it("skips a link reverted to blank when it started blank", () => {
-    const changes = buildTaskChanges(ORIGINAL, { ...ORIGINAL, kvUrl: "   " }, touched("kvUrl"));
-    expect(changes).toEqual({});
-  });
-
-  it("converts a picked day to noon UTC", () => {
-    const original: TaskEditorValues = {
-      title: "T",
-      description: "",
-      dueDay: undefined,
-      status: "todo",
-      priority: "low",
-      activityTypeId: null,
-      workstreamId: null,
-      copyUrl: "",
-      kvUrl: "",
-      creativeUrl: "",
-      landingPageUrl: "",
-    };
-    const changes = buildTaskChanges(original, { ...original, dueDay: "2027-03-01" }, touched("dueAt"));
-    expect(changes).toEqual({ dueAt: "2027-03-01T12:00:00.000Z" });
+  it("never sums up as saved what the server has not confirmed", () => {
+    const session = new EditorSession(plainTask());
+    expect(saveSummary(session.state)).toBe("saved");
+    session.edit("title", { title: "Novo" });
+    expect(saveSummary(session.state)).toBe("editing");
+    session.wait("title", true);
+    expect(saveSummary(session.state)).toBe("saving");
+    session.wait("title", false);
+    session.note("title", { kind: "failed", message: "Falhou." });
+    expect(saveSummary(session.state)).toBe("unsaved");
+    session.settle("title");
+    expect(saveSummary(session.state)).toBe("saved");
+    session.edit("dueAt", { dueDay: undefined, rejectedDue: "31/02" });
+    expect(saveSummary(session.state)).toBe("unsaved");
   });
 });
 
@@ -192,22 +161,40 @@ describe("snapshotTask", () => {
   });
 });
 
-describe("clearTaskEditorDrafts", () => {
-  it("clears standalone, row, editor and panel draft keys for a task without affecting other tasks", () => {
-    clearAllEditorDrafts();
-    saveEditorDraft(editorDraftKey("task-a"), ORIGINAL, touched("title"));
-    saveEditorDraft(editorDraftKey("task-a", "row"), ORIGINAL, touched("title"));
-    saveEditorDraft(editorDraftKey("task-a", "editor"), ORIGINAL, touched("title"));
-    saveEditorDraft(editorDraftKey("task-a", "panel"), ORIGINAL, touched("title"));
-    saveEditorDraft(editorDraftKey("task-b", "row"), ORIGINAL, touched("title"));
+describe("the sessions outside the screen", () => {
+  function kept(id: string, origin?: "row" | "editor" | "panel") {
+    const session = new EditorSession(plainTask({ id }));
+    session.edit("title", { title: "Digitado" });
+    keepSession(editorDraftKey(id, origin), session);
+    return session;
+  }
 
-    clearTaskEditorDrafts("task-a");
+  it("drops every editor of a deleted task and no other", () => {
+    vi.useFakeTimers();
+    const pause = vi.fn();
+    kept("task-a").pauses.set("title", setTimeout(pause, 10) as never);
+    kept("task-a", "row");
+    kept("task-a", "editor");
+    kept("task-a", "panel");
+    kept("task-b", "row");
+    discardSessions("task-a");
+    for (const key of ["task-a", "row:task-a", "editor:task-a", "panel:task-a"]) expect(findSession(key)).toBeUndefined();
+    expect(findSession("row:task-b")).toBeDefined();
+    vi.runAllTimers();
+    expect(pause).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
 
-    expect(loadEditorDraft("task-a")).toBeNull();
-    expect(loadEditorDraft("row:task-a")).toBeNull();
-    expect(loadEditorDraft("editor:task-a")).toBeNull();
-    expect(loadEditorDraft("panel:task-a")).toBeNull();
-    expect(loadEditorDraft("row:task-b")).not.toBeNull();
-    clearAllEditorDrafts();
+  it("keeps a closed editor only while something in it is not saved", () => {
+    const session = kept("task-a");
+    releaseSessions();
+    expect(findSession("task-a")).toBe(session);
+    session.settle("title");
+    const unmount = session.mount();
+    releaseSessions();
+    expect(findSession("task-a")).toBe(session);
+    unmount();
+    releaseSessions();
+    expect(findSession("task-a")).toBeUndefined();
   });
 });

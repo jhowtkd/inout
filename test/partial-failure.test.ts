@@ -272,6 +272,16 @@ const CASES: {
 ];
 
 describe.each(["admin", "member"] as const)("one part fails, signed in as %s", { timeout: 120_000 }, (role) => {
+  it("shows a retry instead of an empty choice when topics fail", async () => {
+    await agency(role);
+    broken.add("listCollectionTopics");
+    await open(`/?cliente=${slug}&visao=assuntos`);
+    expect(failures(main()).map(words)).toEqual([expect.stringContaining("Não foi possível carregar os assuntos")]);
+    expect(words(main())).not.toContain("Nada espera");
+    expect(words(main())).not.toContain("0 assuntos");
+    expect(failures(agent())).toEqual([]);
+  });
+
   it("says so in its place, and every other screen is word for word the same", async () => {
     await agency(role);
     const whole = await readScreens();

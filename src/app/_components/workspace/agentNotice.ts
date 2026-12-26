@@ -13,7 +13,7 @@ export interface AgentNotice {
    * A screen to open, with the alert the message talks about (`alertId`); "director" is already there, so it leads to
    * the accounts without a budget.
    */
-  action?: { label: string; view: "alerts" | "director"; alertId?: string };
+  action?: { label: string; view: "alerts" | "director" | "topics"; alertId?: string };
 }
 
 /** "Hoje": the most severe open alert the person answers for. */

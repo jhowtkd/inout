@@ -15,10 +15,10 @@ import {
  * Filters of the work area live in the URL (?cliente=<slug>&status=<status>&frente=<id>&busca=<texto>), so a
  * filtered view can be reloaded and shared. Invalid values are dropped, never passed on to the data layer.
  */
-export type WorkspaceView = "tasks" | "today" | "clients" | "client" | "alerts" | "director";
+export type WorkspaceView = "tasks" | "today" | "clients" | "client" | "topics" | "alerts" | "director";
 
 /** The screens, besides "Hoje", whose numbers open the overdue list; its back button leads to the one it came from. */
-export type ListOrigin = Extract<WorkspaceView, "clients" | "client" | "director">;
+export type ListOrigin = Extract<WorkspaceView, "clients" | "client" | "topics" | "director">;
 
 export interface WorkspaceFilter {
   clientSlug: string | null;
@@ -79,7 +79,7 @@ const GROUP_VALUES: Record<TaskCountGroup, string> = {
 };
 
 const HOLDER_VALUES: Record<OverdueHolder, string> = { agency: "agencia", client: "cliente" };
-const ORIGIN_VALUES: Record<ListOrigin, string> = { clients: "clientes", client: "cliente", director: "diretoria" };
+const ORIGIN_VALUES: Record<ListOrigin, string> = { clients: "clientes", client: "cliente", topics: "assuntos", director: "diretoria" };
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -116,6 +116,7 @@ const VIEW_VALUES: Record<NamedView, string> = {
   today: "hoje",
   tasks: "tarefas",
   clients: "clientes",
+  topics: "assuntos",
   alerts: "alertas",
   director: "diretoria",
 };
@@ -134,6 +135,7 @@ function asksForList(value: (name: string) => string | null | undefined): boolea
 export function parseWorkspaceView(params: SearchParams): WorkspaceView {
   const asked = first(params[VIEW_PARAM])?.trim();
   const view = (Object.keys(VIEW_VALUES) as NamedView[]).find((key) => VIEW_VALUES[key] === asked);
+  if (view === "topics" && !first(params[FILTER_PARAMS.client])?.trim()) return "clients";
   if (view) return view;
   const has = (name: string) => Boolean(first(params[name])?.trim());
   const narrowsList = [...LIST_PARAMS, GROUP_LIST_PARAM, DAY_PARAM, LATE_PARAM].some((name) => name !== FILTER_PARAMS.client && has(name));
@@ -175,7 +177,7 @@ export function parseWorkspaceFilter(params: SearchParams): WorkspaceFilter {
   const askedOrigin = first(params[ORIGIN_PARAM])?.trim();
   const slug = clientSlug && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(clientSlug) ? clientSlug : null;
   const origin = (Object.keys(ORIGIN_VALUES) as ListOrigin[]).find(
-    (key) => ORIGIN_VALUES[key] === askedOrigin && (key !== "client" || slug),
+    (key) => ORIGIN_VALUES[key] === askedOrigin && ((key !== "client" && key !== "topics") || slug),
   );
   const topicCode = first(params[TOPIC_PARAM])?.trim() ?? "";
   const behind = overdue ? {} : parseListBehind(params);

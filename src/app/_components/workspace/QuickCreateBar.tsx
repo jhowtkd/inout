@@ -60,6 +60,11 @@ export function QuickCreateBar({
   const isSaving = state.sending !== null;
   const showClientSelector = clientId === null || state.pageClientId === null;
 
+  // With no selector to show the destination, the form says it.
+  const fixedDestination = showClientSelector
+    ? undefined
+    : `Cliente: ${clients.find((candidate) => candidate.id === clientId)?.name}`;
+
   const front = workstreamId
     ? (workstreams.find((candidate) => candidate.id === workstreamId && candidate.clientId === clientId) ?? null)
     : null;
@@ -120,12 +125,15 @@ export function QuickCreateBar({
 
   return (
     <VStack gap={2}>
+      {fixedDestination ? <Text aria-hidden>{fixedDestination}</Text> : null}
       <HStack gap={3} wrap="wrap" vAlign="start">
         <StackItem size="fill" style={{ flexBasis: "100%" }}>
           <TextInput
             ref={titleRef}
             label="Nova tarefa"
             isLabelHidden
+            // The field has the focus as the form opens: this is how a screen reader hears the destination.
+            description={fixedDestination}
             size={isCompact ? "lg" : "md"}
             placeholder="Nova tarefa"
             value={title}

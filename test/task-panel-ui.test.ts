@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { ToastViewport } from "@astryxdesign/core/Toast";
@@ -222,6 +223,43 @@ describe("TaskPanel", () => {
     });
     expect(hoisted.setTaskStatusAction).toHaveBeenCalledTimes(1);
     expect(hoisted.setTaskStatusAction).toHaveBeenCalledWith("task-1", "in_progress", "todo");
+  });
+
+  // The notice stands where the title would touch the task, so it keeps the distance the title does (#237).
+  it.each([1440, 390])("keeps the notice of a failed read away from the stage at %d px, and nothing else moves", async (width) => {
+    const { happyDOM } = window as unknown as { happyDOM: { setViewport(size: { width: number; height: number }): void } };
+    happyDOM.setViewport({ width, height: 844 });
+    const sheet = document.createElement("style");
+    sheet.textContent = ["frame", "task-page"].map((name) => readFileSync(`src/app/${name}.css`, "utf8")).join("\n");
+    document.head.appendChild(sheet);
+    try {
+      const task = buildTask();
+      // happy-dom does not split margin-block in two: the end is its last value.
+      const room = (selector: string) => {
+        const style = getComputedStyle(host.querySelector(selector)!);
+        return style.getPropertyValue("margin-block-end") || style.getPropertyValue("margin-block").split(/ (?!.*\()/).at(-1)!;
+      };
+      document.documentElement.style.setProperty("--spacing-4", "1rem");
+      document.documentElement.style.setProperty("--spacing-6", "1.5rem");
+      await renderPanel({ code: task.code, task, isLoading: false });
+      const underTitle = room(".inout-task-title");
+      expect(underTitle).toBe(width === 1440 ? "1.5rem" : "1rem");
+
+      await renderPanel({ code: task.code, task, isLoading: false, hasFailed: true });
+      const notice = host.querySelector(".inout-part-failure")!;
+      expect(notice.nextElementSibling!.className).toContain("inout-task-body");
+      expect(room(".inout-part-failure")).toBe(underTitle);
+      expect(room(".inout-task-title")).toBe(underTitle);
+
+      // The notice in the place of the task has nothing under it.
+      await renderPanel({ code: task.code, task: null, isLoading: false, hasFailed: true });
+      expect(host.textContent).toContain("Não foi possível abrir esta tarefa");
+      expect(["", "0px"]).toContain(room(".inout-part-failure"));
+    } finally {
+      sheet.remove();
+      document.documentElement.removeAttribute("style");
+      happyDOM.setViewport({ width: 1024, height: 768 });
+    }
   });
 
   it("links a subtask back to its top-level task from the panel header area", async () => {

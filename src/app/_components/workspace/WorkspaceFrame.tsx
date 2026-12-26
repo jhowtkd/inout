@@ -12,7 +12,7 @@ import { InoutMark } from "./FrameMarks";
 import { FrameMenu } from "./FrameMenu";
 import { ProfileMenu } from "./ProfileMenu";
 import { ScreenKeeper } from "./ScreenKeeper";
-import { useIsCompact } from "./useViewport";
+import { IsCompactShape, useIsCompact, useIsWindowRead } from "./useViewport";
 
 /**
  * The frame around every signed-in screen (#160). It only says where each part goes; what a part shows and
@@ -25,6 +25,10 @@ import { useIsCompact } from "./useViewport";
  *
  * The measures are in src/app/frame.css. Crossing the width swaps the parts around the content and never the
  * content, so nothing typed or open is lost.
+ *
+ * The server does not know the width, so the page comes with the parts of both shapes (#237) and frame.css takes the
+ * other one off the screen, the keyboard and the screen reader. The first render that reads the window drops it; what
+ * was on the screen stays the same element.
  *
  * `task` takes the place of the header and the content (#173). They stay mounted and hidden behind it, so closing it
  * gives back the same lines, the same scroll and the focus. Below 1280 px it brings its own top.
@@ -58,6 +62,9 @@ export function WorkspaceFrame({
 }) {
   const isCompactWindow = useIsCompact();
   const isCompact = isCompactShape ?? isCompactWindow;
+  const hasBothShapes = !useIsWindowRead() && isCompactShape === undefined;
+  const hasCompactParts = isCompact || hasBothShapes;
+  const hasWideParts = !isCompact || hasBothShapes;
   const [isAgentOpen, setIsAgentOpen] = useState(false);
   const agentTriggerRef = useRef<HTMLButtonElement | null>(null);
   const screenRef = useRef<HTMLDivElement | null>(null);
@@ -80,34 +87,37 @@ export function WorkspaceFrame({
         height={isCompact ? "auto" : "fill"}
         variant="elevated"
         mobileNav={false}
-        topNav={
-          isCompact ? (
-            <HStack className="inout-frame-bar" gap={1} vAlign="center" data-task={hasTask ? "" : undefined}>
-              {hasTask ? null : (
-                <StackItem size="fill">
-                  <HStack gap={2} vAlign="center">
-                    <InoutMark />
-                    <Text size="xl" weight="bold">
-                      Inout
-                    </Text>
-                  </HStack>
-                </StackItem>
-              )}
-              {/* Always here: with a task open its buttons leave (frame.css), and Ctrl K still answers. */}
-              {top}
-              {hasTask ? null : <ProfileMenu user={user} isAdmin={isAdmin} isOnTop />}
-            </HStack>
+        // Not in topNav: beside a sideNav, that slot makes the shell paint a box of its own behind the content.
+        banner={
+          hasCompactParts ? (
+            <IsCompactShape value={true}>
+              <HStack className="inout-frame-bar" gap={1} vAlign="center" data-task={hasTask ? "" : undefined}>
+                {hasTask ? null : (
+                  <StackItem size="fill">
+                    <HStack gap={2} vAlign="center">
+                      <InoutMark />
+                      <Text size="xl" weight="bold">
+                        Inout
+                      </Text>
+                    </HStack>
+                  </StackItem>
+                )}
+                {/* Always here: with a task open its buttons leave (frame.css), and Ctrl K still answers. */}
+                {top}
+                {hasTask ? null : <ProfileMenu user={user} isAdmin={isAdmin} isOnTop />}
+              </HStack>
+            </IsCompactShape>
           ) : undefined
         }
         sideNav={
-          isCompact ? undefined : (
-            <>
+          hasWideParts ? (
+            <IsCompactShape value={false}>
               <FrameMenu {...nav} />
               <HStack as="header" className="inout-frame-top" gap={3} vAlign="center" hAlign="end">
                 {top}
               </HStack>
-            </>
-          )
+            </IsCompactShape>
+          ) : undefined
         }
       >
         <ScreenKeeper
@@ -160,7 +170,7 @@ export function WorkspaceFrame({
         {overlays}
       </AppShell>
       {/* Beside the shell and not inside it: the shell's content is the page's `main`, and these are landmarks of their own. */}
-      {isCompact ? (
+      {hasCompactParts ? (
         <Dock
           navView={nav.navView}
           alertCount={alertCount}
@@ -173,11 +183,14 @@ export function WorkspaceFrame({
           onOpenAgent={() => setIsAgentOpen(true)}
           agentRef={agentTriggerRef}
         />
-      ) : (
+      ) : null}
+      {hasWideParts ? (
         <LayoutPanel className="inout-frame-agent" role="complementary" label="Agente" padding={0} isScrollable={false}>
-          <CompanionPanel {...agent} isDocked />
+          <IsCompactShape value={false}>
+            <CompanionPanel {...agent} isDocked />
+          </IsCompactShape>
         </LayoutPanel>
-      )}
+      ) : null}
     </>
   );
 }

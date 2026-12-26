@@ -20,6 +20,12 @@
     --inout-bottom: clamp(20px, 100dvh - 448px, 84px);
   }
 
+  /* The server sends the top and the dock of the other shape too: until the page reads the window, they stay out. */
+  .inout-frame .astryx-app-shell-header,
+  .inout-dock {
+    display: none;
+  }
+
   /* The shell keeps the menu and the content; the agent stands over the space left at the end. */
   .inout-frame {
     padding-inline: var(--inout-edge) calc(var(--inout-edge) + var(--inout-box));
@@ -159,7 +165,7 @@
     scroll-padding-block-end: calc(var(--inout-dock-room) + var(--spacing-4));
   }
 
-  /* The server draws the three boxes first. Until the page reads a smaller window, they stay out. */
+  /* The server sends the three boxes too: until the page reads the window, they stay out. */
   .inout-frame .astryx-app-shell-sidenav,
   .inout-frame-top,
   .inout-frame-agent {
@@ -170,6 +176,10 @@
   .inout-frame .astryx-app-shell-header {
     position: static;
     padding-inline: 0;
+    background: none;
+  }
+
+  .inout-frame .astryx-app-shell-header :has(> .inout-frame-bar) {
     background: none;
   }
 

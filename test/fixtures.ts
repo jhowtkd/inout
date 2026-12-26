@@ -5,7 +5,7 @@ import { randomToken } from "@/auth/crypto";
 import { createSession, hashSessionToken } from "@/auth/session";
 import { getDb } from "@/db/client";
 import { activityTypes, clients, sessions, taskEvents, tasks, users } from "@/db/schema";
-import { isDataError, listActivityTypes, reorderActivityTypes } from "@/data";
+import { listActivityTypes, reorderActivityTypes } from "@/data";
 import type { TaskPriority, TaskStatus } from "@/data";
 
 /** Obviously fake sign-in configuration for tests; never real credentials or a real domain. */
@@ -74,21 +74,15 @@ export async function insertTaskRow(values: InsertTaskRowValues) {
   return inserted;
 }
 
-/** Puts the catalogue back in a previous relative order, retrying while parallel suites change it. */
+/**
+ * Puts the catalogue back in a previous order. Only for a file with a database of its own (`setupAgentTestDb`):
+ * in the shared one, another file can create or delete a type in the middle of the reorder.
+ */
 export async function restoreCatalogueOrder(before: string[]): Promise<void> {
-  const rank = new Map(before.map((id, index) => [id, index]));
-  for (let attempt = 0; attempt < 20; attempt += 1) {
-    const current = (await listActivityTypes()).map((type) => type.id);
-    // Stable sort: known ids return to their slots, newcomers keep their relative tail
-    const target = [...current].sort((a, b) => (rank.get(a) ?? 1_000_000) - (rank.get(b) ?? 1_000_000));
-    try {
-      await reorderActivityTypes(target);
-      return;
-    } catch (error) {
-      if (!isDataError(error)) throw error;
-    }
+  const restored = await reorderActivityTypes(before);
+  if (restored.map((type) => type.id).join() !== before.join()) {
+    throw new Error("catalogue restore did not stick");
   }
-  throw new Error("catalogue restore never saw a quiet catalogue");
 }
 
 /**
@@ -134,26 +128,17 @@ export function createFixtures() {
     },
 
     /**
-     * Reverses the whole catalogue order and asserts the reversal, retrying while parallel suites create or
-     * archive types mid-flight (reorder rightly rejects a stale list). Restores the previous relative order
-     * afterwards, newcomers appended, so no suite depends on the global order it found.
+     * Reverses the whole catalogue order, asserts the reversal and restores the previous order. Only for a file
+     * with a database of its own, like `restoreCatalogueOrder`.
      */
     async reverseCatalogueOrder(): Promise<void> {
-      for (let attempt = 0; attempt < 20; attempt += 1) {
-        const before = (await listActivityTypes()).map((type) => type.id);
-        try {
-          const reversed = [...before].reverse();
-          const reordered = await reorderActivityTypes(reversed);
-          if (reordered.map((type) => type.id).join() !== reversed.join()) {
-            throw new Error("catalogue reversal did not stick");
-          }
-          await restoreCatalogueOrder(before);
-          return;
-        } catch (error) {
-          if (!isDataError(error)) throw error;
-        }
+      const before = (await listActivityTypes()).map((type) => type.id);
+      const reversed = [...before].reverse();
+      const reordered = await reorderActivityTypes(reversed);
+      if (reordered.map((type) => type.id).join() !== reversed.join()) {
+        throw new Error("catalogue reversal did not stick");
       }
-      throw new Error("catalogue reversal never saw a quiet catalogue");
+      await restoreCatalogueOrder(before);
     },
 
     /** Tasks first (tasks.client_id is RESTRICT), children and events go with them in cascade,

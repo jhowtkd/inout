@@ -1,22 +1,25 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, afterEach, describe, expect, it } from "vitest";
-import { closeSharedDb } from "@/db/client";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
   createActivityType,
   createClient,
   createTask,
   getActivityType,
-  isDataError,
   listActivityTypes,
   reorderActivityTypes,
   updateActivityType,
 } from "@/data";
+import { setupAgentTestDb, teardownAgentTestDb } from "./agent-test-db";
 import { createFixtures, restoreCatalogueOrder } from "./fixtures";
 
 const fx = createFixtures();
 
+// A database of its own: reordering takes the whole catalogue, and in the shared database the cleanup of another
+// file can delete a type in the middle of it
+beforeAll(() => setupAgentTestDb("activity_types"), 60_000);
+afterAll(() => teardownAgentTestDb());
+
 afterEach(() => fx.cleanup());
-afterAll(() => closeSharedDb());
 
 function newType(name = fx.name("Tipo")) {
   return createActivityType({ name, area: "creative" });
@@ -189,21 +192,12 @@ describe("updateActivityType", () => {
 
 describe("reorderActivityTypes", () => {
   it("renumbers every active type in the given order", async () => {
-    for (let attempt = 0; attempt < 20; attempt += 1) {
-      const before = (await listActivityTypes()).map((type) => type.id);
-      try {
-        const reversed = [...before].reverse();
-        const reordered = await reorderActivityTypes(reversed);
-        expect(reordered.map((type) => type.id)).toEqual(reversed);
-        expect(reordered.map((type) => type.position)).toEqual(before.map((_, index) => index));
-        await restoreCatalogueOrder(before);
-        return;
-      } catch (error) {
-        // A parallel suite changed the catalogue mid-flight; the rejection below covers wrong lists
-        if (!isDataError(error)) throw error;
-      }
-    }
-    throw new Error("reorder never saw a quiet catalogue");
+    const before = (await listActivityTypes()).map((type) => type.id);
+    const reversed = [...before].reverse();
+    const reordered = await reorderActivityTypes(reversed);
+    expect(reordered.map((type) => type.id)).toEqual(reversed);
+    expect(reordered.map((type) => type.position)).toEqual(before.map((_, index) => index));
+    await restoreCatalogueOrder(before);
   });
 
   it("rejects a partial, repeated or unknown list", async () => {
@@ -214,8 +208,7 @@ describe("reorderActivityTypes", () => {
       code: "invalid_input",
     });
     await expect(reorderActivityTypes([])).rejects.toMatchObject({ code: "invalid_input" });
-    // Nothing lost: every id is still listed (a parallel suite may have added its own meanwhile)
-    const after = new Set((await listActivityTypes()).map((type) => type.id));
-    for (const id of before) expect(after.has(id)).toBe(true);
+    // Nothing lost, nothing moved
+    expect((await listActivityTypes()).map((type) => type.id)).toEqual(before);
   });
 });

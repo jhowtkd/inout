@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { refresh } from "next/cache";
 import {
   createActivityTypeAction,
@@ -17,10 +17,10 @@ import {
   updateTaskAction,
   updateWorkstreamAction,
 } from "@/app/actions";
-import { closeSharedDb } from "@/db/client";
 import { getClient, listActivityTypes } from "@/data";
 import { taskEditorVersion } from "@/task-editor-version";
 import { setUserRole } from "@/auth/role";
+import { setupAgentTestDb, teardownAgentTestDb } from "./agent-test-db";
 import { createFixtures, stubTestAuthEnv } from "./fixtures";
 
 vi.mock("next/cache", () => ({ refresh: vi.fn() }));
@@ -45,6 +45,11 @@ vi.mock("next/headers", () => ({
 
 const fx = createFixtures();
 
+// A database of its own: reordering takes the whole catalogue, and in the shared database the cleanup of another
+// file can delete a type in the middle of it
+beforeAll(() => setupAgentTestDb("actions"), 60_000);
+afterAll(() => teardownAgentTestDb());
+
 beforeEach(async () => {
   stubTestAuthEnv();
   vi.mocked(refresh).mockClear();
@@ -57,7 +62,6 @@ afterEach(async () => {
   cookieJar.sessionToken = undefined;
   vi.unstubAllEnvs();
 });
-afterAll(() => closeSharedDb());
 
 function expectOk<T>(result: { ok: true; data: T } | { ok: false }): T {
   if (!result.ok) throw new Error(`expected ok, got ${JSON.stringify(result)}`);
@@ -141,16 +145,11 @@ describe("server actions", () => {
   });
 
   it("reorders the activity types", async () => {
-    for (let attempt = 0; attempt < 20; attempt += 1) {
-      const before = (await listActivityTypes()).map((type) => type.id);
-      expect(before.length).toBeGreaterThanOrEqual(20);
-      const result = await reorderActivityTypesAction([...before].reverse());
-      if (!result.ok) continue;
-      expect(result.data.map((type) => type.id)).toEqual([...before].reverse());
-      await fx.reverseCatalogueOrder();
-      return;
-    }
-    throw new Error("reorder never saw a quiet catalogue");
+    const before = (await listActivityTypes()).map((type) => type.id);
+    expect(before.length).toBeGreaterThanOrEqual(20);
+    const reordered = expectOk(await reorderActivityTypesAction([...before].reverse()));
+    expect(reordered.map((type) => type.id)).toEqual([...before].reverse());
+    await fx.reverseCatalogueOrder();
   });
 
   it("return null data for deletions", async () => {

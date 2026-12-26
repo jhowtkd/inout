@@ -44,6 +44,8 @@
   }
 
   .inout-task {
+    /* The shadows of the cards go past this edge. */
+    overflow: visible;
     border: none;
     border-radius: 0;
     background: none;
@@ -171,6 +173,11 @@
 .inout-task .inout-task-link > .inout-saved-field {
   flex: 1 1 14rem;
   min-width: 0;
+}
+
+.inout-task .inout-task-link > a {
+  min-height: 1.5rem;
+  line-height: 1.5rem;
 }
 
 /* A phone with the browser's font at 200%: counted in letters, 390 px are only 12 rem. The words come first: the way

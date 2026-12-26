@@ -10,6 +10,8 @@ export type WorkspacePart =
   | "task"
   /** The alert behind the open task. */
   | "taskAlert"
+  /** Who may be responsible for the open task. */
+  | "people"
   | "today"
   /** The alert the agent talks about in "Hoje". */
   | "todayNotice"

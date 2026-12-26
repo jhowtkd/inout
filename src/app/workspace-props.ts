@@ -18,6 +18,7 @@ import {
   listAgentAlerts,
   listClients,
   listOverdueTasks,
+  listPeople,
   listTaskGroupLines,
   listTasksBehind,
   listWorkspaceTaskGroups,
@@ -34,6 +35,7 @@ import type {
   DirectorOverdue,
   DirectorSummaryData,
   OverdueTask,
+  Person,
   PriorityViewer,
   ResolvedAlerts,
   TaskGroupList,
@@ -128,6 +130,8 @@ export interface WorkspaceProps {
   initialView: WorkspaceView;
   /** Task requested by the direct link (?tarefa=IN-123); null task means the code does not exist. */
   taskPanel: TaskPanelData | null;
+  /** Who may be responsible for the open task; empty without one, and when they could not be read. */
+  people: Person[];
 }
 
 /** Title of the task with a code; null when there is none. */
@@ -241,7 +245,7 @@ export async function getWorkspaceProps(
   const canListTasks = catalog !== null || (askedSlug === null && opensPlainList(filter));
   if (!canListTasks) failed.add("tasks");
 
-  const [lists, summary, alerts, director, agent, taskPanel, overview, agenda, worstAlert, resolvedAlerts, clientsOverview, clientPage] =
+  const [lists, summary, alerts, director, agent, taskPanel, people, overview, agenda, worstAlert, resolvedAlerts, clientsOverview, clientPage] =
     await Promise.all([
       canListTasks ? read("tasks", readTasks()) : null,
       // Only the open count and the first deadline warnings: the open tasks themselves stay on the server
@@ -250,6 +254,7 @@ export async function getWorkspaceProps(
       read("director", getDirectorSummary(toAgentDayKey(now))),
       read("agent", Promise.all([getLastAgentRun("meta_ads"), getLatestAgentRunRequest("meta_ads"), getLastAgentSync("meta_ads")])),
       filter.taskCode && catalog ? read("task", readTask(filter.taskCode)) : null,
+      filter.taskCode ? read("people", listPeople()) : null,
       read("overdue", overviewPromise),
       viewer ? read("today", getTodayAgenda(viewer, now)) : null,
       viewer ? read("todayNotice", getWorstOpenAlert(viewer)) : null,
@@ -292,5 +297,6 @@ export async function getWorkspaceProps(
     pageClientSlug: askedSlug,
     initialView,
     taskPanel: filter.taskCode ? (taskPanel ?? { code: filter.taskCode, task: null, hasFailed: true }) : null,
+    people: people ?? [],
   };
 }

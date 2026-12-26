@@ -125,6 +125,14 @@ export interface ClientSummary extends Client {
   connectedAdAccountCount: number;
 }
 
+/** Somebody a task may belong to, as the browser gets them (listPeople). */
+export interface Person {
+  id: string;
+  name: string | null;
+  /** Only where the name is missing or repeated. */
+  email?: string;
+}
+
 /**
  * An event with its author resolved: null for system and agent actors, which carry a label instead.
  */

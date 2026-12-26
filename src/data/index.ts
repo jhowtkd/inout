@@ -20,5 +20,6 @@ export * from "./today";
 export * from "./today-agenda";
 export * from "./transitions";
 export * from "./types";
+export * from "./users";
 export * from "./workstreams";
 export { slugify } from "./validation";

@@ -39,6 +39,7 @@ import type {
   DirectorOverdue,
   DirectorSummaryData,
   OverdueTask,
+  Person,
   ResolvedAlerts,
   TaskGroupList,
   TaskLine,
@@ -92,7 +93,7 @@ import { dayTitle, daySubtitle, sliceSubtitle, sliceTitle } from "./todayCopy";
 import { TodayView } from "./TodayView";
 import type { AssistantQuota, Chat } from "@/assistant/history";
 import { useAssistant } from "./useAssistant";
-import { useCatalog, useOpenTask } from "./useCatalog";
+import { useCatalog, useOpenTask, usePeople } from "./useCatalog";
 import { useToday } from "./useToday";
 import { useIsCompact, useIsPhone } from "./useViewport";
 import { WorkspaceFrame } from "./WorkspaceFrame";
@@ -247,6 +248,7 @@ export function Workspace({
   pageClientSlug,
   initialView = "tasks",
   taskPanel: landedTask = null,
+  people: landedPeople = [],
   todayOverview = null,
   overdueList = null,
   overdueTopicTitle = null,
@@ -303,6 +305,8 @@ export function Workspace({
   initialView?: NavView;
   /** Task requested by the direct link (?tarefa=IN-123); defaulted so tests focused elsewhere omit it. */
   taskPanel?: TaskPanelData | null;
+  /** Who may be responsible for the open task; defaulted so tests focused elsewhere omit it. */
+  people?: Person[];
   /** The day of the viewer, for "Hoje"; defaulted so tests focused elsewhere omit it. */
   agenda?: TodayAgenda | null;
   /** What the agent says in "Hoje"; null when no rule applies. */
@@ -322,6 +326,7 @@ export function Workspace({
     hasFailed("catalog"),
   );
   const taskPanel = useOpenTask(landedTask);
+  const people = usePeople(landedPeople);
   const router = useRouter();
   const showToast = useToast();
   const isCompact = useIsCompact();
@@ -1083,6 +1088,8 @@ export function Workspace({
             activityTypes={activityTypes}
             workstreams={workstreams}
             clients={clients}
+            people={people}
+            hasPeopleFailed={hasFailed("people")}
             onClose={closeTaskPanel}
             onOpenAlert={openAlert}
             onOpenTask={openTaskPanel}

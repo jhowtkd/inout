@@ -725,6 +725,32 @@ export interface ClientsOverview {
   clients: ClientListRow[];
 }
 
+/** The page of a client that is active. The tasks and alerts are those of whoever is looking. */
+export interface ActiveClientPage {
+  state: "active";
+  clientId: string;
+  name: string;
+  /** The day the numbers refer to, in São Paulo (YYYY-MM-DD). */
+  today: string;
+  /** True for an admin; false when the numbers are the viewer's own. */
+  isAgencyWide: boolean;
+  openTasks: number;
+  /** Its two parts add up to every late task of the client. */
+  overdue: OverdueSplit;
+  /** Open alerts of the client, worst first and then the oldest. */
+  alerts: AgentAlertListItem[];
+  /** The first task of the priority queue that is with the agency, and who has it (null: nobody). */
+  nextTask: (PriorityTaskItem & { assignee: { isViewer: boolean; name: string | null } | null }) | null;
+  /** The topic with most tasks waiting on the client; on a tie, the oldest. */
+  topic: CollectionTopic | null;
+  /** The topic waiting for the longest, which may be the same one. */
+  oldestTopic: CollectionTopic | null;
+  topicCount: number;
+}
+
+/** What the address of a client opens: its page or, without an active client, why there is none. */
+export type ClientPage = ActiveClientPage | { state: "archived"; name: string; archivedAt: Date } | { state: "missing" };
+
 /** The overdue block of Diretoria: how long, with whom and of which client. Each part adds up to the total of "Hoje". */
 export interface DirectorOverdue {
   /** True for an admin (every active client); false when the numbers are the viewer's own. */

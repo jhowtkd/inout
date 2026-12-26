@@ -669,6 +669,8 @@ export interface ClientOverdueSplit extends OverdueSplit {
   clientId: string;
   clientName: string;
   clientSlug: string;
+  /** The ones late by more than 30 days, whoever holds them. */
+  older: number;
   /** Oldest deadline among the overdue tasks that are with the client; null when there is none. */
   oldestDueWithClient: Date | null;
 }
@@ -725,6 +727,8 @@ export interface ClientsOverview {
   clients: ClientListRow[];
 }
 
+export type OverdueClient = OverdueSplit & Pick<TodayClientRow, "clientId" | "clientName" | "clientSlug">;
+
 /** The overdue block of Diretoria: how long, with whom and of which client. Each part adds up to the total of "Hoje". */
 export interface DirectorOverdue {
   /** True for an admin (every active client); false when the numbers are the viewer's own. */
@@ -734,9 +738,13 @@ export interface DirectorOverdue {
   ages: Pick<TodayCounts, "upToWeek" | "upToMonth" | "older">;
   totals: OverdueSplit;
   /** The clients the table of "Hoje" names, without the ones that have nothing late. */
-  clients: (OverdueSplit & Pick<TodayClientRow, "clientId" | "clientName" | "clientSlug">)[];
+  clients: OverdueClient[];
   /** The remaining clients with late tasks added up; null when there are none. */
   others: (OverdueSplit & { clientCount: number }) | null;
+  /** Among the clients where at least half of the late tasks wait on them, the one with most late tasks. */
+  waitingClient: OverdueClient | null;
+  /** Among the clients where everything late is over 30 days late, the one with most; never `waitingClient` again. */
+  longOverdueClient: OverdueClient | null;
 }
 
 /** How the topics can be sorted: more tasks first (the initial suggestion is its first three) or oldest first. */

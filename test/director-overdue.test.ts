@@ -309,6 +309,63 @@ describe("getOverdueOverview", () => {
     expect(others!.clientCount).toBe(2);
   });
 
+  describe("the clients to decide about", () => {
+    const names = async (who: PriorityViewer, now = NOW) => {
+      const { waitingClient, longOverdueClient } = (await getOverdueOverview(who, now)).overdue;
+      return [waitingClient, longOverdueClient].map(
+        (client) => client && [client.clientName, client.withAgency, client.withClient],
+      );
+    };
+
+    it("are the one with most late tasks where half or more wait on it, and the one where all of it is over 30 days late", async () => {
+      const [most, waiting, waitingLess, old, oldLess] = await Promise.all(
+        ["Mais atrasos", "Metade espera", "Todas esperam", "Tudo antigo", "Antigo menor"].map(newClient),
+      );
+      // The most late tasks of all, but less than half wait on the client, and one is recent.
+      await add(most.id, "todo", LONG_AGO, { times: 4 });
+      await add(most.id, "awaiting_client", YESTERDAY, { times: 3 });
+      await add(waiting.id, "todo", YESTERDAY, { times: 2 });
+      await add(waiting.id, "client_review", YESTERDAY, { times: 2 });
+      await add(waitingLess.id, "client_review", YESTERDAY, { times: 3 });
+      await add(old.id, "todo", LONG_AGO, { times: 2 });
+      await add(oldLess.id, "todo", LONG_AGO);
+      expect(await names(await person(true))).toEqual([
+        ["Metade espera", 2, 2],
+        ["Tudo antigo", 2, 0],
+      ]);
+    });
+
+    it("are never the same client twice, and a tie falls to the name", async () => {
+      const [b, a, c] = await Promise.all(["Cliente B", "Cliente A", "Cliente C"].map(newClient));
+      for (const client of [b, a]) await add(client.id, "awaiting_client", LONG_AGO, { times: 2 });
+      expect(await names(await person(true))).toEqual([
+        ["Cliente A", 0, 2],
+        ["Cliente B", 0, 2],
+      ]);
+      await getDb().db.delete(tasks).where(eq(tasks.clientId, b.id));
+      await add(c.id, "todo", noon("2026-12-19"));
+      expect(await names(await person(true))).toEqual([["Cliente A", 0, 2], null]);
+    });
+
+    it("turn with the day: 30 days late is not over 30 days", async () => {
+      const client = await newClient("Cliente A");
+      await add(client.id, "todo", noon("2026-11-18"));
+      const admin = await person(true);
+      expect(await names(admin, new Date("2026-12-19T02:59:59Z"))).toEqual([null, null]);
+      expect(await names(admin, new Date("2026-12-19T03:00:00Z"))).toEqual([null, ["Cliente A", 1, 0]]);
+    });
+
+    it("count for a member only their own tasks", async () => {
+      const member = await person(false);
+      const client = await newClient("Cliente A");
+      await add(client.id, "todo", LONG_AGO, { times: 3 });
+      expect(await names(member)).toEqual([null, null]);
+      await add(client.id, "awaiting_client", YESTERDAY, { assigneeId: member.userId });
+      expect(await names(member)).toEqual([["Cliente A", 0, 1], null]);
+      expect(await names(await person(true))).toEqual([null, null]);
+    });
+  });
+
   it("refuses a holder that does not exist", async () => {
     const admin = await person(true);
     await expect(listOverdueTasks(admin, { slice: "todas", holder: "todos" as "client" }, NOW)).rejects.toMatchObject({

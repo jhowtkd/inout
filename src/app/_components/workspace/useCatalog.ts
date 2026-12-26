@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { ActivityType, ClientSummary, Workstream } from "@/data/types";
+import type { ActivityType, ClientSummary, Person, Workstream } from "@/data/types";
 import type { TaskPanelData } from "./TaskPanel";
 
 interface Catalog {
@@ -24,6 +24,17 @@ export function useCatalog(landed: Catalog, hasFailed: boolean): Catalog {
   ) {
     setLast(landed);
   }
+  return landed;
+}
+
+/**
+ * Who may be responsible for a task or, while they cannot be read again (#167), the last ones that came: the choice being
+ * saved keeps its name. Never empty once read, because whoever is signed in is one of them.
+ */
+export function usePeople(landed: Person[]): Person[] {
+  const [last, setLast] = useState(landed);
+  if (landed.length === 0) return last;
+  if (last !== landed) setLast(landed);
   return landed;
 }
 

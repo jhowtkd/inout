@@ -14,6 +14,7 @@ import type {
   ActivityType,
   AgentAlertListItem,
   ClientSummary,
+  Person,
   TaskWithDetails,
   Workstream,
 } from "@/data/types";
@@ -90,6 +91,8 @@ function TaskPanelDetails({
   activityTypes,
   workstreams,
   clients,
+  people,
+  hasPeopleFailed,
   onClose,
   onOpenAlert,
   onOpenTask,
@@ -100,6 +103,8 @@ function TaskPanelDetails({
   activityTypes: ActivityType[];
   workstreams: Workstream[];
   clients: ClientSummary[];
+  people: Person[];
+  hasPeopleFailed: boolean;
   onClose: () => void;
   onOpenAlert?: (alert: AgentAlertListItem) => void;
   /** Opens another task in this same place (the top-level task a subtask sits under). */
@@ -142,6 +147,8 @@ function TaskPanelDetails({
         activityTypes={activityTypes}
         workstreams={workstreams}
         clients={clients}
+        people={people}
+        hasPeopleFailed={hasPeopleFailed}
         depth={0}
         draftOrigin="panel"
         onClose={onClose}
@@ -163,6 +170,8 @@ export function TaskPanel({
   activityTypes,
   workstreams,
   clients,
+  people = [],
+  hasPeopleFailed = false,
   onClose,
   onOpenAlert,
   onOpenTask,
@@ -176,6 +185,10 @@ export function TaskPanel({
   activityTypes: ActivityType[];
   workstreams: Workstream[];
   clients: ClientSummary[];
+  /** Who may be responsible for the task; defaulted so tests focused elsewhere omit it. */
+  people?: Person[];
+  /** They could not be read (#167): `people` holds the last ones that came, if any. */
+  hasPeopleFailed?: boolean;
   /** Closes the task: the address drops ?tarefa and the screen behind comes back. */
   onClose: () => void;
   /** Returns to the alert that created the task, in the alerts view. */
@@ -278,6 +291,8 @@ export function TaskPanel({
           activityTypes={activityTypes}
           workstreams={workstreams}
           clients={clients}
+          people={people}
+          hasPeopleFailed={hasPeopleFailed}
           onClose={onClose}
           onOpenAlert={onOpenAlert}
           onOpenTask={onOpenTask}

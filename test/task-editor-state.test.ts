@@ -24,6 +24,7 @@ const ORIGINAL: TaskEditorValues = {
   dueDay: "2027-01-15",
   status: "todo",
   priority: "normal",
+  assigneeId: null,
   activityTypeId: null,
   workstreamId: null,
   copyUrl: "",
@@ -39,6 +40,7 @@ describe("fieldChange", () => {
     expect(fieldChange(values, "status")).toEqual({ status: "in_progress" });
     expect(fieldChange(values, "activityType")).toEqual({ activityTypeId: "type-id" });
     expect(fieldChange(values, "workstream")).toEqual({ workstreamId: null });
+    expect(fieldChange(values, "assignee")).toEqual({ assigneeId: null });
   });
 
   it("sends the day at noon, and null for an emptied one", () => {
@@ -110,6 +112,7 @@ describe("snapshotTask", () => {
         dueAt: null,
         status: "todo",
         priority: "low",
+        assigneeId: null,
         activityTypeId: null,
         workstreamId: null,
         copyUrl: null,
@@ -123,6 +126,7 @@ describe("snapshotTask", () => {
       dueDay: undefined,
       status: "todo",
       priority: "low",
+      assigneeId: null,
       activityTypeId: null,
       workstreamId: null,
       copyUrl: "",
@@ -138,6 +142,7 @@ describe("snapshotTask", () => {
         dueAt: new Date("2027-01-15T09:00:00.000Z"),
         status: "internal_review",
         priority: "urgent",
+        assigneeId: "person-id",
         activityTypeId: "type-id",
         workstreamId: "front-id",
         copyUrl: "https://exemplo.test/copy",
@@ -151,6 +156,7 @@ describe("snapshotTask", () => {
       dueDay: "2027-01-15",
       status: "internal_review",
       priority: "urgent",
+      assigneeId: "person-id",
       activityTypeId: "type-id",
       workstreamId: "front-id",
       copyUrl: "https://exemplo.test/copy",

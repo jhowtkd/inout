@@ -11,6 +11,7 @@ export type TaskEditorField =
   | "dueAt"
   | "status"
   | "priority"
+  | "assignee"
   | "activityType"
   | "workstream"
   | LinkFieldKey;
@@ -24,6 +25,7 @@ export interface TaskEditorValues {
   rejectedDue?: string;
   status: TaskStatus;
   priority: TaskPriority;
+  assigneeId: string | null;
   activityTypeId: string | null;
   workstreamId: string | null;
   copyUrl: string;
@@ -39,6 +41,7 @@ type EditedTask = Pick<
   | "dueAt"
   | "status"
   | "priority"
+  | "assigneeId"
   | "activityTypeId"
   | "workstreamId"
   | "copyUrl"
@@ -55,6 +58,7 @@ export function snapshotTask(task: EditedTask): TaskEditorValues {
     dueDay: task.dueAt ? toDayKey(task.dueAt) : undefined,
     status: task.status,
     priority: task.priority,
+    assigneeId: task.assigneeId,
     activityTypeId: task.activityTypeId,
     workstreamId: task.workstreamId,
     copyUrl: task.copyUrl ?? "",
@@ -71,6 +75,7 @@ const VALUE_KEYS = {
   dueAt: "dueDay",
   status: "status",
   priority: "priority",
+  assignee: "assigneeId",
   activityType: "activityTypeId",
   workstream: "workstreamId",
   copyUrl: "copyUrl",

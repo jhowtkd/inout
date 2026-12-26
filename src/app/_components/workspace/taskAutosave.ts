@@ -23,7 +23,11 @@ export const TYPING_PAUSE_MS = 1500;
 export const PAUSE_SAVE_GAP_MS = 10_000;
 
 /** The name of the field in the errors of the server, where it is not our own. */
-const SERVER_NAMES: Partial<Record<TaskEditorField, string>> = { activityType: "activityTypeId", workstream: "workstreamId" };
+const SERVER_NAMES: Partial<Record<TaskEditorField, string>> = {
+  assignee: "assigneeId",
+  activityType: "activityTypeId",
+  workstream: "workstreamId",
+};
 
 const queues = new Map<string, Promise<void>>();
 

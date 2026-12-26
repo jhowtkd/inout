@@ -35,11 +35,13 @@ import { taskEditorVersion } from "@/task-editor-version";
 import type {
   ActivityType,
   ClientSummary,
+  Person,
   TaskEventWithAuthor,
   TaskStatus,
   TaskWithDetails,
   Workstream,
 } from "@/data/types";
+import { AssigneeField, describeAssignee } from "./AssigneeField";
 import { formatDateTime, formatDayKeyBR } from "./dates";
 import { DueDateInput, type IsoDay } from "./DueDateInput";
 import { errorStatus } from "./fieldErrors";
@@ -234,6 +236,7 @@ const FIELD_LABELS: Record<TaskEditorField, string> = {
   dueAt: "Prazo",
   status: "Etapa",
   priority: "Prioridade",
+  assignee: "Responsável",
   activityType: "Tipo de atividade",
   workstream: "Frente",
   ...(Object.fromEntries(LINK_FIELDS.map((link) => [link.key, link.label])) as Record<
@@ -245,6 +248,7 @@ const FIELD_LABELS: Record<TaskEditorField, string> = {
 /** The fields an open task leaves out while empty, in the order "Adicionar" offers them. */
 const OPTIONAL_FIELDS: TaskEditorField[] = [
   "dueAt",
+  "assignee",
   "activityType",
   "workstream",
   "description",
@@ -257,7 +261,9 @@ function describeValue(
   value: string | null,
   activityTypes: ActivityType[],
   workstreams: Workstream[],
+  people: Person[],
 ): string {
+  if (field === "assignee") return describeAssignee(value, people);
   if (value === null) return "vazio";
   if (field === "status" && isTaskStatus(value)) return `“${STATUS_LABELS[value]}”`;
   if (field === "priority" && isTaskPriority(value)) return `“${PRIORITY_LABELS[value]}”`;
@@ -302,6 +308,8 @@ export function TaskEditorFields({
   activityTypes,
   workstreams,
   workstreamOptions,
+  people = [],
+  hasPeopleFailed = false,
   canAddChildren,
   addChildPlaceholder,
   isPage = false,
@@ -317,6 +325,9 @@ export function TaskEditorFields({
   workstreams: Workstream[];
   /** The front options, already grouped; the editor builds them from the clients and fronts. */
   workstreamOptions: ComponentProps<typeof Selector>["options"];
+  /** Who may be responsible, and whether they could not be read; only the open task has the field. */
+  people?: Person[];
+  hasPeopleFailed?: boolean;
   canAddChildren: boolean;
   addChildPlaceholder: string;
   /** In the open task: the stage has a box of its own, and the fields come in groups. */
@@ -335,7 +346,7 @@ export function TaskEditorFields({
   const selectedType = typeForStatus(values.activityTypeId, activityTypes, task.activityType);
   const isUmbrella = selectedType?.isUmbrella ?? false;
   const statusOf = (field: TaskEditorField) =>
-    errorStatus(fieldMessage(session, field, (value) => describeValue(field, value, activityTypes, workstreams)));
+    errorStatus(fieldMessage(session, field, (value) => describeValue(field, value, activityTypes, workstreams, people)));
   /** A choice saves at once. */
   const choose = (field: TaskEditorField, change: Parameters<typeof editField>[2]) => {
     editField(session, field, change);
@@ -487,8 +498,22 @@ export function TaskEditorFields({
             />,
           )}
         </HStack>
-        {isShown("activityType") || isShown("workstream") ? (
+        {(isPage && isShown("assignee")) || isShown("activityType") || isShown("workstream") ? (
           <HStack gap={3} wrap="wrap" vAlign="start" className={fieldsClass}>
+            {isPage
+              ? wrap(
+                  "assignee",
+                  <AssigneeField
+                    size={controlSize}
+                    value={values.assigneeId}
+                    people={people}
+                    hasFailed={hasPeopleFailed}
+                    onChange={(value) => choose("assignee", { assigneeId: value })}
+                    width="100%"
+                    status={statusOf("assignee")}
+                  />,
+                )
+              : null}
             {wrap(
               "activityType",
               <ActivityTypeField
@@ -610,6 +635,8 @@ export function TaskEditor({
   activityTypes,
   workstreams,
   clients,
+  people = [],
+  hasPeopleFailed = false,
   depth,
   today,
   childEditors,
@@ -625,6 +652,9 @@ export function TaskEditor({
   workstreams: Workstream[];
   /** Every client, for the front groups of a top-level task. */
   clients: ClientSummary[];
+  /** Who may be responsible, and whether they could not be read: for the open task, the only editor with the field. */
+  people?: Person[];
+  hasPeopleFailed?: boolean;
   /** How deep this editor sits (0 for a top task): only levels 0 and 1 may gain children. */
   depth: number;
   childEditors?: ChildEditors;
@@ -814,7 +844,11 @@ export function TaskEditor({
   const [shownFields, setShownFields] = useState<ReadonlySet<TaskEditorField>>(new Set());
   const [askedField, setAskedField] = useState<TaskEditorField | null>(null);
   const isFilled = (field: TaskEditorField) =>
-    storedValue(values, field) !== null || touched.has(field) || (field === "dueAt" && values.rejectedDue !== undefined);
+    storedValue(values, field) !== null ||
+    touched.has(field) ||
+    (field === "dueAt" && values.rejectedDue !== undefined) ||
+    // Without the people there is no telling who it is with, and the field says so.
+    (field === "assignee" && hasPeopleFailed);
   const arrived = OPTIONAL_FIELDS.filter((field) => !shownFields.has(field) && isFilled(field));
   if (arrived.length > 0) setShownFields(new Set([...shownFields, ...arrived]));
   const isShown = (field: TaskEditorField) => {
@@ -870,7 +904,7 @@ export function TaskEditor({
       />
     ) : null;
   const messageOf = (field: TaskEditorField) =>
-    fieldMessage(session, field, (value) => describeValue(field, value, activityTypes, workstreams));
+    fieldMessage(session, field, (value) => describeValue(field, value, activityTypes, workstreams, people));
   const fields = (
     <TaskEditorFields
       session={session}
@@ -879,6 +913,8 @@ export function TaskEditor({
       activityTypes={activityTypes}
       workstreams={workstreams}
       workstreamOptions={workstreamOptions}
+      people={people}
+      hasPeopleFailed={hasPeopleFailed}
       canAddChildren={depth < 2}
       addChildPlaceholder={addChildPlaceholder}
       isPage={isPage}

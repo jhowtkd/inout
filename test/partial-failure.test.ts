@@ -249,6 +249,7 @@ const CASES: {
   },
   { part: "overdue", read: "getOverdueOverview", main: { diretoria: "Não foi possível carregar as tarefas atrasadas" } },
   { part: "task", read: "getTaskByCode", main: { tarefa: "Não foi possível abrir esta tarefa" } },
+  { part: "people", read: "listPeople", main: { tarefa: "Não foi possível carregar o responsável" } },
   {
     part: "todayNotice",
     read: "getWorstOpenAlert",

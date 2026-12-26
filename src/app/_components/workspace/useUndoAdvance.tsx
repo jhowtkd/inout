@@ -10,6 +10,7 @@ import { revertTaskStatusAction } from "@/app/actions";
 import type { TaskStatus } from "@/data/types";
 import { STATUS_LABELS } from "./labels";
 import { useActionFeedback } from "./useActionFeedback";
+import { useIsCompact } from "./useViewport";
 
 /** How long the undo toast lives (4,2 s in the prototype); the server accepts the undo for 10 s. */
 export const UNDO_TOAST_DURATION_MS = 4200;
@@ -55,11 +56,13 @@ function UndoCountdown({
 
 function UndoButton({ onUndo }: { onUndo: () => Promise<void> }) {
   const [isUndoing, setIsUndoing] = useState(false);
+  // Four seconds to hit it: a finger gets the 44 px target.
+  const isCompact = useIsCompact();
   return (
     <Button
       label="Desfazer"
       variant="secondary"
-      size="sm"
+      size={isCompact ? "lg" : "sm"}
       isLoading={isUndoing}
       onClick={() => {
         if (isUndoing) return;

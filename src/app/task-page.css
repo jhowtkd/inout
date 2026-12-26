@@ -58,6 +58,90 @@
   .inout-task-title {
     margin-block: var(--spacing-1) var(--spacing-4);
   }
+
+  /* Without the box around everything, each group of fields is a card of its own. */
+  .inout-task-block {
+    padding: var(--spacing-4);
+    border-radius: var(--radius-container);
+    background: var(--glass-card);
+    box-shadow: var(--shadow-low), var(--glass-edge);
+  }
+}
+
+/* The box of the stage: the first thing under the title. */
+.inout-task-stage {
+  border: none;
+  outline: none;
+  padding: var(--spacing-5) var(--spacing-4);
+  box-shadow: var(--shadow-low), var(--glass-edge);
+}
+
+/* The selector reads as the title of the box, and its button keeps the whole label at any size of font. */
+.inout-task-stage [role="combobox"] {
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+.inout-task-stage .astryx-button {
+  height: auto;
+  min-height: 2.75rem;
+  padding-block: var(--spacing-2);
+}
+
+.inout-task-stage .astryx-button * {
+  white-space: normal;
+}
+
+.inout-task-stage .inout-stage {
+  flex-shrink: 0;
+}
+
+.inout-stage-track > * {
+  height: 0.375rem;
+  border-radius: 0.1875rem;
+  background: var(--color-border);
+}
+
+.inout-stage-track > [data-done] {
+  background: var(--color-accent);
+}
+
+/* Mounted even with nothing to say: then it takes no room. */
+.inout-stage-why:empty {
+  position: absolute;
+}
+
+.inout-task-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
+}
+
+/* F-18: a field opened by a button (the one with a search) and every "Limpar" have the same 24 px floor as the others. */
+.inout-task :is(.astryx-selector, .astryx-date-input) button {
+  min-height: 1.5rem;
+}
+
+/* The title of a subtask opens it. */
+.inout-task-child {
+  display: inline-block;
+  min-height: 1.5rem;
+  line-height: 1.5rem;
+  overflow-wrap: anywhere;
+}
+
+/* With a big font on a phone the button goes under the field or the title, which keep room for the words. */
+.inout-task :is(.inout-add-child, .inout-child-row) {
+  flex-wrap: wrap;
+}
+
+.inout-task .inout-add-child > :first-child,
+.inout-task .inout-child-row > .inout-stage + * {
+  flex: 1 1 8rem;
+}
+
+.inout-task-heading {
+  font-size: 1.125rem;
+  line-height: 1.5rem;
 }
 
 /* "Salvar" stays in reach along the form: at the foot of the window or, below 1280 px, over the dock. */

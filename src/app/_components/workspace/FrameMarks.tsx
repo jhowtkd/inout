@@ -46,6 +46,10 @@ export const DirectorIcon = lineIcon(<path d="M6 16v-5M12 16V4.5M18 16V8M3.5 20.
 
 export const PlusIcon = lineIcon(<path d="M12 5v14M5 12h14" />);
 
+export const LinkIcon = lineIcon(
+  <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />,
+);
+
 export const OpenUpIcon = lineIcon(<path d="m6 15 6-6 6 6" />);
 
 export const ClientsIcon = lineIcon(

@@ -3,6 +3,7 @@
 import { useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
+import { Link } from "@astryxdesign/core/Link";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
@@ -13,6 +14,8 @@ import { dueLabel, dueState, overdueDescendantCount, overdueDescendantsText } fr
 import { errorStatus, withoutError } from "./fieldErrors";
 import { STATUS_DOT_VARIANT, STATUS_LABELS } from "./labels";
 import { clearEditorDraft, editorDraftKey, type DraftOrigin } from "./taskEditorState";
+import { StageMark } from "./StageMark";
+import { dueWords } from "./todayCopy";
 import { useActionFeedback } from "./useActionFeedback";
 import { SearchMatchContext } from "./useListExpansion";
 import { useIsPhone } from "./useViewport";
@@ -68,6 +71,7 @@ export function ChildTaskRow<T extends WorkspaceTask>({
   origin,
   editor,
   today,
+  onOpenTask,
 }: {
   child: T;
   origin: DraftOrigin;
@@ -76,13 +80,15 @@ export function ChildTaskRow<T extends WorkspaceTask>({
   editor: ChildEditor<T>;
   /** The page's São Paulo day key, so the deadline is judged against the same day on server and browser. */
   today: string;
+  /** In the open task: the title opens the subtask, the stage is drawn, and late work is a date in neutral words. */
+  onOpenTask?: (code: string) => void;
 }) {
   const controlSize = useIsPhone() ? "md" : "sm";
   const isExpanded = editors.openIds.has(child.id);
   const status = shownStatus(child);
   const isDone = !isOpenStatus(status);
   const day = today;
-  const isOverdue = !isDone && dueState(child.dueAt, day) === "overdue";
+  const isLoud = !onOpenTask && !isDone && dueState(child.dueAt, day) === "overdue";
   const overdueBelow = overdueDescendantCount(child, day);
   const matches = useContext(SearchMatchContext);
   // Steps only show inside the editor, so a search opens the matching ones right under their delivery.
@@ -92,36 +98,44 @@ export function ChildTaskRow<T extends WorkspaceTask>({
 
   return (
     <VStack gap={1}>
-      <HStack gap={2} vAlign="center" hAlign="between">
+      <HStack className="inout-child-row" gap={2} vAlign="center" hAlign="between">
+        {onOpenTask ? <StageMark status={status} isHighlighted /> : null}
         {/* The content takes the slack (and wraps); the action below never shrinks under it. */}
         <StackItem size="fill">
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <StatusDot variant={STATUS_DOT_VARIANT[status]} label={STATUS_LABELS[status]} />
-          <Text type="code" color="secondary">
-            {child.code}
-          </Text>
-          <Text weight="medium" hasStrikethrough={isDone}>
-            {child.title}
-          </Text>
-          {child.activityType ? (
-            <Text type="supporting" color="secondary">
-              {child.activityType.name}
-            </Text>
+          {onOpenTask ? (
+            <Link color="primary" weight="medium" className="inout-task-child" onClick={() => onOpenTask(child.code)}>
+              {child.title}
+            </Link>
           ) : null}
-          <Text type="supporting" color={isOverdue ? "error" : "secondary"} weight={isOverdue ? "semibold" : undefined}>
-            {dueLabel(child.dueAt, day, { isDone })}
-          </Text>
-          {overdueBelow > 0 && !isExpanded ? (
-            <Text type="supporting" color="error" weight="semibold">
-              {`${overdueDescendantsText(overdueBelow)} abaixo`}
+          <HStack gap={2} vAlign="center" wrap="wrap">
+            {onOpenTask ? null : <StatusDot variant={STATUS_DOT_VARIANT[status]} label={STATUS_LABELS[status]} />}
+            <Text type="code" color="secondary">
+              {child.code}
             </Text>
-          ) : null}
-          {matches.get(child.id) === child.updatedAt.getTime() ? (
-            <Text type="supporting" color="accent" weight="semibold">
-              Corresponde à busca
+            {onOpenTask ? null : (
+              <Text weight="medium" hasStrikethrough={isDone}>
+                {child.title}
+              </Text>
+            )}
+            {child.activityType ? (
+              <Text type="supporting" color="secondary">
+                {child.activityType.name}
+              </Text>
+            ) : null}
+            <Text type="supporting" color={isLoud ? "error" : "secondary"} weight={isLoud ? "semibold" : undefined}>
+              {onOpenTask && !isDone ? dueWords(child.dueAt, day) : dueLabel(child.dueAt, day, { isDone })}
             </Text>
-          ) : null}
-        </HStack>
+            {overdueBelow > 0 && !isExpanded ? (
+              <Text type="supporting" color={onOpenTask ? "secondary" : "error"} weight={onOpenTask ? undefined : "semibold"}>
+                {`${overdueDescendantsText(overdueBelow)} abaixo`}
+              </Text>
+            ) : null}
+            {matches.get(child.id) === child.updatedAt.getTime() ? (
+              <Text type="supporting" color="accent" weight="semibold">
+                Corresponde à busca
+              </Text>
+            ) : null}
+          </HStack>
         </StackItem>
         <Button
           size={controlSize}
@@ -152,12 +166,14 @@ export function ChildTaskList<T extends WorkspaceTask>({
   origin,
   editor,
   today,
+  onOpenTask,
 }: {
   childTasks: readonly T[];
   origin: DraftOrigin;
   editors?: ChildEditors;
   editor: ChildEditor<T>;
   today: string;
+  onOpenTask?: (code: string) => void;
 }) {
   const localEditors = useChildEditors();
   if (childTasks.length === 0) return null;
@@ -171,6 +187,7 @@ export function ChildTaskList<T extends WorkspaceTask>({
           editors={editors ?? localEditors}
           editor={editor}
           today={today}
+          onOpenTask={onOpenTask}
         />
       ))}
     </VStack>
@@ -210,7 +227,7 @@ export function AddChildInput({
   };
 
   return (
-    <HStack gap={3} vAlign="start">
+    <HStack className="inout-add-child" gap={3} vAlign="start">
       <StackItem size="fill">
         <TextInput
           label="Adicionar filha"

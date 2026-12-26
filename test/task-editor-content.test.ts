@@ -258,7 +258,7 @@ describe("editor links and activity (real path)", () => {
     try {
       await act(async () => {});
       const html = container.innerHTML;
-      expect(html).toContain("Atividade");
+      expect(html).toContain("Histórico");
       expect(html).toContain("Mariana Silva");
       expect(html).toContain("Status: A fazer → Fazendo");
       // 12:00 UTC is 09:00 in São Paulo

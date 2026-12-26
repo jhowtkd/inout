@@ -326,6 +326,22 @@ describe("a part that failed", { timeout: 60_000 }, () => {
     expect(title().outerHTML).toBe(whole);
   });
 
+  it("does not list every client for an address no client can have", async () => {
+    await agency("admin");
+    broken.add("listClients");
+    await open("/?visao=tarefas&atraso=todas&cliente=Padaria%20!");
+    expect(words(main())).toContain("Não foi possível carregar as tarefas");
+    expect(words(main())).not.toContain("Tarefa da pessoa");
+  });
+
+  it("does not take the late work of everyone for the one of the other clients", async () => {
+    await agency("admin");
+    broken.add("getOverdueOverview");
+    await open("/?visao=tarefas&atraso=todas&clientes=outros");
+    expect(words(main())).toContain("Não foi possível carregar as tarefas");
+    expect(words(main())).not.toContain("Tarefa da pessoa");
+  });
+
   it("does not list every client when the one of the address could not be read", async () => {
     await agency("admin");
     broken.add("listClients");

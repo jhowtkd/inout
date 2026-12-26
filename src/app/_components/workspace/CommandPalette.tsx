@@ -68,7 +68,7 @@ function renderPaletteItem(item: PaletteItem) {
  * picked. Enter stays inert while a newer query is still loading so a stale
  * option cannot run.
  */
-function PaletteInput() {
+function PaletteInput({ onType }: { onType: () => void }) {
   const ctx = useCommandPaletteContext();
   const settledResultsRef = useRef<readonly unknown[] | null>(null);
   const isLoadingRef = useRef(false);
@@ -94,6 +94,7 @@ function PaletteInput() {
       onKeyDown={handleKeyDown}
       onValueChange={(value) => {
         isLoadingRef.current = true;
+        onType();
         ctx?.setSearch(value);
       }}
     />
@@ -157,12 +158,12 @@ export function CommandPalette({
 
   const open = () => {
     selectedRef.current = false;
-    setHasSearchFailed(false);
     setIsOpen(true);
   };
 
   const handleOpenChange = (nextOpen: boolean) => {
     setIsOpen(nextOpen);
+    setHasSearchFailed(false);
     if (!nextOpen && !selectedRef.current) triggerRef.current?.focus();
   };
 
@@ -217,7 +218,7 @@ export function CommandPalette({
           onOpenChange={handleOpenChange}
           searchSource={searchSource}
           label="Buscar ou executar"
-          input={<PaletteInput />}
+          input={<PaletteInput onType={() => setHasSearchFailed(false)} />}
           footer={
             <CommandPaletteFooter>
               {failure ? (

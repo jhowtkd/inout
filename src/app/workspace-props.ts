@@ -238,7 +238,7 @@ export async function getWorkspaceProps(
     );
   };
   // Without the clients, a list of one of them would come out as the list of everyone.
-  const canListTasks = catalog !== null || (filter.clientSlug === null && opensPlainList(filter));
+  const canListTasks = catalog !== null || (askedSlug === null && opensPlainList(filter));
   if (!canListTasks) failed.add("tasks");
 
   const [lists, summary, alerts, director, agent, taskPanel, overview, agenda, worstAlert, resolvedAlerts, clientsOverview, clientPage] =

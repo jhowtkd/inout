@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
@@ -8,23 +8,19 @@ import { Heading } from "@astryxdesign/core/Heading";
 import { Icon } from "@astryxdesign/core/Icon";
 import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { Spinner } from "@astryxdesign/core/Spinner";
-import { Step, Stepper } from "@astryxdesign/core/Stepper";
 import { Text } from "@astryxdesign/core/Text";
-import { setTaskStatusAction } from "@/app/actions";
-import { allowedTransitions, nextPipelineStatus, STATUS_ORDER } from "@/data/transitions";
+import { useClipboard } from "@astryxdesign/core/hooks";
 import type {
   ActivityType,
   AgentAlertListItem,
   ClientSummary,
-  TaskStatus,
   TaskWithDetails,
   Workstream,
 } from "@/data/types";
-import { STATUS_LABELS, statusOptionsFor } from "./labels";
+import type { AgentNotice } from "./agentNotice";
+import { LinkIcon } from "./FrameMarks";
 import { scrollToTop } from "./ScreenKeeper";
 import { TaskEditor } from "./TaskEditor";
-import { useActionFeedback } from "./useActionFeedback";
-import { useUndoAdvance } from "./useUndoAdvance";
 import { useIsCompact, useIsPhone } from "./useViewport";
 
 /** What the page loads for the direct link (?tarefa=IN-123); task is null when the code does not exist. */
@@ -33,31 +29,13 @@ export interface TaskPanelData {
   task: TaskWithDetails | null;
   /** Alert that created the task (source "agent"), when it still points to it; feeds the badge back to the alert. */
   sourceAlert?: AgentAlertListItem;
+  /** What the agent says about this task; null when no rule applies. */
+  notice?: AgentNotice | null;
 }
 
 /** The open task while the navigation that opens it is still on the way. */
 export interface TaskPanelView extends TaskPanelData {
   isLoading: boolean;
-}
-
-/**
- * The single forward step offered by the open task: the next step of the pipeline (or the client review
- * directly when the type skips the internal one), checked against the same table the server enforces.
- * An umbrella task has no status of its own, a briefing without a type cannot move to A fazer, and a
- * done task has nowhere to go.
- */
-function nextStep(task: TaskWithDetails): TaskStatus | null {
-  if (task.activityType?.isUmbrella) return null;
-  const shown = task.derivedStatus ?? task.status;
-  if (shown === "done") return null;
-  const skipsInternalReview = task.activityType?.skipsInternalReview ?? false;
-  const candidate = shown === "in_progress" && skipsInternalReview ? "client_review" : nextPipelineStatus(shown);
-  if (!candidate) return null;
-  const allowed = allowedTransitions(shown, { skipsInternalReview }).includes(candidate);
-  const offered = statusOptionsFor(shown, skipsInternalReview, task.activityTypeId !== null).some(
-    (option) => option.value === candidate,
-  );
-  return allowed && offered ? candidate : null;
 }
 
 /** Whose task it is, and its code. */
@@ -67,6 +45,22 @@ function TaskPlace({ code, task }: { code: string; task: TaskWithDetails | null 
       {task ? <Text color="secondary">{task.client.name}</Text> : null}
       <Text color="secondary">{code}</Text>
     </HStack>
+  );
+}
+
+/** Copies the address of the task alone, without the filters of whoever copies it. */
+function CopyLinkButton({ code }: { code: string }) {
+  const { copy, isCopied } = useClipboard({ announce: "Link copiado" });
+  return (
+    <Button
+      size={useIsCompact() ? "lg" : "md"}
+      variant="ghost"
+      isIconOnly
+      label="Copiar link"
+      tooltip="Copiar link"
+      icon={<Icon icon={isCopied ? "check" : LinkIcon} color="inherit" />}
+      onClick={() => void copy(`${window.location.origin}/?tarefa=${code}`)}
+    />
   );
 }
 
@@ -92,26 +86,7 @@ function TaskPanelDetails({
   /** Opens another task in this same place (the top-level task a subtask sits under). */
   onOpenTask?: (code: string) => void;
 }) {
-  const isPhone = useIsPhone();
-  const controlSize = isPhone ? "md" : "sm";
-  const runAction = useActionFeedback();
-  const showUndo = useUndoAdvance();
-  const [isAdvancing, setIsAdvancing] = useState(false);
-  const shownStatus = task.derivedStatus ?? task.status;
-  const stepIndex = Math.max(0, STATUS_ORDER.indexOf(shownStatus));
-  const forward = nextStep(task);
-
-  const advance = async () => {
-    if (!forward || isAdvancing) return;
-    const previous = shownStatus;
-    setIsAdvancing(true);
-    const result = await runAction(setTaskStatusAction(task.id, forward), {
-      errorToastId: `task:advance:${task.id}`,
-    });
-    setIsAdvancing(false);
-    if (result.ok) showUndo({ id: task.id, code: task.code }, previous, forward);
-  };
-
+  const controlSize = useIsPhone() ? "md" : "sm";
   return (
     <VStack gap={4}>
       {task.rootTask && onOpenTask ? (
@@ -142,36 +117,6 @@ function TaskPanelDetails({
           <Badge variant="purple" label="Criada a partir de um aviso do agente" />
         )
       ) : null}
-      <VStack gap={2}>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <Text weight="semibold">{STATUS_LABELS[shownStatus]}</Text>
-          <Text type="supporting" color="secondary">
-            etapa {stepIndex + 1} de {STATUS_ORDER.length}
-          </Text>
-        </HStack>
-        <Stepper
-          activeStep={stepIndex}
-          label="Etapas da tarefa"
-          density="compact"
-          indicatorPosition="on-track"
-          horizontalOptions={{ minimumStepWidth: 112, collapsedVariant: "hiddenLabel" }}
-        >
-          {STATUS_ORDER.map((status, index) => (
-            <Step key={status} step={index} label={STATUS_LABELS[status]} />
-          ))}
-        </Stepper>
-        {forward ? (
-          <HStack gap={2}>
-            <Button
-              size={controlSize}
-              variant="primary"
-              label={forward === "done" ? "Concluir tarefa" : `Avançar para ${STATUS_LABELS[forward]}`}
-              isLoading={isAdvancing}
-              onClick={() => void advance()}
-            />
-          </HStack>
-        ) : null}
-      </VStack>
       <TaskEditor
         task={task}
         today={today}
@@ -181,6 +126,7 @@ function TaskPanelDetails({
         depth={0}
         draftOrigin="panel"
         onClose={onClose}
+        onOpenTask={onOpenTask}
       />
     </VStack>
   );
@@ -257,25 +203,31 @@ export function TaskPanel({
     >
       <HStack className="inout-task-top" gap={4} vAlign="center" hAlign="between">
         {isCompact ? (
-          <Button
-            size="lg"
-            variant="ghost"
-            label={backName}
-            icon={<Icon icon="chevronLeft" color="inherit" />}
-            onClick={onClose}
-          >
-            {backLabel}
-          </Button>
+          <>
+            <Button
+              size="lg"
+              variant="ghost"
+              label={backName}
+              icon={<Icon icon="chevronLeft" color="inherit" />}
+              onClick={onClose}
+            >
+              {backLabel}
+            </Button>
+            {task ? <CopyLinkButton code={code} /> : null}
+          </>
         ) : (
           <>
             <TaskPlace code={code} task={task} />
-            <Button
-              variant="ghost"
-              isIconOnly
-              label="Fechar"
-              icon={<Icon icon="close" color="inherit" />}
-              onClick={onClose}
-            />
+            <HStack>
+              {task ? <CopyLinkButton code={code} /> : null}
+              <Button
+                variant="ghost"
+                isIconOnly
+                label="Fechar"
+                icon={<Icon icon="close" color="inherit" />}
+                onClick={onClose}
+              />
+            </HStack>
           </>
         )}
       </HStack>

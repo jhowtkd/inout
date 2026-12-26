@@ -1,9 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, type ComponentProps, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from "react";
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { Button } from "@astryxdesign/core/Button";
+import { Collapsible } from "@astryxdesign/core/Collapsible";
 import { Divider } from "@astryxdesign/core/Divider";
 import { Heading } from "@astryxdesign/core/Heading";
 import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
@@ -14,7 +15,8 @@ import { Selector } from "@astryxdesign/core/Selector";
 import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
-import { deleteTaskAction, listTaskEventsAction, updateTaskAction } from "@/app/actions";
+import { deleteTaskAction, listTaskEventsAction, setTaskStatusAction, updateTaskAction } from "@/app/actions";
+import { isOpenStatus } from "@/data/transitions";
 import { taskEditorVersion } from "@/task-editor-version";
 import type {
   ActivityType,
@@ -53,15 +55,17 @@ import {
 } from "./taskEditorState";
 import { AddChildInput, ChildTaskList, type ChildEditors } from "./ChildTaskList";
 import { ResponsiveDialog } from "./ResponsiveDialog";
+import { nextStep, TaskStage } from "./TaskStage";
 import { useActionFeedback } from "./useActionFeedback";
+import { useUndoAdvance } from "./useUndoAdvance";
 import { useIsPhone } from "./useViewport";
 
 /** How many activity events the editor loads at once; older ones arrive page by page. */
 export const TASK_ACTIVITY_PAGE_SIZE = 5;
 
 /**
- * The "Atividade" section: who did what and when, newest first. The list carries no events, so this
- * loads the first page on mount and older pages on demand. The editor keys it by task and version.
+ * The "Histórico" section, folded: who did what and when, newest first. The list carries no events, so this
+ * loads the first page on mount, folded or not (its version tells a stale page), and older pages on demand. The editor keys it by task and version.
  */
 export function TaskActivity({ taskId, today, onVersion }: {
   taskId: string;
@@ -96,14 +100,14 @@ export function TaskActivity({ taskId, today, onVersion }: {
   if (events === null) {
     return (
       <Text type="supporting" color="secondary">
-        Carregando atividade...
+        Carregando histórico…
       </Text>
     );
   }
   if (events.length === 0) {
     return (
       <Text type="supporting" color="secondary">
-        Nenhuma atividade registrada.
+        Nada registrado.
       </Text>
     );
   }
@@ -166,6 +170,52 @@ function typeForStatus(
   return choices.find((type) => type.id === id) ?? (saved?.id === id ? saved : null);
 }
 
+/** The stages the selector offers: the saved one and where it may go, plus a draft that no longer fits. */
+function stageOptions(
+  status: TaskStatus,
+  savedStatus: TaskStatus,
+  type: Pick<ActivityType, "isUmbrella" | "skipsInternalReview"> | null,
+  hasActivityType: boolean,
+) {
+  if (type?.isUmbrella) return [{ value: status, label: `Calculado das filhas` }];
+  const offered = statusOptionsFor(savedStatus, type?.skipsInternalReview ?? false, hasActivityType);
+  // The draft may sit outside the offered options (its saved status moved on while it was unsaved):
+  // keep it selectable instead of showing a blank selector.
+  return offered.some((option) => option.value === status) ? offered : [{ value: status, label: STATUS_LABELS[status] }, ...offered];
+}
+
+/** The type of the task: among the fields or, while it is what stops the task, in the box of the stage. */
+function ActivityTypeField(
+  props: Pick<ComponentProps<typeof Selector>, "size" | "width" | "isDisabled" | "status"> & {
+    value: string | null;
+    activityTypes: ActivityType[];
+    onChange: (value: string | null) => void;
+  },
+) {
+  const { activityTypes, ...field } = props;
+  return (
+    <Selector
+      label="Tipo de atividade"
+      hasClear
+      hasSearch
+      placeholder="Sem tipo"
+      options={activityTypes.map((type) => ({ value: type.id, label: type.name }))}
+      {...field}
+    />
+  );
+}
+
+/** A group of fields of the open task (task-page.css); in a row of the list, just the fields. */
+function Block({ isPage, children }: { isPage: boolean; children: ReactNode }) {
+  return isPage ? (
+    <VStack gap={3} className="inout-task-block">
+      {children}
+    </VStack>
+  ) : (
+    children
+  );
+}
+
 /**
  * The editor fields on their own: status, priority, due date, type, front, title, description, links and the
  * child line. The disabled state arrives as a prop so tests can render both states and read every control.
@@ -193,6 +243,8 @@ export function TaskEditorFields({
   canAddChildren,
   addChildPlaceholder,
   isWorkstreamLocked,
+  isPage = false,
+  hidesType = false,
   onStatusChange,
   onPriorityChange,
   onDueDayChange,
@@ -232,6 +284,10 @@ export function TaskEditorFields({
   addChildPlaceholder: string;
   /** A child inherits the front of its mother: the selector shows it but does not change it. */
   isWorkstreamLocked: boolean;
+  /** In the open task: the stage has a box of its own, and the fields come in groups. */
+  isPage?: boolean;
+  /** The type is being asked for in the box of the stage. */
+  hidesType?: boolean;
   onStatusChange: (value: string) => void;
   onPriorityChange: (value: string) => void;
   onDueDayChange: (value: IsoDay | undefined, rejected?: string) => void;
@@ -243,167 +299,166 @@ export function TaskEditorFields({
   onSave: () => void;
 }) {
   const controlSize = useIsPhone() ? "md" : "sm";
+  // Two by two in the open task, one per line where they do not fit (task-page.css).
+  const fieldsClass = isPage ? "inout-task-fields" : undefined;
   const [isReadingOpen, setIsReadingOpen] = useState(false);
   const selectedType = typeForStatus(activityTypeId, activityTypes, savedActivityType);
   const isUmbrella = selectedType?.isUmbrella ?? false;
-  const offered = isUmbrella
-    ? [{ value: status, label: `Calculado das filhas` }]
-    : statusOptionsFor(savedStatus, selectedType?.skipsInternalReview ?? false, activityTypeId !== null);
   const shownStatus = validEditorStatus(status, savedStatus, activityTypeId);
-  // The draft may sit outside the offered options (its saved status moved on while it was unsaved):
-  // keep it selectable instead of showing a blank selector.
-  const statusOptions =
-    offered.some((option) => option.value === shownStatus) || isUmbrella
-      ? offered
-      : [{ value: shownStatus, label: STATUS_LABELS[shownStatus] }, ...offered];
 
   return (
     <>
-      <HStack gap={3} wrap="wrap" vAlign="center">
-        <Selector
-          label="Status"
-          size={controlSize}
-          value={shownStatus}
-          options={statusOptions}
-          onChange={onStatusChange}
-          width={190}
-          isDisabled={isDisabled || isUmbrella}
-          status={errorStatus(fieldErrors.status)}
-        />
-        <Selector
-          label="Prioridade"
-          size={controlSize}
-          value={priority}
-          options={PRIORITY_OPTIONS}
-          onChange={onPriorityChange}
-          width={130}
-          isDisabled={isDisabled}
-        />
-        <DueDateInput
-          size={controlSize}
-          today={today}
-          value={dueDay}
-          rejected={rejectedDue}
-          onChange={onDueDayChange}
-          inputRef={dueInputRef}
-          width={200}
-          isDisabled={isDisabled}
-          error={fieldErrors.dueAt}
-        />
-      </HStack>
-      <HStack gap={3} wrap="wrap" vAlign="center">
-        <Selector
-          label="Tipo de atividade"
-          size={controlSize}
-          value={activityTypeId}
-          hasClear
-          hasSearch
-          placeholder="Sem tipo"
-          options={activityTypes.map((type) => ({ value: type.id, label: type.name }))}
-          onChange={onActivityTypeChange}
-          width={220}
-          isDisabled={isDisabled}
-          status={errorStatus(fieldErrors.activityTypeId)}
-        />
-        <Selector
-          label="Frente"
-          size={controlSize}
-          value={workstreamId}
-          hasClear
-          placeholder="Sem frente"
-          options={workstreamOptions}
-          onChange={onWorkstreamChange}
-          width={200}
-          isDisabled={isDisabled || isWorkstreamLocked}
-          status={errorStatus(fieldErrors.workstreamId)}
-        />
-      </HStack>
-      {isUmbrella ? (
-        <Text type="supporting" color="secondary">
-          Tarefa guarda-chuva: o status dela é calculado das filhas e não pode ser mudado aqui.
-        </Text>
-      ) : null}
-      <TextInput
-        label="Título"
-        size={controlSize}
-        value={title}
-        onChange={onTitleChange}
-        onEnter={onSave}
-        width="100%"
-        status={errorStatus(fieldErrors.title)}
-        isDisabled={isDisabled}
-      />
-      <TextArea
-        label="Descrição"
-        size={controlSize}
-        isOptional
-        rows={3}
-        value={description}
-        onChange={onDescriptionChange}
-        status={errorStatus(fieldErrors.description)}
-        isDisabled={isDisabled}
-      />
-      {description.trim() ? (
-        <HStack gap={2} wrap="wrap">
-          <Button
+      <Block isPage={isPage}>
+        <HStack gap={3} wrap="wrap" vAlign={isPage ? "start" : "center"} className={fieldsClass}>
+          {isPage ? null : (
+            <Selector
+              label="Status"
+              size={controlSize}
+              value={shownStatus}
+              options={stageOptions(shownStatus, savedStatus, selectedType, activityTypeId !== null)}
+              onChange={onStatusChange}
+              width={190}
+              isDisabled={isDisabled || isUmbrella}
+              status={errorStatus(fieldErrors.status)}
+            />
+          )}
+          <Selector
+            label="Prioridade"
             size={controlSize}
-            variant="ghost"
-            label="Ampliar leitura"
-            aria-label="Ampliar leitura da descrição"
-            onClick={() => setIsReadingOpen(true)}
+            value={priority}
+            options={PRIORITY_OPTIONS}
+            onChange={onPriorityChange}
+            width={isPage ? "100%" : 130}
+            isDisabled={isDisabled}
+          />
+          <DueDateInput
+            size={controlSize}
+            today={today}
+            value={dueDay}
+            rejected={rejectedDue}
+            onChange={onDueDayChange}
+            inputRef={dueInputRef}
+            width={isPage ? "100%" : 200}
+            isDisabled={isDisabled}
+            error={fieldErrors.dueAt}
           />
         </HStack>
-      ) : null}
-      {/* Mounted only while open: a closed dialog would leave stray buttons in the editor. */}
-      {isReadingOpen ? (
-        <ResponsiveDialog
-        isOpen={isReadingOpen}
-        onOpenChange={setIsReadingOpen}
-        title="Descrição"
-        footer={
+        <HStack gap={3} wrap="wrap" vAlign={isPage ? "start" : "center"} className={fieldsClass}>
+          {hidesType ? null : (
+            <ActivityTypeField
+              size={controlSize}
+              value={activityTypeId}
+              activityTypes={activityTypes}
+              onChange={onActivityTypeChange}
+              width={isPage ? "100%" : 220}
+              isDisabled={isDisabled}
+              status={errorStatus(fieldErrors.activityTypeId)}
+            />
+          )}
+          <Selector
+            label="Frente"
+            size={controlSize}
+            value={workstreamId}
+            hasClear
+            placeholder="Sem frente"
+            options={workstreamOptions}
+            onChange={onWorkstreamChange}
+            width={isPage ? "100%" : 200}
+            isDisabled={isDisabled || isWorkstreamLocked}
+            status={errorStatus(fieldErrors.workstreamId)}
+          />
+        </HStack>
+        {isUmbrella && !isPage ? (
+          <Text type="supporting" color="secondary">
+            Tarefa guarda-chuva: o status dela é calculado das filhas e não pode ser mudado aqui.
+          </Text>
+        ) : null}
+        <TextInput
+          label="Título"
+          size={controlSize}
+          value={title}
+          onChange={onTitleChange}
+          onEnter={onSave}
+          width="100%"
+          status={errorStatus(fieldErrors.title)}
+          isDisabled={isDisabled}
+        />
+      </Block>
+      <Block isPage={isPage}>
+        <TextArea
+          label="Descrição"
+          size={controlSize}
+          isOptional
+          rows={isPage ? 6 : 3}
+          value={description}
+          onChange={onDescriptionChange}
+          status={errorStatus(fieldErrors.description)}
+          isDisabled={isDisabled}
+        />
+        {description.trim() ? (
           <HStack gap={2} wrap="wrap">
             <Button
               size={controlSize}
-              variant="secondary"
-              label="Fechar"
-              onClick={() => setIsReadingOpen(false)}
+              variant="ghost"
+              label="Ampliar leitura"
+              aria-label="Ampliar leitura da descrição"
+              onClick={() => setIsReadingOpen(true)}
             />
           </HStack>
-        }
-      >
-        {/* Reading only: the text is shown as typed, with its real breaks, and never rewritten. */}
-        <Text
-          as="p"
-          type="large"
-          size="xl"
-          display="block"
-          style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
+        ) : null}
+        {/* Mounted only while open: a closed dialog would leave stray buttons in the editor. */}
+        {isReadingOpen ? (
+          <ResponsiveDialog
+          isOpen={isReadingOpen}
+          onOpenChange={setIsReadingOpen}
+          title="Descrição"
+          footer={
+            <HStack gap={2} wrap="wrap">
+              <Button
+                size={controlSize}
+                variant="secondary"
+                label="Fechar"
+                onClick={() => setIsReadingOpen(false)}
+              />
+            </HStack>
+          }
         >
-          {description}
-          </Text>
-        </ResponsiveDialog>
-      ) : null}
-      {LINK_FIELDS.map((field) => (
-        <HStack key={field.key} gap={2} vAlign="center" wrap="wrap">
-          <TextInput
-            label={field.label}
-            size={controlSize}
-            isOptional
-            placeholder="https://…"
-            value={links[field.key]}
-            onChange={(value) => onLinkChange(field.key, value)}
-            width={320}
-            status={errorStatus(fieldErrors[field.key])}
-            isDisabled={isDisabled}
-          />
-          {savedLinks[field.key] ? (
-            <Link href={savedLinks[field.key]!} isExternalLink>
-              Abrir
-            </Link>
-          ) : null}
-        </HStack>
-      ))}
-      {canAddChildren ? (
+          {/* Reading only: the text is shown as typed, with its real breaks, and never rewritten. */}
+          <Text
+            as="p"
+            type="large"
+            size="xl"
+            display="block"
+            style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
+          >
+            {description}
+            </Text>
+          </ResponsiveDialog>
+        ) : null}
+      </Block>
+      <Block isPage={isPage}>
+        {LINK_FIELDS.map((field) => (
+          <HStack key={field.key} gap={2} vAlign="center" wrap="wrap">
+            <TextInput
+              label={field.label}
+              size={controlSize}
+              isOptional
+              placeholder="https://…"
+              value={links[field.key]}
+              onChange={(value) => onLinkChange(field.key, value)}
+              width={320}
+              status={errorStatus(fieldErrors[field.key])}
+              isDisabled={isDisabled}
+            />
+            {savedLinks[field.key] ? (
+              <Link href={savedLinks[field.key]!} isExternalLink>
+                Abrir
+              </Link>
+            ) : null}
+          </HStack>
+        ))}
+      </Block>
+      {canAddChildren && !isPage ? (
         <AddChildInput parentId={taskId} placeholder={addChildPlaceholder} isDisabled={isDisabled} />
       ) : null}
     </>
@@ -411,7 +466,8 @@ export function TaskEditorFields({
 }
 
 /**
- * Inline editor opened by "Editar" on a task row. Every field saves with "Salvar" in a single update, so
+ * The editor of a task: the whole of the open task (`draftOrigin="panel"`, depth 0), with the box of the stage on top,
+ * or inline, opened by "Editar" on a row. Every field saves with "Salvar" in a single update, so
  * changing the status never drops a title draft typed in the same session.
  */
 export function TaskEditor({
@@ -425,6 +481,7 @@ export function TaskEditor({
   draftOrigin,
   opener,
   onClose,
+  onOpenTask,
 }: {
   task: TaskWithDetails;
   /** The page's São Paulo day, for the deadline shown in the activity history. */
@@ -440,8 +497,12 @@ export function TaskEditor({
   /** The row's "Editar" button, captured on click by the caller: focus returns to it on close. */
   opener?: HTMLElement | null;
   onClose: () => void;
+  /** In the open task: opens a subtask in the same place. */
+  onOpenTask?: (code: string) => void;
 }) {
+  const isPage = draftOrigin === "panel" && depth === 0;
   const runAction = useActionFeedback();
+  const showUndo = useUndoAdvance();
   const controlSize = useIsPhone() ? "md" : "sm";
   const draftKey = editorDraftKey(task.id, draftOrigin);
   // A remount (the task moved groups) restores the typed fields over the fresh server values; untouched
@@ -484,7 +545,7 @@ export function TaskEditor({
   // editor must still take focus. The deps are stable while mounted, so the cleanup below runs on
   // unmount, not mid-edit.
   useEffect(() => {
-    if (draftOrigin === "panel" && depth === 0) return;
+    if (isPage) return;
     const root = rootRef.current;
     const fromProp = opener ?? null;
     const openerElement = fromProp ?? document.activeElement;
@@ -510,7 +571,7 @@ export function TaskEditor({
     return () => {
       if (openerElement.isConnected) openerElement.focus();
     };
-  }, [draftOrigin, depth, opener]);
+  }, [isPage, opener]);
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const skipDraftSaveRef = useRef(false);
@@ -615,6 +676,37 @@ export function TaskEditor({
     setTouched(new Set());
   };
 
+  // The box of the stage. It starts from what is saved; only a missing type is taken from the draft, and saved first.
+  const savedStage = task.derivedStatus ?? task.status;
+  const isTypeMissing = savedStage === "briefing" && task.activityTypeId === null;
+  const hasStageDraft = !selectedType?.isUmbrella && validStatus !== original.status;
+  const step = nextStep(savedStage, isTypeMissing || selectedType?.isUmbrella ? selectedType : task.activityType);
+  const [isAdvancing, setIsAdvancing] = useState(false);
+  const advance = async () => {
+    if (!step.to || step.why || isAdvancing || isSaving) return;
+    setIsAdvancing(true);
+    try {
+      if (isTypeMissing) {
+        // An update of its own: in a single one both events would have the same instant, and "Desfazer" asks for the
+        // advance to be the last thing that happened to the task.
+        const typed = await runAction(updateTaskAction(task.id, { activityTypeId }), {
+          errorToastId: `task:advance:${task.id}`,
+          hasInlineFieldErrors: true,
+        });
+        if (!typed.ok) {
+          setFieldErrors(typed.fieldErrors);
+          return;
+        }
+        setOriginal((previous) => ({ ...previous, activityTypeId }));
+        setTouched((previous) => new Set([...previous].filter((field) => field !== "activityType")));
+      }
+      const result = await runAction(setTaskStatusAction(task.id, step.to), { errorToastId: `task:advance:${task.id}` });
+      if (result.ok) showUndo({ id: task.id, code: task.code }, savedStage, step.to);
+    } finally {
+      setIsAdvancing(false);
+    }
+  };
+
   const close = () => {
     skipDraftSaveRef.current = true;
     clearEditorDraft(draftKey);
@@ -675,9 +767,94 @@ export function TaskEditor({
     }
   }, [router, version]);
 
+  const changeStatus = (value: string) => {
+    if (!isTaskStatus(value)) return;
+    setStatus(value);
+    touch("status");
+  };
+  const changeActivityType = (value: string | null) => {
+    setActivityTypeId(value);
+    touch("activityType");
+    setFieldErrors((errors) => withoutError(errors, "activityTypeId"));
+    // The new type may withdraw the chosen next step (clearing it withdraws Briefing -> A fazer,
+    // an umbrella withdraws every step): revert the form status to the saved one, which always saves.
+    const nextType = typeForStatus(value, activityTypes, task.activityType);
+    const stillOffered =
+      !nextType?.isUmbrella &&
+      statusOptionsFor(original.status, nextType?.skipsInternalReview ?? false, value !== null).some(
+        (option) => option.value === status,
+      );
+    if (!stillOffered && status !== original.status) setStatus(original.status);
+  };
+  const addChild =
+    depth < 2 ? (
+      <AddChildInput
+        parentId={task.id}
+        placeholder={depth === 0 ? "Adicionar entrega..." : "Adicionar etapa..."}
+        isDisabled={isSaving}
+      />
+    ) : null;
+  const history = (
+    <Collapsible trigger="Histórico" defaultIsOpen={false}>
+      <TaskActivity key={activityKey} taskId={task.id} today={today} onVersion={checkVersion} />
+    </Collapsible>
+  );
+  const children =
+    task.children.length > 0 ? (
+      <ChildTaskList
+        childTasks={task.children}
+        editors={childEditors}
+        origin={draftOrigin ?? "editor"}
+        today={today}
+        onOpenTask={onOpenTask}
+        editor={(child, origin, onCloseChild, childOpener) => (
+          <TaskEditor
+            task={child}
+            draftOrigin={origin}
+            opener={childOpener}
+            childEditors={childEditors}
+            activityTypes={activityTypes}
+            workstreams={workstreams}
+            clients={clients}
+            depth={depth + 1}
+            today={today}
+            onClose={onCloseChild}
+            onOpenTask={onOpenTask}
+          />
+        )}
+      />
+    ) : null;
+
   return (
-    <VStack ref={rootRef} data-task-editor-root="" gap={3} paddingBlockStart={3}>
-      <Divider />
+    <VStack ref={rootRef} data-task-editor-root="" gap={isPage ? 6 : 3} paddingBlockStart={isPage ? 0 : 3}>
+      {isPage ? (
+        <TaskStage
+          status={hasStageDraft ? validStatus : savedStage}
+          options={
+            selectedType?.isUmbrella ? [] : stageOptions(validStatus, original.status, selectedType, activityTypeId !== null)
+          }
+          step={hasStageDraft && step.to ? { to: step.to, why: "Salve para gravar a etapa escolhida." } : step}
+          error={fieldErrors.status}
+          isDisabled={isSaving}
+          isAdvancing={isAdvancing}
+          onStatusChange={changeStatus}
+          onAdvance={() => void advance()}
+        >
+          {isTypeMissing ? (
+            <ActivityTypeField
+              size="lg"
+              value={activityTypeId}
+              activityTypes={activityTypes}
+              onChange={changeActivityType}
+              width="100%"
+              isDisabled={isSaving || isAdvancing}
+              status={errorStatus(fieldErrors.activityTypeId)}
+            />
+          ) : null}
+        </TaskStage>
+      ) : (
+        <Divider />
+      )}
       <TaskEditorFields
         taskId={task.id}
         today={today}
@@ -706,12 +883,9 @@ export function TaskEditor({
         canAddChildren={depth < 2}
         addChildPlaceholder={depth === 0 ? "Adicionar entrega..." : "Adicionar etapa..."}
         isWorkstreamLocked={task.parentId !== null}
-        onStatusChange={(value) => {
-          if (isTaskStatus(value)) {
-            setStatus(value);
-            touch("status");
-          }
-        }}
+        isPage={isPage}
+        hidesType={isPage && isTypeMissing}
+        onStatusChange={changeStatus}
         onPriorityChange={(value) => {
           if (isTaskPriority(value)) {
             setPriority(value);
@@ -724,20 +898,7 @@ export function TaskEditor({
           touch("dueAt");
           setFieldErrors((errors) => withoutError(errors, "dueAt"));
         }}
-        onActivityTypeChange={(value) => {
-          setActivityTypeId(value);
-          touch("activityType");
-          setFieldErrors((errors) => withoutError(errors, "activityTypeId"));
-          // The new type may withdraw the chosen next step (clearing it withdraws Briefing -> A fazer,
-          // an umbrella withdraws every step): revert the form status to the saved one, which always saves.
-          const nextType = typeForStatus(value, activityTypes, task.activityType);
-          const stillOffered =
-            !nextType?.isUmbrella &&
-            statusOptionsFor(original.status, nextType?.skipsInternalReview ?? false, value !== null).some(
-              (option) => option.value === status,
-            );
-          if (!stillOffered && status !== original.status) setStatus(original.status);
-        }}
+        onActivityTypeChange={changeActivityType}
         onWorkstreamChange={(value) => {
           setWorkstreamId(value);
           touch("workstream");
@@ -760,28 +921,28 @@ export function TaskEditor({
         }}
         onSave={save}
       />
-      {task.children.length > 0 ? (
-        <ChildTaskList
-          childTasks={task.children}
-          editors={childEditors}
-          origin={draftOrigin ?? "editor"}
-          today={today}
-          editor={(child, origin, onCloseChild, childOpener) => (
-            <TaskEditor
-              task={child}
-              draftOrigin={origin}
-              opener={childOpener}
-              childEditors={childEditors}
-              activityTypes={activityTypes}
-              workstreams={workstreams}
-              clients={clients}
-              depth={depth + 1}
-              today={today}
-              onClose={onCloseChild}
-            />
-          )}
-        />
-      ) : null}
+      {isPage && (children || addChild) ? (
+        <VStack as="section" aria-labelledby="task-children" gap={2}>
+          <HStack gap={2} vAlign="center" wrap="wrap">
+            <Heading level={2} id="task-children" className="inout-task-heading">
+              Subtarefas
+            </Heading>
+            {task.children.length > 0 ? (
+              <Text color="secondary">
+                {task.children.filter((child) => !isOpenStatus(child.derivedStatus ?? child.status)).length} de{" "}
+                {task.children.length} concluídas
+              </Text>
+            ) : null}
+          </HStack>
+          <VStack gap={3} className="inout-task-block">
+            {children}
+            {addChild}
+          </VStack>
+        </VStack>
+      ) : (
+        children
+      )}
+      {isPage ? history : null}
       {/* Inline: in flow, not sticky — a sticky footer floats over whichever field is under it in the
           page scroll (UX-05), covering its centre at 320/390 px. Open task: sticky, with a place of its own
           (task-page.css), because Salvar must stay reachable through the long form. */}
@@ -790,7 +951,7 @@ export function TaskEditor({
         paddingBlock={2}
         paddingInline={0}
         dividers={["top"]}
-        className={draftOrigin === "panel" ? "inout-task-foot" : undefined}
+        className={isPage ? "inout-task-foot" : undefined}
       >
         <HStack gap={2} hAlign="between" vAlign="center" wrap="wrap">
           <StackItem size="static">
@@ -812,7 +973,7 @@ export function TaskEditor({
             <StackItem size="static">
               <Button
                 size={controlSize}
-                variant="secondary"
+                variant={isPage ? "ghost" : "secondary"}
                 label="Fechar edição"
                 isDisabled={isSaving || isDeleting}
                 onClick={close}
@@ -821,7 +982,8 @@ export function TaskEditor({
             <StackItem size="static">
               <Button
                 size={controlSize}
-                variant="primary"
+                // In the open task the main button is the one that takes it forward.
+                variant={isPage ? "secondary" : "primary"}
                 label="Salvar"
                 isDisabled={!hasChanges && rejectedDue === undefined}
                 isLoading={isSaving}
@@ -831,11 +993,12 @@ export function TaskEditor({
           </HStack>
         </HStack>
       </Section>
-      <Divider />
-      <VStack gap={2}>
-        <Heading level={4}>Atividade</Heading>
-        <TaskActivity key={activityKey} taskId={task.id} today={today} onVersion={checkVersion} />
-      </VStack>
+      {isPage ? null : (
+        <>
+          <Divider />
+          {history}
+        </>
+      )}
       <AlertDialog
         isOpen={isConfirmingDelete}
         onOpenChange={(isOpen) => !isOpen && !isDeleting && setIsConfirmingDelete(false)}

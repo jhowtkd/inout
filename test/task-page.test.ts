@@ -47,7 +47,7 @@ import { Providers } from "@/app/providers";
 import { getWorkspaceProps } from "@/app/workspace-props";
 import { createClient, listTaskGroupLines, type PriorityViewer } from "@/data";
 import { getDb } from "@/db/client";
-import { clients, tasks, users } from "@/db/schema";
+import { agentAlerts, clients, tasks, users } from "@/db/schema";
 import { setupAgentTestDb, teardownAgentTestDb } from "./agent-test-db";
 import { createFixtures, insertTaskRow } from "./fixtures";
 
@@ -96,6 +96,7 @@ describe("tarefa aberta", { timeout: 60_000 }, () => {
     host.remove();
     vi.useRealTimers();
     const { db } = getDb();
+    await db.delete(agentAlerts);
     await db.delete(tasks);
     await db.delete(clients);
   });
@@ -290,6 +291,35 @@ describe("tarefa aberta", { timeout: 60_000 }, () => {
     expect(headings()).toEqual(["Nada vence hoje"]);
     expect(scroller().scrollTop).toBe(0);
     expect(nameOf(document.activeElement!)).toBe("Hoje");
+  });
+
+  it("speaks of the open task, not of the screen behind it, and leads back to its alert", async () => {
+    const [alert] = await getDb()
+      .db.insert(agentAlerts)
+      .values({
+        agent: "meta_ads", clientId, kind: "no_spend_active", severity: "critical", title: "Conta sem gasto", detail: "Nada gasto. Fonte: Nekt.",
+        metrics: {}, dataAsOf: "2026-12-14", dedupeKey: "conta:no_spend",
+      })
+      .returning();
+    const untyped = await add("Campanha sem tipo", "2026-12-20", { status: "briefing" });
+    const corrective = await add("Conferir a conta", "2026-12-20", { status: "in_progress" });
+    const plain = await add("Vitrine de outono", "2026-12-10");
+    await getDb().db.update(tasks).set({ source: "agent" }).where(eq(tasks.id, corrective.id));
+    await getDb().db.update(agentAlerts).set({ createdTaskId: corrective.id, state: "acknowledged" }).where(eq(agentAlerts.id, alert.id));
+    const says = () => host.querySelector('[role="complementary"]')!.textContent;
+
+    await visit(`/?tarefa=${untyped.code}&visao=tarefas`);
+    expect(says()).toContain("Falta o tipo de atividade para a tarefa avançar.");
+    await visit(`/?tarefa=${plain.code}&visao=alertas`);
+    expect(says()).not.toContain("alerta");
+    await visit(`/?tarefa=${corrective.code}&visao=tarefas`);
+    expect(says()).toContain("Esta tarefa veio de um alerta: Conta sem gasto.");
+    await click("Ver o alerta", host.querySelector('[role="complementary"]')!);
+    await land();
+    expect(address()).toBe("/?visao=alertas");
+    expect(page()).toBeNull();
+    // The alert was already seen: the list goes to its state and marks it.
+    expect(main().textContent).toContain("Aviso vinculado à tarefa");
   });
 
   it("shows a member the same task, opened from their own list", async () => {

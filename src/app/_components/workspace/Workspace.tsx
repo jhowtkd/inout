@@ -472,6 +472,7 @@ export function Workspace({
           code: panelCode,
           task: taskPanel.task,
           ...(taskPanel.sourceAlert ? { sourceAlert: taskPanel.sourceAlert } : {}),
+          notice: taskPanel.notice,
           isLoading: false,
         }
       : { code: panelCode, task: null, isLoading: true }
@@ -877,8 +878,12 @@ export function Workspace({
         lastRunReadAt: agentRunReadAt,
         today,
         onOpenTask: openTaskPanel,
-        notice: { today: todayNotice, clients: clientsNotice, alerts: alertsNotice, tasks: null, director: null }[navView],
-        onNoticeAction: ({ action }) => action && showView(action.view),
+        // An open task speaks for itself: the rule of the screen behind waits.
+        notice: panel
+          ? panel.notice
+          : { today: todayNotice, clients: clientsNotice, alerts: alertsNotice, tasks: null, director: null }[navView],
+        onNoticeAction: ({ action }) =>
+          panel?.sourceAlert ? openAlertFromTask(panel.sourceAlert) : action && showView(action.view),
       }}
       header={
         <HStack hAlign="between" vAlign={isClients ? "start" : "center"} gap={3} wrap="wrap" width="100%">

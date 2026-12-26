@@ -216,7 +216,7 @@ export function formatSla(minutes: number): string {
   return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
 }
 
-// ---- Activity history ("Atividade" section of the task editor) ----
+// ---- Activity history ("Histórico" section of the task editor) ----
 
 const EVENT_FIELD_LABELS: Record<string, string> = {
   title: "Título",

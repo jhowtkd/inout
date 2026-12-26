@@ -1,6 +1,6 @@
 // What the agent says beside a screen: one fixed rule per screen, decided on the server from what is in the database.
 // Nothing here reaches OpenAI, spends quota or reads the text of a task. Each redesigned screen adds its rule here.
-import type { AgentAlertListItem, ClientsOverview, WorstAlert } from "@/data/types";
+import type { AgentAlertListItem, ClientsOverview, TaskWithDetails, WorstAlert } from "@/data/types";
 import { formatDayKeyPlain, toDayKey } from "./dates";
 import { formatCount, plural } from "./labels";
 
@@ -16,6 +16,18 @@ export function todayNotice(alert: WorstAlert | null): AgentNotice | null {
   // Most titles already name the account; the client is what tells two of them apart.
   const about = alert.clientName && !alert.title.includes(alert.clientName) ? `${alert.clientName}: ` : "";
   return { text: `${about}${alert.title}`, action: { label: "Ver alertas", view: "alerts" } };
+}
+
+/** The open task: what stops it or, when nothing does, where it came from. */
+export function taskNotice(
+  task: Pick<TaskWithDetails, "status" | "activityTypeId">,
+  sourceAlert: Pick<AgentAlertListItem, "title"> | null,
+): AgentNotice | null {
+  if (task.status === "briefing" && task.activityTypeId === null) {
+    return { text: "Falta o tipo de atividade para a tarefa avançar. Ele define o caminho dela." };
+  }
+  if (!sourceAlert) return null;
+  return { text: `Esta tarefa veio de um alerta: ${sourceAlert.title}.`, action: { label: "Ver o alerta", view: "alerts" } };
 }
 
 /** The most alerts that share a value, when at least two do; the first ones of the list win a tie. */

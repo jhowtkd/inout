@@ -840,7 +840,7 @@ describe("changes by colleagues while the list is open", () => {
     listTaskEventsAction.mockRejectedValueOnce(new Error("offline"));
     const { container, cleanup } = await mounted(editorElement(task()));
     try {
-      expect(container.textContent).toContain("Nenhuma atividade registrada.");
+      expect(container.textContent).toContain("Nada registrado.");
       expect(router.refresh).not.toHaveBeenCalled();
     } finally {
       await cleanup();

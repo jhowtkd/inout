@@ -208,10 +208,7 @@ describe("TaskPanel", () => {
     expect(host.textContent).toContain("Revisar criativos");
     expect([...host.querySelectorAll(".inout-task-top .astryx-text")].map((text) => text.textContent)).toEqual(["Loja Aurora", "IN-10"]);
     expect(host.textContent).toContain("etapa 3 de 8");
-    // All eight pipeline steps are labelled in the stepper
-    for (const label of ["Não iniciado", "Briefing", "A fazer", "Fazendo", "Aprovação interna", "Aprovação cliente", "Aguardando cliente", "Concluído"]) {
-      expect(host.textContent).toContain(label);
-    }
+    expect(host.querySelector('[role="group"][aria-label="Etapa"]')!.textContent).toContain("A fazer");
 
     const advance = button("Avançar para Fazendo");
     expect(advance).not.toBeNull();
@@ -300,7 +297,7 @@ describe("TaskPanel", () => {
     expect(button("Avançar para Concluído")).toBeNull();
   });
 
-  it("hides the forward action for an umbrella task and for a briefing without a type", async () => {
+  it("hides the forward action for an umbrella task and blocks it for a briefing without a type", async () => {
     const umbrella = buildTask({
       id: "task-5",
       code: "IN-14",
@@ -316,7 +313,7 @@ describe("TaskPanel", () => {
 
     const untyped = buildTask({ id: "task-6", code: "IN-15", status: "briefing", activityTypeId: null, activityType: null });
     await renderPanel({ code: untyped.code, task: untyped, isLoading: false });
-    expect(button("Avançar para A fazer")).toBeNull();
+    expect(button("Avançar para A fazer")!.disabled || button("Avançar para A fazer")!.getAttribute("aria-disabled") === "true").toBe(true);
   });
 
   it("marks a task created by an agent alert", async () => {

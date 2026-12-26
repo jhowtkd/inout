@@ -174,7 +174,6 @@ describe("TaskPanel", () => {
   async function renderPanel(
     panel: TaskPanelView | null,
     options: {
-      isOpen?: boolean;
       onClose?: () => void;
       onOpenAlert?: (alert: AgentAlertListItem) => void;
       onOpenTask?: (code: string) => void;
@@ -182,9 +181,12 @@ describe("TaskPanel", () => {
   ) {
     const onClose = options.onClose ?? vi.fn();
     await act(async () => {
+      // As the workspace does: mounted only while a task is open, anew for each one.
+      if (!panel) return root.render(null);
       root.render(
         createElement(TaskPanel, {
-          isOpen: options.isOpen ?? true,
+          key: panel.code,
+          backLabel: "Tarefas",
           today: "2026-12-18",
           panel,
           activityTypes: [standardType, fastType, umbrellaType],
@@ -204,7 +206,7 @@ describe("TaskPanel", () => {
     await renderPanel({ code: task.code, task, isLoading: false });
 
     expect(host.textContent).toContain("Revisar criativos");
-    expect(host.textContent).toContain("Loja Aurora · IN-10");
+    expect([...host.querySelectorAll(".inout-task-top .astryx-text")].map((text) => text.textContent)).toEqual(["Loja Aurora", "IN-10"]);
     expect(host.textContent).toContain("etapa 3 de 8");
     // All eight pipeline steps are labelled in the stepper
     for (const label of ["Não iniciado", "Briefing", "A fazer", "Fazendo", "Aprovação interna", "Aprovação cliente", "Aguardando cliente", "Concluído"]) {
@@ -251,17 +253,14 @@ describe("TaskPanel", () => {
     expect(onOpenTask).not.toHaveBeenCalled();
   });
 
-  it("takes initial focus on the content area instead of the header close button", async () => {
+  it("takes the initial focus on the title, never on a control", async () => {
     const task = buildTask();
+    await renderPanel({ code: task.code, task: null, isLoading: true });
+    expect(document.activeElement?.textContent).toBe("Carregando tarefa…");
+    // The task arrives: its title is what is read now.
     await renderPanel({ code: task.code, task, isLoading: false });
-
-    // The header close button carries a tooltip on focus; starting there would make the first Escape
-    // dismiss the tooltip instead of the panel, so the scrollable content is the data-autofocus target.
-    const target = host.querySelector<HTMLElement>("[data-autofocus]");
-    expect(target).not.toBeNull();
-    expect(target!.getAttribute("tabindex")).toBe("-1");
-    expect(target!.textContent).toContain("etapa 3 de 8");
-    expect(target!.querySelector("button")?.textContent?.trim()).toBe("Avançar para Fazendo");
+    expect(document.activeElement).toBe(host.querySelector("h1"));
+    expect(document.activeElement?.textContent).toBe("Revisar criativos");
   });
 
   it("skips the internal review when the activity type waives it", async () => {
@@ -361,10 +360,10 @@ describe("TaskPanel", () => {
     const { onClose } = await renderPanel({ code: "IN-999", task: null, isLoading: false });
     expect(host.textContent).toContain("Tarefa não encontrada");
     expect(host.textContent).toContain("Não existe uma tarefa com o código IN-999.");
-    const close = button("Fechar");
-    expect(close).not.toBeNull();
+    const back = button("Voltar para Tarefas");
+    expect(back).not.toBeNull();
     await act(async () => {
-      close!.click();
+      back!.click();
     });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
@@ -404,7 +403,7 @@ describe("TaskPanel", () => {
     expect(loadEditorDraft(`panel:${second.id}`)?.touched.size).toBe(0);
 
     // Closing (Esc/X) and opening the first task again restores the stored draft
-    await renderPanel(null, { isOpen: false });
+    await renderPanel(null);
     await renderPanel({ code: first.code, task: first, isLoading: false });
     expect(titleInput("Primeira editada")).not.toBeNull();
 

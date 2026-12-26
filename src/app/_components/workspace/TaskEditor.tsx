@@ -475,7 +475,7 @@ export function TaskEditor({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [isSaving, setIsSaving] = useState(false);
   const rootRef = useRef<HTMLElement | null>(null);
-  // Every editor except the panel root (the Drawer/BottomSheet already manages its focus): take focus
+  // Every editor except the panel root (TaskPanel starts at the title): take focus
   // to the first field on open so Tab walks the fields in reading order instead of starting from the
   // row button the editor was inserted before, and give it back to that button on unmount. The opener
   // comes from the click handler (`opener`); without it, the fallback trusts a focused BUTTON or
@@ -783,14 +783,14 @@ export function TaskEditor({
         />
       ) : null}
       {/* Inline: in flow, not sticky — a sticky footer floats over whichever field is under it in the
-          page scroll (UX-05), covering its centre at 320/390 px. Panel: sticky, its scroll container
-          is the panel body and Salvar must stay reachable through the long form. */}
+          page scroll (UX-05), covering its centre at 320/390 px. Open task: sticky, with a place of its own
+          (task-page.css), because Salvar must stay reachable through the long form. */}
       <Section
         variant="section"
         paddingBlock={2}
         paddingInline={0}
         dividers={["top"]}
-        style={draftOrigin === "panel" ? { position: "sticky", bottom: 0, zIndex: 1 } : undefined}
+        className={draftOrigin === "panel" ? "inout-task-foot" : undefined}
       >
         <HStack gap={2} hAlign="between" vAlign="center" wrap="wrap">
           <StackItem size="static">

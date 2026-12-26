@@ -8,7 +8,7 @@
 //   until(what, condition)                waits until the condition holds, or breaks the path saying what did not happen
 // Click for real and check the result after reloading. Every click and wait has a time limit and breaks the path by itself.
 
-/** The steps the panel offers after Briefing, by the name on the button. */
+/** The steps the open task offers after Briefing, by the name on the button. */
 const STEPS_AFTER_BRIEFING = [
   "Avançar para A fazer",
   "Avançar para Fazendo",
@@ -20,7 +20,7 @@ const STEPS_AFTER_BRIEFING = [
 
 /** The notice of a change the server accepted: it shows on the screen and in the region read aloud. */
 const notice = (page, text) => page.getByText(text).first().waitFor();
-const panelOf = (page, code) => page.getByRole("dialog", { name: `Detalhe da tarefa ${code}:` });
+const panelOf = (page, code) => page.getByRole("region", { name: `Detalhe da tarefa ${code}:` });
 const codeIn = (text) => /IN-\d+/.exec(text)[0];
 
 export const PATHS = [
@@ -87,7 +87,7 @@ export const PATHS = [
       await reload(page);
       const code = codeIn(await row.innerText());
 
-      // First step on the list's checkbox, the others on the panel, which needs a type to leave Briefing
+      // First step on the list's checkbox, the others on the open task, which needs a type to leave Briefing
       await row.getByRole("checkbox").click();
       await notice(page, `${code} → Briefing`);
       await page.goto(`/?visao=tarefas&grupo=etapa&tarefa=${code}`, { waitUntil: "networkidle" });
@@ -126,8 +126,11 @@ export const PATHS = [
       await notice(page, `${code} atualizada.`);
 
       await reload(page);
-      await until("o título gravado volta no painel", async () => (await title.inputValue()) === newTitle);
-      await until("a descrição gravada volta no painel", async () => (await description.inputValue()) === newDescription);
+      await until("o título gravado volta na tarefa", async () => (await title.inputValue()) === newTitle);
+      await until("a descrição gravada volta na tarefa", async () => (await description.inputValue()) === newDescription);
+      // The open task stands in the place of the list: closing it brings the list back, with the new title
+      await page.keyboard.press("Escape");
+      await panel.waitFor({ state: "hidden" });
       await row.filter({ hasText: newTitle }).waitFor();
     },
   },

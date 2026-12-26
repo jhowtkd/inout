@@ -173,7 +173,7 @@ describe("advance with undo", () => {
     const taskWithClient = { ...task, client: { id: client.id, name: client.name, slug: client.slug, healthStatus: client.healthStatus } };
     await render(
       createElement(TaskPanel, {
-        isOpen: true,
+        backLabel: "Tarefas",
         today: "2026-12-18",
         panel: { code: task.code, task: taskWithClient, isLoading: false },
         activityTypes: [],

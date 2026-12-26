@@ -1,12 +1,12 @@
 "use client";
 
-import { useState, type RefObject } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Badge } from "@astryxdesign/core/Badge";
-import { BottomSheet } from "@astryxdesign/core/BottomSheet";
 import { Button } from "@astryxdesign/core/Button";
-import { Drawer, DrawerHeader } from "@astryxdesign/core/Drawer";
-import { EmptyState } from "@astryxdesign/core/EmptyState";
-import { HStack, Layout, LayoutContent, VStack } from "@astryxdesign/core/Layout";
+import { Card } from "@astryxdesign/core/Card";
+import { Heading } from "@astryxdesign/core/Heading";
+import { Icon } from "@astryxdesign/core/Icon";
+import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { Step, Stepper } from "@astryxdesign/core/Stepper";
 import { Text } from "@astryxdesign/core/Text";
@@ -21,10 +21,11 @@ import type {
   Workstream,
 } from "@/data/types";
 import { STATUS_LABELS, statusOptionsFor } from "./labels";
+import { scrollToTop } from "./ScreenKeeper";
 import { TaskEditor } from "./TaskEditor";
 import { useActionFeedback } from "./useActionFeedback";
 import { useUndoAdvance } from "./useUndoAdvance";
-import { useIsPhone } from "./useViewport";
+import { useIsCompact, useIsPhone } from "./useViewport";
 
 /** What the page loads for the direct link (?tarefa=IN-123); task is null when the code does not exist. */
 export interface TaskPanelData {
@@ -34,13 +35,13 @@ export interface TaskPanelData {
   sourceAlert?: AgentAlertListItem;
 }
 
-/** The panel view while the navigation that opens a task is still on the way. */
+/** The open task while the navigation that opens it is still on the way. */
 export interface TaskPanelView extends TaskPanelData {
   isLoading: boolean;
 }
 
 /**
- * The single forward step offered by the panel: the next step of the pipeline (or the client review
+ * The single forward step offered by the open task: the next step of the pipeline (or the client review
  * directly when the type skips the internal one), checked against the same table the server enforces.
  * An umbrella task has no status of its own, a briefing without a type cannot move to A fazer, and a
  * done task has nowhere to go.
@@ -57,6 +58,16 @@ function nextStep(task: TaskWithDetails): TaskStatus | null {
     (option) => option.value === candidate,
   );
   return allowed && offered ? candidate : null;
+}
+
+/** Whose task it is, and its code. */
+function TaskPlace({ code, task }: { code: string; task: TaskWithDetails | null }) {
+  return (
+    <HStack gap={4} wrap="wrap">
+      {task ? <Text color="secondary">{task.client.name}</Text> : null}
+      <Text color="secondary">{code}</Text>
+    </HStack>
+  );
 }
 
 function TaskPanelDetails({
@@ -78,7 +89,7 @@ function TaskPanelDetails({
   clients: ClientSummary[];
   onClose: () => void;
   onOpenAlert?: (alert: AgentAlertListItem) => void;
-  /** Opens another task in this same panel (the top-level task a subtask sits under). */
+  /** Opens another task in this same place (the top-level task a subtask sits under). */
   onOpenTask?: (code: string) => void;
 }) {
   const isPhone = useIsPhone();
@@ -109,7 +120,7 @@ function TaskPanelDetails({
             size={controlSize}
             variant="ghost"
             label={`Principal ${task.rootTask.code} — ${task.rootTask.title}`}
-            tooltip="Abrir a tarefa principal no painel"
+            tooltip="Abrir a tarefa principal"
             onClick={() => onOpenTask(task.rootTask!.code)}
           />
         </HStack>
@@ -176,162 +187,127 @@ function TaskPanelDetails({
 }
 
 /**
- * Detail panel opened by the direct link (?tarefa=IN-123), the priority block and the alerts. Desktop
- * uses a non-modal Drawer so the task list stays usable behind it; phones use a BottomSheet. The form
- * is the same TaskEditor used inline (only the draft origin differs), so the embedded editor remains
- * the primary path until the panel has been in use for a while.
+ * The open task (#173), in the place of the screen it was opened from: beside the menu and the agent from 1280 px on,
+ * a whole page with the way back on top below that. The address (?tarefa=IN-123) and the editor are the ones of
+ * always. Each opening mounts it anew: closing with the X, "voltar" or Escape keeps the stored draft for the next
+ * time, while "Fechar edição" clears it.
  */
 export function TaskPanel({
-  isOpen,
-  panel,
+  panel: view,
+  backLabel,
   today,
   activityTypes,
   workstreams,
   clients,
-  returnFocusRef,
   onClose,
   onOpenAlert,
   onOpenTask,
 }: {
-  isOpen: boolean;
-  /** Current panel: the requested code, the loaded task (or null when missing) and whether it is loading. */
-  panel: TaskPanelView | null;
+  /** The requested code, the loaded task (or null when missing) and whether it is loading. */
+  panel: TaskPanelView;
+  /** The screen behind, by the name of the way back. */
+  backLabel: string;
   /** The page's São Paulo day, forwarded to the editor's activity history. */
   today: string;
   activityTypes: ActivityType[];
   workstreams: Workstream[];
   clients: ClientSummary[];
-  /** Element focus returns to on phone screens (the desktop Drawer remembers its opener itself). */
-  returnFocusRef?: RefObject<HTMLElement | null>;
-  /** Closes the panel: the address drops ?tarefa and focus goes back to whoever opened it. */
+  /** Closes the task: the address drops ?tarefa and the screen behind comes back. */
   onClose: () => void;
-  /** Returns to the alert that created the task: closes the panel and focuses the alert in the alerts view. */
+  /** Returns to the alert that created the task, in the alerts view. */
   onOpenAlert?: (alert: AgentAlertListItem) => void;
-  /** Opens another task in this panel, keeping the list and filters behind it (the subtask's principal). */
+  /** Opens another task in this same place (the subtask's principal). */
   onOpenTask?: (code: string) => void;
 }) {
-  const isPhone = useIsPhone();
-  // Keep the last content while the panel slides out, so the exit never flashes an empty sheet.
-  const [shown, setShown] = useState<TaskPanelView | null>(panel);
-  if (
-    panel &&
-    (!shown ||
-      shown.code !== panel.code ||
-      shown.task !== panel.task ||
-      shown.sourceAlert !== panel.sourceAlert ||
-      shown.isLoading !== panel.isLoading)
-  ) {
-    setShown(panel);
-  }
-  // Each opening remounts the editor: closing with Esc/X keeps the stored draft for the next open,
-  // while "Fechar edição" (which clears the draft inside the editor) really starts fresh.
-  const [wasOpen, setWasOpen] = useState(isOpen);
-  const [session, setSession] = useState(0);
-  if (isOpen !== wasOpen) {
-    setWasOpen(isOpen);
-    if (isOpen) setSession((count) => count + 1);
-  }
+  const isCompact = useIsCompact();
+  const titleRef = useRef<HTMLHeadingElement | null>(null);
+  const { task, isLoading, code } = view;
 
-  const view = panel ?? shown;
-  if (!view) return null;
+  useEffect(() => {
+    scrollToTop(titleRef.current);
+  }, []);
+  // The focus starts at the title, which a screen reader then says. When the task arrives its title is another
+  // element, and takes the focus again unless the person already moved on.
+  const hasStarted = useRef(false);
+  useEffect(() => {
+    if (hasStarted.current && document.activeElement !== document.body) return;
+    hasStarted.current = true;
+    titleRef.current?.focus({ preventScroll: true });
+  }, [isLoading]);
 
-  const task = view.task;
-  const title = view.isLoading ? "Carregando tarefa…" : task ? task.title : view.code;
-  const subtitle = task ? `${task.client.name} · ${task.code}` : task === null && !view.isLoading ? "Detalhe da tarefa" : view.code;
-  const label = task ? `Detalhe da tarefa ${task.code}: ${task.title}` : title;
-  const header = (
-    <DrawerHeader
-      title={title}
-      subtitle={subtitle}
-      hasDivider
-      onOpenChange={(nextOpen) => {
-        if (!nextOpen) onClose();
-      }}
-    />
-  );
-  const body = view.isLoading ? (
-    <HStack gap={2} vAlign="center" role="status" aria-live="polite">
-      <Spinner size="sm" aria-label="Carregando tarefa" />
-      <Text type="supporting" color="secondary">
-        Carregando tarefa…
-      </Text>
-    </HStack>
-  ) : task ? (
-    <TaskPanelDetails
-      key={`${task.id}:${session}`}
-      task={task}
-      today={today}
-      sourceAlert={view.sourceAlert}
-      activityTypes={activityTypes}
-      workstreams={workstreams}
-      clients={clients}
-      onClose={onClose}
-      onOpenAlert={onOpenAlert}
-      onOpenTask={onOpenTask}
-    />
-  ) : (
-    <EmptyState
-      title="Tarefa não encontrada"
-      description={`Não existe uma tarefa com o código ${view.code}.`}
-      headingLevel={3}
-      isCompact
-      actions={<Button size="sm" variant="secondary" label="Fechar" onClick={() => onClose()} />}
-    />
-  );
+  // On window, after every layer had its turn: an Escape that closes a menu or a dialog over the task is theirs.
+  const close = useEffectEvent(onClose);
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented && !event.isComposing) close();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
-  // The panel body takes the initial focus through data-autofocus: focusing the header close button
-  // instead would pop its tooltip, and the first Escape would dismiss the tooltip rather than the panel.
-  // The focused body is also the labelled group a screen reader announces on entry (#125), with a name
-  // distinct from the dialog's so the panel does not double as a landmark: the desktop Drawer stays
-  // non-modal (the list behind it keeps working), so no aria-modal is claimed there; the phone
-  // BottomSheet is a real modal, whose background is inert while it is open.
-  const content = (
-    <LayoutContent isScrollable>
-      <VStack
-        gap={4}
-        role="group"
-        aria-label={`Conteúdo do painel: ${label}`}
-        data-autofocus=""
-        tabIndex={-1}
-        className={isPhone ? undefined : "inout-panel-enter"}
-        style={{ outline: "none" }}
-      >
-        {body}
-      </VStack>
-    </LayoutContent>
-  );
-
-  if (isPhone) {
-    return (
-      <BottomSheet
-        isOpen={isOpen}
-        onOpenChange={(nextOpen) => {
-          if (!nextOpen) onClose();
-        }}
-        finalFocusRef={returnFocusRef}
-        label={label}
-        purpose="info"
-        height="tall"
-        padding={0}
-      >
-        <Layout padding={4} header={header} content={content} />
-      </BottomSheet>
-    );
-  }
-
+  const title = isLoading ? "Carregando tarefa…" : task ? task.title : "Tarefa não encontrada";
+  const backName = `Voltar para ${backLabel}`;
   return (
-    <Drawer
-      isOpen={isOpen}
-      onOpenChange={(nextOpen) => {
-        if (!nextOpen) onClose();
-      }}
-      label={label}
-      side="end"
-      width={480}
-      hasScrim={false}
-      purpose="info"
+    <Card
+      role="region"
+      aria-label={`Detalhe da tarefa ${code}${task ? `: ${task.title}` : ""}`}
+      className="inout-task inout-panel-enter"
+      elevation="high"
+      padding={0}
     >
-      <Layout header={header} content={content} />
-    </Drawer>
+      <HStack className="inout-task-top" gap={4} vAlign="center" hAlign="between">
+        {isCompact ? (
+          <Button
+            size="lg"
+            variant="ghost"
+            label={backName}
+            icon={<Icon icon="chevronLeft" color="inherit" />}
+            onClick={onClose}
+          >
+            {backLabel}
+          </Button>
+        ) : (
+          <>
+            <TaskPlace code={code} task={task} />
+            <Button
+              variant="ghost"
+              isIconOnly
+              label="Fechar"
+              icon={<Icon icon="close" color="inherit" />}
+              onClick={onClose}
+            />
+          </>
+        )}
+      </HStack>
+      {isCompact ? <TaskPlace code={code} task={task} /> : null}
+      <Heading key={String(isLoading)} ref={titleRef} level={1} tabIndex={-1} className="inout-task-title">
+        {title}
+      </Heading>
+      {isLoading ? (
+        <HStack gap={2} vAlign="center" role="status" aria-live="polite">
+          <Spinner size="sm" aria-label="Carregando tarefa" />
+          <Text type="supporting" color="secondary">
+            Carregando tarefa…
+          </Text>
+        </HStack>
+      ) : task ? (
+        <TaskPanelDetails
+          task={task}
+          today={today}
+          sourceAlert={view.sourceAlert}
+          activityTypes={activityTypes}
+          workstreams={workstreams}
+          clients={clients}
+          onClose={onClose}
+          onOpenAlert={onOpenAlert}
+          onOpenTask={onOpenTask}
+        />
+      ) : (
+        <VStack gap={4} hAlign="start">
+          <Text color="secondary">Não existe uma tarefa com o código {code}.</Text>
+          <Button variant="secondary" label={backName} onClick={onClose} />
+        </VStack>
+      )}
+    </Card>
   );
 }

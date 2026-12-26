@@ -154,6 +154,20 @@ describe("Tarefas by group", { timeout: 60_000 }, () => {
     expect(text()).not.toContain("Comece por aqui");
   });
 
+  it("tells apart two subtasks of subtasks by the campaign they are in, in both lists", async () => {
+    await signIn("admin");
+    for (const name of ["Campanha de inverno", "Campanha de verão"]) {
+      const campaign = await insertTaskRow({ clientId: client.id, title: name, status: "done" });
+      const pieces = await insertTaskRow({ clientId: client.id, title: "Peças", status: "done", parentId: campaign.id });
+      await insertTaskRow({ clientId: client.id, title: "Revisar", status: "todo", dueAt: "2026-12-01T15:00:00Z", parentId: pieces.id });
+    }
+    for (const address of ["/?visao=tarefas", "/?atraso=todas"]) {
+      await open(address);
+      expect(text(), address).toContain("subtarefa de Peças, em Campanha de inverno");
+      expect(text(), address).toContain("subtarefa de Peças, em Campanha de verão");
+    }
+  });
+
   it("writes the tab in the address with the filters kept, and leads to the list by stage and back", async () => {
     await signIn("admin");
     await add("Arte de verão", null);

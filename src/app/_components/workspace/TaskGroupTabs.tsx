@@ -14,7 +14,7 @@ import { STALLED_AFTER_DAYS, TASK_COUNT_GROUPS, type TaskCountGroup, type TaskGr
 import { NoResultsState } from "./EmptyStates";
 import { formatCount, plural } from "./labels";
 import { StageMark } from "./StageMark";
-import { GROUP_TITLES, STALLED_TITLE, dueWords } from "./todayCopy";
+import { GROUP_TITLES, STALLED_TITLE, dueWords, subtaskOf } from "./todayCopy";
 import { useTaskGroupList } from "./useTaskGroupList";
 import { useIsPhone } from "./useViewport";
 
@@ -69,7 +69,7 @@ function TaskLineRow({
       }
       description={
         <Text color="secondary">
-          {line.parentTitle ? `${line.clientName} · subtarefa de ${line.parentTitle}` : line.clientName}
+          {[line.clientName, subtaskOf(line)].filter(Boolean).join(" · ")}
         </Text>
       }
       endContent={hidesUndated ? undefined : <Text color="secondary">{dueWords(line.dueAt, today)}</Text>}

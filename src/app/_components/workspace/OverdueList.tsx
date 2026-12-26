@@ -10,7 +10,7 @@ import { VisuallyHidden } from "@astryxdesign/core/VisuallyHidden";
 import { TASK_GROUP_PAGE_SIZE, type OverdueHolder, type OverdueSlice, type TaskLine } from "@/data/types";
 import { STATUS_LABELS, formatCount } from "./labels";
 import { StageMark } from "./StageMark";
-import { dueWords } from "./todayCopy";
+import { dueWords, subtaskOf } from "./todayCopy";
 import { useLoadMoreFocus } from "./useLoadMoreFocus";
 import { useIsPhone } from "./useViewport";
 
@@ -98,7 +98,7 @@ export function OverdueList({
                       dueWords(task.dueAt, today),
                       task.code,
                       STATUS_LABELS[task.status],
-                      task.parentTitle ? `subtarefa de ${task.parentTitle}` : null,
+                      subtaskOf(task),
                     ]
                       .filter(Boolean)
                       .join(" · ")}

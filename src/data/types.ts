@@ -508,6 +508,8 @@ export interface TaskLine {
   clientName: string;
   dueAt: Date | null;
   parentTitle: string | null;
+  /** The top-level task, when it is not the one right above. */
+  rootTitle: string | null;
 }
 
 /** A line of the overdue list (?atraso=): it always has a deadline. */

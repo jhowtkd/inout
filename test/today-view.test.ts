@@ -13,7 +13,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => router }));
 import { Workspace } from "@/app/_components/workspace/Workspace";
 import { Providers } from "@/app/providers";
 import { getWorkspaceProps } from "@/app/workspace-props";
-import { createClient, type PriorityViewer } from "@/data";
+import { createClient, updateClient, type PriorityViewer } from "@/data";
 import { getDb } from "@/db/client";
 import { agentAlerts, clients, tasks, users } from "@/db/schema";
 import { setupAgentTestDb, teardownAgentTestDb } from "./agent-test-db";
@@ -302,6 +302,65 @@ describe("Hoje", { timeout: 60_000 }, () => {
     router.push.mockClear();
     expect(await click("Voltar para Hoje")).toBe("/?visao=hoje");
     expect(router.replace).toHaveBeenLastCalledWith("/?visao=hoje", { scroll: false });
+  });
+
+  it("opens the whole group when the tasks it shows are of another one, and leaves none out later", async () => {
+    const shown = await add("Atrasada sugerida", "2026-12-01");
+    await add("Ideia solta", null);
+    const admin = await person(true);
+    await open("/", admin);
+    expect(rows()).toHaveLength(1);
+    const address = await click("1 sem prazo");
+    expect(address).toBe("/?lista=sem-prazo&visao=tarefas");
+    expect((await read(address, admin)).taskGroupList).toMatchObject({ group: "undated", counts: { undated: 1 } });
+
+    // Without its deadline, the task that was suggested is one more of the group.
+    await getDb().db.update(tasks).set({ dueAt: null }).where(eq(tasks.id, shown.id));
+    expect((await read(address, admin)).taskGroupList!.lines.map(({ title }) => title).sort()).toEqual(["Atrasada sugerida", "Ideia solta"]);
+  });
+
+  it("leaves out of a list only the tasks of that group it shows, and says how many", async () => {
+    await add("Atrasada sugerida", "2026-12-01");
+    const undated = await add("Urgente sem prazo", null, { priority: "urgent" });
+    const waiting = await add("Urgente com o cliente", "2026-12-01", { priority: "urgent", status: "client_review" });
+    await times(2, "Ideia solta", null);
+    await times(2, "Em aprovação", null, { status: "client_review" });
+    const admin = await person(true);
+    await open("/", admin);
+    expect(rows()).toHaveLength(3);
+    expect(await checkEveryNumber(admin)).toEqual(["2 com o cliente", "2 sem prazo"]);
+
+    for (const [name, group, { number }] of [["2 sem prazo", "sem-prazo", undated], ["2 com o cliente", "com-cliente", waiting]] as const) {
+      await open("/", admin);
+      router.push.mockClear();
+      const address = await click(name);
+      expect(address).toBe(`/?lista=${group}&exceto=IN-${number}&visao=tarefas`);
+      await open(address, admin);
+      expect(main().textContent).toContain("sem a que Hoje já mostra");
+      expect(rows()).toHaveLength(2);
+    }
+  });
+
+  it("asks for a client first when there is none, and only then for a task", async () => {
+    await getDb().db.delete(clients);
+    const admin = await person(true);
+    await open("/", admin);
+    expect(main().textContent).not.toContain('Crie uma em "Nova tarefa"');
+    expect(main().querySelector("[role=status] h3, h2, h3")?.textContent).toBe("Cadastre o primeiro cliente");
+    await click("Cadastrar cliente");
+    expect(document.querySelector("dialog[open]")?.textContent).toContain("Novo cliente");
+
+    await createClient({ name: "Padaria Fictícia", slug: fx.slug() });
+    await open("/", admin);
+    expect(main().textContent).toContain('Crie uma em "Nova tarefa"');
+  });
+
+  it("leads to Clientes when every client is archived", async () => {
+    await updateClient(clientId, { archived: true });
+    await open("/", await person(true));
+    expect(main().textContent).not.toContain('Crie uma em "Nova tarefa"');
+    expect(main().querySelector("h2")?.textContent).toBe("Nenhum cliente ativo");
+    expect(await click("Ver clientes")).toBe("/?visao=clientes");
   });
 
   it("shows a long list 50 at a time, with the focus on the first new line and the count announced", async () => {

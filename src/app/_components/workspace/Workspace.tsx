@@ -569,9 +569,9 @@ export function Workspace({
     }
   };
 
-  // The badge of a task created by an agent alert leads back to the alert: closes the panel, goes to
-  // the alerts view and focuses that alert in its state.
-  const openAlertFromTask = (alert: AgentAlertListItem) => {
+  // The badge of a task created by an agent alert, or the client an alert is about, leads to the alert: closes the
+  // panel, goes to the alerts view and focuses that alert in its state.
+  const openAlert = (alert: AgentAlertListItem) => {
     showView("alerts");
     setFocusedAlert(alert);
   };
@@ -911,7 +911,7 @@ export function Workspace({
           ? panel.notice
           : { today: todayNotice, clients: clientsNotice, alerts: alertsNotice, tasks: null, director: null }[navView],
         onNoticeAction: ({ action }) =>
-          panel?.sourceAlert ? openAlertFromTask(panel.sourceAlert) : action && showView(action.view),
+          panel?.sourceAlert ? openAlert(panel.sourceAlert) : action && showView(action.view),
       }}
       header={
         <HStack hAlign="between" vAlign={isClients ? "start" : "center"} gap={3} wrap="wrap" width="100%">
@@ -968,7 +968,7 @@ export function Workspace({
             workstreams={workstreams}
             clients={clients}
             onClose={closeTaskPanel}
-            onOpenAlert={openAlertFromTask}
+            onOpenAlert={openAlert}
             onOpenTask={openTaskPanel}
           />
         ) : null
@@ -1011,10 +1011,13 @@ export function Workspace({
         agenda ? (
           <TodayView
             agenda={agenda}
+            clients={clientsOverview?.clients ?? null}
             onOpenTask={openTaskPanel}
             onOpenList={openBehind}
             // With no open task in the groups, what is left to see (the team's, the completed) is by stage.
             onOpenTasks={() => (agenda.total === 0 ? openList({ byStage: true }) : goToView("tasks"))}
+            onOpenClients={() => showView("clients")}
+            onCreateClient={() => setClientDialog({ mode: "create" })}
             onOpenDirector={() => showView("director")}
           />
         ) : null
@@ -1023,7 +1026,7 @@ export function Workspace({
           <ClientsView
             overview={clientsOverview}
             onOpenClient={(slug) => openList({ clientSlug: slug })}
-            onOpenAlerts={openAlertsView}
+            onOpenAlert={openAlert}
             onOpenWaiting={(slug) => openOverdue({ slice: "todas", clientSlug: slug, holder: "client" })}
             onCreateClient={() => setClientDialog({ mode: "create" })}
           />
@@ -1043,6 +1046,7 @@ export function Workspace({
           alerts={alerts}
           resolved={resolvedAlerts}
           lastRun={agentRun}
+          lastRunReadAt={agentRunReadAt}
           runRequest={agentRunRequest}
           isAdmin={user.role === "admin"}
           syncedAt={agentSyncedAt}

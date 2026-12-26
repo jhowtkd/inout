@@ -400,7 +400,7 @@ export function TaskItem({
     startTransition(async () => {
       setFailedVersion(null);
       setOptimisticStatus(next);
-      const result = await runAction(setTaskStatusAction(task.id, next), {
+      const result = await runAction(setTaskStatusAction(task.id, next, previous), {
         errorToastId: `task:advance:${task.id}`,
       });
       if (!result.ok) {

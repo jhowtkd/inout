@@ -39,7 +39,8 @@ import { getTaskAction, setTaskStatusAction, updateTaskAction } from "@/app/acti
 import { TaskPanel } from "@/app/_components/workspace/TaskPanel";
 import { clearAllEditorDrafts } from "@/app/_components/workspace/taskEditorState";
 import { Providers } from "@/app/providers";
-import { createClient, getTaskByCode, listActivityTypes, listClients, listWorkstreams, updateTask } from "@/data";
+import { createClient, getTaskByCode, listActivityTypes, listClients, listWorkstreams, setTaskStatus, updateTask } from "@/data";
+import type { TaskStatus } from "@/data/types";
 import { getDb } from "@/db/client";
 import { clients, taskEvents, tasks, users, workstreams } from "@/db/schema";
 import { setupAgentTestDb, teardownAgentTestDb } from "./agent-test-db";
@@ -575,6 +576,144 @@ describe("salvamento automático", { timeout: 60_000 }, () => {
         await eventually(async () => expect((await stored()).status).toBe("todo"));
         expect(setTaskStatusAction).toHaveBeenCalledTimes(1);
       });
+    });
+  });
+
+  // #233 with the saving of #174: the screen shows a stage the task is no longer in.
+  describe.each(["admin", "member"] as const)("com a etapa mudada em outra aba, como %s", (role) => {
+    const STALE = "Esta tarefa já mudou de etapa. Confira a etapa atual antes de avançar.";
+    /** What the server answered to each advance: a toast can outlive the test that raised it. */
+    const answers = async () =>
+      (await Promise.all(vi.mocked(setTaskStatusAction).mock.results.map((result) => result.value))).map((answer) =>
+        answer.ok ? "ok" : answer.error,
+      );
+    const typed = async () => (await listActivityTypes()).find((item) => !item.isUmbrella)!;
+    /** The other tab, one step at a time. */
+    async function elsewhere(...stages: TaskStatus[]) {
+      const other = (await fx.createUser()).id;
+      for (const stage of stages) await setTaskStatus(id, stage, { type: "user", userId: other });
+    }
+    const stagesInHistory = async () => (await history()).filter((kind) => kind === "status_changed").length;
+
+    beforeEach(() => signIn(role));
+
+    it("refuses only the advance: what saves by itself is saved, and what could not be stays typed", async () => {
+      await add({ title: "Aba antiga", status: "not_started", activityTypeId: (await typed()).id });
+      // On screen from the start: an empty field waits under "Adicionar"
+      const filled = {
+        description: "Texto antigo",
+        landingPageUrl: "https://exemplo.test/pagina",
+        dueAt: new Date("2026-12-20T15:00:00Z"),
+      };
+      await getDb().db.update(tasks).set(filled).where(eq(tasks.id, id));
+      await open();
+      await type("landingPageUrl", "sem endereço");
+      await leave("landingPageUrl");
+      await elsewhere("briefing", "todo");
+
+      await type("title", "Título da aba antiga");
+      await leave("title");
+      await eventually(async () => expect((await stored()).title).toBe("Título da aba antiga"));
+      await type("dueAt", "28/12/2026");
+      await leave("dueAt");
+      await eventually(async () => expect((await stored()).dueAt?.toISOString().slice(0, 10)).toBe("2026-12-28"));
+      // Still being typed at the click: it goes before the advance
+      await type("description", "Descrição da aba antiga");
+      await click("Avançar para Briefing");
+      await eventually(async () => expect(await answers()).toEqual([STALE]));
+      expect(document.body.textContent).toContain(STALE);
+
+      expect(await stored()).toMatchObject({ status: "todo", description: "Descrição da aba antiga" });
+      expect(await stagesInHistory()).toBe(2);
+      expect(button("Desfazer")).toBeUndefined();
+
+      // The page that comes with the refusal
+      await open();
+      expect(page().textContent).toContain("etapa 3 de 8");
+      expect(input("landingPageUrl").value).toBe("sem endereço");
+      expect(input("title").value).toBe("Título da aba antiga");
+      await click("Avançar para Fazendo");
+      await eventually(async () => expect((await stored()).status).toBe("in_progress"));
+    });
+
+    it("still refuses when the new stage reaches the screen while the advance waits for a field", async () => {
+      await add({ title: "Aba antiga", status: "not_started", activityTypeId: (await typed()).id });
+      await open();
+      const release = hold();
+      await type("title", "Título a caminho");
+      await click("Avançar para Briefing");
+      await eventually(() => expect(update).toHaveBeenCalledTimes(1));
+      await elsewhere("briefing", "todo");
+      await open();
+      expect(page().textContent).toContain("etapa 3 de 8");
+      expect(setTaskStatusAction).not.toHaveBeenCalled();
+      await release();
+      await eventually(async () => expect(await answers()).toEqual([STALE]));
+      expect(vi.mocked(setTaskStatusAction).mock.calls).toEqual([[id, "briefing", "not_started"]]);
+      expect(await stored()).toMatchObject({ status: "todo", title: "Título a caminho" });
+      expect(await stagesInHistory()).toBe(2);
+    });
+
+    it("does not refuse the person's own steps while fields are being saved", async () => {
+      await open();
+      await choose("status", "Fazendo");
+      await saved();
+      // The page did not come back yet: only the answer of the save says that the stage is another one
+      const release = hold();
+      await type("title", "Título a caminho");
+      await leave("title");
+      await type("description", "Digitado antes de avançar");
+      await click("Avançar para Aprovação interna");
+      await eventually(() => expect(update).toHaveBeenCalledTimes(2));
+      await release();
+      await eventually(async () => expect((await stored()).status).toBe("internal_review"));
+      await click("Avançar para Aprovação cliente");
+      await eventually(async () => expect((await stored()).status).toBe("client_review"));
+      expect(await answers()).toEqual(["ok", "ok"]);
+      expect(await stored()).toMatchObject({ title: "Título a caminho", description: "Digitado antes de avançar" });
+    });
+
+    it("does not save the type asked for to advance, and saves it once the screen is up to date", async () => {
+      const { id: typeId, name } = await typed();
+      await add({ title: "Sem tipo", status: "briefing" });
+      await open();
+      const release = hold();
+      await type("title", "Título a caminho");
+      await leave("title");
+      await choose("activityType", name);
+      await click("Avançar para A fazer");
+      await updateTask(id, { activityTypeId: typeId }, { type: "user", userId: (await fx.createUser()).id });
+      await elsewhere("todo");
+      await open();
+      const before = await stagesInHistory();
+      await release();
+      await eventually(() => expect(place("activityType").textContent).toContain(STALE));
+      expect(update).toHaveBeenLastCalledWith(id, { activityTypeId: typeId }, "briefing");
+      expect(setTaskStatusAction).not.toHaveBeenCalled();
+      expect(await stored()).toMatchObject({ status: "todo", title: "Título a caminho" });
+
+      await click("Tentar de novo: Tipo de atividade");
+      await saved();
+      expect(update).toHaveBeenLastCalledWith(id, { activityTypeId: typeId });
+      expect(await stagesInHistory()).toBe(before);
+      await click("Avançar para Fazendo");
+      await eventually(async () => expect((await stored()).status).toBe("in_progress"));
+    });
+
+    it("asks before a stage chosen in the selector takes the task back, and does it when told to", async () => {
+      await add({ title: "Aba antiga", status: "todo", activityTypeId: (await typed()).id });
+      await open();
+      await elsewhere("in_progress", "internal_review", "todo", "in_progress", "internal_review");
+      // Here it would be a step forward; there, it is where the task already was
+      await choose("status", "Fazendo");
+      await eventually(() => expect(button("Ficar com o atual: Etapa")).toBeDefined());
+      expect((await stored()).status).toBe("internal_review");
+      await click("Ficar com o atual: Etapa");
+      expect(page().textContent).toContain("etapa 5 de 8");
+
+      await choose("status", "A fazer");
+      await saved();
+      expect((await stored()).status).toBe("todo");
     });
   });
 });

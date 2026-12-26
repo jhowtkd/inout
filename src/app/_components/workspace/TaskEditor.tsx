@@ -733,7 +733,10 @@ export function TaskEditor({
   const step = unsaved && next.to ? { to: next.to, why: unsaved } : next;
   const [isAdvancing, setIsAdvancing] = useState(false);
   const advance = async () => {
+    // Both as they were on the screen at the click: the page may bring another stage while this waits for its turn, and
+    // then it is for the server to refuse.
     const { to } = step;
+    const shown = shownStage;
     if (!to || step.why || isAdvancing) return;
     setIsAdvancing(true);
     // What is typed goes first: "Desfazer" asks for the advance to be the last thing that happened to the task. The
@@ -741,11 +744,11 @@ export function TaskEditor({
     saveAll(session);
     await inTaskOrder(task.id, async () => {
       if (session.state.touched.has("activityType")) return;
-      const result = await runAction(setTaskStatusAction(task.id, to), { errorToastId: `task:advance:${task.id}` });
+      const result = await runAction(setTaskStatusAction(task.id, to, shown), { errorToastId: `task:advance:${task.id}` });
       if (!result.ok) return;
       if (!session.state.touched.has("status")) session.edit("status", { status: to });
       confirmField(session, "status", { ...session.state.values, status: to }, result.data);
-      showUndo({ id: task.id, code: task.code }, savedStage, to);
+      showUndo({ id: task.id, code: task.code }, shown, to);
     });
     setIsAdvancing(false);
   };

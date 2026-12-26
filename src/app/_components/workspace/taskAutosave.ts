@@ -2,7 +2,7 @@
 // Choices go at once; text goes when the person leaves the field, presses Enter or stops typing for a moment.
 import { getTaskAction, updateTaskAction } from "@/app/actions";
 import type { ActionResult } from "@/app/action-result";
-import type { Task } from "@/data/types";
+import type { Task, TaskStatus } from "@/data/types";
 import {
   allSessions,
   fieldChange,
@@ -87,12 +87,17 @@ export function saveField(session: EditorSession, field: TaskEditorField, { isQu
     session.settle(field);
     return;
   }
+  // The type a briefing asks for before it may advance is part of the advance: it says which stage the screen shows now,
+  // not the one it may have learned of by the time its turn comes.
+  const { saved } = session.state;
+  const asksType = field === "activityType" && saved.status === "briefing" && saved.activityTypeId === null;
+  const shownStatus = asksType ? saved.status : undefined;
   session.queued.add(field);
   session.wait(field, true);
   void inTaskOrder(session.taskId, async () => {
     session.queued.delete(field);
     try {
-      if (!session.isDiscarded) await send(session, field, isQuiet);
+      if (!session.isDiscarded) await send(session, field, isQuiet, shownStatus);
     } finally {
       if (!session.queued.has(field)) session.wait(field, false);
       if (session.mounts === 0) sayLeftUnsaved(session);
@@ -124,7 +129,7 @@ export function resolveConflict(session: EditorSession, field: TaskEditorField, 
   }
 }
 
-async function send(session: EditorSession, field: TaskEditorField, isQuiet: boolean) {
+async function send(session: EditorSession, field: TaskEditorField, isQuiet: boolean, shownStatus?: TaskStatus) {
   const { taskId, state } = session;
   const sent = state.values;
   const mine = storedValue(sent, field);
@@ -153,7 +158,10 @@ async function send(session: EditorSession, field: TaskEditorField, isQuiet: boo
     }
   }
 
-  const result = await answerOf(updateTaskAction(taskId, fieldChange(sent, field)));
+  const change = fieldChange(sent, field);
+  const result = await answerOf(
+    shownStatus ? updateTaskAction(taskId, change, shownStatus) : updateTaskAction(taskId, change),
+  );
   if (!result.ok) {
     const message = result.fieldErrors[SERVER_NAMES[field] ?? field] ?? Object.values(result.fieldErrors)[0];
     return refuse(message ? { kind: "invalid", message } : { kind: "failed", message: result.error });

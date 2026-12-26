@@ -317,7 +317,7 @@ describe("search results in the list by stage", () => {
     render([marked(nodes, "grandchild")], { search: "bigorna" });
     click(labelled(`Editar subtarefa ${nodes.grandchild.code}`));
     await settle();
-    expect(text()).toContain("Atividade");
+    expect(text()).toContain("Histórico");
     expect(container.querySelector('input[placeholder^="Adicionar"]')).toBeNull();
   });
 

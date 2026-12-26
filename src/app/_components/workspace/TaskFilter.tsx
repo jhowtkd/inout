@@ -62,14 +62,24 @@ export function TaskFilter({
   searchText,
   onSearchChange,
   total,
+  isCovered = false,
 }: FilterProps & {
   searchText: string;
   onSearchChange: (text: string) => void;
   /** How many tasks the filters leave, in words. */
   total: string;
+  /** A task is open in the place of the list. */
+  isCovered?: boolean;
 }) {
   const isPhone = useIsPhone();
   const [isOpen, setIsOpen] = useState(false);
+  // The browser's Forward opens a task with this still open. Hidden with the list, it would hold the focus and Escape,
+  // so it leaves at once (a new key) instead of sliding away.
+  const [timesCovered, setTimesCovered] = useState(0);
+  if (isCovered && isOpen) {
+    setIsOpen(false);
+    setTimesCovered((times) => times + 1);
+  }
   const size = isPhone ? "lg" : "md";
   const byStage = isByStage(filter);
   const client = clients.find((candidate) => candidate.slug === filter.clientSlug);
@@ -190,6 +200,7 @@ export function TaskFilter({
 
   return (
     <Popover
+      key={timesCovered}
       isOpen={isOpen}
       onOpenChange={setIsOpen}
       label="Filtrar tarefas"

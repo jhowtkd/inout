@@ -58,8 +58,8 @@ import { listAgentAlertsAction } from "@/app/actions";
 import { Workspace } from "@/app/_components/workspace/Workspace";
 import type { TaskPanelData } from "@/app/_components/workspace/TaskPanel";
 import type { AuthUser } from "@/auth/users";
+import type { AgentAlertListItem, ClientSummary, CompanionSummary, TaskWithDetails } from "@/data/types";
 import { agendaOf, lateTask } from "./agenda-fixture";
-import type { AgentAlertListItem, ClientSummary, CompanionSummary, PriorityTaskItem, TaskWithDetails } from "@/data/types";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -139,23 +139,8 @@ function linkedTask(overrides: Partial<TaskWithDetails> = {}): TaskWithDetails {
   };
 }
 
-const priority: PriorityTaskItem = {
-  kind: "task",
-  score: 7,
-  reasons: ["overdue", "urgent"],
-  task: {
-    id: "task-1",
-    code: "IN-310",
-    title: "Revisar criativos",
-    status: "todo",
-    priority: "urgent",
-    dueAt: new Date("2026-12-17T15:00:00Z"),
-    clientName: loja.name,
-    clientSlug: loja.slug,
-    rootCode: null,
-    rootTitle: null,
-  },
-};
+// A task of "Hoje", over the client a filter had left in the address.
+const agenda = agendaOf({ today: "2026-12-18", tasks: [lateTask("IN-310", "Revisar criativos", "2026-12-17T15:00:00Z")] });
 
 const base = {
   user,
@@ -217,23 +202,17 @@ describe("Workspace task panel navigation", () => {
     return hoisted.replaced[hoisted.replaced.length - 1];
   };
 
-  const panelDialog = () =>
-    Array.from(host.querySelectorAll("dialog")).find((dialog) => {
-      const label = dialog.getAttribute("aria-label") ?? "";
-      return label.startsWith("Detalhe da tarefa") || label.startsWith("Carregando tarefa") || /^IN-\d+$/.test(label);
-    }) ?? null;
+  const taskPage = () => host.querySelector<HTMLElement>('[role="region"][aria-label^="Detalhe da tarefa"]');
+  /** The title of what is on the screen: the one behind an open task is hidden. */
+  const heading = () => [...host.querySelectorAll("h1")].find((title) => !title.closest("[hidden]"))?.textContent;
 
   function headerCloseButton(): HTMLButtonElement {
-    const dialog = panelDialog();
-    if (!dialog) throw new Error("task panel dialog not found");
-    const close = Array.from(dialog.querySelectorAll("button")).find((element) =>
-      ["Fechar", "Close"].includes(element.getAttribute("aria-label") ?? ""),
-    );
-    if (!close) throw new Error("panel close button not found");
-    return close as HTMLButtonElement;
+    const close = taskPage()?.querySelector<HTMLButtonElement>('button[aria-label="Fechar"]');
+    if (!close) throw new Error("close button of the task not found");
+    return close;
   }
 
-  it("opens a priority task in the panel keeping the selected client, then closes removing only the task", async () => {
+  it("opens a task of Hoje in the panel keeping the selected client, then closes removing only the task", async () => {
     const filter = { ...EMPTY, clientSlug: loja.slug };
     await act(async () => {
       root.render(
@@ -241,12 +220,13 @@ describe("Workspace task panel navigation", () => {
           ...base,
           filter,
           pageClientSlug: loja.slug,
-          priorities: [priority],
+          agenda,
+          initialView: "today",
         }),
       );
     });
 
-    const open = host.querySelector<HTMLButtonElement>('button[aria-label="Abrir: IN-310 — Revisar criativos"]');
+    const open = host.querySelector<HTMLButtonElement>('button[aria-label="Começar: Revisar criativos"]');
     expect(open).not.toBeNull();
     await act(async () => {
       open!.click();
@@ -256,7 +236,7 @@ describe("Workspace task panel navigation", () => {
     expect(lastUrl()).toContain("cliente=loja-aurora");
     expect(lastUrl()).toContain("tarefa=IN-310");
     // Until the address lands, the panel already opens with its loading state.
-    expect(panelDialog()).not.toBeNull();
+    expect(taskPage()).not.toBeNull();
     expect(host.textContent).toContain("Carregando tarefa…");
 
     // The server answers the new address with the loaded task.
@@ -266,15 +246,17 @@ describe("Workspace task panel navigation", () => {
           ...base,
           filter: { ...filter, taskCode: "IN-310" },
           pageClientSlug: loja.slug,
-          priorities: [priority],
+          agenda,
+          initialView: "today",
           taskPanel: { code: "IN-310", task: linkedTask() },
         }),
       );
     });
     expect(host.textContent).toContain("Revisar criativos");
-    expect(host.textContent).toContain("Loja Aurora · IN-310");
+    expect(taskPage()!.textContent).toContain("Loja AuroraIN-310");
     expect(host.textContent).toContain("etapa 3 de 8");
-    expect(host.querySelector('button[aria-label="Abrir: IN-310 — Revisar criativos"]')).not.toBeNull();
+    // The screen behind is still there, out of sight.
+    expect(host.querySelector('button[aria-label="Começar: Revisar criativos"]')?.closest("[hidden]")).not.toBeNull();
 
     await act(async () => {
       headerCloseButton().click();
@@ -295,9 +277,9 @@ describe("Workspace task panel navigation", () => {
       );
     });
 
-    expect(panelDialog()).not.toBeNull();
+    expect(taskPage()).not.toBeNull();
     expect(host.textContent).toContain("Revisar criativos");
-    expect(host.textContent).toContain("Loja Aurora · IN-310");
+    expect(taskPage()!.textContent).toContain("Loja AuroraIN-310");
 
     await act(async () => {
       headerCloseButton().click();
@@ -319,8 +301,8 @@ describe("Workspace task panel navigation", () => {
 
     expect(host.textContent).toContain("Tarefa não encontrada");
     expect(host.textContent).toContain("Não existe uma tarefa com o código IN-999.");
-    const close = Array.from(panelDialog()!.querySelectorAll("button")).find(
-      (element) => element.textContent?.trim() === "Fechar",
+    const close = Array.from(taskPage()!.querySelectorAll("button")).find(
+      (element) => element.textContent?.trim() === "Voltar para Tarefas",
     );
     expect(close).toBeDefined();
     await act(async () => {
@@ -340,7 +322,7 @@ describe("Workspace task panel navigation", () => {
         }),
       );
     });
-    expect(host.querySelector("h1")?.textContent).toBe("Nenhum alerta aberto");
+    expect(heading()).toBe("Nenhum alerta aberto");
 
     const showAll = Array.from(host.querySelectorAll("button")).find((b) => b.textContent?.trim() === "Ver todos, inclusive os vistos");
     expect(showAll).toBeDefined();
@@ -360,8 +342,7 @@ describe("Workspace task panel navigation", () => {
     const openedUrl = lastUrl();
     expect(openedUrl).toContain("visao=alertas");
     expect(openedUrl).toContain("tarefa=IN-310");
-    expect(host.querySelector("h1")?.textContent).toBe("Nenhum alerta aberto");
-    expect(panelDialog()).not.toBeNull();
+    expect(heading()).toBe("Carregando tarefa…");
 
     await act(async () => {
       root.render(
@@ -373,8 +354,7 @@ describe("Workspace task panel navigation", () => {
         }),
       );
     });
-    expect(host.querySelector("h1")?.textContent).toBe("Nenhum alerta aberto");
-    expect(host.textContent).toContain("Revisar criativos");
+    expect(heading()).toBe("Revisar criativos");
 
     await act(async () => {
       headerCloseButton().click();
@@ -382,6 +362,7 @@ describe("Workspace task panel navigation", () => {
     const closedUrl = lastUrl();
     expect(closedUrl).toContain("visao=alertas");
     expect(closedUrl).not.toContain("tarefa=");
+    expect(heading()).toBe("Nenhum alerta aberto");
   });
 
   const hoje = agendaOf({
@@ -424,7 +405,7 @@ describe("Workspace task panel navigation", () => {
         }),
       );
     });
-    expect(host.querySelector("h1")?.textContent).toBe("Atrasadas");
+    expect(heading()).toBe("Atrasadas");
     expect(host.textContent).toContain("1 tarefa · com a agência · sem a que Hoje já mostra · atribuídas a você, contando subtarefas");
     expect(host.textContent).toContain("subtarefa de Campanha");
     expect(host.querySelector('input[placeholder="Buscar tarefa..."]')).toBeNull();
@@ -485,12 +466,10 @@ describe("Workspace task panel navigation", () => {
       root.render(createElement(Workspace, { ...base, initialView: "today", filter: { ...EMPTY }, agenda: hoje }));
     });
     await clickText("Começar");
-    expect(panelDialog()?.hasAttribute("open")).toBe(true);
+    expect(taskPage()).not.toBeNull();
     await clickText("5 outras atrasadas");
     expect(lastUrl()).toBe("/?lista=atrasadas&exceto=IN-310&visao=tarefas");
-    // The drawer leaves after its exit transition, which only a fallback timer ends here.
-    await act(() => new Promise((resolve) => setTimeout(resolve, 1000)));
-    expect(panelDialog()?.hasAttribute("open") ?? false).toBe(false);
+    expect(taskPage()).toBeNull();
   });
 
   it("asks for the data again when Hoje is on screen on another day", async () => {
@@ -529,7 +508,7 @@ describe("Workspace task panel navigation", () => {
     await act(async () => {
       found!.click();
     });
-    expect(host.querySelector("h1")?.textContent).toBe("Atrasadas");
+    expect(heading()).toBe("Atrasadas");
     expect(host.querySelector('input[placeholder="Buscar tarefa..."]')).toBeNull();
   });
 
@@ -551,7 +530,7 @@ describe("Workspace task panel navigation", () => {
     });
     expect(lastUrl()).toContain("visao=hoje");
     expect(lastUrl()).toContain("tarefa=IN-310");
-    expect(host.querySelector("h1")?.textContent).toBe("Nada vence hoje");
+    expect(heading()).toBe("Carregando tarefa…");
   });
 
   it("closes the panel when the address drops the task (browser back)", async () => {
@@ -564,7 +543,7 @@ describe("Workspace task panel navigation", () => {
         }),
       );
     });
-    expect(panelDialog()).not.toBeNull();
+    expect(taskPage()).not.toBeNull();
 
     await act(async () => {
       root.render(
@@ -575,11 +554,7 @@ describe("Workspace task panel navigation", () => {
         }),
       );
     });
-    // The drawer keeps its closed host element in the DOM; the exit ends by closing the native dialog.
-    await act(async () => {
-      await new Promise<void>((resolve) => window.setTimeout(resolve, 400));
-    });
-    expect(panelDialog()?.hasAttribute("open") ?? false).toBe(false);
+    expect(taskPage()).toBeNull();
   });
 
   it("opens a task from the command palette search, navigates to a client and focuses quick create from the palette", async () => {
@@ -663,7 +638,7 @@ describe("Workspace task panel navigation", () => {
     await act(async () => {
       alertsOption!.click();
     });
-    expect(host.querySelector("h1")?.textContent).toBe("Nenhum alerta aberto");
+    expect(heading()).toBe("Nenhum alerta aberto");
   });
 
   it("returns from the task badge to the alert that created it", async () => {
@@ -680,8 +655,8 @@ describe("Workspace task panel navigation", () => {
         }),
       );
     });
-    expect(panelDialog()).not.toBeNull();
-    const badge = Array.from(panelDialog()!.querySelectorAll("button")).find((button) =>
+    expect(taskPage()).not.toBeNull();
+    const badge = Array.from(taskPage()!.querySelectorAll("button")).find((button) =>
       (button.getAttribute("aria-label") ?? "").startsWith("Criada a partir de um aviso do agente"),
     );
     expect(badge).toBeDefined();
@@ -705,44 +680,14 @@ describe("Workspace task panel navigation", () => {
     expect(host.textContent).toContain("Gasto acima da verba");
   });
 
-  it("announces the panel name and function on entry without claiming modality on desktop (#125)", async () => {
-    await act(async () => {
-      root.render(
-        createElement(Workspace, {
-          ...base,
-          filter: { ...EMPTY, taskCode: "IN-310" },
-          taskPanel: { code: "IN-310", task: linkedTask() },
-        }),
-      );
-    });
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    });
-
-    const dialog = panelDialog();
-    expect(dialog).not.toBeNull();
-    // The desktop background stays operable: the panel never declares itself modal.
-    expect(dialog!.getAttribute("aria-modal")).not.toBe("true");
-    // Entry focus lands on the labelled group, so a screen reader announces
-    // the panel's name and function instead of an unnamed container. The group
-    // name is distinct from the dialog's, so the panel is not a duplicated landmark.
-    const entry = dialog!.querySelector("[data-autofocus]");
-    expect(entry?.getAttribute("role")).toBe("group");
-    expect(entry?.getAttribute("aria-label")).toBe(`Conteúdo do painel: ${dialog!.getAttribute("aria-label")}`);
-    expect(entry?.getAttribute("aria-label")).toContain("IN-310");
-  });
-
-  it("declares modality on the phone only while the sheet is modal (#125)", async () => {
+  it.each([
+    ["from 1280 px on", false],
+    ["below 1280 px", true],
+  ])("names the open task and starts at its title, without a dialog, %s (#125)", async (_size, isCompact) => {
     const original = window.matchMedia;
     window.matchMedia = ((query: string) => ({
-      matches: /max-width/.test(query),
-      media: query,
-      onchange: null,
-      addEventListener: () => undefined,
-      removeEventListener: () => undefined,
-      addListener: () => undefined,
-      removeListener: () => undefined,
-      dispatchEvent: () => false,
+      ...original(query),
+      matches: isCompact && /max-width/.test(query),
     })) as typeof window.matchMedia;
     try {
       await act(async () => {
@@ -754,17 +699,11 @@ describe("Workspace task panel navigation", () => {
           }),
         );
       });
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      });
-
-      const dialog = panelDialog();
-      expect(dialog).not.toBeNull();
-      // The phone sheet is a real modal, so the modality claim is true there.
-      expect(dialog!.getAttribute("aria-modal")).toBe("true");
-      const entry = dialog!.querySelector("[data-autofocus]");
-      expect(entry?.getAttribute("role")).toBe("group");
-      expect(entry?.getAttribute("aria-label")).toBe(`Conteúdo do painel: ${dialog!.getAttribute("aria-label")}`);
+      expect(taskPage()?.getAttribute("aria-label")).toBe("Detalhe da tarefa IN-310: Revisar criativos");
+      expect(taskPage()!.closest("dialog, [aria-modal]")).toBeNull();
+      // One title on the screen, and the focus on it: a screen reader says what opened.
+      expect(document.activeElement).toBe(taskPage()!.querySelector("h1"));
+      expect([...host.querySelectorAll("h1")].filter((title) => !title.closest("[hidden]"))).toHaveLength(1);
     } finally {
       window.matchMedia = original;
     }

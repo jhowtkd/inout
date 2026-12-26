@@ -122,9 +122,6 @@
   }
 }
 
-.astryx-drawer {
-  transition-timing-function: var(--ease-entrance);
-}
 
 /* Aviso com desfazer: entra em 280 ms pela saída rápida; a barra drena linear. */
 @media (prefers-reduced-motion: no-preference) {

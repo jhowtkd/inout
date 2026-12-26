@@ -14,11 +14,12 @@ import { WorkstreamDialog } from "./WorkstreamDialog";
 
 type PendingConfirm = "archive" | "delete" | "deleteBlocked" | null;
 
-/** Edit, archive and delete for the selected client (header of the work area). */
+/** Edit, archive and delete for the client in the header: "Editar" apart in Tarefas, all in one menu on the client's page. */
 export function ClientActions({
   client,
   workstreams,
   isAdmin,
+  isMenuOnly = false,
   onEdit,
   onRemoved,
   onManageAccounts,
@@ -26,12 +27,14 @@ export function ClientActions({
   client: ClientSummary;
   workstreams: Workstream[];
   isAdmin: boolean;
+  isMenuOnly?: boolean;
   onEdit: () => void;
   onRemoved: () => void;
   onManageAccounts: () => void;
 }) {
   const runAction = useActionFeedback();
-  const controlSize = useIsPhone() ? "md" : "sm";
+  const isPhone = useIsPhone();
+  const controlSize = isMenuOnly ? "lg" : isPhone ? "md" : "sm";
   const showToast = useToast();
   const [confirm, setConfirm] = useState<PendingConfirm>(null);
   const [blockedMessage, setBlockedMessage] = useState("");
@@ -91,13 +94,14 @@ export function ClientActions({
 
   return (
     <HStack gap={2} vAlign="center">
-      <Button size={controlSize} label="Editar cliente" variant="secondary" onClick={onEdit} />
+      {isMenuOnly ? null : <Button size={controlSize} label="Editar cliente" variant="secondary" onClick={onEdit} />}
       <MoreMenu
         label={`Mais ações para ${client.name}`}
-        variant="secondary"
+        variant={isMenuOnly ? "ghost" : "secondary"}
         size={controlSize}
         alignment="end"
         items={[
+          ...(isMenuOnly ? [{ label: "Editar cliente", onClick: onEdit }] : []),
           { label: "Contas de anúncio", onClick: onManageAccounts },
           { type: "divider" },
           ...(isAdmin ? [{ label: "Gerenciar frentes", onClick: () => setIsManagingFronts(true) }] : []),

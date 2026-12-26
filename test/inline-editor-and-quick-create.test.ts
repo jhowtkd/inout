@@ -337,13 +337,7 @@ describe("Inline TaskEditor footer and QuickCreateBar improvements (F-15, F-20)"
     expect(host!.contains(document.activeElement)).toBe(true);
 
     const saveBtn = [...host!.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Salvar")!;
-    let styled: HTMLElement | null = saveBtn;
-    let footerIsSticky = false;
-    while (styled && host!.contains(styled)) {
-      if (styled.style?.position === "sticky") footerIsSticky = true;
-      styled = styled.parentElement;
-    }
-    expect(footerIsSticky).toBe(false);
+    expect(saveBtn.closest(".inout-task-foot")).toBeNull();
 
     const closeBtn = [...host!.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Fechar edição")!;
     await act(async () => closeBtn.click());
@@ -375,7 +369,7 @@ describe("Inline TaskEditor footer and QuickCreateBar improvements (F-15, F-20)"
     expect(document.activeElement).toBe(firstField);
   });
 
-  it("keeps the sticky footer only in the panel editor, where the panel body is the scroll container", async () => {
+  it("keeps the sticky footer only in the open task, where Salvar has to stay in reach", async () => {
     await act(async () => {
       root!.render(
         createElement(TaskEditor, {
@@ -391,13 +385,7 @@ describe("Inline TaskEditor footer and QuickCreateBar improvements (F-15, F-20)"
       );
     });
     const saveBtn = [...host!.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Salvar")!;
-    let styled: HTMLElement | null = saveBtn;
-    let footerIsSticky = false;
-    while (styled && host!.contains(styled)) {
-      if (styled.style?.position === "sticky") footerIsSticky = true;
-      styled = styled.parentElement;
-    }
-    expect(footerIsSticky).toBe(true);
+    expect(saveBtn.closest(".inout-task-foot")).not.toBeNull();
   });
 
   it("creates the quick task without dueAt when the optional date stays empty (D9)", async () => {

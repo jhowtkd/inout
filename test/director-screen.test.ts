@@ -156,7 +156,8 @@ describe("Diretoria", { timeout: 60_000 }, () => {
 
     await open("/?visao=diretoria", admin);
     await act(async () => section("Para decidir")!.querySelectorAll("li")[1].querySelector("button")!.click());
-    expect(pushed()).toBe(`/?cliente=${girassol.client.slug}&visao=tarefas`);
+    expect(pushed()).toBe(`/?cliente=${girassol.client.slug}`);
+    expect(await read(pushed(), admin)).toMatchObject({ initialView: "client", clientPage: { state: "active", name: girassol.client.name } });
   });
 
   it("counts for a member only their own late work, says so, and still shows the spend of everyone", async () => {

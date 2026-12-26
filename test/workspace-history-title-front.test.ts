@@ -300,16 +300,21 @@ describe("Workspace history, tab title and front filter context (#116)", () => {
       agenda: AGENDA,
     });
 
-    // Opening the detail panel replaces the address (?tarefa=) without leaving the view, so the
-    // origin behind this entry is still "Hoje".
+    // Opening the task adds an entry and closing it walks back, so what is behind the list is still "Hoje".
     const openTask = [...host.querySelectorAll<HTMLButtonElement>("button")].find(
       (element) => element.textContent?.includes("Enviar relatório"),
     );
     expect(openTask, "botão da tarefa atrasada").toBeDefined();
     await act(async () => openTask!.click());
-    // The panel really opened (its replace navigation landed in the address) before mocks reset:
-    // without this, the click below could pass on a <li> that never challenged the origin.
-    expect(router.replace.mock.calls.some(([target]) => String(target).includes("tarefa=IN-2041"))).toBe(true);
+    expect(router.push).toHaveBeenLastCalledWith(
+      "/?lista=atrasadas&exceto=IN-310&tarefa=IN-2041&visao=tarefas",
+      { scroll: false },
+    );
+    const list = { filter: { ...baseFilter, behind: LATE }, linesBehind: [overdueTask], agenda: AGENDA };
+    await renderWorkspace({ ...list, filter: { ...list.filter, taskCode: "IN-2041" } });
+    await act(async () => host.querySelector<HTMLElement>('.inout-task button[aria-label="Fechar"]')!.click());
+    expect(router.back).toHaveBeenCalledTimes(1);
+    await renderWorkspace(list);
     router.back.mockClear();
     router.replace.mockClear();
 
@@ -319,6 +324,30 @@ describe("Workspace history, tab title and front filter context (#116)", () => {
     await act(async () => back!.click());
     expect(router.back).toHaveBeenCalledTimes(1);
     expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it("does not walk back over a task closed before its address landed", async () => {
+    await renderWorkspace({ initialView: "today", agenda: AGENDA });
+    const click = (label: string) =>
+      act(async () => [...host.querySelectorAll<HTMLElement>("button")].find((item) => item.textContent?.trim() === label)!.click());
+    await click("5 outras atrasadas");
+    const line: TaskLine = {
+      id: "task-1",
+      code: "IN-2041",
+      title: "Enviar relatório",
+      status: "not_started",
+      clientName: CLIENT_A.name,
+      dueAt: null,
+      parentTitle: null,
+    };
+    await renderWorkspace({ filter: { ...baseFilter, behind: LATE }, linesBehind: [line], agenda: AGENDA });
+    await act(async () => host.querySelector<HTMLElement>("[role=main] li button")!.click());
+    await act(async () => host.querySelector<HTMLElement>('.inout-task button[aria-label="Fechar"]')!.click());
+    // The entry behind may be this same list: the way back names "Hoje" and goes there by its address.
+    expect(router.back).not.toHaveBeenCalled();
+    await click("Voltar para Hoje");
+    expect(router.back).not.toHaveBeenCalled();
+    expect(router.replace).toHaveBeenLastCalledWith("/?visao=hoje", { scroll: false });
   });
 
   it("replaces when the view behind is a sibling, and on a direct link, instead of pushing", async () => {

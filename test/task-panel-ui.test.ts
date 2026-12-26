@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { ToastViewport } from "@astryxdesign/core/Toast";
 
 const hoisted = vi.hoisted(() => ({
   setTaskStatusAction: vi.fn(async () => ({ ok: true as const, data: null })),
@@ -174,7 +175,6 @@ describe("TaskPanel", () => {
   async function renderPanel(
     panel: TaskPanelView | null,
     options: {
-      isOpen?: boolean;
       onClose?: () => void;
       onOpenAlert?: (alert: AgentAlertListItem) => void;
       onOpenTask?: (code: string) => void;
@@ -182,18 +182,24 @@ describe("TaskPanel", () => {
   ) {
     const onClose = options.onClose ?? vi.fn();
     await act(async () => {
+      // As the workspace does: mounted only while a task is open, anew for each one.
+      // The toasts live in this tree too. In the viewport Astryx mounts by itself, the bar of "Desfazer" would go on
+      // ticking after the unmount and past the end of the file.
       root.render(
-        createElement(TaskPanel, {
-          isOpen: options.isOpen ?? true,
-          today: "2026-12-18",
-          panel,
-          activityTypes: [standardType, fastType, umbrellaType],
-          workstreams: [],
-          clients: [client],
-          onClose,
-          ...(options.onOpenAlert ? { onOpenAlert: options.onOpenAlert } : {}),
-          ...(options.onOpenTask ? { onOpenTask: options.onOpenTask } : {}),
-        }),
+        createElement(ToastViewport, { isTopLayer: false },
+          panel && createElement(TaskPanel, {
+            key: panel.code,
+            backLabel: "Tarefas",
+            today: "2026-12-18",
+            panel,
+            activityTypes: [standardType, fastType, umbrellaType],
+            workstreams: [],
+            clients: [client],
+            onClose,
+            ...(options.onOpenAlert ? { onOpenAlert: options.onOpenAlert } : {}),
+            ...(options.onOpenTask ? { onOpenTask: options.onOpenTask } : {}),
+          }),
+        ),
       );
     });
     return { onClose };
@@ -204,12 +210,9 @@ describe("TaskPanel", () => {
     await renderPanel({ code: task.code, task, isLoading: false });
 
     expect(host.textContent).toContain("Revisar criativos");
-    expect(host.textContent).toContain("Loja Aurora · IN-10");
+    expect([...host.querySelectorAll(".inout-task-top .astryx-text")].map((text) => text.textContent)).toEqual(["Loja Aurora", "IN-10"]);
     expect(host.textContent).toContain("etapa 3 de 8");
-    // All eight pipeline steps are labelled in the stepper
-    for (const label of ["Não iniciado", "Briefing", "A fazer", "Fazendo", "Aprovação interna", "Aprovação cliente", "Aguardando cliente", "Concluído"]) {
-      expect(host.textContent).toContain(label);
-    }
+    expect(host.querySelector('[role="group"][aria-label="Etapa"]')!.textContent).toContain("A fazer");
 
     const advance = button("Avançar para Fazendo");
     expect(advance).not.toBeNull();
@@ -251,17 +254,14 @@ describe("TaskPanel", () => {
     expect(onOpenTask).not.toHaveBeenCalled();
   });
 
-  it("takes initial focus on the content area instead of the header close button", async () => {
+  it("takes the initial focus on the title, never on a control", async () => {
     const task = buildTask();
+    await renderPanel({ code: task.code, task: null, isLoading: true });
+    expect(document.activeElement?.textContent).toBe("Carregando tarefa…");
+    // The task arrives: its title is what is read now.
     await renderPanel({ code: task.code, task, isLoading: false });
-
-    // The header close button carries a tooltip on focus; starting there would make the first Escape
-    // dismiss the tooltip instead of the panel, so the scrollable content is the data-autofocus target.
-    const target = host.querySelector<HTMLElement>("[data-autofocus]");
-    expect(target).not.toBeNull();
-    expect(target!.getAttribute("tabindex")).toBe("-1");
-    expect(target!.textContent).toContain("etapa 3 de 8");
-    expect(target!.querySelector("button")?.textContent?.trim()).toBe("Avançar para Fazendo");
+    expect(document.activeElement).toBe(host.querySelector("h1"));
+    expect(document.activeElement?.textContent).toBe("Revisar criativos");
   });
 
   it("skips the internal review when the activity type waives it", async () => {
@@ -301,7 +301,7 @@ describe("TaskPanel", () => {
     expect(button("Avançar para Concluído")).toBeNull();
   });
 
-  it("hides the forward action for an umbrella task and for a briefing without a type", async () => {
+  it("hides the forward action for an umbrella task and blocks it for a briefing without a type", async () => {
     const umbrella = buildTask({
       id: "task-5",
       code: "IN-14",
@@ -317,7 +317,7 @@ describe("TaskPanel", () => {
 
     const untyped = buildTask({ id: "task-6", code: "IN-15", status: "briefing", activityTypeId: null, activityType: null });
     await renderPanel({ code: untyped.code, task: untyped, isLoading: false });
-    expect(button("Avançar para A fazer")).toBeNull();
+    expect(button("Avançar para A fazer")!.disabled || button("Avançar para A fazer")!.getAttribute("aria-disabled") === "true").toBe(true);
   });
 
   it("marks a task created by an agent alert", async () => {
@@ -361,10 +361,10 @@ describe("TaskPanel", () => {
     const { onClose } = await renderPanel({ code: "IN-999", task: null, isLoading: false });
     expect(host.textContent).toContain("Tarefa não encontrada");
     expect(host.textContent).toContain("Não existe uma tarefa com o código IN-999.");
-    const close = button("Fechar");
-    expect(close).not.toBeNull();
+    const back = button("Voltar para Tarefas");
+    expect(back).not.toBeNull();
     await act(async () => {
-      close!.click();
+      back!.click();
     });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
@@ -404,7 +404,7 @@ describe("TaskPanel", () => {
     expect(loadEditorDraft(`panel:${second.id}`)?.touched.size).toBe(0);
 
     // Closing (Esc/X) and opening the first task again restores the stored draft
-    await renderPanel(null, { isOpen: false });
+    await renderPanel(null);
     await renderPanel({ code: first.code, task: first, isLoading: false });
     expect(titleInput("Primeira editada")).not.toBeNull();
 

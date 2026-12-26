@@ -6,7 +6,7 @@ import { useMediaQuery } from "@astryxdesign/core/hooks";
 // Responsive contract of the work area (WorkspaceFrame):
 //   >= 1280  menu | content | agent
 //   <  1280  one column of at most 680 px and the dock; the conversation opens in a BottomSheet
-//   <  768   form dialogs and the task panel rise as BottomSheets
+//   <  768   form dialogs rise as BottomSheets
 // useMediaQuery is false on the server and on the first client render, so the wide layout renders first.
 export const COMPACT_QUERY = "(max-width: 1279px)";
 

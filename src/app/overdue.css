@@ -17,10 +17,6 @@
   box-shadow: none;
 }
 
-.inout-overdue-bar-part[data-empty] {
-  flex-grow: 0;
-}
-
 .inout-overdue-bar-fill {
   display: block;
   padding: var(--spacing-1) var(--spacing-2);
@@ -40,13 +36,6 @@
 [data-holder="client"] .inout-overdue-bar-fill {
   background-color: var(--color-border-control);
   color: var(--color-on-light);
-}
-
-/* Zero is a number, not a stretch of the bar. */
-[data-empty] .inout-overdue-bar-fill {
-  padding-inline: 0;
-  background: none;
-  color: inherit;
 }
 
 .inout-overdue-table tr > :not(:first-child) {

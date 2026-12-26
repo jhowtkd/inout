@@ -169,15 +169,16 @@ describe("overdue tasks in Diretoria", { timeout: 60_000 }, () => {
     const props = await open("/?visao=diretoria", admin, { isPhone });
     expect(props.todayOverview!.totals.overdue).toBe(20);
     expect(block().querySelector("h2")?.textContent).toBe("Nove em cada dez tarefas abertas estão atrasadas");
-    expect(block().textContent).toContain("20 de 23, na agência toda, contando subtarefas");
+    expect(block().textContent).toContain("20 de 23: 10 com a agência e 10 com o cliente");
+    expect(block().textContent).toContain("Na agência toda, contando subtarefas");
     // The phone has the same numbers without a table.
     expect(block().querySelector("table") === null).toBe(isPhone);
 
     const names = await checkEveryNumber(admin, isPhone);
     expect(names).toEqual([
-      "Ver as 20 atrasadas",
       "10 atrasadas com a agência",
       "10 atrasadas com o cliente",
+      "Ver as 20 atrasadas",
       "9 há até 7 dias: abrir a lista de atrasadas",
       "4 de 8 a 30 dias: abrir a lista de atrasadas",
       "7 há mais de 30 dias: abrir a lista de atrasadas",
@@ -196,17 +197,20 @@ describe("overdue tasks in Diretoria", { timeout: 60_000 }, () => {
     const member = await person(false);
     await agency(member.userId);
     await open("/?visao=diretoria", member);
-    expect(block().textContent).toContain("4 de 4, atribuídas a você, contando subtarefas");
+    expect(block().textContent).toContain("4 de 4: 0 com a agência e 4 com o cliente");
+    expect(block().textContent).toContain("Só as atribuídas a você, contando subtarefas");
     expect(block().querySelector("h2")?.textContent).toBe("Todas as tarefas abertas estão atrasadas");
     expect(await checkEveryNumber(member, false)).toEqual([
-      "Ver as 4 atrasadas",
       "4 atrasadas com o cliente",
+      "Ver as 4 atrasadas",
       "4 há mais de 30 dias: abrir a lista de atrasadas",
       "4 atrasadas com o cliente, Cliente A",
     ]);
-    // Zero has nothing to open, but is still said with its measure.
+    // Zero has nothing to open and no place in the bar, but a screen reader still hears it with its measure.
     await open("/?visao=diretoria", member);
     expect(block().textContent).toContain("0 atrasadas com a agência");
+    const parts = [...block().querySelectorAll(".inout-overdue-bar-part")];
+    expect(parts.map((part) => part.querySelector("[aria-hidden]")!.textContent)).toEqual(["4Com o cliente"]);
   });
 
   it("turns the day at midnight in São Paulo, in the numbers and in the lists", async () => {
@@ -224,7 +228,7 @@ describe("overdue tasks in Diretoria", { timeout: 60_000 }, () => {
 
     const midnight = new Date("2026-12-19T03:00:00Z");
     await open("/?visao=diretoria", admin, { now: midnight });
-    expect(numbers().slice(0, 3).map(nameOf)).toEqual(["Ver as 2 atrasadas", "1 atrasada com a agência", "1 atrasada com o cliente"]);
+    expect(numbers().slice(0, 3).map(nameOf)).toEqual(["1 atrasada com a agência", "1 atrasada com o cliente", "Ver as 2 atrasadas"]);
     expect((await read("/?atraso=todas&com=cliente", admin, midnight)).overdueList).toHaveLength(1);
     expect((await read("/?atraso=todas&com=agencia", admin, midnight)).overdueList).toHaveLength(1);
   });

@@ -610,6 +610,7 @@ export interface TodayAgenda {
 
 /** The open alert that matters most to whoever is looking. */
 export interface WorstAlert {
+  id: string;
   title: string;
   severity: AgentAlertSeverity;
   /** Null for an alert that belongs to no client. */

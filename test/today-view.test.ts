@@ -411,6 +411,27 @@ describe("Hoje", { timeout: 60_000 }, () => {
       expect(notices().map((item) => item.textContent)).toEqual([expect.stringMatching(/^Os dois alertas abertos são do mesmo cliente, Padaria Fictícia\./)]);
     });
 
+    it.each([true, false])("opens the alert it talks about, not the first of the screen (admin: %s)", async (isAdmin) => {
+      const who = await person(isAdmin);
+      await add("Minha", null, { assigneeId: who.userId });
+      const other = await createClient({ name: "Escola Vizinha", slug: fx.slug() });
+      await alert("Gasto acima do ritmo", "critical", other.id);
+      await alert("Conta parada", isAdmin ? "critical" : "warning", clientId);
+      // Alertas begins with the oldest of a severity; the message, with the one last seen.
+      const days = { "Gasto acima do ritmo": "2026-12-01", "Conta parada": "2026-12-10" };
+      for (const [title, day] of Object.entries(days)) {
+        const at = new Date(`${day}T12:00:00Z`);
+        await getDb().db.update(agentAlerts).set({ createdAt: at, lastNotifiedAt: at }).where(eq(agentAlerts.title, title));
+      }
+      await open("/", who);
+      expect(notices().map((item) => item.textContent)).toEqual(["Padaria Fictícia: Conta paradaVer alertas"]);
+      await act(async () => notices()[0].querySelector("button")!.click());
+      const items = [...main().querySelectorAll("[data-alert-id]")];
+      expect(items.map((item) => [item.querySelector("button")!.textContent!.includes("Padaria Fictícia"), item.querySelector("button")!.getAttribute("aria-expanded")])).toEqual([
+        [false, "false"], [true, "true"],
+      ]);
+    });
+
     it("says it in the dock on a phone, and invites to ask when there is nothing to say", async () => {
       const admin = await person(true);
       await open("/", admin, { isPhone: true });

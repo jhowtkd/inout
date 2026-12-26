@@ -15,10 +15,10 @@ import {
  * Filters of the work area live in the URL (?cliente=<slug>&status=<status>&frente=<id>&busca=<texto>), so a
  * filtered view can be reloaded and shared. Invalid values are dropped, never passed on to the data layer.
  */
-export type WorkspaceView = "tasks" | "today" | "clients" | "alerts" | "director";
+export type WorkspaceView = "tasks" | "today" | "clients" | "client" | "alerts" | "director";
 
 /** The screens, besides "Hoje", whose numbers open the overdue list; its back button leads to the one it came from. */
-export type ListOrigin = Extract<WorkspaceView, "clients" | "director">;
+export type ListOrigin = Extract<WorkspaceView, "clients" | "client" | "director">;
 
 export interface WorkspaceFilter {
   clientSlug: string | null;
@@ -39,7 +39,9 @@ export interface WorkspaceFilter {
   otherClients?: boolean;
   /** With `overdue`: only what waits on the agency, or on the client (?com=agencia|cliente). */
   holder?: OverdueHolder;
-  /** With `overdue`: the screen the list was opened from, when it is not "Hoje" (?de=clientes|diretoria). */
+  /** With `overdue`: only the top-level task with this code and what is below it (?assunto=IN-123). */
+  topicCode?: string;
+  /** With `overdue`: the screen the list was opened from, when it is not "Hoje" (?de=clientes|cliente|diretoria). */
   origin?: ListOrigin;
   /** The list behind a number of "Hoje": a day (?dia=2026-12-18), or a group without the tasks "Hoje" shows (?exceto=IN-1,IN-2). */
   behind?: TaskListSlice;
@@ -62,6 +64,7 @@ export const OVERDUE_PARAM = "atraso";
 export const OTHER_CLIENTS_PARAM = "clientes";
 export const HOLDER_PARAM = "com";
 export const ORIGIN_PARAM = "de";
+export const TOPIC_PARAM = "assunto";
 
 export const LATE_PARAM = "faixa";
 export const GROUP_LIST_PARAM = "lista";
@@ -76,6 +79,7 @@ const GROUP_VALUES: Record<TaskCountGroup, string> = {
 };
 
 const HOLDER_VALUES: Record<OverdueHolder, string> = { agency: "agencia", client: "cliente" };
+const ORIGIN_VALUES: Record<ListOrigin, string> = { clients: "clientes", client: "cliente", director: "diretoria" };
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -105,7 +109,10 @@ export function normalizeSearch(value: string): string {
   return cut.trimEnd();
 }
 
-const VIEW_VALUES: Record<WorkspaceView, string> = {
+/** The page of a client has no value of its own: the client alone in the address is what names it. */
+type NamedView = Exclude<WorkspaceView, "client">;
+
+const VIEW_VALUES: Record<NamedView, string> = {
   today: "hoje",
   tasks: "tarefas",
   clients: "clientes",
@@ -121,13 +128,17 @@ function asksForList(value: (name: string) => string | null | undefined): boolea
 }
 
 /**
- * The screen an address opens: the one in `visao`; without it, the task list when the address filters it
- * (links shared before "/" opened "Hoje"), and "Hoje" otherwise.
+ * The screen an address opens: the one in `visao`; without it, the page of the client when that is all the address
+ * names (#178), the task list when the address filters it (links shared before "/" opened "Hoje"), and "Hoje" otherwise.
  */
 export function parseWorkspaceView(params: SearchParams): WorkspaceView {
   const asked = first(params[VIEW_PARAM])?.trim();
-  const view = (Object.keys(VIEW_VALUES) as WorkspaceView[]).find((key) => VIEW_VALUES[key] === asked);
-  return view ?? (asksForList((name) => first(params[name])) ? "tasks" : "today");
+  const view = (Object.keys(VIEW_VALUES) as NamedView[]).find((key) => VIEW_VALUES[key] === asked);
+  if (view) return view;
+  const has = (name: string) => Boolean(first(params[name])?.trim());
+  const narrowsList = [...LIST_PARAMS, GROUP_LIST_PARAM, DAY_PARAM, LATE_PARAM].some((name) => name !== FILTER_PARAMS.client && has(name));
+  if (has(FILTER_PARAMS.client) && !narrowsList) return "client";
+  return asksForList((name) => first(params[name])) ? "tasks" : "today";
 }
 
 /** Whether the address asks for a plain list behind a number, which replaces the filtered task list. */
@@ -162,12 +173,16 @@ export function parseWorkspaceFilter(params: SearchParams): WorkspaceFilter {
   const askedHolder = first(params[HOLDER_PARAM])?.trim();
   const holder = (Object.keys(HOLDER_VALUES) as OverdueHolder[]).find((key) => HOLDER_VALUES[key] === askedHolder);
   const askedOrigin = first(params[ORIGIN_PARAM])?.trim();
-  const origin = (["clients", "director"] as const).find((key) => VIEW_VALUES[key] === askedOrigin);
+  const slug = clientSlug && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(clientSlug) ? clientSlug : null;
+  const origin = (Object.keys(ORIGIN_VALUES) as ListOrigin[]).find(
+    (key) => ORIGIN_VALUES[key] === askedOrigin && (key !== "client" || slug),
+  );
+  const topicCode = first(params[TOPIC_PARAM])?.trim() ?? "";
   const behind = overdue ? {} : parseListBehind(params);
   const isGrouped = !byStage && status !== "done" && !overdue && !behind.behind;
   const late = isGrouped ? LATE_BANDS.find((band) => band === first(params[LATE_PARAM])?.trim()) : undefined;
   return {
-    clientSlug: clientSlug && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(clientSlug) ? clientSlug : null,
+    clientSlug: slug,
     status: (TASK_STATUSES as readonly string[]).includes(status ?? "") ? (status as TaskStatus) : null,
     workstreamId: workstreamId && UUID.test(workstreamId) ? workstreamId.toLowerCase() : null,
     search,
@@ -179,6 +194,7 @@ export function parseWorkspaceFilter(params: SearchParams): WorkspaceFilter {
           overdue,
           ...(otherClients ? { otherClients: true } : {}),
           ...(holder ? { holder } : {}),
+          ...(TASK_CODE.test(topicCode) ? { topicCode: topicCode.toUpperCase() } : {}),
           ...(origin ? { origin } : {}),
         }
       : {}),
@@ -200,7 +216,8 @@ export function workspaceFilterQuery(filter: WorkspaceFilter): string {
     query.set(OVERDUE_PARAM, filter.overdue);
     if (filter.otherClients) query.set(OTHER_CLIENTS_PARAM, "outros");
     if (filter.holder) query.set(HOLDER_PARAM, HOLDER_VALUES[filter.holder]);
-    if (filter.origin) query.set(ORIGIN_PARAM, VIEW_VALUES[filter.origin]);
+    if (filter.topicCode) query.set(TOPIC_PARAM, filter.topicCode);
+    if (filter.origin) query.set(ORIGIN_PARAM, ORIGIN_VALUES[filter.origin]);
   }
   if (filter.behind) {
     const { group, day, except } = filter.behind;
@@ -215,9 +232,14 @@ export function workspaceFilterQuery(filter: WorkspaceFilter): string {
 
 /**
  * The address of a screen with a filter. The list leaves `visao` out when a filter already asks for it, except when
- * all there is is the client, who gets a page of its own (#178).
+ * all there is is the client: that address is the page of the client, which takes no filter (#178).
  */
 export function workspaceAddress(filter: WorkspaceFilter, view: WorkspaceView): string {
+  if (view === "client") {
+    const { clientSlug, taskCode } = filter;
+    if (clientSlug) return `/${workspaceFilterQuery({ ...EMPTY_WORKSPACE_FILTER, clientSlug, taskCode })}`;
+    return workspaceAddress(filter, "clients");
+  }
   const query = new URLSearchParams(workspaceFilterQuery(filter));
   const isListAsked = asksForList((name) => (name === FILTER_PARAMS.client ? null : query.get(name)));
   if (view !== "tasks" || !isListAsked) query.set(VIEW_PARAM, VIEW_VALUES[view]);

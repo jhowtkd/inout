@@ -184,7 +184,7 @@ describe("what the agent says beside Clientes", () => {
 describe("ClientsView", () => {
   let host: HTMLElement;
   let root: Root;
-  const calls = { onOpenClient: vi.fn(), onOpenAlert: vi.fn(), onOpenWaiting: vi.fn(), onCreateClient: vi.fn() };
+  const calls = { onOpenClient: vi.fn(), onOpenTasks: vi.fn(), onOpenAlert: vi.fn(), onOpenWaiting: vi.fn(), onCreateClient: vi.fn() };
 
   beforeEach(() => {
     for (const call of [...Object.values(calls), actions.setClientArchivedAction]) call.mockReset();
@@ -242,7 +242,8 @@ describe("ClientsView", () => {
   it("offers the tasks when the first one has no alert", async () => {
     await show({ ...FULL, start: [academia] });
     await click(button("Ver tarefas: Academia Passo Firme"));
-    expect(calls.onOpenClient).toHaveBeenCalledExactlyOnceWith(academia.clientSlug);
+    expect(calls.onOpenTasks).toHaveBeenCalledExactlyOnceWith(academia.clientSlug);
+    expect(calls.onOpenClient).not.toHaveBeenCalled();
   });
 
   it("opens exactly the list each number counts", async () => {

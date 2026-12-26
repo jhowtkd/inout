@@ -30,7 +30,7 @@ function ClientMark({ name }: { name: string }) {
   );
 }
 
-/** One client. The row opens its tasks; what comes at the end may be a control of its own. */
+/** One client. The row opens its page; what comes at the end may be a control of its own. */
 function ClientRow({
   name,
   description,
@@ -63,25 +63,26 @@ function StartRow({
   today,
   isFirst,
   onOpenClient,
+  onOpenTasks,
   onOpenAlert,
 }: {
   client: ClientToStart;
   today: string;
   isFirst: boolean;
   onOpenClient: (slug: string) => void;
+  onOpenTasks: (slug: string) => void;
   onOpenAlert: (alert: AgentAlertListItem) => void;
 }) {
   const isPhone = useIsPhone();
   const { clientName, clientSlug, reason } = client;
   const date = startDate(reason, today);
-  const open = () => onOpenClient(clientSlug);
   const action = reason.kind === "alert" ? "Ver alertas" : "Ver tarefas";
   const showsDate = date !== null && !isPhone;
   return (
     <ClientRow
       name={clientName}
       description={[startReason(reason, today), date && isPhone ? unbroken(date) : null].filter(Boolean).join(" · ")}
-      onOpen={open}
+      onOpen={() => onOpenClient(clientSlug)}
       end={
         isFirst || showsDate ? (
           <HStack className={isFirst ? "inout-client-action" : undefined} gap={4} vAlign="center">
@@ -92,7 +93,7 @@ function StartRow({
                 size="lg"
                 label={action}
                 aria-label={`${action}: ${clientName}`}
-                onClick={reason.kind === "alert" ? () => onOpenAlert(reason.alerts[0]) : open}
+                onClick={reason.kind === "alert" ? () => onOpenAlert(reason.alerts[0]) : () => onOpenTasks(clientSlug)}
               />
             ) : null}
           </HStack>
@@ -202,12 +203,14 @@ function AllClients({
 export function ClientsView({
   overview,
   onOpenClient,
+  onOpenTasks,
   onOpenAlert,
   onOpenWaiting,
   onCreateClient,
 }: {
   overview: ClientsOverview;
   onOpenClient: (slug: string) => void;
+  onOpenTasks: (slug: string) => void;
   onOpenAlert: (alert: AgentAlertListItem) => void;
   /** The late tasks that wait on one client or, without a slug, on all of them. */
   onOpenWaiting: (slug?: string) => void;
@@ -250,6 +253,7 @@ export function ClientsView({
                 today={today}
                 isFirst={index === 0}
                 onOpenClient={onOpenClient}
+                onOpenTasks={onOpenTasks}
                 onOpenAlert={onOpenAlert}
               />
             ))}

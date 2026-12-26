@@ -8,6 +8,8 @@
 @import "./alerts.css";
 @import "./task-groups.css";
 @import "./clients.css";
+@import "./director.css";
+@import "./client-page.css";
 @import "./task-page.css";
 
 /* F-18: the DateInput calendar toggle is a bare 16px icon button; give the button a 24px target, icon unchanged. */

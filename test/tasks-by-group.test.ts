@@ -284,7 +284,7 @@ describe("Tarefas by group", { timeout: 60_000 }, () => {
     expect(button("Ver 1 tarefa")).toBeDefined();
 
     await signIn("admin");
-    await open(`/?cliente=${client.slug}`);
+    await open(`/?cliente=${client.slug}&visao=tarefas`);
     const address = `/?cliente=${client.slug}&lista=atrasadas&faixa=paradas&visao=tarefas`;
     // It is another list, so Back returns to this one.
     expect(await press("Ver 8 tarefas")).toBe(address);
@@ -299,6 +299,19 @@ describe("Tarefas by group", { timeout: 60_000 }, () => {
 
     await open(`/?cliente=${client.slug}&status=in_progress`);
     expect(text()).not.toContain("Não iniciadas, vencidas");
+  });
+
+  it("filters the list of one client without leaving it for the page of the client", async () => {
+    await signIn("admin");
+    await add("Arte de verão", "2026-12-01");
+    const list = `/?cliente=${client.slug}&visao=tarefas`;
+    await open(list);
+    expect(button(client.name)?.getAttribute("aria-label")).toBe(`Voltar para ${client.name}`);
+    expect(await pick("Etapa", "A fazer")).toBe(`/?cliente=${client.slug}&status=todo`);
+    await open(`/?cliente=${client.slug}&status=todo`);
+    expect(await remove("Etapa: A fazer")).toBe(list);
+    await open(list);
+    expect(await pick("Cliente", "Todos os clientes")).toBe("/?visao=tarefas");
   });
 
   it('keeps "Ver por etapa" inside "Filtrar", where a member reaches the tasks of the team and the completed ones', async () => {

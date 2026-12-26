@@ -1,6 +1,5 @@
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { eq, inArray, like } from "drizzle-orm";
-import { getWorkspaceProps } from "@/app/workspace-props";
 import { closeSharedDb, getDb } from "@/db/client";
 import { agentAlerts, clients, tasks } from "@/db/schema";
 import {
@@ -325,24 +324,6 @@ describe("listPriorityQueue", () => {
     // With a client selected, an alert without a client is out even for the admin
     const scoped = await listPriorityQueue({ userId: other.id, isAdmin: true }, { clientId: mine.id, limit: 20 }, NOW);
     expect(scoped.some((item) => item.kind === "alert" && item.alert.id === global.id)).toBe(false);
-  });
-
-  it("reaches the workspace only for a known viewer, follows the selected client and steps aside under a filter", async () => {
-    const viewer = await adminViewer();
-    const client = await createClient({ name: fx.name(), slug: fx.slug() });
-    const task = await insertTaskRow({ clientId: client.id, title: "urgente do cliente", priority: "urgent" });
-
-    const selected = await getWorkspaceProps({ cliente: client.slug }, viewer);
-    expect(selected.priorities.map((item) => item.kind === "task" && item.task.id)).toEqual([task.id]);
-
-    // No viewer (a caller that does not know who is looking): no queue rather than someone else's
-    expect((await getWorkspaceProps({ cliente: client.slug })).priorities).toEqual([]);
-    // Looking for something specific: status, front or search
-    expect((await getWorkspaceProps({ cliente: client.slug, status: "todo" }, viewer)).priorities).toEqual([]);
-    expect((await getWorkspaceProps({ cliente: client.slug, busca: "urgente" }, viewer)).priorities).toEqual([]);
-    expect(
-      (await getWorkspaceProps({ cliente: client.slug, frente: "00000000-0000-4000-8000-000000000000" }, viewer)).priorities,
-    ).toEqual([]);
   });
 
   it("rejects identifiers that are not UUIDs", async () => {

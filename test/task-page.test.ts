@@ -463,6 +463,16 @@ describe("tarefa aberta", { timeout: 60_000 }, () => {
       expect(banner().textContent).toContain("Inout");
     });
 
+    it("leaves the scroll to the browser again when the screen goes away with the task open", async () => {
+      await add("Vitrine de outono", "2026-12-10");
+      await visit("/?visao=tarefas");
+      await click(/Vitrine de outono/, main());
+      await land();
+      expect(window.history.scrollRestoration).toBe("manual");
+      await act(async () => root.render(null));
+      expect(window.history.scrollRestoration).toBe("auto");
+    });
+
     it("brings the list back as it was with the tab of the dock", async () => {
       const task = await add("Vitrine de outono", "2026-12-10");
       await visit(`/?busca=vitrine&tarefa=${task.code}`);

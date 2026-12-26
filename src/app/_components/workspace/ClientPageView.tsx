@@ -22,8 +22,8 @@ import { StageMark } from "./StageMark";
 import { dueWords, startAction } from "./todayCopy";
 import { useIsPhone } from "./useViewport";
 
-/** A date breaks as a whole: "14 nov" never ends one line and begins the next. */
-const unbroken = (text: string) => text.replaceAll(/(?<=\d) /g, "\u00a0");
+/** A date breaks as a whole, from its first digit on: neither "14 nov" nor "14 nov 2025" is split between two lines. */
+const unbroken = (text: string) => text.replace(/\d.*/, (date) => date.replaceAll(" ", "\u00a0"));
 
 interface Step {
   key: string;

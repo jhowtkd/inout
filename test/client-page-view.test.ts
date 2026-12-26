@@ -252,6 +252,8 @@ describe("ClientPageView", () => {
       act(async () => root.render(createElement(Providers, null, createElement(ClientUnavailable, { page, today: TODAY, onOpenClients }))));
     await unavailable({ state: "archived", name: "Café Encerrado", archivedAt: noon("2026-11-03") });
     expect(host.textContent).toContain("Arquivado em 3\u00a0nov");
+    await unavailable({ state: "archived", name: "Café Encerrado", archivedAt: noon("2025-11-03") });
+    expect(host.textContent).toContain("Arquivado em 3\u00a0nov\u00a02025");
     await unavailable({ state: "missing" });
     expect(host.textContent).toContain("Este endereço não leva a nenhum cliente");
     await click("Ver clientes");

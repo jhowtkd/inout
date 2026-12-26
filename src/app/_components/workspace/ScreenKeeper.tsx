@@ -63,6 +63,11 @@ export class ScreenKeeper extends Component<ScreenKeeperProps> {
     title.focus({ preventScroll: true });
   }
 
+  // Gone with a task still open (to "Tipos de atividade"): the browser takes the scroll back.
+  componentWillUnmount() {
+    window.history.scrollRestoration = "auto";
+  }
+
   render() {
     return null;
   }

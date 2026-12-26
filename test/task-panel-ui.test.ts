@@ -28,12 +28,13 @@ vi.mock("@/app/actions", () => ({
   createTaskAction: vi.fn(async () => ({ ok: true as const, data: null })),
   listTaskGroupAction: vi.fn(async () => ({ ok: true as const, data: { tasks: [], hasMore: false } })),
   listDeadlineWarningsAction: vi.fn(async () => ({ ok: true as const, data: { warnings: [], total: 0, hasMore: false } })),
-  getTaskAction: vi.fn(async () => ({ ok: false as const, error: "not mocked", fieldErrors: {} })),
+  getTaskAction: vi.fn(async () => ({ ok: true as const, data: null })),
 }));
 
+import { updateTaskAction } from "@/app/actions";
 import { AlertActions } from "@/app/_components/workspace/AlertActions";
 import { TaskPanel, type TaskPanelView } from "@/app/_components/workspace/TaskPanel";
-import { clearAllEditorDrafts, loadEditorDraft } from "@/app/_components/workspace/taskEditorState";
+import { clearAllEditorDrafts, findSession } from "@/app/_components/workspace/taskEditorState";
 import type {
   ActivityType,
   AgentAlertListItem,
@@ -210,7 +211,7 @@ describe("TaskPanel", () => {
     await renderPanel({ code: task.code, task, isLoading: false });
 
     expect(host.textContent).toContain("Revisar criativos");
-    expect([...host.querySelectorAll(".inout-task-top .astryx-text")].map((text) => text.textContent)).toEqual(["Loja Aurora", "IN-10"]);
+    expect([...host.querySelectorAll(".inout-task-top .astryx-text")].map((text) => text.textContent)).toEqual(["Loja Aurora", "IN-10", "Salvo"]);
     expect(host.textContent).toContain("etapa 3 de 8");
     expect(host.querySelector('[role="group"][aria-label="Etapa"]')!.textContent).toContain("A fazer");
 
@@ -382,7 +383,7 @@ describe("TaskPanel", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps the panel draft per task across switching and closing, and clears it on Fechar edição", async () => {
+  it("saves what is typed on switching, and keeps per task what could not be saved", async () => {
     const first = buildTask({ id: "task-a", code: "IN-20", title: "Primeira tarefa" });
     const second = buildTask({ id: "task-b", code: "IN-21", title: "Segunda tarefa" });
     await renderPanel({ code: first.code, task: first, isLoading: false });
@@ -395,28 +396,24 @@ describe("TaskPanel", () => {
       else firstTitle!.value = "Primeira editada";
       firstTitle!.dispatchEvent(new window.Event("input", { bubbles: true }));
     });
-    expect(loadEditorDraft(`panel:${first.id}`)).not.toBeNull();
+    vi.mocked(updateTaskAction).mockResolvedValueOnce({ ok: false, error: "Falhou.", fieldErrors: {} });
 
     // Switching to another task in the same panel never shows the neighbor's draft
     await renderPanel({ code: second.code, task: second, isLoading: false });
     expect(titleInput("Segunda tarefa")).not.toBeNull();
     expect(titleInput("Primeira editada")).toBeNull();
-    expect(loadEditorDraft(`panel:${second.id}`)?.touched.size).toBe(0);
+    expect(updateTaskAction).toHaveBeenCalledWith(first.id, { title: "Primeira editada" });
+    expect(findSession(`panel:${second.id}`)?.state.touched.size).toBe(0);
 
     // Closing (Esc/X) and opening the first task again restores the stored draft
     await renderPanel(null);
     await renderPanel({ code: first.code, task: first, isLoading: false });
     expect(titleInput("Primeira editada")).not.toBeNull();
 
-    // "Fechar edição" clears the panel draft and closes
-    const { onClose } = await renderPanel({ code: first.code, task: first, isLoading: false });
-    const closeEdit = button("Fechar edição");
-    expect(closeEdit).not.toBeNull();
-    await act(async () => {
-      closeEdit!.click();
-    });
-    expect(loadEditorDraft(`panel:${first.id}`)).toBeNull();
-    expect(onClose).toHaveBeenCalled();
+    // Saved at last, there is nothing left to keep.
+    await act(async () => host.querySelector<HTMLElement>('[aria-label="Tentar de novo: Título"]')!.click());
+    await renderPanel(null);
+    await vi.waitFor(() => expect(findSession(`panel:${first.id}`)).toBeUndefined());
   });
 });
 

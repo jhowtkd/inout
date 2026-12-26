@@ -35,7 +35,7 @@ import {
   statusOptionsFor,
 } from "./labels";
 import { TaskEditor } from "./TaskEditor";
-import { clearEditorDraft, type DraftOrigin } from "./taskEditorState";
+import type { DraftOrigin } from "./taskEditorState";
 import { useActionFeedback } from "./useActionFeedback";
 import { SearchMatchContext, searchMatchesBelow } from "./useListExpansion";
 import { useUndoAdvance } from "./useUndoAdvance";
@@ -44,7 +44,7 @@ import { useIsPhone } from "./useViewport";
 
 /**
  * The done checkbox on its own: locked while the editor of that task is open, because flipping the status there
- * would move the task to another group and reopen the editor, discarding the draft. The disabled state arrives
+ * would move the task to another group under the person's hands. The disabled state arrives
  * as a prop so tests can render both states and read the checkbox.
  */
 export function TaskRowToggle({
@@ -420,8 +420,6 @@ export function TaskItem({
     // Capture the row button on click: the editor mounts only after the detail load, when
     // `activeElement` may already point elsewhere. Closing returns focus to this button.
     if (!isExpanded) setOpener(clicked);
-    // An explicit close drops the draft; a remount (group move) keeps it.
-    if (isExpanded) clearEditorDraft(task.id);
     onExpandedChange(!isExpanded);
   };
 

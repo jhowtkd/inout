@@ -15,19 +15,16 @@ vi.mock("@astryxdesign/core/Toast", () => ({ useToast: () => showToast }));
 vi.mock("@/app/actions", () => ({
   createTaskAction: vi.fn(async () => ({ ok: true as const, data: null })),
   updateTaskAction: vi.fn(async () => ({ ok: true as const, data: null })),
+  getTaskAction: vi.fn(async () => ({ ok: true as const, data: null })),
   deleteTaskAction: vi.fn(async () => ({ ok: true as const, data: null })),
   listTaskEventsAction: vi.fn(async () => ({ ok: true as const, data: { events: [] } })),
 }));
 
 import { useState } from "react";
-import { createTaskAction } from "@/app/actions";
+import { createTaskAction, updateTaskAction } from "@/app/actions";
 import { AddChildInput } from "@/app/_components/workspace/ChildTaskList";
 import { TaskEditor } from "@/app/_components/workspace/TaskEditor";
-import {
-  clearAllEditorDrafts,
-  loadEditorDraft,
-  saveEditorDraft,
-} from "@/app/_components/workspace/taskEditorState";
+import { clearAllEditorDrafts, findSession } from "@/app/_components/workspace/taskEditorState";
 import type { ClientSummary, TaskWithDetails } from "@/data/types";
 import { QuickCreateHarness } from "./quick-create-harness";
 
@@ -170,7 +167,6 @@ describe("Inline TaskEditor footer and QuickCreateBar improvements (F-15, F-20)"
         createElement(AddChildInput, {
           parentId: sampleTask.id,
           placeholder: "Adicionar entrega...",
-          isDisabled: false,
         }),
       );
     });
@@ -180,26 +176,8 @@ describe("Inline TaskEditor footer and QuickCreateBar improvements (F-15, F-20)"
     expect(addBtn!.parentElement?.className).toBe(staticClass);
   });
 
-  it("moves Excluir tarefa behind Mais ações, keeps Fechar edição in the footer and discards draft on close", async () => {
+  it("moves Excluir tarefa behind Mais ações, keeps Fechar edição in the footer and saves what is typed on close", async () => {
     const onClose = vi.fn();
-    saveEditorDraft(
-      sampleTask.id,
-      {
-        title: "Título rascunho",
-        description: "",
-        dueDay: undefined,
-        status: "todo",
-        priority: "normal",
-        activityTypeId: null,
-        workstreamId: null,
-        copyUrl: "",
-        kvUrl: "",
-        creativeUrl: "",
-        landingPageUrl: "",
-      },
-      new Set(["title"]),
-    );
-
     await act(async () => {
       root!.render(
         createElement(TaskEditor, {
@@ -244,6 +222,8 @@ describe("Inline TaskEditor footer and QuickCreateBar improvements (F-15, F-20)"
       cancelBtn!.click();
     });
 
+    const titleInput = [...host!.querySelectorAll("input")].find((input) => input.value === sampleTask.title)!;
+    await typeInto(titleInput, "Título digitado");
     const closeBtn = [...host!.querySelectorAll("button")].find((button) => button.textContent?.trim() === "Fechar edição");
     expect(closeBtn).toBeDefined();
     await act(async () => {
@@ -251,7 +231,10 @@ describe("Inline TaskEditor footer and QuickCreateBar improvements (F-15, F-20)"
     });
 
     expect(onClose).toHaveBeenCalledTimes(1);
-    expect(loadEditorDraft(sampleTask.id)).toBeNull();
+    await act(async () => root!.unmount());
+    root = null;
+    expect(vi.mocked(updateTaskAction).mock.calls).toEqual([[sampleTask.id, { title: "Título digitado" }]]);
+    await vi.waitFor(() => expect(findSession(sampleTask.id)).toBeUndefined());
   });
 
   it("uses short placeholder, requires explicit client pick on home, and adapts hint text for phone vs desktop", async () => {
@@ -317,7 +300,7 @@ describe("Inline TaskEditor footer and QuickCreateBar improvements (F-15, F-20)"
     expect(host!.querySelector<HTMLInputElement>('input[placeholder="Nova tarefa"]')?.value).toBe("");
   });
 
-  it("focuses the first editor field on open, restores the opener on close and keeps the footer out of the scroll flow overlay (UX-05, UX-08)", async () => {
+  it("focuses the first editor field on open, restores the opener on close (UX-08)", async () => {
     await act(async () => {
       root!.render(createElement(EditorHarness));
     });
@@ -335,9 +318,6 @@ describe("Inline TaskEditor footer and QuickCreateBar improvements (F-15, F-20)"
     // actually reaches the DOM through the VStack instead of dying silently as an unknown prop.
     expect(host!.querySelector("[data-task-editor-root]")).not.toBeNull();
     expect(host!.contains(document.activeElement)).toBe(true);
-
-    const saveBtn = [...host!.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Salvar")!;
-    expect(saveBtn.closest(".inout-task-foot")).toBeNull();
 
     const closeBtn = [...host!.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Fechar edição")!;
     await act(async () => closeBtn.click());
@@ -367,25 +347,6 @@ describe("Inline TaskEditor footer and QuickCreateBar improvements (F-15, F-20)"
     );
     expect(firstField?.getAttribute("role")).toBe("combobox");
     expect(document.activeElement).toBe(firstField);
-  });
-
-  it("keeps the sticky footer only in the open task, where Salvar has to stay in reach", async () => {
-    await act(async () => {
-      root!.render(
-        createElement(TaskEditor, {
-          today: "2026-12-18",
-          task: sampleTask,
-          activityTypes: [],
-          workstreams: [],
-          clients: [sampleClient],
-          depth: 0,
-          draftOrigin: "panel",
-          onClose: () => undefined,
-        }),
-      );
-    });
-    const saveBtn = [...host!.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Salvar")!;
-    expect(saveBtn.closest(".inout-task-foot")).not.toBeNull();
   });
 
   it("creates the quick task without dueAt when the optional date stays empty (D9)", async () => {

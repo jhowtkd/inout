@@ -32,12 +32,11 @@ import { WorkspaceTaskArea } from "@/app/_components/workspace/Workspace";
 import {
   clearAllEditorDrafts,
   editorDraftKey,
-  loadEditorDraft,
-  saveEditorDraft,
-  snapshotTask,
+  findSession,
 } from "@/app/_components/workspace/taskEditorState";
 import type { AuthUser } from "@/auth/users";
 import type { ClientSummary, CompanionSummary, TaskWithDetails } from "@/data/types";
+import { keepTyped } from "./editor-fields";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 {
@@ -324,13 +323,10 @@ describe("TaskEditor draft cleanup on delete (#41)", () => {
   it("clears standalone, row and editor draft slots when deleting a task from the row", async () => {
     const target = fullTask({ title: "Entrega alvo" });
     const other = fullTask({ title: "Outra entrega" });
-    const values = { ...snapshotTask(target), title: "Rascunho pendente" };
-    const touched = new Set(["title"] as const);
-
-    saveEditorDraft(editorDraftKey(target.id), values, touched);
-    saveEditorDraft(editorDraftKey(target.id, "row"), values, touched);
-    saveEditorDraft(editorDraftKey(target.id, "editor"), values, touched);
-    saveEditorDraft(editorDraftKey(other.id, "row"), snapshotTask(other), touched);
+    keepTyped(target, editorDraftKey(target.id), "Rascunho pendente");
+    keepTyped(target, editorDraftKey(target.id, "row"), "Rascunho pendente");
+    keepTyped(target, editorDraftKey(target.id, "editor"), "Rascunho pendente");
+    keepTyped(other, editorDraftKey(other.id, "row"), "Rascunho pendente");
 
     const onClose = vi.fn();
     const { container, cleanup } = await mounted(
@@ -370,10 +366,10 @@ describe("TaskEditor draft cleanup on delete (#41)", () => {
 
       expect(hoisted.deleteTaskAction).toHaveBeenCalledWith(target.id);
       expect(onClose).toHaveBeenCalledOnce();
-      expect(loadEditorDraft(target.id)).toBeNull();
-      expect(loadEditorDraft(`row:${target.id}`)).toBeNull();
-      expect(loadEditorDraft(`editor:${target.id}`)).toBeNull();
-      expect(loadEditorDraft(`row:${other.id}`)).not.toBeNull();
+      expect(findSession(target.id)).toBeUndefined();
+      expect(findSession(`row:${target.id}`)).toBeUndefined();
+      expect(findSession(`editor:${target.id}`)).toBeUndefined();
+      expect(findSession(`row:${other.id}`)).toBeDefined();
     } finally {
       await cleanup();
     }

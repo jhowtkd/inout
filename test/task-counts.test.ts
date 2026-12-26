@@ -254,6 +254,7 @@ describe("getClientOverdueSplit", () => {
         clientSlug: both.slug,
         withAgency: 1,
         withClient: 2,
+        older: 2,
         oldestDueWithClient: new Date(LONG_AGO),
       },
       {
@@ -262,6 +263,7 @@ describe("getClientOverdueSplit", () => {
         clientSlug: agencyOnly.slug,
         withAgency: 1,
         withClient: 0,
+        older: 0,
         oldestDueWithClient: null,
       },
     ]);

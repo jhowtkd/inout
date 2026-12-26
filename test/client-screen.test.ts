@@ -13,7 +13,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => router }));
 import { Workspace } from "@/app/_components/workspace/Workspace";
 import { Providers } from "@/app/providers";
 import { getWorkspaceProps } from "@/app/workspace-props";
-import { createAdAccount, createClient, updateClient, type PriorityViewer } from "@/data";
+import { createActivityType, createAdAccount, createClient, listActivityTypes, updateClient, type PriorityViewer } from "@/data";
 import { getDb } from "@/db/client";
 import { adAccountDaily, adAccounts, agentAlerts, clients, tasks, users } from "@/db/schema";
 import { setupAgentTestDb, teardownAgentTestDb } from "./agent-test-db";
@@ -132,6 +132,29 @@ describe("Página do cliente", { timeout: 60_000 }, () => {
   const text = () => main().textContent!.replaceAll("\u00a0", " ");
   const steps = () => [...main().querySelectorAll<HTMLElement>('[aria-label="Próximos passos"] li')];
 
+  it.each([true, false])("shows the same three activity labels in the row and the message (admin: %s)", async (isAdmin) => {
+    const who = await person(isAdmin);
+    const client = await createClient({ name: "Clínica Girassol", slug: "clinica-girassol" });
+    const root = await add(client.id, "Campanha", null);
+    const mine = { assigneeId: who.userId, status: "awaiting_client" as const };
+    const labels = isAdmin ? ["Copy", "Design", "SEO", "Vídeo"] : ["Arte", "Edição", "PDF", "Roteiro"];
+    const catalog = await listActivityTypes();
+    for (const name of labels) {
+      const type = catalog.find((item) => item.name === name) ?? await createActivityType({ name, area: "management" });
+      await add(client.id, "Peça", "2026-12-01", { ...mine, parentId: root.id, activityTypeId: type.id });
+    }
+    await add(client.id, "Ana Paula", "2026-12-02", mine);
+    await open(PAGE + "&visao=cobranca", who);
+    const list = isAdmin ? "copy, design e SEO" : "arte, edição e PDF";
+    const rows = main().querySelector('[aria-label="Assuntos da mensagem"]')!.textContent!;
+    const body = main().querySelector('[aria-label="Texto da mensagem"]')!.textContent!;
+    expect(rows).toContain(list + " · prazo era 01/12");
+    expect(body).toContain("Campanha: " + list + " (prazo era 01/12)");
+    expect(rows).toContain("Ana Paula · prazo era 02/12");
+    expect(body).toContain("Ana Paula: Ana Paula (prazo era 02/12)");
+    expect(rows + body).not.toMatch(/vídeo|roteiro/i);
+  });
+
   it.each([true, false])("prepares only visible items, and carries choices between screens (admin: %s)", async (isAdmin) => {
     const who = await person(isAdmin);
     const { girassol, semana } = await agency();
@@ -186,6 +209,13 @@ describe("Página do cliente", { timeout: 60_000 }, () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(subject(), "Assunto ajustado");
       subject().dispatchEvent(new Event("input", { bubbles: true }));
     });
+    await click("Formal");
+    expect(controls(document).map(nameOf)).toContain("Refazer mensagem");
+    await open(PAGE, who, { isLanding: true });
+    expect(controls(document).map(nameOf)).not.toContain("Refazer mensagem");
+    await open(address, who, { isLanding: true });
+    expect(controls(document).map(nameOf)).not.toContain("Refazer mensagem");
+    expect(subject().value).toBe("Assunto ajustado");
     await click("Ver os 2");
     await open(pushed(), who, { isLanding: true });
     const first = main().querySelector<HTMLInputElement>('input[type="checkbox"]')!;

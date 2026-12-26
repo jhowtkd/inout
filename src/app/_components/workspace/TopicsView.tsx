@@ -17,11 +17,11 @@ import { useIsPhone } from "./useViewport";
 const taskCount = (rows: CollectionTopic[]) => rows.reduce((sum, row) => sum + row.taskCount, 0);
 
 /** Keep the choice while visiting a count. A different person or client starts with the server's first three. */
-export function useTopics(topics: CollectionTopic[] | null, userId: string, slug: string | null) {
+export function useTopics(topics: CollectionTopic[] | null, userId: string, slug: string | null, view: string) {
   const scope = userId + ":" + slug;
   const [draft, setDraft] = useState<{ scope: string; ids?: Set<string>; oldest: boolean }>({ scope, oldest: false });
   if (scope !== draft.scope) setDraft({ scope, oldest: false });
-  const message = useChaseDraft(scope);
+  const message = useChaseDraft(scope, view);
   const isPhone = useIsPhone();
   const rows = topics ?? [];
   // Stable sort: on the same São Paulo day the server's order already breaks ties by count and task number.

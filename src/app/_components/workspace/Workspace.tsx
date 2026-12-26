@@ -733,7 +733,7 @@ export function Workspace({
   // The page that landed is of the client asked for last; until then its name is all there is to show.
   const isClientLanded = filter.clientSlug === requested.clientSlug;
   const topicList = needsTopics && initialView === navView && isClientLanded ? topics : null;
-  const choice = useTopics(topicList, user.id, requested.clientSlug);
+  const choice = useTopics(topicList, user.id, requested.clientSlug, panelCode ?? navView);
   const page = navView === "client" && isClientLanded ? clientPage : null;
   const activePage = page?.state === "active" ? page : null;
   // Archived or unknown, on its page or in Tarefas: the screen says so, and no list stands in for it.

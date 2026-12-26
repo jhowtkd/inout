@@ -98,7 +98,7 @@ describe("listCollectionTopics", () => {
     await task(clientId, "Alheia", LONG_AGO, { parentId: root.id });
     await task(clientId, "Ainda em dia", TODAY, own);
     const [topic] = await listCollectionTopics(who, "most_tasks", NOW, { clientId, withItems: true });
-    expect(topic.items).toEqual(["Arte", "Foto", "Mapa"]);
+    expect(topic.items).toEqual(["arte", "Foto", "Mapa"]);
     expect(topic.taskCount).toBe(5);
     expect(topic.oldestDue).toEqual(new Date(LAST_WEEK));
   });

@@ -26,17 +26,18 @@ interface Draft {
   tone: Tone;
   editing?: boolean;
   edited?: Message;
-  pending?: () => void;
+  pending?: { view: string; apply: () => void };
 }
 
 /** Shared with Assuntos: changing the selection there must protect the same subject and body. */
-export function useChaseDraft(scope: string) {
+export function useChaseDraft(scope: string, view: string) {
   const initial: Draft = { scope, channel: "whatsapp", tone: "normal" };
   const [draft, setDraft] = useState(initial);
   if (draft.scope !== scope) setDraft(initial);
+  else if (draft.pending && draft.pending.view !== view) setDraft({ ...draft, pending: undefined });
 
   const beforeReplacing = (apply: () => void) => {
-    if (draft.edited) setDraft({ ...draft, pending: apply });
+    if (draft.edited) setDraft({ ...draft, pending: { view, apply } });
     else apply();
   };
   const model = (channel: Channel, tone: Tone) => {
@@ -60,7 +61,7 @@ export function useChaseDraft(scope: string) {
         onOpenChange={(open) => { if (!open) setDraft((prev) => ({ ...prev, pending: undefined })); }}
         onAction={() => {
           setDraft({ scope, channel: draft.channel, tone: draft.tone });
-          draft.pending?.();
+          draft.pending?.apply();
         }}
       />
     ) : null,

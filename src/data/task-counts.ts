@@ -227,7 +227,13 @@ export async function listCollectionTopics(
   if (!TOPIC_ORDERS.includes(order)) throw new DataError("invalid_input", "Ordem inválida.");
   const { openWork, dueDay, overdueWithClient } = taskGroupScope(viewer, now);
   const root = alias(tasks, "root");
-  const item = sql`coalesce(${activityTypes.name}, ${tasks.title})`;
+  // Keep the original sort key for the three suggestions. Only activity types change case, never task titles.
+  const item = sql`array[coalesce(${activityTypes.name}, ${tasks.title}), ${activityTypes.name}]`;
+  const items = sql`(array_agg(distinct ${item} order by ${item}))[1:3]`.mapWith(
+    (rows: [string, string | null][]) => rows.map(([label, type]) =>
+      type === null ? label : type.replace(/^\p{Lu}(?=\p{Ll})/u, (first) => first.toLowerCase()),
+    ),
+  );
   const mostTasks = desc(count());
   const oldest = asc(sql`min(${dueDay})`);
   return db.transaction(
@@ -235,7 +241,7 @@ export async function listCollectionTopics(
       tx
         .select({
           // Aggregate only the rows counted for this viewer, in the very same snapshot.
-          ...(withItems ? { items: sql<string[]>`(array_agg(distinct ${item} order by ${item}))[1:3]` } : {}),
+          ...(withItems ? { items } : {}),
           id: root.id,
           code: root.code,
           title: root.title,

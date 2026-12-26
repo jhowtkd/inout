@@ -72,12 +72,14 @@ interface RankedTasksOptions {
   underwayFirst?: boolean;
   /** Only what is due today and with the agency, whatever its score. */
   onlyToday?: boolean;
+  /** Leaves out what waits on the client. */
+  onlyWithAgency?: boolean;
 }
 
 /** The tasks of the queue, best first: the one place that scores them. */
 async function rankTasks(
   { userId, isAdmin }: PriorityViewer,
-  { clientId, limit, underwayFirst = false, onlyToday = false }: RankedTasksOptions,
+  { clientId, limit, underwayFirst = false, onlyToday = false, onlyWithAgency = false }: RankedTasksOptions,
   now: Date,
   db: Pick<Database, "select">,
 ): Promise<PriorityTaskItem[]> {
@@ -110,9 +112,8 @@ async function rankTasks(
     taskOpenCondition(),
     isNull(clients.archivedAt),
     sql`${activityTypes.isUmbrella} is distinct from true`,
-    onlyToday
-      ? and(sql`${dueDay} = ${today}`, notInArray(tasks.status, [...CLIENT_WAITING_STATUSES]))
-      : sql`${taskScore} >= ${weight(PRIORITY_MIN_SCORE)}`,
+    onlyToday ? sql`${dueDay} = ${today}` : sql`${taskScore} >= ${weight(PRIORITY_MIN_SCORE)}`,
+    onlyToday || onlyWithAgency ? notInArray(tasks.status, [...CLIENT_WAITING_STATUSES]) : undefined,
     isAdmin ? undefined : eq(tasks.assigneeId, userId),
     clientId ? eq(tasks.clientId, clientId) : undefined,
   ];
@@ -256,4 +257,17 @@ export function listTasksToStart(
   const userId = parseId(viewer.userId, "Usuário");
   const options = { limit: PRIORITY_QUEUE_SIZE, underwayFirst: true, onlyToday: isFullDay };
   return rankTasks({ userId, isAdmin: viewer.isAdmin }, options, now, db);
+}
+
+/** The first task of the queue of one client that is with the agency, for the page of the client. */
+export async function getNextClientTask(
+  viewer: PriorityViewer,
+  clientId: string,
+  now: Date = new Date(),
+  db: Pick<Database, "select"> = getDb().db,
+): Promise<PriorityTaskItem | null> {
+  const userId = parseId(viewer.userId, "Usuário");
+  const options = { clientId: parseId(clientId, "Cliente"), limit: 1, onlyWithAgency: true };
+  const [first] = await rankTasks({ userId, isAdmin: viewer.isAdmin }, options, now, db);
+  return first ?? null;
 }

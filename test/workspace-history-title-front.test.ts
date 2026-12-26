@@ -368,4 +368,30 @@ describe("Workspace history, tab title and front filter context (#116)", () => {
     const label = frontBox!.closest(".astryx-field")?.querySelector("label")?.textContent ?? "";
     expect(label).toContain(CLIENT_B.name);
   });
+
+  it("starts another list behind a number from its first 50 lines when the history jumps to it (#217)", async () => {
+    const lines = (prefix: string): TaskLine[] =>
+      Array.from({ length: 120 }, (_, index) => ({
+        id: `${prefix}-${index}`,
+        code: `IN-${index + 1}`,
+        title: `Tarefa ${index + 1}`,
+        status: "todo",
+        clientName: CLIENT_A.name,
+        dueAt: new Date("2027-01-05T15:00:00Z"),
+        parentTitle: null,
+      }));
+    const rows = () => host.querySelectorAll("[data-task-row-id]").length;
+    const late: WorkspaceFilter = { ...baseFilter, behind: LATE };
+    await renderWorkspace({ filter: late, linesBehind: lines("atrasada"), agenda: AGENDA });
+    await act(async () => navButton("Mostrar mais (70)")!.click());
+    expect(rows()).toBe(100);
+    // The same list, with a task open over it or read again, stays as long as it was.
+    await renderWorkspace({ filter: { ...late, taskCode: "IN-3" }, linesBehind: lines("atrasada"), agenda: AGENDA });
+    expect(rows()).toBe(100);
+
+    // Back over several entries at once: no other screen comes in between to start it again.
+    await renderWorkspace({ filter: { ...baseFilter, behind: { day: "2027-01-11" } }, linesBehind: lines("dia"), agenda: AGENDA });
+    expect(rows()).toBe(50);
+    expect(host.textContent).not.toContain("50 tarefas a mais");
+  });
 });

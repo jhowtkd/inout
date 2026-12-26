@@ -15,7 +15,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { useToast } from "@astryxdesign/core/Toast";
 import { listAdAccountsAction } from "@/app/actions";
-import { listBehind, normalizeSearch, opensPlainList, workspaceAddress, type WorkspaceFilter } from "@/app/workspace-filter";
+import { listBehind, normalizeSearch, opensPlainList, workspaceAddress, workspaceFilterQuery, type WorkspaceFilter } from "@/app/workspace-filter";
 import type { AuthUser } from "@/auth/users";
 import type {
   ActivityType,
@@ -506,7 +506,7 @@ export function Workspace({
   const selectedClient = clients.find((client) => client.slug === filter.clientSlug) ?? null;
   const quickCreate = useQuickCreate({ clients, selectedClient, pageClientSlug });
   const openAlerts = alerts.filter((alert) => alert.state === "open");
-  const hasNarrowingFilter = Boolean(filter.status || filter.workstreamId || filter.search);
+  const hasNarrowingFilter = Boolean(filter.status || filter.workstreamId || filter.search || filter.late);
   // Same list while the fronts do not change, so typing in the quick create does not redraw the task rows.
   const activeWorkstreams = useMemo(() => workstreams.filter((front) => !front.archivedAt), [workstreams]);
   const hasAnyTasks = statusCounts
@@ -656,6 +656,8 @@ export function Workspace({
   };
   const behindList = navView === "tasks" && filter.behind && linesBehind ? { slice: filter.behind, lines: linesBehind } : null;
   const isOverdueList = navView === "tasks" && Boolean(filter.overdue) && overdueList !== null;
+  // Another list, such as one a jump in the history lands on, starts again from its first lines.
+  const plainListKey = workspaceFilterQuery({ ...filter, taskCode: null });
   const requested = navigationBase(filterSync, filter);
   const isOpeningPlainList = navView === "tasks" && !opensPlainList(filter) && opensPlainList(requested);
   const overdueScope = selectedClient?.name ?? (filter.otherClients ? "outros clientes" : null);
@@ -806,6 +808,7 @@ export function Workspace({
               ...(filter.workstreamId ? { workstreamId: filter.workstreamId } : {}),
               ...(filter.status ? { status: filter.status } : {}),
               ...(filter.search ? { search: filter.search } : {}),
+              ...(filter.late ? { late: filter.late } : {}),
             }}
             today={today}
             requestedGroup={isNavigating ? requested.group : undefined}
@@ -1069,6 +1072,7 @@ export function Workspace({
         />
       ) : isOverdueList ? (
         <OverdueList
+          key={plainListKey}
           tasks={overdueList!}
           today={today}
           onOpenTask={openTaskPanel}
@@ -1077,6 +1081,7 @@ export function Workspace({
         />
       ) : behindList ? (
         <OverdueList
+          key={plainListKey}
           tasks={behindList.lines}
           today={today}
           onOpenTask={openTaskPanel}

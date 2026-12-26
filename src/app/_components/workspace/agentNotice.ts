@@ -9,8 +9,11 @@ import { formatCount, plural } from "./labels";
 /** One message with at most one action. */
 export interface AgentNotice {
   text: string;
-  /** A screen to open; "director" is already there, so it leads to the accounts without a budget. */
-  action?: { label: string; view: "alerts" | "director" };
+  /**
+   * A screen to open, with the alert the message talks about (`alertId`); "director" is already there, so it leads to
+   * the accounts without a budget.
+   */
+  action?: { label: string; view: "alerts" | "director"; alertId?: string };
 }
 
 /** "Hoje": the most severe open alert the person answers for. */
@@ -18,7 +21,7 @@ export function todayNotice(alert: WorstAlert | null): AgentNotice | null {
   if (!alert) return null;
   // Most titles already name the account; the client is what tells two of them apart.
   const about = alert.clientName && !alert.title.includes(alert.clientName) ? `${alert.clientName}: ` : "";
-  return { text: `${about}${alert.title}`, action: { label: "Ver alertas", view: "alerts" } };
+  return { text: `${about}${alert.title}`, action: { label: "Ver alertas", view: "alerts", alertId: alert.id } };
 }
 
 /** The open task: what stops it or, when nothing does, where it came from. */

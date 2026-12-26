@@ -132,6 +132,23 @@ describe("Página do cliente", { timeout: 60_000 }, () => {
   const text = () => main().textContent!.replaceAll("\u00a0", " ");
   const steps = () => [...main().querySelectorAll<HTMLElement>('[aria-label="Próximos passos"] li')];
 
+  it.each([true, false])("opens the alert of this client, not the first of the screen (admin: %s)", async (isAdmin) => {
+    const who = await person(isAdmin);
+    const { girassol, escola } = await agency(who.userId);
+    await alertOf(escola.id);
+    await getDb().db.update(agentAlerts).set({ createdAt: new Date("2026-12-01T15:00:00Z") });
+    await alertOf(girassol.id);
+    await open(PAGE, who);
+    const button = steps()[0].querySelector("button")!;
+    expect(button.textContent).toBe("Ver alertas");
+    await act(async () => button.click());
+    expect(pushed()).toBe("/?visao=alertas");
+    const rows = [...main().querySelectorAll("[data-alert-id]")].map((item) => item.querySelector("button")!);
+    expect(rows.map((row) => [row.textContent!.includes("Clínica Girassol"), row.getAttribute("aria-expanded")])).toEqual([
+      [false, "false"], [true, "true"],
+    ]);
+  });
+
   it("opens from the address with the client alone and shows the whole of it", async () => {
     const { girassol } = await agency();
     await alertOf(girassol.id);

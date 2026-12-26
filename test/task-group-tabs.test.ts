@@ -28,6 +28,7 @@ function answer({ group, shown = FIRST }: TaskGroupListInput, today: string): Ta
     clientName: "Loja Fictícia",
     dueAt: dueDay ? new Date(`${dueDay}T15:00:00Z`) : null,
     parentTitle: index === 1 ? "Campanha de verão" : null,
+    rootTitle: null,
   });
   const groups: Record<TaskCountGroup, TaskLine[]> = { overdue: [], upcoming: [], undated: [], with_client: [] };
   deadlines.forEach((day, index) => groups[day === null ? "undated" : day < today ? "overdue" : "upcoming"].push(line(day, index)));

@@ -588,9 +588,9 @@ export function Workspace({
     }
   };
 
-  // The badge of a task created by an agent alert leads back to the alert: closes the panel, goes to
-  // the alerts view and focuses that alert in its state.
-  const openAlertFromTask = (alert: AgentAlertListItem) => {
+  // The badge of a task created by an agent alert, or the client an alert is about, leads to the alert: closes the
+  // panel, goes to the alerts view and focuses that alert in its state.
+  const openAlert = (alert: AgentAlertListItem) => {
     showView("alerts");
     setFocusedAlert(alert);
   };
@@ -622,8 +622,6 @@ export function Workspace({
     }
     setNavView(view);
   };
-
-  const openAlertsView = () => showView("alerts");
 
   const goToView = (view: NavView) => {
     if (view === "tasks") {
@@ -983,7 +981,8 @@ export function Workspace({
               director: directorNotice,
             }[navView],
         onNoticeAction: ({ action }) => {
-          if (panel?.sourceAlert) openAlertFromTask(panel.sourceAlert);
+          const about = panel?.sourceAlert ?? alerts.find((alert) => alert.id === action?.alertId);
+          if (about) openAlert(about);
           else if (action?.view === "director") directorRef.current?.showMissingBudgets();
           else if (action) showView(action.view);
         },
@@ -1049,7 +1048,7 @@ export function Workspace({
             workstreams={workstreams}
             clients={clients}
             onClose={closeTaskPanel}
-            onOpenAlert={openAlertFromTask}
+            onOpenAlert={openAlert}
             onOpenTask={openTaskPanel}
           />
         ) : null
@@ -1098,7 +1097,7 @@ export function Workspace({
             page={activePage}
             director={director}
             onOpenLate={(holder) => openOverdue({ slice: "todas", clientSlug: filter.clientSlug!, holder })}
-            onOpenAlerts={openAlertsView}
+            onOpenAlert={openAlert}
             onOpenTask={openTaskPanel}
             onOpenTopic={(code) => openOverdue({ slice: "todas", clientSlug: filter.clientSlug!, holder: "client" }, code)}
             onOpenTasks={() => openList({ clientSlug: filter.clientSlug })}
@@ -1110,10 +1109,13 @@ export function Workspace({
         agenda ? (
           <TodayView
             agenda={agenda}
+            clients={clientsOverview?.clients ?? null}
             onOpenTask={openTaskPanel}
             onOpenList={openBehind}
             // With no open task in the groups, what is left to see (the team's, the completed) is by stage.
             onOpenTasks={() => (agenda.total === 0 ? openList({ byStage: true }) : goToView("tasks"))}
+            onOpenClients={() => showView("clients")}
+            onCreateClient={() => setClientDialog({ mode: "create" })}
             onOpenDirector={() => showView("director")}
           />
         ) : null
@@ -1123,7 +1125,7 @@ export function Workspace({
             overview={clientsOverview}
             onOpenClient={openClient}
             onOpenTasks={(slug) => openList({ clientSlug: slug })}
-            onOpenAlerts={openAlertsView}
+            onOpenAlert={openAlert}
             onOpenWaiting={(slug) => openOverdue({ slice: "todas", clientSlug: slug, holder: "client" })}
             onCreateClient={() => setClientDialog({ mode: "create" })}
           />
@@ -1145,6 +1147,7 @@ export function Workspace({
           alerts={alerts}
           resolved={resolvedAlerts}
           lastRun={agentRun}
+          lastRunReadAt={agentRunReadAt}
           runRequest={agentRunRequest}
           isAdmin={user.role === "admin"}
           syncedAt={agentSyncedAt}

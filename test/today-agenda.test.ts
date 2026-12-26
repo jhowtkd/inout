@@ -235,8 +235,8 @@ describe("getWorstOpenAlert", () => {
     await alert(mine.id, "atenção nova", "warning", "2026-12-14T12:00:00Z");
     await alert(mine.id, "crítico já visto", "critical", "2026-12-14T12:00:00Z", "acknowledged");
     await alert(other.id, "crítico do outro cliente", "critical", "2026-12-01T12:00:00Z");
-    expect(await getWorstOpenAlert(admin)).toEqual({ title: "crítico do outro cliente", severity: "critical", clientName: "Cliente B" });
-    expect(await getWorstOpenAlert(member)).toEqual({ title: "atenção nova", severity: "warning", clientName: "Cliente A" });
+    expect(await getWorstOpenAlert(admin)).toEqual({ id: expect.any(String), title: "crítico do outro cliente", severity: "critical", clientName: "Cliente B" });
+    expect(await getWorstOpenAlert(member)).toEqual({ id: expect.any(String), title: "atenção nova", severity: "warning", clientName: "Cliente A" });
 
     await updateClient(other.id, { archived: true });
     await alert(null, "rodada perdida", "critical", "2026-12-15T12:00:00Z");

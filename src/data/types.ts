@@ -508,6 +508,8 @@ export interface TaskLine {
   clientName: string;
   dueAt: Date | null;
   parentTitle: string | null;
+  /** The top-level task, when it is not the one right above. */
+  rootTitle: string | null;
 }
 
 /** A line of the overdue list (?atraso=): it always has a deadline. */
@@ -608,6 +610,7 @@ export interface TodayAgenda {
 
 /** The open alert that matters most to whoever is looking. */
 export interface WorstAlert {
+  id: string;
   title: string;
   severity: AgentAlertSeverity;
   /** Null for an alert that belongs to no client. */

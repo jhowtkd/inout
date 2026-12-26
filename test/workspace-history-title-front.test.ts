@@ -288,6 +288,7 @@ describe("Workspace history, tab title and front filter context (#116)", () => {
       clientName: CLIENT_A.name,
       dueAt: new Date("2027-01-09T15:00:00Z"),
       parentTitle: null,
+      rootTitle: null,
     };
     await renderWorkspace({ initialView: "today", agenda: AGENDA });
     const late = [...host.querySelectorAll<HTMLElement>("button")].find(
@@ -339,6 +340,7 @@ describe("Workspace history, tab title and front filter context (#116)", () => {
       clientName: CLIENT_A.name,
       dueAt: null,
       parentTitle: null,
+      rootTitle: null,
     };
     await renderWorkspace({ filter: { ...baseFilter, behind: LATE }, linesBehind: [line], agenda: AGENDA });
     await act(async () => host.querySelector<HTMLElement>("[role=main] li button")!.click());
@@ -406,6 +408,7 @@ describe("Workspace history, tab title and front filter context (#116)", () => {
         clientName: CLIENT_A.name,
         dueAt: new Date("2027-01-05T15:00:00Z"),
         parentTitle: null,
+      rootTitle: null,
       }));
     const rows = () => host.querySelectorAll("[data-task-row-id]").length;
     const late: WorkspaceFilter = { ...baseFilter, behind: LATE };

@@ -10,8 +10,9 @@ import { Link } from "@astryxdesign/core/Link";
 import { List, ListItem } from "@astryxdesign/core/List";
 import { Text } from "@astryxdesign/core/Text";
 import { VisuallyHidden } from "@astryxdesign/core/VisuallyHidden";
-import type { PriorityTaskItem, TaskListSlice, TodayAgenda } from "@/data/types";
+import type { ClientListRow, PriorityTaskItem, TaskListSlice, TodayAgenda } from "@/data/types";
 import { weekdayOf } from "./dates";
+import { NoActiveClientState, NoClientsState } from "./EmptyStates";
 import { plural } from "./labels";
 import { StageMark } from "./StageMark";
 import { dayKind, deadlinesToday, dueWords, leftovers, nextFreeDay, startAction, startContext, startTitle } from "./todayCopy";
@@ -144,19 +145,37 @@ function StartRow({
  */
 export function TodayView({
   agenda,
+  clients,
   onOpenTask,
   onOpenList,
   onOpenTasks,
+  onOpenClients,
+  onCreateClient,
   onOpenDirector,
 }: {
   agenda: TodayAgenda;
+  /** Every client, archived ones too: without an active one there is no task to create. Null while unknown. */
+  clients: readonly Pick<ClientListRow, "archivedAt">[] | null;
   onOpenTask: (code: string) => void;
   onOpenList: (slice: TaskListSlice) => void;
   onOpenTasks: () => void;
+  onOpenClients: () => void;
+  onCreateClient: () => void;
   onOpenDirector: () => void;
 }) {
   const isPhone = useIsPhone();
   const { today, tasks, total, isAgencyWide } = agenda;
+  if (isAgencyWide && clients?.every(({ archivedAt }) => archivedAt)) {
+    return (
+      <Card padding={6} elevation="high">
+        {clients.length === 0 ? (
+          <NoClientsState onCreateClient={onCreateClient} />
+        ) : (
+          <NoActiveClientState onOpenClients={onOpenClients} />
+        )}
+      </Card>
+    );
+  }
   if (total === 0) {
     return (
       <Card padding={6} elevation="high">

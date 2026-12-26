@@ -229,11 +229,15 @@ export async function listCollectionTopics(
   const root = alias(tasks, "root");
   // Keep the original sort key for the three suggestions. Only activity types change case, never task titles.
   const item = sql`array[coalesce(${activityTypes.name}, ${tasks.title}), ${activityTypes.name}]`;
-  const items = sql`(array_agg(distinct ${item} order by ${item}))[1:3]`.mapWith(
-    (rows: [string, string | null][]) => rows.map(([label, type]) =>
-      type === null ? label : type.replace(/^\p{Lu}(?=\p{Ll})/u, (first) => first.toLowerCase()),
-    ),
-  );
+  const items = sql`array_agg(distinct ${item} order by ${item})`.mapWith((rows: [string, string | null][]) => {
+    // A title and a type can produce the same visible label. Only distinct labels take a slot.
+    const labels = new Set<string>();
+    for (const [label, type] of rows) {
+      labels.add(type === null ? label : type.replace(/^\p{Lu}(?=\p{Ll})/u, (first) => first.toLowerCase()));
+      if (labels.size === 3) break;
+    }
+    return [...labels];
+  });
   const mostTasks = desc(count());
   const oldest = asc(sql`min(${dueDay})`);
   return db.transaction(

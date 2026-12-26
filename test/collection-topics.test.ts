@@ -103,6 +103,19 @@ describe("listCollectionTopics", () => {
     expect(topic.oldestDue).toEqual(new Date(LAST_WEEK));
   });
 
+  it("counts duplicate labels only once before taking three items", async () => {
+    const { id: clientId } = await newClient();
+    const who = await viewer(false);
+    const root = await task(clientId, "Campanha", null);
+    const own = { parentId: root.id, assigneeId: who.userId };
+    const type = await createActivityType({ name: "SEO", area: "management" });
+    await task(clientId, "Peça", LAST_WEEK, { ...own, activityTypeId: type.id });
+    for (const title of ["SEO", "Texto", "Vídeo"]) await task(clientId, title, YESTERDAY, own);
+    const [topic] = await listCollectionTopics(who, "most_tasks", NOW, { clientId, withItems: true });
+    expect(topic.items).toEqual(["SEO", "Texto", "Vídeo"]);
+    expect(topic.taskCount).toBe(4);
+  });
+
   it("answers an empty list when there is nothing", async () => {
     await task((await newClient()).id, "Com a agência", YESTERDAY, { status: "todo" });
     expect(await checkedTopics(await viewer(true))).toEqual([]);

@@ -259,6 +259,9 @@ describe("Página do cliente", { timeout: 60_000 }, () => {
     expect(text()).toContain(isAdmin ? "7 das 9 tarefas" : "4 das 5 tarefas");
     await act(async () => boxes()[0].click());
     await click("Mais antigos");
+    // Let the segmented control settle before navigation unmounts its animation in happy-dom.
+    const order = main().querySelector<HTMLElement>('[role="radiogroup"]')!;
+    await vi.waitFor(() => expect(order.getAnimations().some((animation) => animation.playState === "running")).toBe(false));
     expect(boxes().at(-1)?.checked).toBe(false);
     expect(text()).toContain(isAdmin ? "2 das 9 tarefas" : "2 das 5 tarefas");
     await click(`Ver ${isAdmin ? 5 : 2} tarefas de Semana da Saúde`);

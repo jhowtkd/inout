@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { ToastViewport } from "@astryxdesign/core/Toast";
 
 const actions = vi.hoisted(() => ({
   calls: [] as unknown[][],
@@ -78,20 +79,24 @@ describe("a tarefa aberta", () => {
     host.remove();
   });
 
+  // The toasts live in the tree of the test. In the viewport Astryx mounts by itself, the bar of "Desfazer" would go
+  // on ticking after the unmount, into the next test and past the end of the file.
   const show = (value: TaskWithDetails) =>
     act(async () =>
       root.render(
         createElement(Providers, null,
-          createElement(TaskPanel, {
-            panel: { code: value.code, task: value, isLoading: false },
-            backLabel: "Tarefas",
-            today: "2026-12-18",
-            activityTypes: [DESIGN, FAST, CAMPAIGN],
-            workstreams: [],
-            clients: [client],
-            onClose: vi.fn(),
-            onOpenTask,
-          }),
+          createElement(ToastViewport, { isTopLayer: false },
+            createElement(TaskPanel, {
+              panel: { code: value.code, task: value, isLoading: false },
+              backLabel: "Tarefas",
+              today: "2026-12-18",
+              activityTypes: [DESIGN, FAST, CAMPAIGN],
+              workstreams: [],
+              clients: [client],
+              onClose: vi.fn(),
+              onOpenTask,
+            }),
+          ),
         ),
       ),
     );

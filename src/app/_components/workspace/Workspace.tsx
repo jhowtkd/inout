@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useTransition, type ComponentProps, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { useRouter } from "next/navigation";
 import { Button } from "@astryxdesign/core/Button";
@@ -9,11 +9,9 @@ import { Heading } from "@astryxdesign/core/Heading";
 import { Icon } from "@astryxdesign/core/Icon";
 import { useAnimatedLayout, type AnimatedLayout } from "@astryxdesign/core/hooks";
 import { HStack, VStack } from "@astryxdesign/core/Layout";
-import { Selector } from "@astryxdesign/core/Selector";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { Text } from "@astryxdesign/core/Text";
-import { TextInput } from "@astryxdesign/core/TextInput";
 import { useToast } from "@astryxdesign/core/Toast";
 import { listAdAccountsAction } from "@/app/actions";
 import {
@@ -70,7 +68,7 @@ import type { OverdueTarget } from "./OverdueAges";
 import { OverdueList, overdueSubtitle } from "./OverdueList";
 import { formatTodayTitle } from "./dates";
 import { BackIcon } from "./FrameMarks";
-import { STATUS_OPTIONS, isTaskStatus } from "./labels";
+import { plural } from "./labels";
 import { clientFacts, formatWorkspaceSubtitle } from "./workspaceSubtitle";
 import {
   filterClickRequest,
@@ -83,6 +81,7 @@ import {
 import { QuickCreateDialog } from "./QuickCreateDialog";
 import { useQuickCreate } from "./useQuickCreate";
 import { initialSearchSync, markSearchSubmitted, resolveSearchSync } from "./searchSync";
+import { AppliedFilters, TaskFilter } from "./TaskFilter";
 import { TaskGroups } from "./TaskGroups";
 import { TaskGroupTabs } from "./TaskGroupTabs";
 import { useListExpansion } from "./useListExpansion";
@@ -95,7 +94,6 @@ import { useToday } from "./useToday";
 import { useIsCompact, useIsPhone } from "./useViewport";
 import { WorkspaceFrame } from "./WorkspaceFrame";
 
-const ALL_OPTION = "all";
 const SEARCH_DEBOUNCE_MS = 300;
 
 /** The same filter without the plain list a number opened. */
@@ -122,7 +120,7 @@ export function WorkspaceTaskArea({
   workstreams,
   tasks,
   statusCounts,
-  groups = null,
+  frame = (list) => list,
   filter,
   activityTypes,
   today,
@@ -139,8 +137,8 @@ export function WorkspaceTaskArea({
   workstreams: Workstream[];
   tasks: WorkspaceTask[];
   statusCounts?: Partial<Record<TaskStatus, number>>;
-  /** Tarefas by group (TaskGroupTabs), in place of the list by stage. */
-  groups?: ReactNode;
+  /** What goes around the list by stage, or in its place: "Filtrar", the tabs and the groups (TaskGroupTabs). */
+  frame?: (listByStage: ReactNode) => ReactNode;
   /** Shared layout handle so task lists and collapsibles animate their size changes. */
   animatedLayout?: AnimatedLayout;
   filter: WorkspaceFilter;
@@ -160,9 +158,7 @@ export function WorkspaceTaskArea({
     <VStack gap={isPhone ? 4 : 5} paddingBlockEnd={6}>
       {clients.length === 0 ? (
         <NoClientsState onCreateClient={onCreateClient} />
-      ) : groups ? (
-        groups
-      ) : (
+      ) : frame(
         <VStack gap={3} aria-busy={isNavigating || undefined}>
           {isNavigating ? (
             <HStack gap={2} vAlign="center" role="status" aria-live="polite">
@@ -207,7 +203,7 @@ export function WorkspaceTaskArea({
           ) : (
             <NoTasksState />
           )}
-        </VStack>
+        </VStack>,
       )}
     </VStack>
   );
@@ -492,7 +488,11 @@ export function Workspace({
   // like the debounced send, so the click response never rewrites text typed after it; the navigation it sends
   // restarts this effect, which cancels the debounced send the click supersedes
   const navigateFilter = (patch: Partial<WorkspaceFilter>) => {
-    const { next, submittedSearch } = filterClickRequest(navigationBase(filterSync, filter), patch, searchText);
+    const { next, submittedSearch } = filterClickRequest(
+      navigationBase(filterSync, filter),
+      patch,
+      patch.search ?? searchText,
+    );
     setSyncState((state) => markSearchSubmitted(state, submittedSearch));
     navigate(next);
   };
@@ -694,24 +694,6 @@ export function Workspace({
     router.refresh();
   }, [showsDayCounts, dataDay, today, router]);
 
-  // The front filter lists the selected client's fronts, or every client's grouped, when none is selected.
-  // The label carries the client too: fronts can share a name across clients, and the closed selector
-  // must still say which client's front is filtering.
-  const frontLabel = (candidate: Workstream) => {
-    const owner = clients.find((client) => client.id === candidate.clientId);
-    return owner ? `${candidate.name} · ${owner.name}` : candidate.name;
-  };
-  const frontOptions: ComponentProps<typeof Selector>["options"] = selectedClient
-    ? activeWorkstreams
-        .filter((front) => front.clientId === selectedClient.id)
-        .map((front) => ({ value: front.id, label: frontLabel(front) }))
-    : clients.flatMap((client) => {
-        const fronts = activeWorkstreams
-          .filter((front) => front.clientId === client.id)
-          .map((front) => ({ value: front.id, label: frontLabel(front) }));
-        return fronts.length === 0 ? [] : [{ type: "section" as const, title: client.name, options: fronts }];
-      });
-
   const headerTitle =
     navView === "today"
       ? agenda
@@ -830,6 +812,31 @@ export function Workspace({
     pendingFilter !== null &&
     pendingFilter.search !== filter.search &&
     pendingFilter.search !== "";
+  const filterButtonRef = useRef<HTMLButtonElement | null>(null);
+  const filterProps = {
+    clients,
+    workstreams: activeWorkstreams,
+    filter: requested,
+    onChange: (patch: Partial<WorkspaceFilter>) => {
+      if (patch.search !== undefined) setSearchText(patch.search);
+      navigateFilter(patch);
+    },
+    onClear: () => showAllTasks(),
+    buttonRef: filterButtonRef,
+  };
+  // What was pressed goes away with the list it was in.
+  const focusFilter = () => filterButtonRef.current?.focus();
+  const clearFilters = () => {
+    showAllTasks();
+    focusFilter();
+  };
+  const totalLeft = taskGroupList
+    ? plural(Object.values(taskGroupList.counts).reduce((sum, count) => sum + count, 0), "tarefa", "tarefas")
+    : plural(Object.values(statusCounts ?? {}).reduce((sum, count) => sum + count, 0), "tarefa principal", "tarefas principais");
+  const taskFilter =
+    hasFilters && clients.length > 0 ? (
+      <TaskFilter {...filterProps} searchText={searchText} onSearchChange={setSearchText} total={totalLeft} />
+    ) : null;
   const taskArea = (
     <WorkspaceTaskArea
       clients={clients}
@@ -837,29 +844,45 @@ export function Workspace({
       workstreams={activeWorkstreams}
       tasks={tasks}
       statusCounts={statusCounts}
-      groups={
-        taskGroupList && (
-          <TaskGroupTabs
-            landed={taskGroupList}
-            filter={{
-              ...(selectedClient ? { clientId: selectedClient.id } : {}),
-              ...(filter.workstreamId ? { workstreamId: filter.workstreamId } : {}),
-              ...(filter.status ? { status: filter.status } : {}),
-              ...(filter.search ? { search: filter.search } : {}),
-              ...(filter.late ? { late: filter.late } : {}),
-            }}
-            today={today}
-            requestedGroup={isNavigating ? requested.group : undefined}
-            isAgencyWide={isAgencyWide}
-            hasFilter={hasNarrowingFilter}
-            isNavigating={isNavigating}
-            onSelectGroup={(group) => navigateFilter({ group })}
-            onOpenTask={openTaskPanel}
-            onShowByStage={() => navigateFilter({ byStage: true })}
-            onClearFilters={showAllTasks}
-          />
-        )
-      }
+      frame={(listByStage) => (
+        <TaskGroupTabs
+          landed={taskGroupList}
+          filter={{
+            ...(selectedClient ? { clientId: selectedClient.id } : {}),
+            ...(filter.workstreamId ? { workstreamId: filter.workstreamId } : {}),
+            ...(filter.status ? { status: filter.status } : {}),
+            ...(filter.search ? { search: filter.search } : {}),
+            ...(filter.late ? { late: filter.late } : {}),
+          }}
+          today={today}
+          requestedGroup={isNavigating ? requested.group : undefined}
+          isAgencyWide={isAgencyWide}
+          hasFilter={hasNarrowingFilter}
+          isNavigating={isNavigating}
+          onSelectGroup={(group) => navigateFilter({ group })}
+          onOpenTask={openTaskPanel}
+          onShowByStage={() => {
+            navigateFilter({ byStage: true, late: undefined });
+            focusFilter();
+          }}
+          onShowByGroup={() => {
+            // The groups have no completed task to show.
+            navigateFilter({ byStage: undefined, ...(requested.status === "done" ? { status: null } : {}) });
+            focusFilter();
+          }}
+          onShowStalled={() => {
+            historyOriginRef.current = screenKey(navView, requested);
+            navigate({ ...requested, group: "overdue", late: "paradas" }, "push");
+            focusFilter();
+          }}
+          onClearFilters={clearFilters}
+          filterButton={isPhone ? null : taskFilter}
+          appliedFilters={<AppliedFilters {...filterProps} onClear={clearFilters} />}
+          total={totalLeft}
+        >
+          {listByStage}
+        </TaskGroupTabs>
+      )}
       filter={filter}
       activityTypes={activityTypes}
       today={today}
@@ -868,7 +891,7 @@ export function Workspace({
       isNavigating={isNavigating}
       isSearching={isSearching}
       onCreateClient={() => setClientDialog({ mode: "create" })}
-      onClearFilters={showAllTasks}
+      onClearFilters={clearFilters}
       animatedLayout={animatedLayout}
     />
   );
@@ -981,64 +1004,7 @@ export function Workspace({
           {navView === "tasks" && !gonePage ? (
             <HStack gap={2} vAlign="center" wrap="wrap">
               {selectedClient ? clientActions(selectedClient, false) : null}
-              {hasFilters ? (
-                <Button
-                  variant="ghost"
-                  label={isGrouped ? "Ver por etapa" : "Ver por grupo"}
-                  onClick={() =>
-                    navigateFilter(
-                      isGrouped
-                        ? { byStage: true }
-                        : // The groups have no completed task to show.
-                          { byStage: undefined, ...(filter.status === "done" ? { status: null } : {}) },
-                    )
-                  }
-                />
-              ) : null}
-            </HStack>
-          ) : null}
-          {hasFilters ? (
-            // Short screens fold the filters away (globals.css) only while no filter is active, so an
-            // active narrowing (status, front or search) always stays visible enough to clear.
-            <HStack
-              gap={2}
-              vAlign="center"
-              wrap="wrap"
-              width="100%"
-              className={hasNarrowingFilter ? undefined : "inout-phone-filters"}
-            >
-              <Selector
-                label="Filtrar por status"
-                isLabelHidden
-                size="md"
-                options={[{ value: ALL_OPTION, label: "Todos os status" }, ...STATUS_OPTIONS]}
-                value={filter.status ?? ALL_OPTION}
-                onChange={(value) => navigateFilter({ status: isTaskStatus(value) ? value : null })}
-                width={170}
-              />
-              {frontOptions.length > 0 ? (
-                <Selector
-                  label={front ? `Filtrar por frente: ${frontLabel(front)}` : "Filtrar por frente"}
-                  isLabelHidden
-                  size="md"
-                  options={[{ value: ALL_OPTION, label: "Todas as frentes" }, ...frontOptions]}
-                  value={filter.workstreamId ?? ALL_OPTION}
-                  onChange={(value) => navigateFilter({ workstreamId: value === ALL_OPTION ? null : value })}
-                  width={170}
-                />
-              ) : null}
-              <TextInput
-                label="Buscar tarefa"
-                isLabelHidden
-                type="search"
-                size="md"
-                startIcon="search"
-                placeholder="Buscar tarefa..."
-                hasClear
-                width={240}
-                value={searchText}
-                onChange={setSearchText}
-              />
+              {isPhone ? taskFilter : null}
             </HStack>
           ) : null}
         </HStack>

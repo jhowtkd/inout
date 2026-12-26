@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import { readFile } from "node:fs/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -246,23 +245,20 @@ describe("Phone layout", () => {
     expect(document.activeElement?.getAttribute("placeholder")).toBe("Nova tarefa");
   });
 
-  it("folds the filters on short screens (UX-07)", async () => {
+  it("keeps the filters behind one icon beside the title, in a sheet that closes and gives the focus back (#172)", async () => {
     await act(async () => {
       root!.render(workspaceElement());
     });
+    const filtrar = host!.querySelector<HTMLButtonElement>('button[aria-label="Filtrar"]')!;
+    expect(filtrar, "Filtrar").not.toBeNull();
+    expect(filtrar.getAttribute("aria-haspopup")).toBe("dialog");
+    expect(host!.querySelectorAll('button[aria-label="Filtrar"]')).toHaveLength(1);
 
-    expect(host!.querySelector(".inout-phone-filters")).not.toBeNull();
-
-    // With a narrowing filter active the filters stay on screen, so it can be cleared (UX-07)
-    await act(async () => {
-      root!.render(createElement(Workspace, { ...workspaceElement().props, filter: { ...EMPTY, search: "revisar" } }));
-    });
-    expect(host!.querySelector(".inout-phone-filters")).toBeNull();
-    expect(host!.querySelector('input[placeholder="Buscar tarefa..."]')).not.toBeNull();
-
-    const css = await readFile("src/app/globals.css", "utf8");
-    expect(css).toContain("@media (max-height: 480px)");
-    expect(css).toContain(".inout-phone-filters");
-    expect(css).toContain("display: none");
+    filtrar.focus();
+    await act(async () => filtrar.click());
+    const sheet = host!.querySelector("dialog[open]")!;
+    expect(sheet.querySelector('input[type="search"]')).not.toBeNull();
+    await act(async () => [...sheet.querySelectorAll("button")].find((item) => item.textContent === "Ver tarefas")!.click());
+    expect(filtrar.getAttribute("aria-expanded")).toBe("false");
   });
 });

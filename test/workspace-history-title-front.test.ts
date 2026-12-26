@@ -357,16 +357,14 @@ describe("Workspace history, tab title and front filter context (#116)", () => {
   it("keeps the front's client in the closed filter and in its accessible name, for homonymous fronts", async () => {
     await renderWorkspace({ filter: { ...baseFilter, workstreamId: FRONT_B_ID } });
 
-    const boxes = [...host.querySelectorAll('[role="combobox"]')];
-    const frontBox = boxes.find((box) =>
-      box.closest(".astryx-field")?.querySelector("label")?.textContent.includes("Filtrar por frente"),
+    const frontBox = [...host.querySelectorAll('[role="combobox"]')].find(
+      (box) => box.closest(".astryx-field")?.querySelector("label")?.textContent.includes("Frente"),
     );
     expect(frontBox, "seletor de frente").toBeDefined();
     // Valor fechado: diz a frente e o cliente, não só "Conteúdo".
     expect(frontBox!.textContent).toContain(`Conteúdo · ${CLIENT_B.name}`);
-    // Nome acessível do campo mantém o contexto do cliente.
-    const label = frontBox!.closest(".astryx-field")?.querySelector("label")?.textContent ?? "";
-    expect(label).toContain(CLIENT_B.name);
+    // O filtro aplicado, e o nome acessível de quem o remove, também.
+    expect(host.querySelector(`button[aria-label="Remover filtro: Frente: Conteúdo · ${CLIENT_B.name}"]`)).not.toBeNull();
   });
 
   it("starts another list behind a number from its first 50 lines when the history jumps to it (#217)", async () => {

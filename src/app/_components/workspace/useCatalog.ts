@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { ActivityType, ClientSummary, Workstream } from "@/data/types";
+import type { TaskPanelData } from "./TaskPanel";
 
 interface Catalog {
   clients: ClientSummary[];
@@ -23,5 +24,19 @@ export function useCatalog(landed: Catalog, hasFailed: boolean): Catalog {
   ) {
     setLast(landed);
   }
+  return landed;
+}
+
+/**
+ * The open task or, while it cannot be read again (#167), the last one that came: its editor stays on the screen, with
+ * whatever is being typed, saved or in conflict (#174). `hasFailed` still says that the page could not read it.
+ */
+export function useOpenTask(landed: TaskPanelData | null): TaskPanelData | null {
+  const [last, setLast] = useState(landed);
+  if (landed?.hasFailed) {
+    // What the agent said was about the task as it was.
+    return last?.task && last.code === landed.code ? { ...last, notice: null, hasFailed: true } : landed;
+  }
+  if (last !== landed) setLast(landed);
   return landed;
 }

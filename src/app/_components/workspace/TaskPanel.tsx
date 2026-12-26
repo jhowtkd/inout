@@ -30,7 +30,10 @@ import { useIsCompact, useIsPhone } from "./useViewport";
 export interface TaskPanelData {
   code: string;
   task: TaskWithDetails | null;
-  /** The task, or what it takes to edit it, could not be read: it may well exist (#167). */
+  /**
+   * The task, or what it takes to edit it, could not be read: it may well exist (#167). With a task, it is the one that
+   * was open before (useOpenTask).
+   */
   hasFailed?: boolean;
   /** Alert that created the task (source "agent"), when it still points to it; feeds the badge back to the alert. */
   sourceAlert?: AgentAlertListItem;
@@ -254,6 +257,12 @@ export function TaskPanel({
       <Heading key={String(isLoading)} ref={titleRef} level={1} tabIndex={-1} className="inout-task-title">
         {title}
       </Heading>
+      {task && hasFailed ? (
+        <PartFailure
+          title="Não foi possível atualizar esta tarefa"
+          description="O que aparece aqui é de quando ela carregou pela última vez. Você pode continuar editando."
+        />
+      ) : null}
       {isLoading ? (
         <HStack gap={2} vAlign="center" role="status" aria-live="polite">
           <Spinner size="sm" aria-label="Carregando tarefa" />

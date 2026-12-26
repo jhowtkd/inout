@@ -11,6 +11,8 @@ const auth = vi.hoisted(() => ({ user: null as unknown }));
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), back: vi.fn() }));
 /** The reads that fail, by the name of the function. */
 const broken = vi.hoisted(() => new Set<string>());
+/** The calls that wait before they go, by the name of the function. */
+const held = vi.hoisted(() => new Map<string, Promise<void>>());
 const redirect = vi.hoisted(() =>
   vi.fn((url: string): never => {
     throw new Error(`redirected to ${url}`);
@@ -34,8 +36,10 @@ const breakable = vi.hoisted(() => (module: Record<string, unknown>) =>
       name,
       typeof value !== "function" || /^[A-Z]/.test(name)
         ? value
-        : (...args: unknown[]) =>
-            broken.has(name) ? failInPostgres() : (value as (...args: unknown[]) => unknown)(...args),
+        : (...args: unknown[]) => {
+            const call = () => (value as (...args: unknown[]) => unknown)(...args);
+            return broken.has(name) ? failInPostgres() : held.has(name) ? held.get(name)!.then(call) : call();
+          },
     ]),
   ),
 );
@@ -49,7 +53,8 @@ vi.mock("@/assistant/history", async (original) => breakable(await original<Reco
 import Home from "@/app/page";
 import ActivityTypesPage from "@/app/configuracoes/tipos-de-atividade/page";
 import { Providers } from "@/app/providers";
-import { createAdAccount, createClient, setAccountBudgetForMonth } from "@/data";
+import { clearAllEditorDrafts } from "@/app/_components/workspace/taskEditorState";
+import { createAdAccount, createClient, listActivityTypes, setAccountBudgetForMonth, setTaskStatus, updateTask } from "@/data";
 import { getDb } from "@/db/client";
 import { adAccountDaily, adAccounts, agentAlerts, agentRuns, clients, tasks, users } from "@/db/schema";
 import { setupAgentTestDb, teardownAgentTestDb } from "./agent-test-db";
@@ -95,7 +100,9 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   broken.clear();
+  held.clear();
   await act(async () => root.unmount());
+  clearAllEditorDrafts();
   host.remove();
   logged.mockRestore();
   vi.useRealTimers();
@@ -497,6 +504,198 @@ describe("the log of the server", { timeout: 60_000 }, () => {
     expect(new Set(lines).size).toBe(lines.length);
     expect(lines).toEqual(expect.arrayContaining(["alerts", "agent", "director", "overdue", "today", "clients", "assistant", "catalog"].map((part) => `page read failed: ${part} 22012`)));
     for (const line of lines) expect(line).toMatch(/^page read failed: \w+ 22012$/);
+  });
+});
+
+/** What makes the open task come back as a failure: its own read, and the types and fronts it is edited with. */
+const TASK_READS = ["getTaskByCode", "listActivityTypes"];
+
+describe.each(["admin", "member"] as const)("the open task saves by itself while a part fails, as %s", { timeout: 60_000 }, (role) => {
+  const field = (name: string) => sheet()!.querySelector<HTMLInputElement>(`[data-task-field="${name}"] :is(input, textarea)`)!;
+  const place = (name: string) => sheet()!.querySelector<HTMLElement>(`[data-task-field="${name}"]`)!;
+  const summary = () => words(sheet()?.querySelector(".inout-save-state"));
+  const click = (name: string, scope?: ParentNode) =>
+    act(async () => {
+      expect(button(name, scope), name).toBeDefined();
+      button(name, scope)!.focus();
+      button(name, scope)!.click();
+    });
+  const leave = (name: string) => act(async () => field(name).blur());
+  const eventually = (check: () => void | Promise<void>) =>
+    vi.waitFor(async () => {
+      await act(async () => {});
+      await check();
+    });
+  const stored = async (of = code) =>
+    (await getDb().db.select().from(tasks).where(eq(tasks.number, Number(of.slice(3)))))[0]!;
+  const address = () => `/?tarefa=${code}`;
+  /** Another person, on another computer. */
+  const elsewhere = async () => ({ type: "user", userId: (await fx.createUser()).id }) as const;
+
+  beforeEach(() => agency(role));
+
+  it.each(TASK_READS)("keeps the field on the screen, with the focus, and saves it: %s", async (read) => {
+    await open(address());
+    const title = field("title");
+    await act(async () => title.focus());
+    await type(title, "Título que a pessoa digita");
+    broken.add(read);
+    await open(address());
+
+    expect(failures(sheet()!)).toHaveLength(1);
+    expect(words(sheet())).toContain("Não foi possível atualizar esta tarefa");
+    expect(field("title")).toBe(title);
+    expect(document.activeElement).toBe(title);
+    expect(title.value).toBe("Título que a pessoa digita");
+    // It saves with the page still failing.
+    await leave("title");
+    await eventually(async () => expect((await stored()).title).toBe("Título que a pessoa digita"));
+    await eventually(() => expect(summary()).toBe("Salvo"));
+
+    // "Tentar de novo", with something else half typed.
+    await type(title, "Título que a pessoa digita, de novo");
+    await click(RETRY, failures(sheet()!)[0]);
+    expect(router.refresh).toHaveBeenCalledOnce();
+    broken.clear();
+    await open(address());
+    expect(failures()).toEqual([]);
+    expect(field("title")).toBe(title);
+    expect(title.value).toBe("Título que a pessoa digita, de novo");
+  });
+
+  it.each(TASK_READS)("lets a save on its way arrive, and says so: %s", async (read) => {
+    await open(address());
+    let release!: () => void;
+    held.set("updateTask", new Promise((resolve) => (release = resolve)));
+    await type(field("title"), "Título a caminho");
+    await act(async () => field("title").focus());
+    await leave("title");
+    expect(summary()).toBe("Salvando…");
+    broken.add(read);
+    await open(address());
+    expect(summary()).toBe("Salvando…");
+    broken.clear();
+    // The page that comes now still has the old title.
+    await open(address());
+    expect(summary()).toBe("Salvando…");
+    expect(field("title").value).toBe("Título a caminho");
+    release();
+    await eventually(() => expect(summary()).toBe("Salvo"));
+    expect((await stored()).title).toBe("Título a caminho");
+    expect(field("title").value).toBe("Título a caminho");
+  });
+
+  it.each(TASK_READS)("keeps the conflict and both ways out of it: %s", async (read) => {
+    await open(address());
+    await updateTask((await stored()).id, { title: "Título de outra pessoa" }, await elsewhere());
+    await act(async () => field("title").focus());
+    await type(field("title"), "Título da pessoa");
+    await leave("title");
+    await eventually(() => expect(words(place("title"))).toContain("mudou em outro lugar para “Título de outra pessoa”"));
+    // The refusal asks for the page, which is what fails now.
+    expect(router.refresh).toHaveBeenCalled();
+    for (const isFailing of [true, false]) {
+      broken.clear();
+      if (isFailing) broken.add(read);
+      await open(address());
+      expect(failures(sheet()!)).toHaveLength(isFailing ? 1 : 0);
+      expect(words(place("title"))).toContain("mudou em outro lugar para “Título de outra pessoa”");
+      expect(button("Ficar com o atual: Título")).toBeDefined();
+      expect(field("title").value).toBe("Título da pessoa");
+      expect((await stored()).title).toBe("Título de outra pessoa");
+    }
+    await click("Gravar o meu: Título");
+    await eventually(async () => expect((await stored()).title).toBe("Título da pessoa"));
+  });
+
+  it.each([
+    { read: "listAgentAlerts", isTaskCurrent: true },
+    { read: "listActivityTypes", isTaskCurrent: false },
+  ])("is refused by an old tab, and only what failed with the page says so: $read", async ({ read, isTaskCurrent }) => {
+    const { id } = await stored();
+    await updateTask(id, { activityTypeId: (await listActivityTypes()).find((type) => !type.isUmbrella)!.id }, await elsewhere());
+    await open(address());
+    await setTaskStatus(id, "in_progress", await elsewhere());
+    broken.add(read);
+    await click("Avançar para Fazendo");
+    await eventually(() => expect(words(document.body)).toContain("Esta tarefa já mudou de etapa"));
+    // The page that comes with the refusal.
+    await open(address());
+    expect((await stored()).status).toBe("in_progress");
+    expect(failures(sheet()!)).toHaveLength(isTaskCurrent ? 0 : 1);
+    expect(words(sheet())).toContain(isTaskCurrent ? "etapa 4 de 8" : "etapa 3 de 8");
+    expect(words(menu()).includes("quantidade não carregada")).toBe(isTaskCurrent);
+    expect(field("title").value).toBe("Tarefa da pessoa");
+
+    // Until the page comes, the server still says no; then the step is the one of now.
+    broken.clear();
+    await open(address());
+    expect(failures()).toEqual([]);
+    expect(words(sheet())).toContain("etapa 4 de 8");
+  });
+
+  it("shows nothing of one task in the place of another that could not be read", async () => {
+    await open(address());
+    const other = await insertTaskRow({ clientId: (await stored()).clientId, title: "Outra tarefa", status: "todo" });
+    broken.add("getTaskByCode");
+    await open(`/?tarefa=IN-${other.number}`);
+    expect(words(sheet())).toContain("Não foi possível abrir esta tarefa");
+    expect(words(sheet())).not.toContain("Tarefa da pessoa");
+    // Closed, there is nothing left of it either.
+    broken.clear();
+    await open(address());
+    await open("/");
+    broken.add("getTaskByCode");
+    await open(address());
+    expect(words(sheet())).toContain("Não foi possível abrir esta tarefa");
+    expect(field("title")).toBeNull();
+  });
+
+  it("saves what was typed in a row of the list that could not be read again", async () => {
+    await open("/?visao=tarefas&grupo=etapa");
+    await click(`Editar tarefa ${code} — Tarefa da pessoa`, main());
+    const title = () => main().querySelector<HTMLInputElement>('[data-task-field="title"] input');
+    await eventually(() => expect(title()).not.toBeNull());
+    await type(title()!, "Título digitado na linha");
+    broken.add("listWorkspaceTaskGroups");
+    await open("/?visao=tarefas&grupo=etapa");
+    expect(words(main())).toContain("Não foi possível carregar as tarefas");
+    await eventually(async () => expect((await stored()).title).toBe("Título digitado na linha"));
+  });
+
+  it("keeps the client chosen for a new task while the clients fail and come back", async () => {
+    const other = await createClient({ name: "Livraria Fictícia", slug: fx.slug() });
+    const form = () => document.querySelector<HTMLElement>("dialog[open]")!;
+    const titleField = () => form().querySelector<HTMLInputElement>('input[placeholder="Nova tarefa"]')!;
+    const failAndComeBack = async (where: string) => {
+      broken.add("listClients");
+      await open(where);
+      expect(failures(form())).toHaveLength(1);
+      broken.clear();
+      await open(where);
+    };
+    // Chosen by the person, on a screen of every client.
+    await open("/?visao=clientes");
+    await click("Nova tarefa");
+    await type(titleField(), "Tarefa da livraria");
+    await act(async () => [...form().querySelectorAll<HTMLElement>('[role="option"]')].find((item) => words(item).trim() === other.name)!.click());
+    await failAndComeBack("/?visao=clientes");
+    expect(titleField().value).toBe("Tarefa da livraria");
+    await click("Adicionar", form());
+    const created = async (title: string) => (await getDb().db.select().from(tasks).where(eq(tasks.title, title)))[0]?.clientId;
+    await eventually(async () => expect(await created("Tarefa da livraria")).toBe(other.id));
+
+    // The one of the screen, on the list of a client.
+    const list = `/?cliente=${other.slug}&visao=tarefas`;
+    await open(list);
+    await click("Nova tarefa");
+    expect(words(form())).toContain(`Cliente: ${other.name}`);
+    await type(titleField(), "Outra da livraria");
+    await failAndComeBack(list);
+    expect(words(form())).toContain(`Cliente: ${other.name}`);
+    expect(titleField().value).toBe("Outra da livraria");
+    await click("Adicionar", form());
+    await eventually(async () => expect(await created("Outra da livraria")).toBe(other.id));
   });
 });
 

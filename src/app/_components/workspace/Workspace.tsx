@@ -92,7 +92,7 @@ import { dayTitle, daySubtitle, sliceSubtitle, sliceTitle } from "./todayCopy";
 import { TodayView } from "./TodayView";
 import type { AssistantQuota, Chat } from "@/assistant/history";
 import { useAssistant } from "./useAssistant";
-import { useCatalog } from "./useCatalog";
+import { useCatalog, useOpenTask } from "./useCatalog";
 import { useToday } from "./useToday";
 import { useIsCompact, useIsPhone } from "./useViewport";
 import { WorkspaceFrame } from "./WorkspaceFrame";
@@ -246,7 +246,7 @@ export function Workspace({
   filter,
   pageClientSlug,
   initialView = "tasks",
-  taskPanel = null,
+  taskPanel: landedTask = null,
   todayOverview = null,
   overdueList = null,
   overdueTopicTitle = null,
@@ -321,6 +321,7 @@ export function Workspace({
     { clients: landedClients, activityTypes: landedActivityTypes, workstreams: landedWorkstreams },
     hasFailed("catalog"),
   );
+  const taskPanel = useOpenTask(landedTask);
   const router = useRouter();
   const showToast = useToast();
   const isCompact = useIsCompact();

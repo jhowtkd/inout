@@ -445,11 +445,11 @@ export function Workspace({
   // browser back/forward have no override: the address is the single source of truth there.
   const [panelOverride, setPanelOverride] = useState<{ code: string } | { closed: true } | null>(null);
   const [syncedUrlTaskCode, setSyncedUrlTaskCode] = useState(filter.taskCode);
-  // The entry behind the task is the screen it was opened from: closing walks back to it.
-  const [isTaskPushed, setIsTaskPushed] = useState(false);
+  // The address of the entry behind the task, the screen it was opened from: closing walks back to it.
+  const [behindTask, setBehindTask] = useState<WorkspaceFilter | null>(null);
   if (filter.taskCode !== syncedUrlTaskCode) {
     setSyncedUrlTaskCode(filter.taskCode);
-    if (filter.taskCode === null) setIsTaskPushed(false);
+    if (filter.taskCode === null) setBehindTask(null);
     setPanelOverride((current) => {
       if (!current) return null;
       if ("closed" in current) return filter.taskCode === null ? null : current;
@@ -547,7 +547,7 @@ export function Workspace({
     if (panelCode === code) return;
     setPanelOverride({ code });
     // From one task to another (a subtask to its principal) the entry is the same: Back leaves the task.
-    if (panelCode === null) setIsTaskPushed(true);
+    if (panelCode === null) setBehindTask({ ...filter, taskCode: null });
     navigatePanel({ ...navigationBase(filterSync, filter), taskCode: code }, navView, panelCode === null ? "push" : "replace");
   };
 
@@ -555,9 +555,11 @@ export function Workspace({
     if (panelCode === null) return;
     setPanelOverride({ closed: true });
     const next = { ...navigationBase(filterSync, filter), taskCode: null };
-    setIsTaskPushed(false);
-    // Only once the address with the task landed: before that there is nothing to walk back from.
-    if (isTaskPushed && filter.taskCode !== null && typeof router.back === "function") {
+    setBehindTask(null);
+    // Only once the address with the task landed: before that there is nothing to walk back from. And only to the same
+    // list: opening a task drops a filter still on its way, so the entry behind is the list without it.
+    const isListBehind = behindTask !== null && sameWorkspaceFilter(behindTask, next);
+    if (isListBehind && filter.taskCode !== null && typeof router.back === "function") {
       setFilterSync((state) => markFilterRequested(state, next));
       router.back();
     } else {
@@ -805,7 +807,7 @@ export function Workspace({
     : plural(Object.values(statusCounts ?? {}).reduce((sum, count) => sum + count, 0), "tarefa principal", "tarefas principais");
   const taskFilter =
     hasFilters && clients.length > 0 ? (
-      <TaskFilter {...filterProps} searchText={searchText} onSearchChange={setSearchText} total={totalLeft} />
+      <TaskFilter {...filterProps} isCovered={panel !== null} searchText={searchText} onSearchChange={setSearchText} total={totalLeft} />
     ) : null;
   const taskArea = (
     <WorkspaceTaskArea

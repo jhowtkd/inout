@@ -23,8 +23,9 @@ vi.mock("@/app/actions", () => ({
   listTaskEventsAction: (...args: [string, string?, number?]) => listTaskEventsAction(...args),
 }));
 
-import { TaskEditor, TaskEditorFields } from "@/app/_components/workspace/TaskEditor";
+import { TaskEditor } from "@/app/_components/workspace/TaskEditor";
 import type { ActivityType, TaskStatus, TaskWithDetails } from "@/data/types";
+import { editorFields } from "./editor-fields";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -43,38 +44,8 @@ function activityType(override: Partial<ActivityType> = {}): ActivityType {
   };
 }
 
-function fieldsElement(status: TaskStatus, types: ActivityType[], selectedTypeId: string | null = null) {
-  return createElement(TaskEditorFields, {
-    today: "2026-12-18",
-    taskId: "task-id",
-    status,
-    savedStatus: status,
-    priority: "normal",
-    dueDay: undefined,
-    dueInputRef: { current: null },
-    title: "",
-    description: "",
-    activityTypeId: selectedTypeId,
-    workstreamId: null,
-    links: { copyUrl: "", kvUrl: "", creativeUrl: "", landingPageUrl: "" },
-    activityTypes: types,
-    workstreamOptions: [],
-    savedLinks: { copyUrl: null, kvUrl: null, creativeUrl: null, landingPageUrl: null },
-    fieldErrors: {},
-    isDisabled: false,
-    canAddChildren: true,
-    addChildPlaceholder: "Adicionar entrega...",
-    isWorkstreamLocked: false,
-    onStatusChange: () => {},
-    onPriorityChange: () => {},
-    onDueDayChange: () => {},
-    onActivityTypeChange: () => {},
-    onWorkstreamChange: () => {},
-    onTitleChange: () => {},
-    onDescriptionChange: () => {},
-    onLinkChange: () => {},
-    onSave: () => {},
-  });
+function fieldsElement(status: TaskStatus, activityTypes: ActivityType[], activityTypeId: string | null = null) {
+  return editorFields({ status, activityTypeId }, { activityTypes });
 }
 
 /** The option labels of a selector, read from its popup through its visible label. */

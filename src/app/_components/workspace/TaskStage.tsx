@@ -49,8 +49,9 @@ export function TaskStage({
   options,
   step,
   error,
+  mark,
   children,
-  isDisabled,
+  isWaiting,
   isAdvancing,
   onStatusChange,
   onAdvance,
@@ -61,9 +62,12 @@ export function TaskStage({
   step: StageStep;
   /** Why the server refused the chosen stage. */
   error?: string;
+  /** Whether the chosen stage is being saved, or was. */
+  mark?: ReactNode;
   /** The field that is missing, over the blocked button. */
   children?: ReactNode;
-  isDisabled: boolean;
+  /** The chosen stage is on its way to the server: the next step waits for it. */
+  isWaiting: boolean;
   isAdvancing: boolean;
   onStatusChange: (value: string) => void;
   onAdvance: () => void;
@@ -95,7 +99,6 @@ export function TaskStage({
                   value={status}
                   options={options}
                   onChange={onStatusChange}
-                  isDisabled={isDisabled}
                   status={errorStatus(error)}
                 />
               ) : (
@@ -105,6 +108,7 @@ export function TaskStage({
               )}
             </HStack>
           </StackItem>
+          {mark}
           <Text color="secondary">
             etapa {position} de {STATUS_ORDER.length}
           </Text>
@@ -126,7 +130,7 @@ export function TaskStage({
             width="100%"
             label={step.to === "done" ? "Concluir tarefa" : `Avançar para ${STATUS_LABELS[step.to]}`}
             aria-describedby={step.why ? whyId : undefined}
-            isDisabled={step.why !== null || isDisabled}
+            isDisabled={step.why !== null || isWaiting}
             isLoading={isAdvancing}
             onClick={onAdvance}
           />

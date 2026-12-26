@@ -21,6 +21,8 @@ const STEPS_AFTER_BRIEFING = [
 /** The notice of a change the server accepted: it shows on the screen and in the region read aloud. */
 const notice = (page, text) => page.getByText(text).first().waitFor();
 const panelOf = (page, code) => page.getByRole("region", { name: `Detalhe da tarefa ${code}:` });
+/** The open task has nothing on its way to the server and nothing refused. */
+const saved = (panel) => panel.locator(".inout-save-state").getByText("Salvo", { exact: true }).waitFor();
 const codeIn = (text) => /IN-\d+/.exec(text)[0];
 
 export const PATHS = [
@@ -94,7 +96,7 @@ export const PATHS = [
       const panel = panelOf(page, code);
       await panel.getByRole("button", { name: /^Tipo de atividade/ }).click();
       await page.getByRole("option", { name: "Design", exact: true }).click();
-      await panel.getByRole("button", { name: "Salvar" }).click();
+      await saved(panel);
       for (const step of STEPS_AFTER_BRIEFING) await panel.getByRole("button", { name: step, exact: true }).click();
       await panel.getByText("etapa 8 de 8").waitFor();
 
@@ -120,10 +122,17 @@ export const PATHS = [
       const newTitle = `Título da verify ${Date.now()}`;
       const newDescription = `Descrição da verify\n${Date.now()}`;
 
+      // Each field saves when the person leaves it: there is nothing to press
       await title.fill(newTitle);
+      await title.blur();
+      await saved(panel);
+      if (!(await description.isVisible())) {
+        await panel.getByRole("button", { name: "Adicionar campo" }).click();
+        await page.getByRole("menuitem", { name: "Descrição" }).click();
+      }
       await description.fill(newDescription);
-      await panel.getByRole("button", { name: "Salvar" }).click();
-      await notice(page, `${code} atualizada.`);
+      await description.blur();
+      await saved(panel);
 
       await reload(page);
       await until("o título gravado volta na tarefa", async () => (await title.inputValue()) === newTitle);

@@ -9,6 +9,7 @@ import { ToastViewport } from "@astryxdesign/core/Toast";
 const actions = vi.hoisted(() => ({
   calls: [] as unknown[][],
   updateTaskAction: vi.fn(),
+  getTaskAction: vi.fn(async () => ({ ok: true, data: null })),
   setTaskStatusAction: vi.fn(),
   revertTaskStatusAction: vi.fn(),
   listTaskEventsAction: vi.fn(),
@@ -153,6 +154,8 @@ describe("a tarefa aberta", () => {
     expect(host.querySelectorAll('[role="combobox"][aria-label*="Tipo de atividade"], label').length).toBeGreaterThan(0);
 
     await choose(box(), "Tipo de atividade", "Design");
+    // Saved, it stays where it was chosen, instead of leaving from under the focus.
+    expect(box().querySelector('[data-task-field="activityType"]')!.textContent).toContain("Design");
     expect(box().textContent).not.toContain("Escolha o tipo de atividade");
     expect(isBlocked(forward()[0])).toBe(false);
     await act(async () => forward()[0].click());
@@ -162,7 +165,6 @@ describe("a tarefa aberta", () => {
       ["status", "task-1", "todo", "briefing"],
     ]);
     expect(button("Desfazer", document)).toBeDefined();
-    expect(isBlocked(button("Salvar")!)).toBe(true);
   });
 
   it("does not advance when the type is refused", async () => {
@@ -174,22 +176,37 @@ describe("a tarefa aberta", () => {
     expect(box().textContent).toContain("Tipo arquivado.");
   });
 
-  it("keeps the other stages in the selector, saved with Salvar, and holds the button meanwhile", async () => {
+  it("saves another stage as soon as it is chosen, and holds the button meanwhile", async () => {
+    let finish = () => {};
+    actions.updateTaskAction.mockImplementation((...args: unknown[]) => {
+      actions.calls.push(["update", ...args]);
+      return new Promise((resolve) => (finish = () => resolve({ ok: true, data: null })));
+    });
     await show(task({ status: "todo" }));
     await choose(box(), "Etapa", "Briefing");
+    expect(actions.calls).toEqual([["update", "task-1", { status: "briefing" }]]);
     expect(box().textContent).toContain("etapa 2 de 8");
     expect(isBlocked(forward()[0])).toBe(true);
-    expect(reasonOf(forward()[0])).toContain("Salve para gravar a etapa escolhida.");
-    await act(async () => button("Salvar")!.click());
-    expect(actions.calls).toEqual([["update", "task-1", { status: "briefing" }]]);
+    await act(async () => finish());
+    expect(forward().map(nameOf)).toEqual(["Avançar para A fazer"]);
+    expect(isBlocked(forward()[0])).toBe(false);
+    // Going back is not an advance: there is nothing to undo.
+    expect(button("Desfazer", document)).toBeUndefined();
   });
 
-  it("shows in the box why the chosen stage was refused", async () => {
+  it("offers Desfazer when the stage chosen in the selector takes the task forward", async () => {
+    await show(task({ status: "todo" }));
+    await choose(box(), "Etapa", "Fazendo");
+    expect(button("Desfazer", document)).toBeDefined();
+  });
+
+  it("shows in the box why the chosen stage was refused, and does not advance from it", async () => {
     actions.updateTaskAction.mockResolvedValue({ ok: false, error: "Etapa recusada.", fieldErrors: { status: "Etapa recusada." } });
     await show(task({ status: "todo" }));
     await choose(box(), "Etapa", "Briefing");
-    await act(async () => button("Salvar")!.click());
     expect(box().textContent).toContain("Etapa recusada.");
+    expect(isBlocked(forward()[0])).toBe(true);
+    expect(reasonOf(forward()[0])).toContain("A etapa escolhida ainda não foi gravada.");
   });
 
   it("keeps the focus in the box when the last advance takes the button away", async () => {

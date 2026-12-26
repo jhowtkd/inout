@@ -21,6 +21,7 @@ export function DueDateInput({
   today,
   rejected,
   onChange,
+  onSettle,
   inputRef,
   error,
   ...props
@@ -31,6 +32,8 @@ export function DueDateInput({
   /** The typed text that is not a date, while it stands. */
   rejected: string | undefined;
   onChange: (day: IsoDay | undefined, rejected?: string) => void;
+  /** The field came to rest: a day picked or cleared, or typed text finished with Enter or by leaving it. */
+  onSettle?: () => void;
   inputRef: RefObject<HTMLInputElement | null>;
   /** The server's error for this field. */
   error: string | undefined;
@@ -75,6 +78,7 @@ export function DueDateInput({
         if (!day && input?.type === "date" && input.value) input.value = "";
         if (typing.current) typing.current.day = day;
         onChange(day);
+        if (!typing.current) onSettle?.();
       }}
       // Only with Enter or blur does the field keep its text while the day is taken away.
       entryErrorBehavior="blur-or-enter"
@@ -82,9 +86,14 @@ export function DueDateInput({
       // onChange on blur, which would clear our rejection and show its own error message in English. The
       // verdict itself is never consulted — parseDayKey alone decides in settle.
       onEntryErrorChange={() => {}}
-      onBlur={(event) => settle(event.currentTarget)}
+      onBlur={(event) => {
+        settle(event.currentTarget);
+        onSettle?.();
+      }}
       onKeyDown={(event) => {
-        if (event.key === "Enter") settle(event.currentTarget);
+        if (event.key !== "Enter") return;
+        settle(event.currentTarget);
+        onSettle?.();
       }}
       hasClear
       placeholder="Sem prazo"

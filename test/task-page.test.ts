@@ -306,6 +306,101 @@ describe("tarefa aberta", { timeout: 60_000 }, () => {
     expect(headings()).toEqual(["Tarefas"]);
   });
 
+  // "Filtrar" (#172) and the open task share the screen, the focus and the history.
+  const applied = () =>
+    [...main().querySelectorAll('[role="group"][aria-label="Filtros aplicados"] button')].filter(isShown).map((item) => item.textContent);
+  const focusedRow = () => document.activeElement?.closest("[data-task-row-id]")?.textContent;
+
+  it("gives back the filtered list, with the filters and the focus on the line", async () => {
+    await add("Arte de outono", "2026-12-10");
+    await add("Arte de verão", "2026-12-12");
+    await add("Arte antiga", "2026-10-01");
+    await add("Texto", "2026-12-10");
+    const list = "/?busca=arte&lista=atrasadas&faixa=ate7";
+    await visit(list);
+    const names = ["Atraso: Até 7 dias", "Busca: arte", "Limpar filtros"];
+    expect(applied()).toEqual(names);
+    expect(rows()).toHaveLength(2);
+    await click(/Arte de outono/, main());
+    await land();
+    expect(headings()).toEqual(["Arte de outono"]);
+    expect(applied()).toEqual([]);
+    await click("Fechar", page()!);
+    await land();
+    expect(nav.state.calls).toEqual(["push", "back"]);
+    expect(address()).toBe(list);
+    expect(applied()).toEqual(names);
+    expect(rows()).toHaveLength(2);
+    expect(focusedRow()).toContain("Arte de outono");
+  });
+
+  it('gives back "Paradas há muito tempo", and Back from there still leads to the groups', async () => {
+    for (let index = 1; index <= 8; index += 1) await add(`Parada ${index}`, `2026-03-0${index}`, { status: "not_started" });
+    await add("Atrasada comum", "2026-12-10");
+    await visit("/?visao=tarefas");
+    await click(/^Paradas há muito tempo: ver 8 tarefas/, main());
+    await land();
+    const list = address();
+    expect(list).toContain("faixa=paradas");
+    await click(/^Mostrar mais/, main());
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(rows()).toHaveLength(8);
+    });
+    main().scrollTop = 260;
+    await click(/Parada 1/, main());
+    await land();
+    expect(headings()).toEqual(["Parada 1"]);
+    await press("Escape");
+    await land();
+    expect(address()).toBe(list);
+    expect(rows().filter(isShown)).toHaveLength(8);
+    expect(main().scrollTop).toBe(260);
+    expect(focusedRow()).toContain("Parada 1");
+    nav.state.index -= 1;
+    await land();
+    expect(address()).toBe("/?visao=tarefas");
+    expect(applied()).toEqual([]);
+  });
+
+  it("closes to the list with the filter that was still loading when the task opened", async () => {
+    await add("Arte de outono", "2026-12-10");
+    await visit("/?busca=arte&lista=atrasadas&faixa=ate7");
+    await click("Remover filtro: Atraso: Até 7 dias", main());
+    // Its answer never came: the router gives up on the change of address when the next one starts.
+    nav.state.entries = ["/?busca=arte&lista=atrasadas&faixa=ate7"];
+    await click(/Arte de outono/, main());
+    await land();
+    await click("Fechar", page()!);
+    await land();
+    expect(address()).toBe("/?busca=arte&lista=atrasadas");
+    expect(applied()).toEqual(["Busca: arte", "Limpar filtros"]);
+  });
+
+  it.each([1440, 390])('closes "Filtrar" when Forward brings the task back, at %d px', async (size) => {
+    width = size;
+    await add("Vitrine de outono", "2026-12-10");
+    await visit("/?visao=tarefas");
+    await click(/Vitrine de outono/, main());
+    await land();
+    nav.state.index -= 1;
+    await land();
+    await click("Filtrar");
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    const trigger = () => [...host.querySelectorAll("button")].find((item) => nameOf(item) === "Filtrar")!;
+    expect(trigger().getAttribute("aria-expanded")).toBe("true");
+    nav.state.index += 1;
+    await land();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 1000)));
+    expect(trigger().getAttribute("aria-expanded")).toBe("false");
+    expect(document.querySelector('dialog[open][aria-label="Filtrar tarefas"]')).toBeNull();
+    expect(document.activeElement).toBe(page()!.querySelector("h1"));
+    // The first Escape is of the task: nothing is left open over it.
+    await press("Escape");
+    await land();
+    expect(headings()).toEqual(["Tarefas"]);
+  });
+
   describe.each([1279, 768, 390])("at %d px", (size) => {
     beforeEach(() => {
       width = size;

@@ -11,15 +11,17 @@ import type { CollectionTopic } from "@/data/types";
 import type { AgentNotice } from "./agentNotice";
 import { formatDayKeyPlain, toDayKey } from "./dates";
 import { formatCount, plural } from "./labels";
+import { useChaseDraft } from "./ChaseView";
 import { useIsPhone } from "./useViewport";
 
 const taskCount = (rows: CollectionTopic[]) => rows.reduce((sum, row) => sum + row.taskCount, 0);
 
 /** Keep the choice while visiting a count. A different person or client starts with the server's first three. */
-export function useTopics(topics: CollectionTopic[] | null, userId: string, slug: string | null) {
+export function useTopics(topics: CollectionTopic[] | null, userId: string, slug: string | null, view: string) {
   const scope = userId + ":" + slug;
   const [draft, setDraft] = useState<{ scope: string; ids?: Set<string>; oldest: boolean }>({ scope, oldest: false });
   if (scope !== draft.scope) setDraft({ scope, oldest: false });
+  const message = useChaseDraft(scope, view);
   const isPhone = useIsPhone();
   const rows = topics ?? [];
   // Stable sort: on the same São Paulo day the server's order already breaks ties by count and task number.
@@ -36,17 +38,21 @@ export function useTopics(topics: CollectionTopic[] | null, userId: string, slug
       : `Um dos assuntos mais antigos ficou de fora: ${missing[0].title}.`,
     action: { view: "topics", label: missing.length === 2 ? "Incluir os dois" : "Incluir" },
   } : { text: rows.length > 1 ? "Os dois assuntos mais antigos estão na seleção." : "O assunto está na seleção." };
+  const choose = (ids: Set<string>) => message.beforeReplacing(() => setDraft({ ...draft, ids }));
   return {
+    message,
+    byCount: rows,
+    suggested: draft.ids === undefined,
     rows: draft.oldest ? oldest : rows,
     ids,
     subtitle: rows.length ? `${plural(rows.length, "assunto espera", "assuntos esperam")} resposta de ${rows[0].clientName}.` : null,
     notice,
-    includeOldest: () => setDraft({ ...draft, ids: new Set([...ids, ...missing.map(({ id }) => id)]) }),
+    includeOldest: () => choose(new Set([...ids, ...missing.map(({ id }) => id)])),
     toggle(id: string, checked: boolean) {
       const next = new Set(ids);
       if (checked) next.add(id);
       else next.delete(id);
-      setDraft({ ...draft, ids: next });
+      choose(next);
     },
     orderControl: (
       <SegmentedControl label="Ordem dos assuntos" layout={isPhone ? "fill" : "hug"} size={isPhone ? "lg" : "md"}
@@ -61,10 +67,11 @@ export function useTopics(topics: CollectionTopic[] | null, userId: string, slug
   };
 }
 
-export function TopicsView({ choice, today, onOpen }: {
+export function TopicsView({ choice, today, onOpen, onUse }: {
   choice: ReturnType<typeof useTopics>;
   today: string;
   onOpen: (code: string) => void;
+  onUse: () => void;
 }) {
   const isPhone = useIsPhone();
   if (!choice.rows.length) return <Card>Nada espera o cliente.</Card>;
@@ -94,9 +101,12 @@ export function TopicsView({ choice, today, onOpen }: {
           </table>
         </VStack>
       </Card>
-      <HStack hAlign="between" gap={2} wrap="wrap" className="inout-topic-summary" role="status" aria-atomic="true">
-        <Text weight="bold">{plural(choice.selected, "assunto", "assuntos")}</Text>
-        <Text color="secondary">{choice.total === 1 ? `${choice.counted} de 1 tarefa` : `${formatCount(choice.counted)} das ${formatCount(choice.total)} tarefas`}</Text>
+      <HStack hAlign="between" gap={2} wrap="wrap" className="inout-topic-summary" vAlign="center">
+        <VStack gap={1} role="status" aria-atomic="true">
+          <Text weight="bold">{plural(choice.selected, "assunto", "assuntos")}</Text>
+          <Text color="secondary">{choice.total === 1 ? `${choice.counted} de 1 tarefa` : `${formatCount(choice.counted)} das ${formatCount(choice.total)} tarefas`}</Text>
+        </VStack>
+        <Button variant="primary" size="lg" label="Usar na mensagem" isDisabled={!choice.selected} onClick={onUse} />
       </HStack>
     </>
   );

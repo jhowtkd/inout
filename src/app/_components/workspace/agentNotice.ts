@@ -13,7 +13,14 @@ export interface AgentNotice {
    * A screen to open, with the alert the message talks about (`alertId`); "director" is already there, so it leads to
    * the accounts without a budget.
    */
-  action?: { label: string; view: "alerts" | "director" | "topics"; alertId?: string };
+  action?: { label: string; view: "alerts" | "director" | "topics" | "chase" | "formal"; alertId?: string; clientSlug?: string };
+}
+
+/** Keep the destination tied to the same snapshot as the notice, including when the catalog fails. */
+export function withChase(notice: AgentNotice | null, clientSlug?: string): AgentNotice | null {
+  return notice && clientSlug
+    ? { ...notice, action: { label: "Preparar cobrança", view: "chase", clientSlug } }
+    : notice;
 }
 
 /** "Hoje": the most severe open alert the person answers for. */

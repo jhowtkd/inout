@@ -85,6 +85,37 @@ async function checkedTopics(who: PriorityViewer, order: TopicOrder = "most_task
 const summary = (topics: CollectionTopic[]) => topics.map((topic) => [topic.title, topic.taskCount]);
 
 describe("listCollectionTopics", () => {
+  it("limits message items to three distinct labels from the same counted tasks", async () => {
+    const { id: clientId } = await newClient();
+    const who = await viewer(false);
+    const root = await task(clientId, "Campanha", null);
+    const own = { parentId: root.id, assigneeId: who.userId };
+    const type = await createActivityType({ name: "Arte", area: "management" });
+    for (const title of ["Peça um", "Peça dois"]) {
+      await task(clientId, title, LAST_WEEK, { ...own, activityTypeId: type.id });
+    }
+    for (const title of ["Foto", "Mapa", "Vídeo"]) await task(clientId, title, YESTERDAY, own);
+    await task(clientId, "Alheia", LONG_AGO, { parentId: root.id });
+    await task(clientId, "Ainda em dia", TODAY, own);
+    const [topic] = await listCollectionTopics(who, "most_tasks", NOW, { clientId, withItems: true });
+    expect(topic.items).toEqual(["arte", "Foto", "Mapa"]);
+    expect(topic.taskCount).toBe(5);
+    expect(topic.oldestDue).toEqual(new Date(LAST_WEEK));
+  });
+
+  it("counts duplicate labels only once before taking three items", async () => {
+    const { id: clientId } = await newClient();
+    const who = await viewer(false);
+    const root = await task(clientId, "Campanha", null);
+    const own = { parentId: root.id, assigneeId: who.userId };
+    const type = await createActivityType({ name: "SEO", area: "management" });
+    await task(clientId, "Peça", LAST_WEEK, { ...own, activityTypeId: type.id });
+    for (const title of ["SEO", "Texto", "Vídeo"]) await task(clientId, title, YESTERDAY, own);
+    const [topic] = await listCollectionTopics(who, "most_tasks", NOW, { clientId, withItems: true });
+    expect(topic.items).toEqual(["SEO", "Texto", "Vídeo"]);
+    expect(topic.taskCount).toBe(4);
+  });
+
   it("answers an empty list when there is nothing", async () => {
     await task((await newClient()).id, "Com a agência", YESTERDAY, { status: "todo" });
     expect(await checkedTopics(await viewer(true))).toEqual([]);

@@ -80,3 +80,16 @@
     padding-inline: var(--spacing-1);
   }
 }
+
+@media (max-width: 767px) {
+  .inout-client-row > :has(.inout-client-chase),
+  .inout-client-chase {
+    flex: 1 0 100%;
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .inout-client-chase .inout-client-count {
+    margin-inline: 0;
+  }
+}

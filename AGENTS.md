@@ -220,7 +220,15 @@ Na Página do cliente, “Ver assuntos” abre `?cliente=<slug>&visao=assuntos` 
 
 - A tela começa com os três primeiros de `listCollectionTopics`. “Mais antigos” ordena por dia de São Paulo, mantendo o desempate da consulta. A ordem e a escolha ficam em memória por pessoa e cliente enquanto a tela está montada. Recarregar volta à sugestão.
 - O número abre a lista daquele assunto (`de=assuntos`). A barra soma os escolhidos e o agente oferece incluir os mais antigos que ficaram de fora. Sem pendências, a tela diz “Nada espera o cliente.” Se a leitura falha, só aparece o aviso para tentar de novo.
-- A seleção ainda não monta mensagem nem registra cobrança. Testes em `test/client-screen.test.ts` e `test/partial-failure.test.ts`.
+- “Usar na mensagem” abre Cobrança com a seleção atual. Testes em `test/client-screen.test.ts` e `test/partial-failure.test.ts`.
+
+## Preparar cobrança
+
+Na Página do cliente e em Clientes, “Preparar cobrança” abre `?cliente=<slug>&visao=cobranca` (#181). A tela sugere os três assuntos com mais tarefas e permite mudar a seleção ali ou em Assuntos. O recado de Clientes leva ao primeiro do ranking, mesmo quando ele já aparece em “Por onde começar”.
+
+- Só Cobrança pede os itens a `listCollectionTopics`. A mesma consulta traz até três nomes distintos em ordem alfabética entre as tarefas contadas para a pessoa, usando o tipo de atividade ou, na falta dele, o título. Só o tipo de atividade recebe inicial minúscula quando a segunda letra já é minúscula. Siglas e títulos ficam como cadastrados. A lista da tela e a mensagem usam os mesmos itens e o mesmo prazo, no horário de São Paulo.
+- `chaseMessage.ts` monta os quatro modelos aprovados (normal e formal, WhatsApp e e-mail). Até onze assuntos, a quantidade vai por extenso. O e-mail também tem assunto. A edição fica na memória da página para aquele cliente. Mudar tom, canal ou seleção pede confirmação antes de substituir texto alterado, inclusive o assunto do e-mail. Recarregar ou trocar de cliente descarta o rascunho.
+- Sem IA, envio, abertura externa, cópia ou registro. As ações externas, o registro, desfazer e a indicação de cobrança anterior ficam na #182. Testes em `test/chase-message.test.ts`, `test/client-screen.test.ts`, `test/clients-screen.test.ts`, `test/collection-topics.test.ts` e `test/partial-failure.test.ts`.
 
 ## Registro de cobrança
 
@@ -333,7 +341,7 @@ A visão "Clientes" (`?visao=clientes`, #177, desenho em `docs/prototipo-calmo`)
 - **Todos os clientes**: a busca, sem acento, e "Ver todos" abrem no mesmo lugar a lista completa, com as tarefas abertas de cada um. Os arquivados ficam à parte, com a data, "Reativar" e sem número, porque as tarefas deles não são contadas. Sem nada nos dois blocos, a lista já nasce aberta.
 - **Novo cliente** fica ao lado do título, com o formulário de sempre. Editar, arquivar, contas e frentes ficam na página do cliente (`ClientActions.tsx`). Sem nenhum cliente, a tela explica e oferece o cadastro.
 - **Quem vê o quê**: admin, a agência; os demais, só as tarefas atribuídas a eles e os alertas dos clientes em que têm alguma, e a tela diz "Aqui contam só as suas tarefas.". A lista completa tem todos os clientes para todo mundo.
-- **Recado do agente** (`clientsNotice`): quanto do que espera resposta está com os três que mais seguram, inclusive os do primeiro bloco. Sem nada esperando, não há recado. Não traz botão até a cobrança (#181).
+- **Recado do agente** (`clientsNotice`): quanto do que espera resposta está com os três que mais seguram, inclusive os do primeiro bloco. Sem nada esperando, não há recado. Com pendências, oferece “Preparar cobrança”.
 - Testes: `test/clients-overview.test.ts` (regras, papéis e número igual à lista, com banco), `test/clients-view.test.ts` (frases, recado e componente) e `test/clients-screen.test.ts` (do endereço e da pessoa até a tela, com banco).
 
 ## Página do cliente
@@ -342,12 +350,12 @@ A visão "Clientes" (`?visao=clientes`, #177, desenho em `docs/prototipo-calmo`)
 
 - **Título e frase**: o nome e quem segura a maior parte do atraso. Sem atraso, a frase diz isso e a barra não aparece.
 - **Barra agência × cliente** (`HolderBar`, a mesma da Diretoria): as duas partes somam o total de atrasadas do cliente. Cada número abre a lista que ele conta (`atraso=todas&com=agencia|cliente&de=cliente`), e "Ver as N", a de todas.
-- **Próximos passos**, nesta ordem: os alertas abertos dele ("Ver alertas" abre a tela com o primeiro deles aberto), a primeira tarefa da fila que está com a agência (com a etapa e com quem ela está) e o assunto com mais tarefas esperando resposta, que abre a lista do assunto (`assunto=IN-123`). O primeiro traz o botão principal. Sem nenhum, "Nada pede ação agora.". Não há botão de cobrança até a #181.
+- **Próximos passos**, nesta ordem: os alertas abertos dele ("Ver alertas" abre a tela com o primeiro deles aberto), a primeira tarefa da fila que está com a agência (com a etapa e com quem ela está) e o assunto com mais tarefas esperando resposta, que abre a lista do assunto (`assunto=IN-123`). O primeiro traz o botão principal. Sem nenhum, "Nada pede ação agora.". Com assunto parado, o cabeçalho oferece “Preparar cobrança”.
 - **Totais**: tarefas abertas, contas ativas no Meta e o gasto do mês até ontem, pela regra da Diretoria (`getDirectorSummary`). Conta sem dia gravado aparece como "sem dados de gasto", nunca como zero; no dia 1, a tela diz que o gasto começa no dia seguinte.
 - **Ações**: "Ver tarefas" abre a lista do cliente, que tem o caminho de volta com o nome dele. "Mais ações" junta editar, contas, frentes (só admin), arquivar e excluir. "Nova tarefa" cria para o cliente da página. Ir para outra tela pelo menu ou pela doca deixa o cliente para trás.
 - **Arquivado ou inexistente**: mensagem própria e "Ver clientes", na página e também na lista (`visao=tarefas` ou filtro). Nenhuma lista cai para a de todos os clientes.
 - **Quem vê o quê**: admin vê o cliente inteiro; os demais, só as tarefas atribuídas a eles e, se têm alguma ali, os alertas dele. A tela diz "Aqui contam só as suas tarefas.".
-- **Recado do agente** (`clientNotice`): o assunto que espera resposta há mais tempo, pela data do prazo. Sem assunto parado, não há recado. Não traz botão até a cobrança (#181).
+- **Recado do agente** (`clientNotice`): o assunto que espera resposta há mais tempo, pela data do prazo. Sem assunto parado, não há recado. Com pendências, oferece “Preparar cobrança”.
 - Testes: `test/client-page.test.ts` (regras, papéis e número igual à lista, com banco), `test/client-page-view.test.ts` (frases, recado e componente) e `test/client-screen.test.ts` (do endereço e da pessoa até a tela, com banco).
 
 ## Alertas do Agente

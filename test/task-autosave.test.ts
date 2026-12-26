@@ -157,6 +157,9 @@ describe("salvamento automático", { timeout: 60_000 }, () => {
     });
   }
   const leave = (field: string) => act(async () => input(field).blur());
+  const enter = (field: string) =>
+    act(async () =>
+      void input(field).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
   const choose = (field: string, option: string) =>
     act(async () => {
       const found = [...place(field).querySelectorAll<HTMLElement>('[role="option"]')].find(
@@ -166,11 +169,12 @@ describe("salvamento automático", { timeout: 60_000 }, () => {
       found!.click();
     });
   const summary = () => page().querySelector(".inout-save-state")?.textContent ?? "";
+  // Long enough for several real saves in a row on a busy machine.
   const eventually = (check: () => void | Promise<void>) =>
     vi.waitFor(async () => {
       await act(async () => {});
       await check();
-    });
+    }, { timeout: 10_000 });
   const saved = () => eventually(() => expect(summary()).toBe("Salvo"));
   /** What a screen reader was told, in order. */
   function listen() {
@@ -241,6 +245,30 @@ describe("salvamento automático", { timeout: 60_000 }, () => {
       await leave("dueAt");
       await saved();
       expect((await stored()).dueAt).toBeNull();
+    });
+
+    it("saves a typed day with Enter, once, and never what is not a date", async () => {
+      await open();
+      for (const text of ["31/02/2027", "05/13"]) {
+        const refused = () => {
+          expect(place("dueAt").textContent).toContain(`“${text}” não é uma data válida`);
+          expect(input("dueAt").value).toBe(text);
+          expect(update).not.toHaveBeenCalled();
+        };
+        await type("dueAt", text);
+        await enter("dueAt");
+        refused();
+        await leave("dueAt");
+        refused();
+      }
+      await type("dueAt", "28/02/2027");
+      await enter("dueAt");
+      await saved();
+      expect((await stored()).dueAt?.toISOString().slice(0, 10)).toBe("2027-02-28");
+      await leave("dueAt");
+      await saved();
+      expect(update).toHaveBeenCalledTimes(1);
+      expect(await history()).toHaveLength(1);
     });
 
     it("saves text when the person leaves the field, and with Enter", async () => {
@@ -495,6 +523,56 @@ describe("salvamento automático", { timeout: 60_000 }, () => {
       await click("Avançar para A fazer");
       await eventually(async () => expect((await stored()).status).toBe("todo"));
       expect((await stored()).activityTypeId).toBe(type_.id);
+    });
+
+    describe.each(["admin", "member"] as const)("com o tipo, como %s", (role) => {
+      const forward = () => button("Avançar para A fazer", page())!;
+      const isBlocked = () => forward().getAttribute("aria-disabled") === "true";
+      const reason = () => document.getElementById(forward().getAttribute("aria-describedby") ?? "")?.textContent;
+      let typeId: string;
+      let typeName: string;
+
+      beforeEach(async () => {
+        await signIn(role);
+        await add({ title: "Sem tipo", status: "briefing" });
+        const type_ = (await listActivityTypes()).find((item) => !item.isUmbrella)!;
+        typeId = type_.id;
+        typeName = type_.name;
+        await open();
+      });
+
+      it("is held, and says why, while the type could not be saved", async () => {
+        update.mockImplementationOnce(async () => failure);
+        await choose("activityType", typeName);
+        // Pressed before the answer: the focus is on the button when it is held.
+        await click("Avançar para A fazer");
+        await eventually(() => expect(button("Tentar de novo: Tipo de atividade")).toBeDefined());
+        expect(isBlocked()).toBe(true);
+        expect(reason()).toBe("O tipo de atividade ainda não foi gravado.");
+        expect(document.activeElement).toBe(forward());
+        await click("Avançar para A fazer");
+        expect(setTaskStatusAction).not.toHaveBeenCalled();
+
+        await click("Tentar de novo: Tipo de atividade");
+        await saved();
+        expect(isBlocked()).toBe(false);
+        expect(reason()).toBeUndefined();
+        expect((await stored()).status).toBe("briefing");
+        await click("Avançar para A fazer");
+        await eventually(async () => expect((await stored()).status).toBe("todo"));
+        expect((await stored()).activityTypeId).toBe(typeId);
+      });
+
+      it("waits for a type still being saved, with a single press", async () => {
+        const release = hold();
+        await choose("activityType", typeName);
+        await click("Avançar para A fazer");
+        await eventually(() => expect(update).toHaveBeenCalledTimes(1));
+        expect(setTaskStatusAction).not.toHaveBeenCalled();
+        await release();
+        await eventually(async () => expect((await stored()).status).toBe("todo"));
+        expect(setTaskStatusAction).toHaveBeenCalledTimes(1);
+      });
     });
   });
 });

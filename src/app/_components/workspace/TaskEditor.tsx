@@ -723,7 +723,14 @@ export function TaskEditor({
   const [wasTypeMissing, setWasTypeMissing] = useState(isTypeMissing);
   if (isTypeMissing && !wasTypeMissing) setWasTypeMissing(true);
   const asksType = isPage && savedStage === "briefing" && (isTypeMissing || wasTypeMissing);
-  const step = nextStep(shownStage, selectedType);
+  // A choice the server does not have yet, because it failed or was refused, holds the next step.
+  const unsaved = notes.status
+    ? "A etapa escolhida ainda não foi gravada."
+    : notes.activityType
+      ? "O tipo de atividade ainda não foi gravado."
+      : null;
+  const next = nextStep(shownStage, selectedType);
+  const step = unsaved && next.to ? { to: next.to, why: unsaved } : next;
   const [isAdvancing, setIsAdvancing] = useState(false);
   const advance = async () => {
     const { to } = step;
@@ -914,7 +921,7 @@ export function TaskEditor({
               ? []
               : stageOptions(shownStage, saved.status, selectedType, values.activityTypeId !== null)
           }
-          step={notes.status && step.to ? { to: step.to, why: "A etapa escolhida ainda não foi gravada." } : step}
+          step={step}
           error={messageOf("status")}
           mark={<SaveMark session={session} field="status" />}
           isWaiting={pending.has("status")}

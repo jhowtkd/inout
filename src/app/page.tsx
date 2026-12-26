@@ -4,7 +4,7 @@ import type { Metadata } from "next";
 import { getCurrentSession } from "@/auth/session";
 import { assistantQuota, currentChat } from "@/assistant/history";
 import { assistantEnabled } from "@/assistant/openai";
-import { listActiveClientRefs } from "@/data";
+import { getTaskByCode, listActiveClientRefs } from "@/data";
 import { parseWorkspaceFilter, parseWorkspaceView } from "./workspace-filter";
 import { formatTodayTitle, todayKey } from "./_components/workspace/dates";
 import { sliceTitle } from "./_components/workspace/todayCopy";
@@ -46,6 +46,14 @@ export async function generateMetadata({ searchParams }: { searchParams: SearchP
     base = "Resumo Executivo · Diretoria";
   } else if (ownerName) {
     base = ownerName;
+  }
+  // The open task stands over whatever screen the rest of the address names
+  if (filter.taskCode && (await getCurrentSession())) {
+    try {
+      base = `${(await getTaskByCode(filter.taskCode)).title} (${filter.taskCode})`;
+    } catch {
+      base = filter.taskCode;
+    }
   }
   return { title: `${base} · Inout` };
 }

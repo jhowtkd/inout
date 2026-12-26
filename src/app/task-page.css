@@ -1,0 +1,91 @@
+/*
+ * The open task (#173), with the measures of the approved prototype (docs/prototipo-calmo/estilo.css, .tarefa).
+ * Unlayered, like frame.css; every color is a token.
+ */
+.inout-task {
+  display: flex;
+  flex-direction: column;
+}
+
+/* It takes the focus when the task opens, to be read aloud: it is not a control, so it shows no ring. */
+.inout-task-title {
+  outline: none;
+  font-size: 1.75rem;
+  line-height: 2.125rem;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 1280px) {
+  /* As tall as the menu and the agent beside it. */
+  .inout-task {
+    min-height: calc(100dvh - var(--inout-top) - var(--inout-bottom));
+    padding: var(--spacing-4) var(--spacing-8) var(--spacing-6);
+  }
+
+  .inout-task-top {
+    min-height: 2.25rem;
+    margin-inline-end: calc(-1 * var(--spacing-2));
+  }
+
+  .inout-task-title {
+    margin-block: 1.375rem var(--spacing-6);
+  }
+}
+
+@media (max-width: 1279px) {
+  /* The way back takes the place of the mark and of the buttons. */
+  .inout-frame-bar[data-task] {
+    padding-block: 0;
+  }
+
+  .inout-frame-bar[data-task] :is(.inout-frame-search, .inout-frame-new) {
+    display: none;
+  }
+
+  .inout-task {
+    border: none;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+  }
+
+  .inout-task-top {
+    min-height: 2.75rem;
+    margin-inline-start: calc(-1 * var(--spacing-3));
+    padding-block: var(--spacing-4) var(--spacing-3);
+  }
+
+  .inout-task-title {
+    margin-block: var(--spacing-1) var(--spacing-4);
+  }
+}
+
+/* "Salvar" stays in reach along the form: at the foot of the window or, below 1280 px, over the dock. */
+.inout-task-foot {
+  position: sticky;
+  z-index: 1;
+  inset-block-end: 0;
+}
+
+/* What takes the focus stops above that foot, not under it. */
+.inout-task :is(a, button, input, textarea) {
+  scroll-margin-block-end: 5rem;
+}
+
+@media (max-width: 1279px) {
+  .inout-task-foot {
+    inset-block-end: calc(var(--inout-dock-room) + var(--spacing-2));
+  }
+
+  .inout-task-foot > * {
+    padding-inline: var(--spacing-4);
+    border-radius: var(--radius-container);
+  }
+}
+
+/* A low window (a phone lying down, a big font) has no room to spare: the foot waits at the end of the form. */
+@media (max-height: 30rem) {
+  .inout-task-foot {
+    position: static;
+  }
+}

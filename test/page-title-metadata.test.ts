@@ -13,6 +13,10 @@ const auth = vi.hoisted(() => ({ session: null as { user: { id: string } } | nul
 vi.mock("@/auth/session", () => ({ getCurrentSession: async () => auth.session }));
 vi.mock("@/data", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/data")>()),
+  getTaskByCode: async (code: string) => {
+    if (code !== "IN-10") throw new Error("Tarefa não encontrada.");
+    return { title: "Plano de mídia" };
+  },
   listActiveClientRefs: async () => [
     { id: "client-a", name: "Loja Vento Sul", slug: "loja-vento-sul" },
   ],
@@ -47,6 +51,13 @@ describe("home page tab title from the address (#116 UX-22)", () => {
 
   it("names the client from ?cliente= when there is no other view", async () => {
     expect(await titleFor({ cliente: "loja-vento-sul" })).toBe("Loja Vento Sul · Inout");
+  });
+
+  it("names the open task over whatever screen is behind it (#173)", async () => {
+    expect(await titleFor({ tarefa: "in-10", visao: "alertas" })).toBe("Plano de mídia (IN-10) · Inout");
+    expect(await titleFor({ tarefa: "IN-99", cliente: "loja-vento-sul" })).toBe("IN-99 · Inout");
+    auth.session = null;
+    expect(await titleFor({ tarefa: "IN-10", visao: "tarefas" })).toBe("Tarefas · Inout");
   });
 
   it("sem sessão, usa o título padrão", async () => {

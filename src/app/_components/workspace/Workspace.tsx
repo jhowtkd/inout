@@ -53,6 +53,7 @@ import { clientsSentence } from "./clientsCopy";
 import { ClientsView } from "./ClientsView";
 import { CommandPalette } from "./CommandPalette";
 import { DirectorSummary } from "./DirectorSummary";
+import { DESTINATIONS } from "./FrameMarks";
 import { NoClientsState, NoResultsState, NoTasksState } from "./EmptyStates";
 import type { OverdueTarget } from "./OverdueAges";
 import { OverdueList, overdueSubtitle } from "./OverdueList";
@@ -444,9 +445,11 @@ export function Workspace({
   // browser back/forward have no override: the address is the single source of truth there.
   const [panelOverride, setPanelOverride] = useState<{ code: string } | { closed: true } | null>(null);
   const [syncedUrlTaskCode, setSyncedUrlTaskCode] = useState(filter.taskCode);
-  const panelOpenerRef = useRef<HTMLElement | null>(null);
+  // The address of the entry behind the task, the screen it was opened from: closing walks back to it.
+  const [behindTask, setBehindTask] = useState<WorkspaceFilter | null>(null);
   if (filter.taskCode !== syncedUrlTaskCode) {
     setSyncedUrlTaskCode(filter.taskCode);
+    if (filter.taskCode === null) setBehindTask(null);
     setPanelOverride((current) => {
       if (!current) return null;
       if ("closed" in current) return filter.taskCode === null ? null : current;
@@ -470,8 +473,7 @@ export function Workspace({
       : { code: panelCode, task: null, isLoading: true }
     : null;
 
-  // Panel navigations do not fade the list: it stays usable while the drawer is open. The view behind
-  // the panel travels in the address so a reload keeps it and closing returns focus to the opener.
+  // The view behind the task travels in the address, so a reload keeps it.
   const navigatePanel = (next: WorkspaceFilter, view: NavView = navView, mode: "push" | "replace" = "replace") => {
     setFilterSync((state) => markFilterRequested(state, next));
     go(workspaceAddress(next, view), mode);
@@ -542,23 +544,28 @@ export function Workspace({
 
   const openTaskPanel = (code: string) => {
     if (panelCode === code) return;
-    // Navigating from inside the panel (e.g. a subtask's link back to its principal) keeps the opener that
-    // opened it: the button clicked is inside the panel and unmounts with the swap, so returning focus to
-    // it on close would lose focus instead of giving it back to whoever opened the panel.
-    if (panelCode === null) {
-      panelOpenerRef.current =
-        typeof document !== "undefined" && document.activeElement instanceof HTMLElement
-          ? document.activeElement
-          : null;
-    }
     setPanelOverride({ code });
-    navigatePanel({ ...navigationBase(filterSync, filter), taskCode: code });
+    // From one task to another (a subtask to its principal) the entry is the same: Back leaves the task.
+    if (panelCode === null) setBehindTask({ ...filter, taskCode: null });
+    navigatePanel({ ...navigationBase(filterSync, filter), taskCode: code }, navView, panelCode === null ? "push" : "replace");
   };
 
   const closeTaskPanel = () => {
     if (panelCode === null) return;
     setPanelOverride({ closed: true });
-    navigatePanel({ ...navigationBase(filterSync, filter), taskCode: null });
+    const next = { ...navigationBase(filterSync, filter), taskCode: null };
+    setBehindTask(null);
+    // Only once the address with the task landed: before that there is nothing to walk back from. And only to the same
+    // list: opening a task drops a filter still on its way, so the entry behind is the list without it.
+    const isListBehind = behindTask !== null && sameWorkspaceFilter(behindTask, next);
+    if (isListBehind && filter.taskCode !== null && typeof router.back === "function") {
+      setFilterSync((state) => markFilterRequested(state, next));
+      router.back();
+    } else {
+      // What is behind now may be this same screen.
+      historyOriginRef.current = null;
+      navigatePanel(next);
+    }
   };
 
   // The badge of a task created by an agent alert leads back to the alert: closes the panel, goes to
@@ -592,7 +599,8 @@ export function Workspace({
       if (view === "tasks") navigate(next, mode);
       else navigatePanel(next, view, mode);
     } else if (view !== navView || panelCode) {
-      historyOriginRef.current = mode === "push" ? screenKey(navView, base) : null;
+      // With a task open, the entry behind is the task.
+      historyOriginRef.current = mode === "push" && !panelCode ? screenKey(navView, base) : null;
       navigatePanel({ ...base, taskCode: null }, view, mode);
     }
     setNavView(view);
@@ -614,7 +622,7 @@ export function Workspace({
   // The dock has no other way back to every task: Tarefas brings the list back as it was left, and pressed
   // again shows all of it. In the menu one press is always all of it.
   const openTab = (view: NavView) => {
-    if (isCompact && view === "tasks" && navView !== "tasks") showView(view);
+    if (isCompact && view === "tasks" && (navView !== "tasks" || panelCode)) showView(view);
     else goToView(view);
   };
 
@@ -700,9 +708,10 @@ export function Workspace({
       : navView === "alerts"
         ? "Alertas Preventivos do Agente"
         : headerTitle;
+  const pageTitle = panel?.task ? `${panel.task.title} (${panel.code})` : (panel?.code ?? tabTitle);
   useEffect(() => {
-    document.title = `${tabTitle} · Inout`;
-  }, [tabTitle]);
+    document.title = `${pageTitle} · Inout`;
+  }, [pageTitle]);
 
   useEffect(() => {
     const resetElement = (element: Element | null | undefined) => {
@@ -797,7 +806,7 @@ export function Workspace({
     : plural(Object.values(statusCounts ?? {}).reduce((sum, count) => sum + count, 0), "tarefa principal", "tarefas principais");
   const taskFilter =
     hasFilters && clients.length > 0 ? (
-      <TaskFilter {...filterProps} searchText={searchText} onSearchChange={setSearchText} total={totalLeft} />
+      <TaskFilter {...filterProps} isCovered={panel !== null} searchText={searchText} onSearchChange={setSearchText} total={totalLeft} />
     ) : null;
   const taskArea = (
     <WorkspaceTaskArea
@@ -943,21 +952,24 @@ export function Workspace({
           ) : null}
         </HStack>
       }
-      overlays={
-        <>
+      task={
+        panel ? (
           <TaskPanel
-            isOpen={panel !== null}
+            key={panel.code}
             panel={panel}
+            backLabel={navView === "tasks" ? headerTitle : DESTINATIONS.find(({ view }) => view === navView)!.label}
             today={today}
             activityTypes={activityTypes}
             workstreams={workstreams}
             clients={clients}
-            returnFocusRef={panelOpenerRef}
             onClose={closeTaskPanel}
             onOpenAlert={openAlertFromTask}
             onOpenTask={openTaskPanel}
           />
-
+        ) : null
+      }
+      overlays={
+        <>
           {clientDialog ? (
             <ClientFormDialog
               client={clientDialog.mode === "edit" ? clientDialog.client : undefined}

@@ -211,17 +211,27 @@ describe("Página do cliente", { timeout: 60_000 }, () => {
     expect(router.replace).toHaveBeenLastCalledWith(PAGE, { scroll: false });
   });
 
+  const task = () => host.querySelector('[role="region"][aria-label^="Detalhe da tarefa"]')?.textContent;
+
   it("opens the next task over the page, and closing it stays there", async () => {
     await agency();
     const admin = await person(true);
     await open(PAGE, admin);
     await click("Continuar: Campanha de março");
-    const address = String(router.replace.mock.calls.at(-1)?.[0]);
+    const address = pushed();
     expect(address).toMatch(/^\/\?cliente=clinica-girassol&tarefa=IN-\d+$/);
     await open(address, admin, { isLanding: true });
-    expect(heading()).toBe("Clínica Girassol");
+    expect(task()).toContain("Campanha de março");
+    // The page is still there, out of sight
     expect(steps()).toHaveLength(2);
-    expect(document.querySelector("dialog[open]")?.textContent).toContain("Campanha de março");
+    expect(steps()[0].closest("[hidden]")).not.toBeNull();
+    await click("Fechar");
+    expect(router.back).toHaveBeenCalledOnce();
+    // On the phone, from a link: the way back has the name of the client
+    await open(address, admin, { isPhone: true });
+    expect(task()).toContain("Campanha de março");
+    await click("Voltar para Clínica Girassol", host);
+    expect(router.replace).toHaveBeenLastCalledWith(PAGE, { scroll: false });
   });
 
   it("goes back to Clientes and leaves the client behind for the next screen", async () => {

@@ -45,7 +45,14 @@ import type {
   WorkspaceTask,
   Workstream,
 } from "@/data/types";
-import { alertsNotice, clientNotice, clientsNotice, todayNotice, type AgentNotice } from "./_components/workspace/agentNotice";
+import {
+  alertsNotice,
+  clientNotice,
+  clientsNotice,
+  taskNotice,
+  todayNotice,
+  type AgentNotice,
+} from "./_components/workspace/agentNotice";
 import type { TaskPanelData } from "./_components/workspace/TaskPanel";
 import { FILTER_PARAMS, parseWorkspaceFilter, parseWorkspaceView, type WorkspaceFilter, type WorkspaceView } from "./workspace-filter";
 
@@ -149,7 +156,7 @@ export async function getWorkspaceProps(
         .then(async (task): Promise<TaskPanelData> => {
           // A task born from an alert carries the alert back, so the panel badge leads to it.
           const sourceAlert = task.source === "agent" ? await getAgentAlertForTask(task.id) : null;
-          return { code: taskCode, task, ...(sourceAlert ? { sourceAlert } : {}) };
+          return { code: taskCode, task, ...(sourceAlert ? { sourceAlert } : {}), notice: taskNotice(task, sourceAlert) };
         })
         .catch((error: unknown) => {
           if (isDataError(error) && error.code === "not_found") return { code: taskCode, task: null };

@@ -388,25 +388,19 @@ describe("TaskGroups motion", () => {
 });
 
 describe("detalhe, fala e ritmo", () => {
-  it("slides the desktop detail content 16 px in; the phone sheet keeps its own motion", async () => {
-    const panel = { code: task.code, task: taskWith({ client }), isLoading: false };
-    const panelProps = {
-      isOpen: true,
-      today: "2026-12-18",
-      panel,
-      activityTypes: [],
-      workstreams: [],
-      clients: [client],
-      onClose: vi.fn(),
-    };
-    await render(createElement(TaskPanel, panelProps));
-    expect(document.querySelector(".inout-panel-enter")).not.toBeNull();
-
-    await act(async () => root.unmount());
-    root = createRoot(container);
-    phone = true;
-    await render(createElement(TaskPanel, panelProps));
-    expect(document.querySelector(".inout-panel-enter")).toBeNull();
+  it("slides the open task 16 px in", async () => {
+    await render(
+      createElement(TaskPanel, {
+        backLabel: "Tarefas",
+        today: "2026-12-18",
+        panel: { code: task.code, task: taskWith({ client }), isLoading: false },
+        activityTypes: [],
+        workstreams: [],
+        clients: [client],
+        onClose: vi.fn(),
+      }),
+    );
+    expect(document.querySelector(".inout-panel-enter")?.getAttribute("role")).toBe("region");
   });
 
   it("shows the blue caret while the agent speaks and drops it when the text completes", async () => {

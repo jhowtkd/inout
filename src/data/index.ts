@@ -9,6 +9,7 @@ export * from "./clients";
 export * from "./clients-overview";
 export * from "./collection";
 export * from "./director";
+export * from "./director-spend";
 export * from "./errors";
 export * from "./priorities";
 export * from "./task-counts";

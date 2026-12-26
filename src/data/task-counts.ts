@@ -10,6 +10,8 @@ import {
   type ClientOverdueSplit,
   type CollectionTopic,
   type DirectorOverdue,
+  type OverdueClient,
+  type OverdueSplit,
   type PriorityViewer,
   type TaskCountGroup,
   type TaskGroupCounts,
@@ -36,7 +38,7 @@ export function taskGroupScope(viewer: PriorityViewer, now: Date) {
     undated: sql`${withAgency} and ${tasks.dueAt} is null`,
     with_client: withClient,
   };
-  return { today, withAgency, openWork, dueDay, overdue: late.todas, overdueWithClient: sql`${withClient} and ${late.todas}`, groups };
+  return { today, withAgency, openWork, dueDay, late, overdue: late.todas, overdueWithClient: sql`${withClient} and ${late.todas}`, groups };
 }
 
 /**
@@ -95,7 +97,7 @@ export async function getClientOverdueSplit(
   now: Date = new Date(),
   db: Pick<Database, "transaction"> = getDb().db,
 ): Promise<ClientOverdueSplit[]> {
-  const { openWork, overdue, overdueWithClient, groups } = taskGroupScope(viewer, now);
+  const { openWork, late, overdue, overdueWithClient, groups } = taskGroupScope(viewer, now);
   return db.transaction(
     (tx) =>
       tx
@@ -105,6 +107,7 @@ export async function getClientOverdueSplit(
           clientSlug: clients.slug,
           withAgency: count(groups.overdue),
           withClient: count(overdueWithClient),
+          older: count(late.mais30),
           oldestDueWithClient: sql<Date | null>`min(${tasks.dueAt}) filter (where ${overdueWithClient})`.mapWith(
             tasks.dueAt,
           ),
@@ -119,6 +122,29 @@ export async function getClientOverdueSplit(
   );
 }
 
+const lateTasks = (row: OverdueSplit) => row.withAgency + row.withClient;
+
+/** The two clients "Para decidir" (Diretoria) may name, among those with late tasks; a tie falls to the name. */
+function clientsToDecide(rows: readonly ClientOverdueSplit[]) {
+  const mostLate = [...rows].sort(
+    (a, b) =>
+      lateTasks(b) - lateTasks(a) ||
+      a.clientName.localeCompare(b.clientName, "pt-BR") ||
+      a.clientId.localeCompare(b.clientId),
+  );
+  const waiting = mostLate.find((row) => row.withClient * 2 >= lateTasks(row));
+  const longOverdue = mostLate.find((row) => row !== waiting && row.older === lateTasks(row));
+  return { waitingClient: waiting ? overdueClient(waiting) : null, longOverdueClient: longOverdue ? overdueClient(longOverdue) : null };
+}
+
+const overdueClient = ({ clientId, clientName, clientSlug, withAgency, withClient }: ClientOverdueSplit): OverdueClient => ({
+  clientId,
+  clientName,
+  clientSlug,
+  withAgency,
+  withClient,
+});
+
 /**
  * The numbers of "Hoje" and the overdue block of Diretoria, read in one snapshot so an edit landing in between
  * never makes the two screens disagree. It counts nothing itself: it only puts the counts above together. The
@@ -131,7 +157,8 @@ export async function getOverdueOverview(
   return getDb().db.transaction(async (tx) => {
     const today = await getTodayOverview(viewer, now, tx);
     const { total, overdue: totals } = await getTaskGroupCounts(viewer, now, tx);
-    const split = new Map((await getClientOverdueSplit(viewer, now, tx)).map((row) => [row.clientId, row]));
+    const rows = await getClientOverdueSplit(viewer, now, tx);
+    const split = new Map(rows.map((row) => [row.clientId, row]));
 
     const named = today.clients.flatMap(({ clientId }) => split.get(clientId) ?? []);
     for (const { clientId } of named) split.delete(clientId);
@@ -144,13 +171,8 @@ export async function getOverdueOverview(
         openTasks: total,
         ages: { upToWeek, upToMonth, older },
         totals,
-        clients: named.map(({ clientId, clientName, clientSlug, withAgency, withClient }) => ({
-          clientId,
-          clientName,
-          clientSlug,
-          withAgency,
-          withClient,
-        })),
+        ...clientsToDecide(rows),
+        clients: named.map(overdueClient),
         others:
           rest.length > 0
             ? {

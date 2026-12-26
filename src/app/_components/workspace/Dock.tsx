@@ -7,12 +7,11 @@ import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { Tab, TabList } from "@astryxdesign/core/TabList";
 import { Text } from "@astryxdesign/core/Text";
-import { VisuallyHidden } from "@astryxdesign/core/VisuallyHidden";
-import type { AgentRun } from "@/data/types";
+import { AlertCount } from "./AlertCount";
 import { describeAgentStatus } from "./AgentStatus";
 import type { AppNavProps } from "./frameNav";
 import { AgentMark, DESTINATIONS, OpenUpIcon } from "./FrameMarks";
-import { formatCount } from "./labels";
+import type { AgentRunRead } from "./quietState";
 
 const INVITATION = "Pergunte ao agente";
 
@@ -33,7 +32,7 @@ export function Dock({
   onOpenAgent,
   agentRef,
 }: Pick<AppNavProps, "navView" | "alertCount" | "onNavigate"> & {
-  lastRun: AgentRun | null;
+  lastRun: AgentRunRead | "loading";
   lastRunReadAt?: Date;
   /** A question is on its way. */
   isAsking: boolean;
@@ -110,11 +109,8 @@ export function Dock({
             label={label}
             icon={<Icon icon={icon} />}
             endContent={
-              view === "alerts" && alertCount > 0 ? (
-                <Text as="span" className="inout-dock-count">
-                  {formatCount(alertCount)}
-                  <VisuallyHidden> {alertCount === 1 ? "aberto" : "abertos"}</VisuallyHidden>
-                </Text>
+              view === "alerts" && alertCount !== 0 ? (
+                <AlertCount count={alertCount} className="inout-dock-count" />
               ) : undefined
             }
           />

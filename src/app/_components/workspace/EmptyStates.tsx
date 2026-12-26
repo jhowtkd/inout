@@ -2,9 +2,8 @@
 
 import { Button } from "@astryxdesign/core/Button";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
-import type { AgentRun } from "@/data/types";
 import { COLLECTION_FAILED_DESCRIPTION, COLLECTION_FAILED_TITLE } from "./labels";
-import { quietState } from "./quietState";
+import { quietState, type AgentRunRead } from "./quietState";
 
 /** No client yet: the first step of the product. */
 export function NoClientsState({ onCreateClient }: { onCreateClient: () => void }) {
@@ -57,13 +56,22 @@ export function AgentAlertsEmptyState({
   readAt = new Date(),
   onBack,
 }: {
-  lastRun: AgentRun | null;
+  lastRun: AgentRunRead;
   /** When `lastRun` was read, which is what lateness is judged against. */
   readAt?: Date;
   onBack: () => void;
 }) {
   const back = <Button size="lg" variant="secondary" label="Voltar às tarefas" onClick={onBack} />;
   switch (quietState(lastRun, readAt)) {
+    case "unknown":
+      return (
+        <EmptyState
+          headingLevel={2}
+          title="Nenhum alerta aberto"
+          description="Não foi possível carregar a última verificação, então não dá para dizer se os dados são de hoje."
+          actions={back}
+        />
+      );
     case "never":
       return (
         <EmptyState

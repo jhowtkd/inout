@@ -20,7 +20,6 @@ import type {
   AdAccount,
   AgentAlertListItem,
   AgentAlertState,
-  AgentRun,
   AgentRunRequestWithRun,
   ResolvedAlerts,
 } from "@/data/types";
@@ -43,7 +42,8 @@ import {
   isAlertState,
   plural,
 } from "./labels";
-import { quietState, type QuietState } from "./quietState";
+import { PartFailure } from "./PartFailure";
+import { quietState, type AgentRunRead, type QuietState } from "./quietState";
 import { useToday } from "./useToday";
 import { useIsPhone } from "./useViewport";
 
@@ -61,7 +61,11 @@ const LIST_TITLES: Record<Exclude<AgentAlertState, "open"> | typeof ALL_STATES, 
 };
 
 /** The last check in words: when it was and up to which day the numbers go (yesterday, for a round that worked). */
-function lastCheck(lastRun: AgentRun | null, quiet: QuietState, today: string): { title: string; through: string | null } {
+function lastCheck(
+  lastRun: Exclude<AgentRunRead, "failed">,
+  quiet: QuietState,
+  today: string,
+): { title: string; through: string | null } {
   if (!lastRun) return { title: "Nenhuma verificação ainda", through: null };
   const at = lastRun.finishedAt ?? lastRun.startedAt;
   const day = toDayKey(at);
@@ -86,6 +90,7 @@ function lastCheck(lastRun: AgentRun | null, quiet: QuietState, today: string): 
  */
 export function AgentAlertsView({
   alerts,
+  hasFailed = false,
   resolved = NOTHING_RESOLVED,
   lastRun,
   lastRunReadAt,
@@ -100,9 +105,11 @@ export function AgentAlertsView({
   onRunFinished,
 }: {
   alerts: AgentAlertListItem[];
-  /** The last resolved ones, summed up; defaulted so tests focused elsewhere omit them. */
-  resolved?: ResolvedAlerts;
-  lastRun: AgentRun | null;
+  /** The open alerts could not be read, so an empty `alerts` is not "nothing open". */
+  hasFailed?: boolean;
+  /** The last resolved ones, summed up, or null when they could not be read; defaulted so tests focused elsewhere omit them. */
+  resolved?: ResolvedAlerts | null;
+  lastRun: AgentRunRead;
   /** When `lastRun` was read: lateness is judged against it, like the title of the screen, and not the browser clock. */
   lastRunReadAt?: Date;
   /** Latest "Verificar agora" request, shown with the button for admins. */
@@ -369,13 +376,13 @@ export function AgentAlertsView({
   const unfolded = openId === "" || hasRow(openId) ? openId! : firstOpen;
 
   const quiet = quietState(lastRun, lastRunReadAt ?? new Date());
-  const check = lastCheck(lastRun, quiet, today);
   const source = syncedAt ? `Fonte: Nekt, sincronizado em ${formatSyncStamp(syncedAt)}` : "Fonte: Nekt";
-  const isEmptyOpen = showingOpen && rows.length === 0;
+  const hasOpenFailed = showingOpen && hasFailed;
+  const isEmptyOpen = showingOpen && !hasFailed && rows.length === 0;
 
   return (
     <VStack gap={isPhone ? 5 : 6} paddingBlockEnd={6}>
-      {lastRun?.status === "failed" && !isEmptyOpen ? (
+      {lastRun !== "failed" && lastRun?.status === "failed" && !isEmptyOpen ? (
         <Banner
           status="warning"
           title={COLLECTION_FAILED_TITLE}
@@ -419,6 +426,12 @@ export function AgentAlertsView({
           </HStack>
         )}
 
+        {hasOpenFailed ? (
+          <PartFailure
+            title="Não foi possível carregar os alertas abertos"
+            description="Pode haver alertas que não aparecem aqui. O resto da página continua funcionando."
+          />
+        ) : (
         <Card padding={rows.length > 0 && !loadError ? 0 : 6} elevation="high">
           {isEmptyOpen ? (
             <AgentAlertsEmptyState lastRun={lastRun} readAt={lastRunReadAt} onBack={onBack} />
@@ -470,6 +483,7 @@ export function AgentAlertsView({
             />
           )}
         </Card>
+        )}
         {isLoading && rows.length > 0 && !hasMore ? <Text color="secondary">Carregando avisos…</Text> : null}
         {hasMore && !showingOpen && !loadError ? (
           <HStack hAlign="center">
@@ -478,7 +492,9 @@ export function AgentAlertsView({
         ) : null}
       </VStack>
 
-      {showingOpen && resolved.total > 0 ? (
+      {showingOpen && resolved === null ? (
+        <PartFailure title="Não foi possível carregar os alertas resolvidos" />
+      ) : showingOpen && resolved && resolved.total > 0 ? (
         <VStack as="section" gap={3} aria-label="Resolvidos">
           <HStack hAlign="between" vAlign="center" gap={3} wrap="wrap">
             <Heading level={2} className="inout-today-heading">
@@ -523,17 +539,15 @@ export function AgentAlertsView({
         </VStack>
       ) : null}
 
-      <Card padding={isPhone ? 4 : 5}>
-        <HStack as="section" aria-label="Última verificação" hAlign="between" vAlign="center" gap={3} wrap="wrap">
-          <VStack gap={0.5}>
-            <Text size="lg" weight="bold">
-              {check.title}
-            </Text>
-            <Text color="secondary">{[check.through, source].filter(Boolean).join(" · ")}</Text>
-          </VStack>
-          {isAdmin ? <AgentRunRequestButton initialRequest={runRequest} onRunFinished={handleRunFinished} /> : null}
-        </HStack>
-      </Card>
+      {lastRun === "failed" ? (
+        <PartFailure title="Não foi possível carregar a última verificação" />
+      ) : (
+        <LastCheck
+          check={lastCheck(lastRun, quiet, today)}
+          source={source}
+          button={isAdmin ? <AgentRunRequestButton initialRequest={runRequest} onRunFinished={handleRunFinished} /> : null}
+        />
+      )}
 
       <HStack hAlign="between" gap={3} wrap="wrap">
         {showingOpen ? (
@@ -548,6 +562,32 @@ export function AgentAlertsView({
         )}
       </HStack>
     </VStack>
+  );
+}
+
+/** The foot of the screen: when the accounts were last checked and what the numbers cover. */
+function LastCheck({
+  check,
+  source,
+  button,
+}: {
+  check: ReturnType<typeof lastCheck>;
+  source: string;
+  button: ReactNode;
+}) {
+  const isPhone = useIsPhone();
+  return (
+    <Card padding={isPhone ? 4 : 5}>
+      <HStack as="section" aria-label="Última verificação" hAlign="between" vAlign="center" gap={3} wrap="wrap">
+        <VStack gap={0.5}>
+          <Text size="lg" weight="bold">
+            {check.title}
+          </Text>
+          <Text color="secondary">{[check.through, source].filter(Boolean).join(" · ")}</Text>
+        </VStack>
+        {button}
+      </HStack>
+    </Card>
   );
 }
 

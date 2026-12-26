@@ -63,7 +63,7 @@ function waitingWords(client: OverdueClient): string {
 
 /** At most three: the budgets that are missing, who holds most late work and who let all of it grow old. */
 export function directorDecisions(
-  { accounts }: DirectorSummaryData,
+  { accounts }: Pick<DirectorSummaryData, "accounts">,
   overdue: Pick<DirectorOverdue, "waitingClient" | "longOverdueClient"> | null,
 ): DirectorDecision[] {
   const withoutBudget = accounts.filter(({ budgetCents }) => budgetCents === null).length;

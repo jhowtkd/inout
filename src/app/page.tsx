@@ -1,7 +1,9 @@
+import { Suspense } from "react";
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { getCurrentSession } from "@/auth/session";
+import type { AuthUser } from "@/auth/users";
 import { assistantQuota, currentChat } from "@/assistant/history";
 import { assistantEnabled } from "@/assistant/openai";
 import { getTaskByCode, listActiveClientRefs } from "@/data";
@@ -9,6 +11,8 @@ import { parseWorkspaceFilter, parseWorkspaceView } from "./workspace-filter";
 import { formatTodayTitle, todayKey } from "./_components/workspace/dates";
 import { sliceTitle } from "./_components/workspace/todayCopy";
 import { Workspace } from "./_components/workspace/Workspace";
+import { WorkspaceLoading } from "./_components/workspace/WorkspaceLoading";
+import { partReader } from "./workspace-parts";
 import { getWorkspaceProps } from "./workspace-props";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
@@ -60,30 +64,48 @@ export async function generateMetadata({ searchParams }: { searchParams: SearchP
   return { title: `${base} · Inout` };
 }
 
-export default async function Home({
-  searchParams,
-}: {
-  searchParams: SearchParams;
-}) {
+/**
+ * The session first, outside the Suspense: without one the answer is a redirect to the login, and not one byte of a
+ * screen. Only then the frame goes out, saying it is loading, while the data is read (#167).
+ */
+export default async function Home({ searchParams }: { searchParams: SearchParams }) {
   // Always rendered per request: the page reads the database
   await connection();
   const session = await getCurrentSession();
   if (!session) redirect("/login");
 
   const params = await searchParams;
-  const assistant = assistantEnabled();
-  const [props, chat, quota] = await Promise.all([
-    getWorkspaceProps(params, { userId: session.user.id, isAdmin: session.user.role === "admin" }),
-    assistant ? currentChat(session.user.id) : null,
-    assistant ? assistantQuota(session.user.id) : null,
+  const { taskCode } = parseWorkspaceFilter(params);
+  return (
+    <Suspense
+      fallback={
+        <WorkspaceLoading
+          user={session.user}
+          navView={parseWorkspaceView(params)}
+          {...(taskCode ? { title: `Tarefa ${taskCode}` } : {})}
+        />
+      }
+    >
+      <SignedInWorkspace user={session.user} params={params} />
+    </Suspense>
+  );
+}
+
+async function SignedInWorkspace({ user, params }: { user: AuthUser; params: Awaited<SearchParams> }) {
+  const { read, failed } = partReader();
+  const [props, assistant] = await Promise.all([
+    getWorkspaceProps(params, { userId: user.id, isAdmin: user.role === "admin" }),
+    assistantEnabled() ? read("assistant", Promise.all([currentChat(user.id), assistantQuota(user.id)])) : null,
   ]);
+  const [chat, quota] = assistant ?? [null, null];
   return (
     <Workspace
-      key={session.user.id}
+      key={user.id}
       initialChat={chat}
       initialQuota={quota}
-      user={session.user}
+      user={user}
       {...props}
+      failedParts={[...props.failedParts, ...failed]}
     />
   );
 }

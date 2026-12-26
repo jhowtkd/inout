@@ -19,6 +19,7 @@ import type {
 } from "@/data/types";
 import type { AgentNotice } from "./agentNotice";
 import { LinkIcon } from "./FrameMarks";
+import { PartFailure } from "./PartFailure";
 import { scrollToTop } from "./ScreenKeeper";
 import { TaskEditor } from "./TaskEditor";
 import { useIsCompact, useIsPhone } from "./useViewport";
@@ -27,6 +28,8 @@ import { useIsCompact, useIsPhone } from "./useViewport";
 export interface TaskPanelData {
   code: string;
   task: TaskWithDetails | null;
+  /** The task, or what it takes to edit it, could not be read: it may well exist (#167). */
+  hasFailed?: boolean;
   /** Alert that created the task (source "agent"), when it still points to it; feeds the badge back to the alert. */
   sourceAlert?: AgentAlertListItem;
   /** What the agent says about this task; null when no rule applies. */
@@ -167,7 +170,7 @@ export function TaskPanel({
 }) {
   const isCompact = useIsCompact();
   const titleRef = useRef<HTMLHeadingElement | null>(null);
-  const { task, isLoading, code } = view;
+  const { task, isLoading, code, hasFailed = false } = view;
 
   useEffect(() => {
     scrollToTop(titleRef.current);
@@ -191,7 +194,7 @@ export function TaskPanel({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const title = isLoading ? "Carregando tarefa…" : task ? task.title : "Tarefa não encontrada";
+  const title = isLoading ? "Carregando tarefa…" : task ? task.title : hasFailed ? `Tarefa ${code}` : "Tarefa não encontrada";
   const backName = `Voltar para ${backLabel}`;
   return (
     <Card
@@ -254,6 +257,8 @@ export function TaskPanel({
           onOpenAlert={onOpenAlert}
           onOpenTask={onOpenTask}
         />
+      ) : hasFailed ? (
+        <PartFailure title="Não foi possível abrir esta tarefa" description="O que já foi salvo continua lá." />
       ) : (
         <VStack gap={4} hAlign="start">
           <Text color="secondary">Não existe uma tarefa com o código {code}.</Text>

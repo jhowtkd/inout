@@ -31,6 +31,11 @@
   .inout-task-title {
     margin-block: 1.375rem var(--spacing-6);
   }
+
+  /* A notice between the title and the task keeps from it the distance the title does. */
+  .inout-task > .inout-part-failure:not(:last-child) {
+    margin-block-end: var(--spacing-6);
+  }
 }
 
 @media (max-width: 1279px) {
@@ -60,6 +65,10 @@
 
   .inout-task-title {
     margin-block: var(--spacing-1) var(--spacing-4);
+  }
+
+  .inout-task > .inout-part-failure:not(:last-child) {
+    margin-block-end: var(--spacing-4);
   }
 
   /* Without the box around everything, each group of fields is a card of its own. */

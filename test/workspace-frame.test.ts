@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import { createRoot, hydrateRoot, type Root } from "react-dom/client";
+import { renderToString } from "react-dom/server";
+import { readFileSync } from "node:fs";
 
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), back: vi.fn() }));
 const actions = vi.hoisted(() => ({
@@ -109,6 +111,14 @@ function stubViewport(initial: number) {
   };
 }
 
+/** The window the style sheets see. */
+function setWindow(width: number) {
+  (window as unknown as { happyDOM: { setViewport(size: { width: number; height: number }): void } }).happyDOM.setViewport({
+    width,
+    height: 844,
+  });
+}
+
 const VIEWS: WorkspaceView[] = ["today", "tasks", "clients", "alerts", "director"];
 
 describe("three box frame (#166)", { timeout: 20_000 }, () => {
@@ -135,12 +145,14 @@ describe("three box frame (#166)", { timeout: 20_000 }, () => {
     document.cookie = "inout-color-mode=; Max-Age=0; Path=/";
   });
 
-  async function render({
-    user = member,
-    view = "tasks",
-    clientSlug = null,
-    filter = {},
-  }: { user?: AuthUser; view?: WorkspaceView; clientSlug?: string | null; filter?: Partial<WorkspaceFilter> } = {}) {
+  interface Screen {
+    user?: AuthUser;
+    view?: WorkspaceView;
+    clientSlug?: string | null;
+    filter?: Partial<WorkspaceFilter>;
+  }
+
+  function screen({ user = member, view = "tasks", clientSlug = null, filter = {} }: Screen = {}) {
     const workspace = createElement(Workspace, {
       user,
       clients: [aurora, vento],
@@ -153,7 +165,11 @@ describe("three box frame (#166)", { timeout: 20_000 }, () => {
       pageClientSlug: clientSlug,
       initialView: view,
     });
-    await act(async () => root.render(createElement(Providers, null, workspace)));
+    return createElement(Providers, null, workspace);
+  }
+
+  async function render(props?: Screen) {
+    await act(async () => root.render(screen(props)));
   }
 
   async function renderActivityTypes(user = admin) {
@@ -586,6 +602,101 @@ describe("three box frame (#166)", { timeout: 20_000 }, () => {
       expect(agent()).not.toBeNull();
       expect(host.querySelector("h1")).toBe(heading);
       expect(document.activeElement).toBe(host);
+    });
+  });
+
+  describe("the page as the server sends it, until it reads the window (#237)", () => {
+    const COMPACT_PARTS = [".inout-frame-bar", ".inout-dock"];
+    const WIDE_PARTS = [".inout-frame-menu", ".inout-frame-top", ".inout-frame-agent"];
+    let sheet: HTMLStyleElement;
+    let logged: ReturnType<typeof vi.spyOn>;
+
+    beforeEach(() => {
+      sheet = document.createElement("style");
+      sheet.textContent = readFileSync("src/app/frame.css", "utf8");
+      document.head.appendChild(sheet);
+      logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    });
+    afterEach(() => {
+      sheet.remove();
+      logged.mockRestore();
+      setWindow(1024);
+    });
+
+    const isShown = (element: Element | null): boolean =>
+      element !== null &&
+      (element === document.documentElement ||
+        (window.getComputedStyle(element).display !== "none" && isShown(element.parentElement)));
+    const shown = (selector: string) => [...host.querySelectorAll(selector)].filter(isShown);
+
+    /** The HTML of the server in a window of that width, before any script. */
+    async function land(width: number, props: Screen = { view: "clients" }) {
+      await resize(width);
+      setWindow(width);
+      await act(async () => root.unmount());
+      host.innerHTML = renderToString(screen(props));
+    }
+    const takeOver = (props: Screen = { view: "clients" }) =>
+      act(async () => {
+        root = hydrateRoot(host, screen(props));
+      });
+
+    it.each([
+      [320, COMPACT_PARTS, WIDE_PARTS],
+      [390, COMPACT_PARTS, WIDE_PARTS],
+      [1279, COMPACT_PARTS, WIDE_PARTS],
+      [1280, WIDE_PARTS, COMPACT_PARTS],
+      [1440, WIDE_PARTS, COMPACT_PARTS],
+    ])("at %d px shows only its own shape, and keeps it on the screen when the script comes", async (width, own, other) => {
+      await land(width);
+      const before = own.map((selector) => shown(selector));
+      expect(before.map((parts) => parts.length)).toEqual(own.map(() => 1));
+      expect(other.flatMap(shown)).toEqual([]);
+      const controls = ['nav[aria-label="Principal"]', ".inout-frame-search", ".inout-frame-new", '[aria-label^="Perfil de"]', '[role="main"]', "h1"];
+      const landed = controls.map((selector) => shown(selector));
+      expect(landed.map((found) => found.length)).toEqual(controls.map(() => 1));
+
+      await takeOver();
+      // The very same elements: nothing left the screen to come back.
+      expect(own.map((selector) => [...host.querySelectorAll(selector)])).toEqual(before);
+      expect(controls.map((selector) => [...host.querySelectorAll(selector)])).toEqual(landed);
+      expect(other.flatMap((selector) => [...host.querySelectorAll(selector)])).toEqual([]);
+      expect(logged.mock.calls).toEqual([]);
+    });
+
+    it("draws the top of the phone without the words from the first moment", async () => {
+      await land(390);
+      const words = (scope: string) => [...host.querySelectorAll(`${scope} button`)].map((button) => button.textContent?.trim());
+      expect(words(".inout-frame-bar").slice(0, 2)).toEqual(["", ""]);
+      expect(words(".inout-frame-top")).toEqual(["Buscar", "Nova tarefa"]);
+    });
+
+    it.each([
+      [390, ".inout-dock-tabs button"],
+      [1440, ".inout-frame-menu button"],
+    ])("at %d px leaves the focus where it was when the script comes", async (width, selector) => {
+      await land(width);
+      const button = host.querySelector<HTMLElement>(selector)!;
+      button.focus();
+      await takeOver();
+      expect(document.activeElement).toBe(button);
+    });
+
+    it.each([390, 1440])("at %d px opens one search and one form afterwards, and gives the focus back", async (width) => {
+      await land(width);
+      await takeOver();
+      await act(async () => {
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true, cancelable: true }));
+      });
+      expect(document.querySelectorAll('dialog[open][aria-label="Buscar ou executar"]')).toHaveLength(1);
+      await act(async () => root.unmount());
+      await land(width);
+      await takeOver();
+      const button = control("Nova tarefa")!;
+      await click(button);
+      expect(document.querySelectorAll("dialog[open]")).toHaveLength(1);
+      await click(control("Fechar", document.querySelector("dialog[open]")!));
+      expect(document.activeElement).toBe(button);
     });
   });
 });

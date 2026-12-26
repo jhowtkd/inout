@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useImperativeHandle, useRef, useState, type Ref } from "react";
+import { flushSync } from "react-dom";
 import { formatCentsBRL, formatMonthKey } from "@/agent/format";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
@@ -8,26 +9,41 @@ import { Card } from "@astryxdesign/core/Card";
 import { Grid } from "@astryxdesign/core/Grid";
 import { Heading } from "@astryxdesign/core/Heading";
 import { HStack, VStack } from "@astryxdesign/core/Layout";
+import { Link } from "@astryxdesign/core/Link";
 import { List, ListItem } from "@astryxdesign/core/List";
 import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
 import { ProgressBar } from "@astryxdesign/core/ProgressBar";
+import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { Table, TableBody, TableCell, TableFooter, TableHeader, TableHeaderCell, TableRow } from "@astryxdesign/core/Table";
 import { Text } from "@astryxdesign/core/Text";
-import type { AgentAlertListItem, ClientSummary, DirectorOverdue as DirectorOverdueData, DirectorSummaryData } from "@/data/types";
+import type {
+  AgentAlertListItem,
+  ClientSummary,
+  DirectorAccountRow,
+  DirectorOverdue as DirectorOverdueData,
+  DirectorSummaryData,
+} from "@/data/types";
 import { formatDayKeyShort, toDayKey } from "./dates";
+import { DirectorDecisions, DirectorSpend } from "./DirectorBrief";
+import { monthName } from "./directorCopy";
 import { DirectorOverdue } from "./DirectorOverdue";
 import { BUDGET_NOT_INFORMED, directorAccountSituation, directorTotals, type DirectorSituation } from "./directorTable";
 import { CHANNEL_LABELS, formatCount } from "./labels";
 import type { OverdueTarget } from "./OverdueAges";
 import { ResponsiveDialog } from "./ResponsiveDialog";
+import { showSection } from "./showSection";
 import { useElementWidth, useIsPhone } from "./useViewport";
 
 type PaceVariant = "error" | "warning" | "accent";
-// The accounts table measures 615 px (audit #78); with the agent panel open the content
-// gets 443 px at a 768 px viewport and 597 px at 1280 px, pushing Situação out of the
-// first view. Below this width the phone cards, which already carry every column, take over.
-const DIRECTOR_TABLE_MIN_WIDTH = 640;
+// What the tables need, in rem: their words grow with the browser font and the column of the screen does not. Below it
+// the phone cards, which already carry every column, take over.
+const TABLE_MIN_REM = 40;
+
+/** How many rem fit in a width; the tables stay until it is measured. */
+function inRem(width: number): number {
+  return width / (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16);
+}
 
 function paceVariant(situation: DirectorSituation): PaceVariant {
   if (situation.variant === "error") return "error";
@@ -140,16 +156,31 @@ function SituationCell({ situation }: { situation: DirectorSituation }) {
   );
 }
 
-/** "Resumo Diretoria" shows client health, tasks, ad account spend/pace against budget and the CTA to connect accounts. */
+/** What another part of the page can ask of the screen. */
+export interface DirectorHandle {
+  /** "Definir verbas": the accounts that have none, with the keyboard on them. */
+  showMissingBudgets: () => void;
+  /** Gives the keyboard back to the accounts when the control that had it is gone. */
+  focusAccounts: () => void;
+}
+
+/**
+ * "Diretoria" (#179): the month's spend split, up to three points to decide and the late work, with what is behind them
+ * further down: the late work by age and client, every account with its pace, and the counts of clients and tasks. The
+ * title and the sentence under it are the header of the screen (directorCopy.ts).
+ */
 export function DirectorSummary({
+  ref,
   clients,
   director,
   overdue = null,
   alerts = [],
   onBack,
   onOpenOverdue,
+  onOpenClient,
   onManageAccounts,
 }: {
+  ref?: Ref<DirectorHandle>;
   clients: ClientSummary[];
   /** Accounts, month spend through yesterday and budgets; omitted in tests focused on the CTA. */
   director?: DirectorSummaryData;
@@ -160,11 +191,14 @@ export function DirectorSummary({
   onBack: () => void;
   /** Opens the list behind an overdue number, with the same scope as the number. */
   onOpenOverdue?: (target: OverdueTarget) => void;
-  onManageAccounts?: (client: ClientSummary) => void;
+  /** Opens the tasks of a client; without it there is nothing to decide about, only numbers. */
+  onOpenClient?: (slug: string) => void;
+  /** Opens the ad accounts of a client, on one of them when it is named. */
+  onManageAccounts?: (client: ClientSummary, accountId?: string) => void;
 }) {
   const isPhone = useIsPhone();
   const [containerRef, containerWidth] = useElementWidth<HTMLDivElement>();
-  const useList = isPhone || (containerWidth !== null && containerWidth < DIRECTOR_TABLE_MIN_WIDTH);
+  const useList = isPhone || (containerWidth !== null && inRem(containerWidth) < TABLE_MIN_REM);
   const [isPickingClient, setIsPickingClient] = useState(false);
   const total = clients.reduce((sum, client) => sum + client.totalTaskCount, 0);
   const open = clients.reduce((sum, client) => sum + client.openTaskCount, 0);
@@ -175,10 +209,33 @@ export function DirectorSummary({
     director ?? { month: toDayKey(new Date()).slice(0, 7), through: null, elapsedDays: 0, monthDays: 0, accounts: [] };
   const totals = directorTotals(data);
   const spendHeader = data.through ? `Gasto até ${formatDayKeyShort(data.through)}` : "Gasto até ontem";
-  const rows = data.accounts.map((account) => ({
-    account,
-    situation: directorAccountSituation(account, alerts, data),
+  const isMissingBudget = (account: DirectorAccountRow) => account.budgetCents === null;
+  const missingBudgets = data.accounts.filter(isMissingBudget).length;
+  const [isOnlyMissing, setIsOnlyMissing] = useState(false);
+  const rows = data.accounts
+    .filter((account) => !isOnlyMissing || isMissingBudget(account))
+    .map((account) => ({ account, situation: directorAccountSituation(account, alerts, data) }));
+  const accountsRef = useRef<HTMLElement | null>(null);
+  const showAccounts = (onlyMissing: boolean) => {
+    // The list changes size, so it has to be on the page before the screen goes to it.
+    showSection(accountsRef.current, () => flushSync(() => setIsOnlyMissing(onlyMissing)));
+  };
+  useImperativeHandle(ref, () => ({
+    showMissingBudgets: () => showAccounts(true),
+    focusAccounts: () => accountsRef.current?.focus(),
   }));
+  const defineBudget = (account: DirectorAccountRow) => {
+    const client = clients.find(({ id }) => id === account.clientId);
+    return isMissingBudget(account) && client && onManageAccounts ? (
+      <Button
+        size={isPhone ? "lg" : "sm"}
+        variant="secondary"
+        label="Definir verba"
+        aria-label={`Definir verba: ${account.clientName}, ${account.accountName}`}
+        onClick={() => onManageAccounts(client, account.accountId)}
+      />
+    ) : null;
+  };
   const totalVariant: PaceVariant =
     totals.spendCents !== null && totals.budgetCents !== null && totals.budgetCents > 0 && totals.spendCents > totals.budgetCents
       ? "error"
@@ -186,18 +243,7 @@ export function DirectorSummary({
 
   return (
     <div ref={containerRef}>
-    <VStack gap={5} paddingBlockEnd={6}>
-      <HStack>
-        <Button size="sm" variant="secondary" label="Voltar às tarefas" onClick={onBack} />
-      </HStack>
-
-      <Grid columns={{ minWidth: 160, max: 4 }} gap={4}>
-        <Metric label="Clientes em estado crítico" value={String(critical)} />
-        <Metric label="Clientes em atenção" value={String(warning)} />
-        <Metric label="Tarefas em aberto (com filhas)" value={formatCount(open)} />
-        <Metric label="Concluídas (com filhas)" value={`${formatCount(total - open)}/${formatCount(total)}`} />
-      </Grid>
-
+    <VStack className="inout-clients inout-director" gap={isPhone ? 5 : 6} paddingBlockEnd={6}>
       {clients.length > 0 && clients.every((client) => client.connectedAdAccountCount === 0) && (
         <Banner
           status="info"
@@ -208,7 +254,8 @@ export function DirectorSummary({
             onManageAccounts ? (
               <Button
                 size="sm"
-                variant="primary"
+                // One highlighted action per screen: with an account to define the budget of, it is "Definir verbas"
+                variant={missingBudgets > 0 ? "secondary" : "primary"}
                 label="Conectar Meta Ads"
                 onClick={() => {
                   if (clients.length === 1) onManageAccounts(clients[0]!);
@@ -258,15 +305,53 @@ export function DirectorSummary({
         </ResponsiveDialog>
       ) : null}
 
+      <DirectorSpend director={data} onSeeAccounts={() => showAccounts(false)} />
+
+      {onOpenClient && onOpenOverdue ? (
+        <DirectorDecisions
+          director={data}
+          overdue={overdue}
+          onDefineBudgets={() => showAccounts(true)}
+          onOpenClient={onOpenClient}
+          onOpenLate={(clientSlug) => onOpenOverdue({ slice: "todas", clientSlug })}
+        />
+      ) : null}
+
       {overdue && onOpenOverdue ? (
         <DirectorOverdue data={overdue} useList={useList} isPhone={isPhone} onOpenOverdue={onOpenOverdue} />
       ) : null}
 
-      <VStack gap={2}>
-        <Heading level={2}>Contas de anúncio em {formatMonthKey(data.month)}</Heading>
+      <VStack
+        as="section"
+        ref={accountsRef}
+        tabIndex={-1}
+        className="inout-director-section"
+        gap={3}
+        aria-label={isOnlyMissing ? "Contas de anúncio sem verba" : "Contas de anúncio"}
+      >
+        <HStack hAlign="between" vAlign="center" gap={3} wrap="wrap">
+          <Heading level={2} className="inout-today-heading">
+            Contas de anúncio em {formatMonthKey(data.month)}
+          </Heading>
+          {missingBudgets > 0 || isOnlyMissing ? (
+            <SegmentedControl
+              label="Mostrar contas"
+              size={isPhone ? "lg" : "md"}
+              value={isOnlyMissing ? "missing" : "all"}
+              onChange={(value) => setIsOnlyMissing(value === "missing")}
+            >
+              <SegmentedControlItem value="all" label="Todas" />
+              <SegmentedControlItem value="missing" label="Sem verba" />
+            </SegmentedControl>
+          ) : null}
+        </HStack>
         {rows.length === 0 ? (
           <Card padding={4}>
-            <Text color="secondary">Nenhuma conta de anúncio ativa para acompanhar neste mês.</Text>
+            <Text color="secondary" role={isOnlyMissing ? "status" : undefined}>
+              {isOnlyMissing && data.accounts.length > 0
+                ? `Todas as contas têm verba em ${monthName(data.month)}.`
+                : "Nenhuma conta de anúncio ativa para acompanhar neste mês."}
+            </Text>
           </Card>
         ) : useList ? (
           <>
@@ -298,12 +383,15 @@ export function DirectorSummary({
                           variant={paceVariant(situation)}
                         />
                         <SituationCell situation={situation} />
+                        {defineBudget(account)}
                       </VStack>
                     }
                   />
                 ))}
               </List>
             </Card>
+            {/* The total is of every account, so it stays out of a part of them. */}
+            {isOnlyMissing ? null : (
             <Card padding={4}>
               <VStack gap={1.5}>
                 <Text weight="semibold">Total</Text>
@@ -323,10 +411,11 @@ export function DirectorSummary({
                 </Text>
               </VStack>
             </Card>
+            )}
           </>
         ) : (
           <Card padding={0}>
-            <Table density="balanced" verticalAlign="middle">
+            <Table className="inout-director-accounts" density="balanced" verticalAlign="middle">
               <TableHeader>
                 <TableRow>
                   <TableHeaderCell scope="col">Cliente</TableHeaderCell>
@@ -354,7 +443,10 @@ export function DirectorSummary({
                       </VStack>
                     </TableCell>
                     <TableCell>
-                      <Text hasTabularNumbers>{budgetLabel(account.budgetCents)}</Text>
+                      <VStack gap={1} hAlign="start">
+                        <Text hasTabularNumbers>{budgetLabel(account.budgetCents)}</Text>
+                        {defineBudget(account)}
+                      </VStack>
                     </TableCell>
                     <TableCell>
                       <PaceBar
@@ -371,6 +463,7 @@ export function DirectorSummary({
                   </TableRow>
                 ))}
               </TableBody>
+              {isOnlyMissing ? null : (
               <TableFooter>
                 <TableRow>
                   <TableCell>
@@ -399,12 +492,31 @@ export function DirectorSummary({
                   </TableCell>
                 </TableRow>
               </TableFooter>
+              )}
             </Table>
           </Card>
         )}
         <Text type="supporting" color="secondary">
           Dados até ontem. O dia de hoje chega parcial e nunca entra na avaliação.
         </Text>
+      </VStack>
+
+      <VStack as="section" gap={3} aria-label="Clientes e tarefas">
+        <Heading level={2} className="inout-today-heading">
+          Clientes e tarefas
+        </Heading>
+        <Text color="secondary">Consolidado por cliente, com tarefas principais, entregas e etapas.</Text>
+        <Grid className="inout-director-metrics" columns={4} gap={4}>
+          <Metric label="Clientes em estado crítico" value={String(critical)} />
+          <Metric label="Clientes em atenção" value={String(warning)} />
+          <Metric label="Tarefas em aberto (com filhas)" value={formatCount(open)} />
+          <Metric label="Concluídas (com filhas)" value={`${formatCount(total - open)}/${formatCount(total)}`} />
+        </Grid>
+        <HStack>
+          <Link className="inout-today-link" isStandalone hasUnderline onClick={onBack}>
+            Voltar às tarefas
+          </Link>
+        </HStack>
       </VStack>
     </VStack>
     </div>

@@ -176,8 +176,11 @@ describe("DirectorSummary indicators (#123)", () => {
       ["Concluídas (com filhas)", "2.490/3.740"],
     ]);
     const headings = [...host!.querySelectorAll("h1, h2, h3")].map((heading) => heading.textContent);
-    expect(headings).toHaveLength(1);
-    expect(headings[0]).toMatch(/^Contas de anúncio em /);
+    expect(headings).toEqual([
+      "Como o gasto se divide",
+      expect.stringMatching(/^Contas de anúncio em /),
+      "Clientes e tarefas",
+    ]);
 
     expect((await indicators([], isPhone)).map(([, value]) => value)).toEqual(["0", "0", "0", "0/0"]);
   });

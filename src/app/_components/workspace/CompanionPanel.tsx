@@ -127,6 +127,7 @@ export function CompanionPanel({
             <Text>{notice.text}</Text>
             {notice.action ? (
               <Button
+                className="inout-wrapping-button"
                 size={isCompact ? "lg" : "md"}
                 variant="secondary"
                 label={notice.action.label}

@@ -302,7 +302,8 @@ describe("Responsive tables on desktop and phone", () => {
       expect(text).toContain("Sem dados");
       expect(text).toContain("Gasto R$ 14.756,00 · Verba R$ 21.000,00Último registro: 17/12");
       expect(text).toContain("Gasto Sem dados · Orçamento não informadoNenhum registro até 17/12");
-      expect(text).not.toMatch(/Sem verba|Verba a definir/);
+      // "Sem verba" is only the name of the filter
+      expect(text.match(/Sem verba|Verba a definir/g)).toEqual(["Sem verba"]);
       expect(text).toContain("Total");
       expect(text).toContain("70% da verba, 55% do mês · 1 conta com orçamento não informado");
       expect(text).toContain("Dados até ontem. O dia de hoje chega parcial e nunca entra na avaliação.");

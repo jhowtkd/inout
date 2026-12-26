@@ -127,7 +127,7 @@ export async function getWorkspaceProps(
   const clients = await listClients();
   const selectedClient = filter.clientSlug ? (clients.find((client) => client.slug === filter.clientSlug) ?? null) : null;
 
-  const wantsPriorities = viewer !== null && selectedClient !== null && !filter.status && !filter.workstreamId && !filter.search;
+  const wantsPriorities = viewer !== null && selectedClient !== null && !filter.status && !filter.workstreamId && !filter.search && !filter.late;
 
   const taskCode = filter.taskCode;
   const taskPanelPromise: Promise<TaskPanelData | null> = taskCode
@@ -178,7 +178,11 @@ export async function getWorkspaceProps(
     clientsOverview,
   ] = await Promise.all([
       isByStage ? listWorkspaceTaskGroups(taskFilter) : null,
-      isByStage ? null : listTaskGroupLines(viewer, { ...taskFilter, ...(filter.group ? { group: filter.group } : {}) }, now),
+      isByStage ? null : listTaskGroupLines(viewer, {
+            ...taskFilter,
+            ...(filter.group ? { group: filter.group } : {}),
+            ...(filter.late ? { late: filter.late } : {}),
+          }, now),
       // Only the open count and the first deadline warnings: the open tasks themselves stay on the server
       getCompanionSummary(now),
       listActivityTypes(),

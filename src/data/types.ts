@@ -489,6 +489,12 @@ export interface ListWorkstreamsOptions {
 export const OVERDUE_SLICES = ["todas", "ate7", "8a30", "mais30"] as const;
 export type OverdueSlice = (typeof OVERDUE_SLICES)[number];
 
+/** Forgotten: with the agency, never started, and late by more than this many days. */
+export const STALLED_AFTER_DAYS = 180;
+/** How late a task is, as a filter of Tarefas (?faixa=): the age slices, and the forgotten ones ("Paradas há muito tempo"). */
+export const LATE_BANDS = ["ate7", "8a30", "mais30", "paradas"] as const;
+export type LateBand = (typeof LATE_BANDS)[number];
+
 /** Who an overdue task waits on: the agency, or the client (CLIENT_WAITING_STATUSES). */
 export const OVERDUE_HOLDERS = ["agency", "client"] as const;
 export type OverdueHolder = (typeof OVERDUE_HOLDERS)[number];
@@ -650,6 +656,8 @@ export interface TaskGroupListInput {
   workstreamId?: string;
   status?: TaskStatus;
   search?: string | null;
+  /** Only what is this late, whoever holds it; "paradas" is only ever with the agency. */
+  late?: LateBand;
   /** How many lines to bring, always from the first one. */
   shown?: number;
 }
@@ -663,6 +671,8 @@ export interface TaskGroupList {
   lines: TaskLine[];
   /** How many of the first lines are the urgent ones kept on top; zero outside the late group. */
   urgentOnTop: number;
+  /** How many tasks the "paradas" band would leave, with the other filters as they are. */
+  stalled: number;
 }
 
 export interface ClientOverdueSplit extends OverdueSplit {

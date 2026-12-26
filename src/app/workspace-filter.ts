@@ -1,7 +1,9 @@
 import {
+  LATE_BANDS,
   OVERDUE_SLICES,
   TASK_STATUSES,
   isDayKey,
+  type LateBand,
   type OverdueHolder,
   type OverdueSlice,
   type TaskCountGroup,
@@ -29,6 +31,8 @@ export interface WorkspaceFilter {
   group?: TaskCountGroup;
   /** Tarefas as the list by stage, with the completed ones (?grupo=etapa), instead of the groups. */
   byStage?: boolean;
+  /** Only what is this late (?faixa=ate7|8a30|mais30|paradas). The list by stage and the plain ones do not have it. */
+  late?: LateBand;
   /** The overdue list opened from "Hoje" (?atraso=todas|ate7|8a30|mais30); it replaces the task list. */
   overdue?: OverdueSlice;
   /** With `overdue`: only the clients "Hoje" adds up as "Outros N clientes" (?clientes=outros). */
@@ -59,6 +63,7 @@ export const OTHER_CLIENTS_PARAM = "clientes";
 export const HOLDER_PARAM = "com";
 export const ORIGIN_PARAM = "de";
 
+export const LATE_PARAM = "faixa";
 export const GROUP_LIST_PARAM = "lista";
 export const DAY_PARAM = "dia";
 export const EXCEPT_PARAM = "exceto";
@@ -158,6 +163,9 @@ export function parseWorkspaceFilter(params: SearchParams): WorkspaceFilter {
   const holder = (Object.keys(HOLDER_VALUES) as OverdueHolder[]).find((key) => HOLDER_VALUES[key] === askedHolder);
   const askedOrigin = first(params[ORIGIN_PARAM])?.trim();
   const origin = (["clients", "director"] as const).find((key) => VIEW_VALUES[key] === askedOrigin);
+  const behind = overdue ? {} : parseListBehind(params);
+  const isGrouped = !byStage && status !== "done" && !overdue && !behind.behind;
+  const late = isGrouped ? LATE_BANDS.find((band) => band === first(params[LATE_PARAM])?.trim()) : undefined;
   return {
     clientSlug: clientSlug && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(clientSlug) ? clientSlug : null,
     status: (TASK_STATUSES as readonly string[]).includes(status ?? "") ? (status as TaskStatus) : null,
@@ -165,6 +173,7 @@ export function parseWorkspaceFilter(params: SearchParams): WorkspaceFilter {
     search,
     taskCode: taskCode && TASK_CODE.test(taskCode) ? taskCode.toUpperCase() : null,
     ...(byStage ? { byStage: true } : {}),
+    ...(late ? { late } : {}),
     ...(overdue
       ? {
           overdue,
@@ -173,7 +182,7 @@ export function parseWorkspaceFilter(params: SearchParams): WorkspaceFilter {
           ...(origin ? { origin } : {}),
         }
       : {}),
-    ...(overdue ? {} : parseListBehind(params)),
+    ...behind,
   };
 }
 
@@ -186,6 +195,7 @@ export function workspaceFilterQuery(filter: WorkspaceFilter): string {
   if (filter.search) query.set(FILTER_PARAMS.search, filter.search);
   if (filter.byStage) query.set(GROUP_PARAM, "etapa");
   if (filter.group) query.set(GROUP_LIST_PARAM, GROUP_VALUES[filter.group]);
+  if (filter.late) query.set(LATE_PARAM, filter.late);
   if (filter.overdue) {
     query.set(OVERDUE_PARAM, filter.overdue);
     if (filter.otherClients) query.set(OTHER_CLIENTS_PARAM, "outros");

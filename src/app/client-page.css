@@ -18,7 +18,11 @@
   padding: var(--spacing-3) var(--spacing-5) var(--spacing-3) var(--spacing-6);
 }
 
+/* Side by side while they fit, and beside the button until there is no room for both. */
 .inout-client-facts {
+  flex: 1 1 14rem;
+  gap: var(--spacing-1) var(--spacing-6);
+  min-width: 0;
   margin: 0;
   padding: 0;
   list-style: none;

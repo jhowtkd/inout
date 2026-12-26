@@ -181,13 +181,13 @@ export function ClientPageView({
 
       <Card className="inout-client-totals" role="region" aria-label="Resumo">
         <HStack hAlign="between" vAlign="center" gap={4} wrap="wrap">
-          <VStack as="ul" role="list" className="inout-client-facts" gap={0.5}>
+          <HStack as="ul" role="list" className="inout-client-facts" wrap="wrap">
             {[openTasksLabel(openTasks, isAgencyWide), ...(director ? accountTotals(clientId, director) : [])].map((total) => (
               <VStack as="li" key={total} gap={0}>
                 <Text color="secondary">{total}</Text>
               </VStack>
             ))}
-          </VStack>
+          </HStack>
           <Button variant="secondary" size="lg" width={isPhone ? "100%" : undefined} label="Ver tarefas" onClick={onOpenTasks} />
         </HStack>
       </Card>

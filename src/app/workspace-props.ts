@@ -178,7 +178,8 @@ export async function getWorkspaceProps(
   const askedClient = searchParams[FILTER_PARAMS.client];
   const askedSlug = filter.clientSlug ?? ((Array.isArray(askedClient) ? askedClient[0] : askedClient)?.trim() || null);
   const isClientGone = catalog !== null && askedSlug !== null && !selectedClient;
-  const isOnClient = initialView === "client" || ((initialView === "tasks" || initialView === "topics") && isClientGone);
+  const needsTopics = initialView === "topics" || initialView === "chase";
+  const isOnClient = initialView === "client" || ((initialView === "tasks" || needsTopics) && isClientGone);
 
   const readTask = async (code: string): Promise<TaskPanelData> => {
     try {
@@ -264,8 +265,8 @@ export async function getWorkspaceProps(
       read("resolvedAlerts", getResolvedAlerts()),
       viewer ? read("clients", getClientsOverview(viewer, now)) : null,
       viewer && askedSlug && isOnClient ? read("client", getClientPage(viewer, askedSlug, now)) : null,
-      viewer && initialView === "topics" && selectedClient
-        ? read("topics", listCollectionTopics(viewer, "most_tasks", now, { clientId: selectedClient.id }))
+      viewer && needsTopics && selectedClient
+        ? read("topics", listCollectionTopics(viewer, "most_tasks", now, { clientId: selectedClient.id, withItems: initialView === "chase" }))
         : null,
     ]);
   const [agentRun, agentRunRequest, agentSyncedAt] = agent ?? ["failed" as const, null, null];

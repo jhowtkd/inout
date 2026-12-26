@@ -282,6 +282,15 @@ describe.each(["admin", "member"] as const)("one part fails, signed in as %s", {
     expect(failures(agent())).toEqual([]);
   });
 
+  it("does not prepare a message when topics cannot be read", async () => {
+    await agency(role);
+    broken.add("listCollectionTopics");
+    await open(`/?cliente=${slug}&visao=cobranca`);
+    expect(failures(main()).map(words)).toEqual([expect.stringContaining("Não foi possível carregar os assuntos")]);
+    expect(words(main())).not.toMatch(/Nada espera|Nenhum assunto|Editar mensagem/);
+    expect(failures(agent())).toEqual([]);
+  });
+
   it("says so in its place, and every other screen is word for word the same", async () => {
     await agency(role);
     const whole = await readScreens();

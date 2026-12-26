@@ -132,6 +132,82 @@ describe("Página do cliente", { timeout: 60_000 }, () => {
   const text = () => main().textContent!.replaceAll("\u00a0", " ");
   const steps = () => [...main().querySelectorAll<HTMLElement>('[aria-label="Próximos passos"] li')];
 
+  it.each([true, false])("prepares only visible items, and carries choices between screens (admin: %s)", async (isAdmin) => {
+    const who = await person(isAdmin);
+    const { girassol, semana } = await agency();
+    const mine = { assigneeId: who.userId, status: "awaiting_client" as const };
+    await add(girassol.id, "Cartaz", "2026-12-01", { ...mine, parentId: semana.id });
+    await add(girassol.id, "Vitrine", "2026-12-08", mine);
+    await open(PAGE, who);
+    await click("Preparar cobrança");
+    const address = `${PAGE}&visao=cobranca`;
+    expect(pushed()).toBe(address);
+    await open(address, who, { isLanding: true });
+    const body = () => main().querySelector('[aria-label="Texto da mensagem"]')!.textContent!;
+    expect(body()).toContain("Oi, tudo bem?");
+    expect(body()).toContain(isAdmin ? "prazo era 12/11" : "Semana da Saúde: Cartaz (prazo era 01/12)");
+    expect(body().includes("Banner")).toBe(isAdmin);
+    expect(body()).not.toContain("Campanha de março");
+    expect(text()).not.toMatch(/Abrir no|Copiar|Desfazer/);
+    await click(isAdmin ? "Ver os 3" : "Ver os 2");
+    await open(pushed(), who, { isLanding: true });
+    await act(async () => main().querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
+    await click("Usar na mensagem");
+    await open(address, who, { isLanding: true });
+    expect(body()).not.toContain("Semana da Saúde");
+    expect(body()).toContain("Vitrine");
+    await click("E-mail");
+    expect(body()).toContain(isAdmin ? "Dois assuntos para vocês responderem" : "Um assunto para vocês responderem");
+    await click("Formal");
+    expect(body()).toContain("Prezados,");
+    await click("Editar mensagem");
+    const area = main().querySelector("textarea")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(area, "Minha versão");
+      area.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click("WhatsApp");
+    await click("Manter edição", document);
+    expect(area.value).toBe("Minha versão");
+    await click("Normal");
+    await click("Refazer mensagem", document);
+    expect(body()).toContain("Olá, tudo bem?");
+  });
+
+  it("protects edits to the email subject alone, including on the full topic list", async () => {
+    const who = await person(true);
+    await agency();
+    const address = `${PAGE}&visao=cobranca`;
+    await open(address, who);
+    await click("E-mail");
+    await click("Editar mensagem");
+    const subject = () => main().querySelector<HTMLInputElement>('[aria-label="Texto da mensagem"] input')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(subject(), "Assunto ajustado");
+      subject().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click("Ver os 2");
+    await open(pushed(), who, { isLanding: true });
+    const first = main().querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    await act(async () => first.click());
+    await click("Manter edição", document);
+    expect(first.checked).toBe(true);
+    await click("Usar na mensagem");
+    await open(pushed(), who, { isLanding: true });
+    expect(subject().value).toBe("Assunto ajustado");
+    await act(async () => main().querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
+    await click("Refazer mensagem", document);
+    expect(text()).toContain("Um assunto para vocês responderem");
+    expect(text()).not.toContain("Assunto ajustado");
+  });
+
+  it.each([true, false])("shows empty chase without message controls (admin: %s)", async (isAdmin) => {
+    await createClient({ name: "Lua", slug: "lua" });
+    await open("/?cliente=lua&visao=cobranca", await person(isAdmin), { isPhone: true });
+    expect(text()).toContain("Nada espera o cliente.");
+    expect(text()).not.toMatch(/Editar mensagem|WhatsApp|Usar na mensagem/);
+  });
+
   it.each([true, false])("chooses and counts only this person's topics, across orders (admin: %s)", async (isAdmin) => {
     const who = await person(isAdmin);
     const { girassol, semana } = await agency();

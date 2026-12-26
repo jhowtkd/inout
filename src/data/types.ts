@@ -800,6 +800,8 @@ export type TopicOrder = (typeof TOPIC_ORDERS)[number];
 
 /** A top-level task that has, in itself or below it, at least one task that is overdue and with the client. */
 export interface CollectionTopic {
+  /** Only requested by the message screen. Up to three distinct activity types or untyped task titles. */
+  items?: string[];
   /** The top-level task. */
   id: string;
   code: string;

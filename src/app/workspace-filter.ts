@@ -15,7 +15,7 @@ import {
  * Filters of the work area live in the URL (?cliente=<slug>&status=<status>&frente=<id>&busca=<texto>), so a
  * filtered view can be reloaded and shared. Invalid values are dropped, never passed on to the data layer.
  */
-export type WorkspaceView = "tasks" | "today" | "clients" | "client" | "topics" | "alerts" | "director";
+export type WorkspaceView = "tasks" | "today" | "clients" | "client" | "topics" | "chase" | "alerts" | "director";
 
 /** The screens, besides "Hoje", whose numbers open the overdue list; its back button leads to the one it came from. */
 export type ListOrigin = Extract<WorkspaceView, "clients" | "client" | "topics" | "director">;
@@ -117,6 +117,7 @@ const VIEW_VALUES: Record<NamedView, string> = {
   tasks: "tarefas",
   clients: "clientes",
   topics: "assuntos",
+  chase: "cobranca",
   alerts: "alertas",
   director: "diretoria",
 };
@@ -135,7 +136,7 @@ function asksForList(value: (name: string) => string | null | undefined): boolea
 export function parseWorkspaceView(params: SearchParams): WorkspaceView {
   const asked = first(params[VIEW_PARAM])?.trim();
   const view = (Object.keys(VIEW_VALUES) as NamedView[]).find((key) => VIEW_VALUES[key] === asked);
-  if (view === "topics" && !first(params[FILTER_PARAMS.client])?.trim()) return "clients";
+  if ((view === "topics" || view === "chase") && !first(params[FILTER_PARAMS.client])?.trim()) return "clients";
   if (view) return view;
   const has = (name: string) => Boolean(first(params[name])?.trim());
   const narrowsList = [...LIST_PARAMS, GROUP_LIST_PARAM, DAY_PARAM, LATE_PARAM].some((name) => name !== FILTER_PARAMS.client && has(name));

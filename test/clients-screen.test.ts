@@ -137,6 +137,17 @@ describe("Clientes", { timeout: 60_000 }, () => {
     );
   });
 
+  it.each([true, false])("prepares a message for the chosen client only (admin: %s)", async (isAdmin) => {
+    const who = await person(isAdmin);
+    await agency(who.userId);
+    await open("/?visao=clientes", who);
+    await click("Preparar cobrança para Ótica Farol");
+    expect(pushed()).toBe("/?cliente=otica-farol&visao=cobranca");
+    const { topics } = await open(pushed(), who, { isLanding: true });
+    expect(heading()).toBe("Cobrança para Ótica Farol");
+    expect(topics?.map(({ clientSlug }) => clientSlug)).toEqual(["otica-farol"]);
+  });
+
   it.each([true, false])("every number opens a list with that many tasks (admin: %s)", async (isAdmin) => {
     const who = await person(isAdmin);
     await agency(isAdmin ? undefined : who.userId);

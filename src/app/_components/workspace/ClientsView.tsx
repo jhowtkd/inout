@@ -206,6 +206,7 @@ export function ClientsView({
   onOpenTasks,
   onOpenAlert,
   onOpenWaiting,
+  onPrepare,
   onCreateClient,
 }: {
   overview: ClientsOverview;
@@ -213,6 +214,7 @@ export function ClientsView({
   onOpenTasks: (slug: string) => void;
   onOpenAlert: (alert: AgentAlertListItem) => void;
   /** The late tasks that wait on one client or, without a slug, on all of them. */
+  onPrepare?: (slug: string) => void;
   onOpenWaiting: (slug?: string) => void;
   onCreateClient: () => void;
 }) {
@@ -287,6 +289,7 @@ export function ClientsView({
                   today={today}
                   onOpenClient={onOpenClient}
                   onOpenWaiting={onOpenWaiting}
+                  onPrepare={onPrepare}
                 />
               ))}
             </List>
@@ -354,10 +357,12 @@ function WaitingRow({
   today,
   onOpenClient,
   onOpenWaiting,
+  onPrepare,
 }: {
   client: ClientWaiting;
   today: string;
   onOpenClient: (slug: string) => void;
+  onPrepare?: (slug: string) => void;
   onOpenWaiting: (slug: string) => void;
 }) {
   const count = plural(taskCount, "tarefa", "tarefas");
@@ -367,14 +372,20 @@ function WaitingRow({
       description={`Prazo mais antigo: ${unbroken(formatDayKeyPlain(toDayKey(oldestDue), today))}`}
       onOpen={() => onOpenClient(clientSlug)}
       end={
-        <Button
-          className="inout-client-count"
-          variant="ghost"
-          size="lg"
-          label={count}
-          aria-label={`${count} ${taskCount === 1 ? "atrasada" : "atrasadas"} com o cliente, ${clientName}`}
-          onClick={() => onOpenWaiting(clientSlug)}
-        />
+        <HStack className="inout-client-chase" gap={2} vAlign="center" wrap="wrap">
+          <Button
+            className="inout-client-count"
+            variant="ghost"
+            size="lg"
+            label={count}
+            aria-label={`${count} ${taskCount === 1 ? "atrasada" : "atrasadas"} com o cliente, ${clientName}`}
+            onClick={() => onOpenWaiting(clientSlug)}
+          />
+          {onPrepare ? (
+            <Button variant="secondary" size="lg" label="Preparar cobrança" aria-label={`Preparar cobrança para ${clientName}`}
+              onClick={() => onPrepare(clientSlug)} />
+          ) : null}
+        </HStack>
       }
     />
   );

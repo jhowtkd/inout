@@ -222,17 +222,20 @@ export async function listCollectionTopics(
   viewer: PriorityViewer,
   order: TopicOrder = "most_tasks",
   now: Date = new Date(),
-  { clientId, db = getDb().db }: { clientId?: string; db?: Pick<Database, "transaction"> } = {},
+  { clientId, db = getDb().db, withItems }: { clientId?: string; db?: Pick<Database, "transaction">; withItems?: boolean } = {},
 ): Promise<CollectionTopic[]> {
   if (!TOPIC_ORDERS.includes(order)) throw new DataError("invalid_input", "Ordem inválida.");
   const { openWork, dueDay, overdueWithClient } = taskGroupScope(viewer, now);
   const root = alias(tasks, "root");
+  const item = sql`coalesce(${activityTypes.name}, ${tasks.title})`;
   const mostTasks = desc(count());
   const oldest = asc(sql`min(${dueDay})`);
   return db.transaction(
     (tx) =>
       tx
         .select({
+          // Aggregate only the rows counted for this viewer, in the very same snapshot.
+          ...(withItems ? { items: sql<string[]>`(array_agg(distinct ${item} order by ${item}))[1:3]` } : {}),
           id: root.id,
           code: root.code,
           title: root.title,

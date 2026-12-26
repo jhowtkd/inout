@@ -132,6 +132,48 @@ describe("Página do cliente", { timeout: 60_000 }, () => {
   const text = () => main().textContent!.replaceAll("\u00a0", " ");
   const steps = () => [...main().querySelectorAll<HTMLElement>('[aria-label="Próximos passos"] li')];
 
+  it.each([true, false])("chooses and counts only this person's topics, across orders (admin: %s)", async (isAdmin) => {
+    const who = await person(isAdmin);
+    const { girassol, semana } = await agency();
+    const mine = { assigneeId: who.userId, status: "awaiting_client" as const };
+    for (const title of ["Cartaz", "Folheto"]) {
+      await add(girassol.id, title, "2026-12-01", { ...mine, parentId: semana.id });
+    }
+    for (const title of ["Festival", "Agenda", "Convite"]) await add(girassol.id, title, "2026-10-01", mine);
+    await open(PAGE, who);
+    await click("Ver assuntos");
+    expect(pushed()).toBe(`${PAGE}&visao=assuntos`);
+    await open(pushed(), who, { isLanding: true });
+    expect(heading()).toBe("Assuntos parados");
+    expect(text().includes("Aqui contam só as suas tarefas.")).toBe(!isAdmin);
+    expect(text().includes("Fachada")).toBe(isAdmin);
+    expect(text()).not.toContain("Da escola");
+    const boxes = () => [...main().querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+    expect(boxes().map((box) => box.checked)).toEqual(isAdmin ? [true, true, true, false, false] : [true, true, true, false]);
+    expect(text()).toContain(isAdmin ? "7 das 9 tarefas" : "4 das 5 tarefas");
+    await act(async () => boxes()[0].click());
+    await click("Mais antigos");
+    expect(boxes().at(-1)?.checked).toBe(false);
+    expect(text()).toContain(isAdmin ? "2 das 9 tarefas" : "2 das 5 tarefas");
+    await click(`Ver ${isAdmin ? 5 : 2} tarefas de Semana da Saúde`);
+    const list = await open(pushed(), who, { isLanding: true });
+    expect(list.overdueList).toHaveLength(isAdmin ? 5 : 2);
+    expect(list.filter.topicCode).toBe(semana.code);
+    await click("Voltar para Assuntos");
+  });
+
+  it.each([true, false])("never substitutes another client for an empty or missing one (admin: %s)", async (isAdmin) => {
+    const who = await person(isAdmin);
+    await agency();
+    await createClient({ name: "Lua", slug: "lua" });
+    await open("/?cliente=lua&visao=assuntos", who, { isPhone: true });
+    expect(text()).toContain("Nada espera o cliente.");
+    expect(text()).not.toContain("Usar na mensagem");
+    await open("/?cliente=sumiu&visao=assuntos", who);
+    expect(heading()).toBe("Cliente não encontrado");
+    expect(text()).not.toContain("Nada espera");
+  });
+
   it.each([true, false])("opens the alert of this client, not the first of the screen (admin: %s)", async (isAdmin) => {
     const who = await person(isAdmin);
     const { girassol, escola } = await agency(who.userId);

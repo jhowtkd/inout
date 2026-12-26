@@ -35,7 +35,9 @@ export async function generateMetadata({ searchParams }: { searchParams: SearchP
     }
   }
   let base = "Tarefas";
-  if (filter.overdue) {
+  if (view === "topics") {
+    base = "Assuntos parados";
+  } else if (filter.overdue) {
     const scope = ownerName ?? (filter.otherClients ? "outros clientes" : null);
     base = scope ? `Atrasadas · ${scope}` : "Atrasadas";
   } else if (view === "tasks" && filter.behind) {

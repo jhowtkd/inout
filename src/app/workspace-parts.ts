@@ -17,6 +17,7 @@ export type WorkspacePart =
   | "todayNotice"
   | "clients"
   | "client"
+  | "topics"
   /** The open alerts. */
   | "alerts"
   | "resolvedAlerts"

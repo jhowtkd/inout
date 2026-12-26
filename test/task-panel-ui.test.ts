@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { ToastViewport } from "@astryxdesign/core/Toast";
 
 const hoisted = vi.hoisted(() => ({
   setTaskStatusAction: vi.fn(async () => ({ ok: true as const, data: null })),
@@ -182,20 +183,23 @@ describe("TaskPanel", () => {
     const onClose = options.onClose ?? vi.fn();
     await act(async () => {
       // As the workspace does: mounted only while a task is open, anew for each one.
-      if (!panel) return root.render(null);
+      // The toasts live in this tree too. In the viewport Astryx mounts by itself, the bar of "Desfazer" would go on
+      // ticking after the unmount and past the end of the file.
       root.render(
-        createElement(TaskPanel, {
-          key: panel.code,
-          backLabel: "Tarefas",
-          today: "2026-12-18",
-          panel,
-          activityTypes: [standardType, fastType, umbrellaType],
-          workstreams: [],
-          clients: [client],
-          onClose,
-          ...(options.onOpenAlert ? { onOpenAlert: options.onOpenAlert } : {}),
-          ...(options.onOpenTask ? { onOpenTask: options.onOpenTask } : {}),
-        }),
+        createElement(ToastViewport, { isTopLayer: false },
+          panel && createElement(TaskPanel, {
+            key: panel.code,
+            backLabel: "Tarefas",
+            today: "2026-12-18",
+            panel,
+            activityTypes: [standardType, fastType, umbrellaType],
+            workstreams: [],
+            clients: [client],
+            onClose,
+            ...(options.onOpenAlert ? { onOpenAlert: options.onOpenAlert } : {}),
+            ...(options.onOpenTask ? { onOpenTask: options.onOpenTask } : {}),
+          }),
+        ),
       );
     });
     return { onClose };

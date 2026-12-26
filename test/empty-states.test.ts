@@ -46,7 +46,8 @@ describe("EmptyStates (Estados.dc.html)", () => {
 
   it("shows Nenhuma tarefa encontrada with Limpar filtros", () => {
     const html = renderToStaticMarkup(createElement(NoResultsState, { onClear: () => undefined }));
-    expect(html).toContain("Nenhuma tarefa encontrada");
+    // Right under the h1 of the page.
+    expect(html).toMatch(/<h2[^>]*>Nenhuma tarefa encontrada/);
     expect(html).toContain("Ajuste o filtro ou crie uma nova tarefa acima.");
     expect(html).toContain("Limpar filtros");
   });

@@ -1,0 +1,13 @@
+/*
+ * Sign-in card: the Google button is the only action, so it keeps a 44px target
+ * and fills the card on a narrow phone instead of sitting as a 36px pill.
+ */
+.inout-login-cta {
+  min-height: var(--size-element-lg);
+}
+
+@media (max-width: 480px) {
+  .inout-login-cta {
+    width: 100%;
+  }
+}

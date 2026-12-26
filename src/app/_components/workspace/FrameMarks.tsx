@@ -52,6 +52,8 @@ export const LinkIcon = lineIcon(
 
 export const OpenUpIcon = lineIcon(<path d="m6 15 6-6 6 6" />);
 
+export const ChevronRightIcon = lineIcon(<path d="m9 6 6 6-6 6" />);
+
 export const WaitingIcon = lineIcon(
   <>
     <circle cx="12" cy="12" r="9" />

@@ -57,6 +57,17 @@ describe("login screen", () => {
     const html = await renderLogin();
     expect(html).not.toContain("/api/auth/google/login");
     expect(html).toContain("Entrar com Google");
+    expect(html).toContain("inout-login-cta");
+  });
+
+  it("announces a domain error as an alert that does not repeat the helper", async () => {
+    stubTestAuthEnv();
+    const html = await renderLogin({ error: "domain" });
+    expect(html).toContain('role="alert"');
+    expect(html).toContain(LOGIN_ERROR_MESSAGES.domain);
+    expect(LOGIN_ERROR_MESSAGES.domain).not.toContain("Use sua conta Google do Workspace da agência");
+    expect(html).toContain("Use sua conta Google do Workspace da agência.");
+    expect(html).toMatch(/inout-login-cta/);
   });
 
   it("sends signed-in visitors straight to the work area", async () => {

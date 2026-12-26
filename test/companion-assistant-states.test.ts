@@ -79,12 +79,14 @@ function ChatPanel({
   turns = [],
   initialQuota = { limit: 30, remaining: 26, resetAt: null },
   onOpenTask,
+  notice = null,
 }: {
   lastRun?: AgentRun | null;
   lastRunReadAt?: Date;
   turns?: ChatTurn[];
   initialQuota?: AssistantQuota | null;
   onOpenTask?: (code: string) => void;
+  notice?: { text: string; action?: { label: string; view: "alerts" | "director"; alertId?: string } } | null;
 }) {
   const [quota, setQuota] = useState<AssistantQuota | null>(initialQuota);
   const assistant = useAssistant(
@@ -98,6 +100,7 @@ function ChatPanel({
     lastRunReadAt,
     today: TODAY,
     onOpenTask,
+    notice,
   });
 }
 
@@ -266,6 +269,39 @@ describe("CompanionPanel assistant states (Etapa 9)", () => {
     expect((container!.textContent ?? "").match(/Resposta antiga/g)).toHaveLength(1);
     expect(liveRegion()).toBeNull();
     expect(hoisted.askAction).not.toHaveBeenCalled();
+  });
+
+  it("keeps the screen recado apart from an old conversation, with the day in the open", async () => {
+    await render(
+      createElement(ChatPanel, {
+        notice: { text: "Assunção tem o maior gasto de dezembro.", action: { label: "Definir verbas", view: "director" } },
+        turns: [
+          {
+            question: "Cadê PUC EAD 2027?",
+            answer: "Não encontrei tarefas com o título 'PUC EAD 2027'.",
+            error: null,
+            createdAt: new Date("2026-12-14T15:00:00Z"),
+          },
+        ],
+      }),
+    );
+    expect(hasText("Nesta tela")).toBe(true);
+    expect(hasText("Assunção tem o maior gasto de dezembro.")).toBe(true);
+    expect(hasText("Conversa")).toBe(true);
+    expect(hasText("14/12/2026")).toBe(true);
+    expect(container!.querySelector(".inout-agent-notice")).not.toBeNull();
+    expect(container!.querySelector(".inout-agent-history")).not.toBeNull();
+    expect(container!.querySelector(".inout-agent-composer")).not.toBeNull();
+  });
+
+  it("names the send arrow for a screen reader", async () => {
+    await render(createElement(ChatPanel, {}));
+    const send = container!.querySelector("button[aria-label]");
+    const named = [...container!.querySelectorAll("button")].find((item) =>
+      /enviar|send/i.test(`${item.getAttribute("aria-label") ?? ""} ${item.getAttribute("title") ?? ""}`),
+    );
+    expect(named ?? send).toBeDefined();
+    expect((named ?? send)!.getAttribute("aria-label") ?? (named ?? send)!.getAttribute("title")).toMatch(/enviar|send/i);
   });
 
   it("shows the reply in full immediately with prefers-reduced-motion", async () => {

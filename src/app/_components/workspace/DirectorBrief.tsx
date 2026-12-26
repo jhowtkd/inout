@@ -13,6 +13,7 @@ import { splitMonthSpend } from "@/data/director-spend";
 import type { DirectorOverdue, DirectorSummaryData } from "@/data/types";
 import { dayInWords, directorDecisions, lateTasks, othersLabel, shareLabel, type DirectorDecision } from "./directorCopy";
 import { plural } from "./labels";
+import { RowOpenHint } from "./RowOpenHint";
 import { useIsPhone } from "./useViewport";
 
 /** How the month's spend splits: one bar where there is room for the names under it, one line per client elsewhere. */
@@ -59,6 +60,7 @@ export function DirectorSpend({ director, onSeeAccounts }: { director: DirectorS
                 key={key}
                 gap={0}
                 data-largest={index === 0 || undefined}
+                data-spend={key === "others" ? "others" : String(Math.min(index, 3))}
                 style={{ "--inout-share": part.percent, "--inout-length": `${(part.percent * 100) / largest}%` } as CSSProperties}
               >
                 <Text as="span" className="inout-spend-name" color={index === 0 ? "primary" : "secondary"}>
@@ -130,14 +132,17 @@ function DecisionRow({
     <ListItem
       {...row}
       endContent={
-        <Button
-          className="inout-client-count"
-          variant="ghost"
-          size="lg"
-          label={count}
-          aria-label={`${count}, ${clientName}: abrir a lista`}
-          onClick={() => onOpenLate(clientSlug)}
-        />
+        <HStack className="inout-row-end" gap={2} vAlign="center">
+          <Button
+            className="inout-client-count"
+            variant="ghost"
+            size="lg"
+            label={count}
+            aria-label={`${count}, ${clientName}: abrir a lista`}
+            onClick={() => onOpenLate(clientSlug)}
+          />
+          <RowOpenHint />
+        </HStack>
       }
       onClick={() => onOpenClient(clientSlug)}
     />

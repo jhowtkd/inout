@@ -202,7 +202,7 @@ describe("Tarefas by group", { timeout: 60_000 }, () => {
       [() => pick("Cliente", other.name), `/?cliente=${other.slug}&visao=tarefas`, `Cliente: ${other.name}`, [1, 0, 1, 0], "Texto antigo"],
       [() => pick("Frente", `Lançamento · ${client.name}`), `/?frente=${front.id}`, `Frente: Lançamento · ${client.name}`, [1, 0, 0, 0], "Arte nova"],
       [() => pick("Etapa", "Fazendo"), "/?status=in_progress", "Etapa: Fazendo", [1, 0, 0, 0], "Arte nova"],
-      [() => pick("Atraso", "Mais de 30 dias"), "/?faixa=mais30&visao=tarefas", "Atraso: Mais de 30 dias", [1, 0, 0, 0], "Texto antigo"],
+      [() => pick("Atraso", "Mais de 30 dias"), "/?faixa=mais30&visao=tarefas", "Atraso: Mais de 30 dias", [1, 0, 1, 0], "Texto antigo"],
       [() => typeSearch("texto"), "/?busca=texto", "Busca: texto", [1, 0, 0, 0], "Texto antigo"],
     ];
     for (const [choose, address, chip, counts, title] of cases) {

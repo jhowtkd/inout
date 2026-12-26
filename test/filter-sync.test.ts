@@ -26,6 +26,7 @@ describe("sameWorkspaceFilter", () => {
     expect(sameWorkspaceFilter(EMPTY, { ...EMPTY, taskCode: "IN-123" })).toBe(false);
     expect(sameWorkspaceFilter(EMPTY, { ...EMPTY, byStage: true })).toBe(false);
     expect(sameWorkspaceFilter(EMPTY, { ...EMPTY, group: "undated" })).toBe(false);
+    expect(sameWorkspaceFilter(EMPTY, { ...EMPTY, late: "paradas" })).toBe(false);
     // Omitted and off are the same list.
     expect(sameWorkspaceFilter(EMPTY, { ...EMPTY, byStage: false })).toBe(true);
   });

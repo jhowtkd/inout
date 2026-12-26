@@ -1,14 +1,18 @@
 import { and, asc, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { addDaysKey } from "@/agent/calendar";
 import { getDb } from "@/db/client";
 import { activityTypes, clients, tasks } from "@/db/schema";
 import { SNAPSHOT, count, taskGroupScope } from "./task-counts";
 import { SEARCH_MAX, findSearchMatches } from "./tasks";
 import { selectTaskLines, todayScope } from "./today";
 import {
+  LATE_BANDS,
+  STALLED_AFTER_DAYS,
   TASK_COUNT_GROUPS,
   TASK_GROUP_FIRST_SIZE,
   TASK_STATUSES,
   URGENT_ON_TOP,
+  type LateBand,
   type PriorityViewer,
   type TaskCountGroup,
   type TaskGroupList,
@@ -16,7 +20,7 @@ import {
 } from "./types";
 import { InputReader } from "./validation";
 
-const INPUT_KEYS = ["group", "clientId", "workstreamId", "status", "search", "shown"] as const;
+const INPUT_KEYS = ["group", "clientId", "workstreamId", "status", "search", "late", "shown"] as const;
 const SHOWN_MAX = 100_000;
 
 const isUrgent = sql`(${tasks.priority} = 'urgent')`;
@@ -53,13 +57,17 @@ export async function listTaskGroupLines(
   const workstreamId = reader.has("workstreamId") ? reader.uuid("workstreamId", "Frente") : undefined;
   const wantedStatus = reader.has("status") ? reader.oneOf("status", TASK_STATUSES, "Status") : undefined;
   const search = reader.has("search") ? reader.nullableText("search", { max: SEARCH_MAX, label: "Busca" }) : undefined;
+  const late = reader.has("late") ? reader.oneOf("late", LATE_BANDS, "Atraso") : undefined;
   const shown = reader.has("shown")
     ? reader.int("shown", { min: 1, max: SHOWN_MAX, label: "Quantidade" })!
     : TASK_GROUP_FIRST_SIZE;
   reader.done();
 
-  const { today, openWork, groups } = taskGroupScope(viewer, now);
-  const { status } = todayScope(viewer, now);
+  const { today, openWork, dueDay, groups } = taskGroupScope(viewer, now);
+  const { status, late: ages } = todayScope(viewer, now);
+  const stalled = sql`${groups.overdue} and ${status} = 'not_started'
+    and ${dueDay} < ${addDaysKey(today, -STALLED_AFTER_DAYS)}::date`;
+  const bands: Record<LateBand, SQL> = { ate7: ages.ate7, "8a30": ages["8a30"], mais30: ages.mais30, paradas: stalled };
 
   return getDb().db.transaction(async (tx) => {
     const matches = search ? await findSearchMatches(tx, search, clientId, workstreamId) : null;
@@ -69,14 +77,16 @@ export async function listTaskGroupLines(
       workstreamId ? eq(tasks.workstreamId, workstreamId) : undefined,
       wantedStatus ? sql`${status} = ${wantedStatus}` : undefined,
       matches ? inArray(tasks.id, [...matches.matched]) : undefined,
+      late ? bands[late] : undefined,
     );
-    const [{ urgent, ...counts }] = await tx
+    const [{ urgent, stalled: stalledCount, ...counts }] = await tx
       .select({
         overdue: count(groups.overdue),
         upcoming: count(groups.upcoming),
         undated: count(groups.undated),
         with_client: count(groups.with_client),
         urgent: count(sql`${groups.overdue} and ${isUrgent}`),
+        stalled: count(stalled),
       })
       .from(tasks)
       .innerJoin(clients, eq(tasks.clientId, clients.id))
@@ -91,6 +101,7 @@ export async function listTaskGroupLines(
       group,
       lines,
       urgentOnTop: group === "overdue" ? Math.min(urgent, URGENT_ON_TOP, lines.length) : 0,
+      stalled: stalledCount,
     };
   }, SNAPSHOT);
 }

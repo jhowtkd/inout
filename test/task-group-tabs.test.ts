@@ -43,6 +43,7 @@ function answer({ group, shown = FIRST }: TaskGroupListInput, today: string): Ta
     group: asked,
     lines: groups[asked].slice(0, shown),
     urgentOnTop: 0,
+    stalled: 0,
   };
 }
 

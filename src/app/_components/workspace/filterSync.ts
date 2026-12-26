@@ -30,6 +30,7 @@ export function sameWorkspaceFilter(a: WorkspaceFilter, b: WorkspaceFilter): boo
     sameSlice(a.behind, b.behind) &&
     a.origin === b.origin &&
     a.group === b.group &&
+    a.late === b.late &&
     Boolean(a.byStage) === Boolean(b.byStage)
   );
 }

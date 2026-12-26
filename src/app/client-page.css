@@ -36,10 +36,63 @@
   font-weight: var(--font-weight-normal);
 }
 
+/*
+ * With a large browser font no word is cut or broken: the parts of the bar go one under the other, and the date and the
+ * button of a step go under its words. With the usual font everything fits and nothing here is seen.
+ */
+.inout-client-late .inout-overdue-bar {
+  flex-wrap: wrap;
+  row-gap: var(--spacing-3);
+}
+
+.inout-client-steps .inout-today-row {
+  flex-wrap: wrap;
+}
+
+.inout-client-steps .inout-today-row > :nth-child(2) {
+  min-width: min(9rem, 100% - 3.5rem);
+}
+
+.inout-client-steps .inout-today-row > :has(> .inout-today-end) {
+  margin-inline-start: auto;
+}
+
 @media (max-width: 767px) {
   .inout-client-late,
   .inout-client-totals {
     min-height: 0;
     padding: var(--spacing-4);
+  }
+
+  /* The longest word of the name still fits beside the margins of the page. */
+  .inout-clients-title h1 {
+    font-size: min(var(--text-display-3-size), 14vw);
+    overflow-wrap: break-word;
+  }
+}
+
+/* A phone with a font this large (here 1rem is the font of the browser): the space goes to the words. */
+@media (max-width: 15rem) {
+  .inout-client-gone {
+    padding: var(--spacing-2);
+  }
+
+  .inout-client-gone .astryx-empty-state {
+    padding-inline: 0;
+  }
+}
+
+@media (max-width: 10rem) {
+  /* The mark only decorates. */
+  .inout-client-steps .inout-today-row > :first-child {
+    display: none;
+  }
+
+  .inout-client-steps .inout-today-row > :nth-child(2) {
+    min-width: 100%;
+  }
+
+  .inout-client-steps .inout-today-end .astryx-button {
+    padding-inline: var(--spacing-1);
   }
 }

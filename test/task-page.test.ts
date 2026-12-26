@@ -443,6 +443,9 @@ describe("tarefa aberta", { timeout: 60_000 }, () => {
       await visit("/?visao=tarefas");
       document.documentElement.scrollTop = 250;
       await click(/Vitrine de outono/, main());
+      // Before the entry of the task exists: this is still the one of the list, which the browser would give back at the top.
+      expect(nav.state.calls).toEqual(["push"]);
+      expect(window.history.scrollRestoration).toBe("manual");
       await land();
       expect(headings()).toEqual(["Vitrine de outono"]);
       expect(page()!.closest("dialog")).toBeNull();
@@ -455,6 +458,7 @@ describe("tarefa aberta", { timeout: 60_000 }, () => {
       await click("Voltar para Tarefas", page()!);
       await land();
       expect(document.documentElement.scrollTop).toBe(250);
+      expect(window.history.scrollRestoration).toBe("auto");
       expect(document.activeElement?.closest("[data-task-row-id]")?.textContent).toContain("Vitrine de outono");
       expect(banner().textContent).toContain("Inout");
     });

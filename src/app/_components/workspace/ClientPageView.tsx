@@ -23,7 +23,7 @@ import { dueWords, startAction } from "./todayCopy";
 import { useIsPhone } from "./useViewport";
 
 /** A date breaks as a whole: "14 nov" never ends one line and begins the next. */
-const unbroken = (text: string) => text.replaceAll(" ", "\u00a0");
+const unbroken = (text: string) => text.replaceAll(/(?<=\d) /g, "\u00a0");
 
 interface Step {
   key: string;
@@ -166,7 +166,7 @@ export function ClientPageView({
         <Heading level={2} className="inout-today-heading">
           Próximos passos
         </Heading>
-        <Card padding={steps.length > 0 ? 0 : 5} elevation="high">
+        <Card className="inout-client-steps" padding={steps.length > 0 ? 0 : 5} elevation="high">
           {steps.length > 0 ? (
             <List hasDividers edge="bleed" density="spacious">
               {steps.map((step, index) => (
@@ -207,7 +207,7 @@ export function ClientUnavailable({
 }) {
   const isArchived = page.state === "archived";
   return (
-    <Card padding={6} elevation="high">
+    <Card className="inout-client-gone" padding={6} elevation="high">
       <EmptyState
         headingLevel={2}
         title={

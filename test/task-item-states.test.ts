@@ -192,7 +192,7 @@ describe("task row states", () => {
     await act(async () => {
       checkbox().click();
     });
-    expect(actions.setTaskStatusAction).toHaveBeenCalledWith(item.id, "done");
+    expect(actions.setTaskStatusAction).toHaveBeenCalledWith(item.id, "done", "awaiting_client");
     const input = checkbox();
     expect(input.getAttribute("aria-busy")).toBe("true");
     expect(input.checked).toBe(true);
@@ -281,7 +281,7 @@ describe("task row states", () => {
     await act(async () => {
       retry!.click();
     });
-    expect(actions.setTaskStatusAction).toHaveBeenLastCalledWith(item.id, "in_progress");
+    expect(actions.setTaskStatusAction).toHaveBeenLastCalledWith(item.id, "in_progress", "todo");
     expect(container.textContent).not.toContain("Não salvou");
   });
 });

@@ -220,7 +220,7 @@ describe("TaskPanel", () => {
       advance!.click();
     });
     expect(hoisted.setTaskStatusAction).toHaveBeenCalledTimes(1);
-    expect(hoisted.setTaskStatusAction).toHaveBeenCalledWith("task-1", "in_progress");
+    expect(hoisted.setTaskStatusAction).toHaveBeenCalledWith("task-1", "in_progress", "todo");
   });
 
   it("links a subtask back to its top-level task from the panel header area", async () => {
@@ -280,7 +280,7 @@ describe("TaskPanel", () => {
     await act(async () => {
       advance!.click();
     });
-    expect(hoisted.setTaskStatusAction).toHaveBeenCalledWith("task-2", "client_review");
+    expect(hoisted.setTaskStatusAction).toHaveBeenCalledWith("task-2", "client_review", "in_progress");
   });
 
   it("offers the finish action on the last waiting step and nothing once done", async () => {
@@ -292,7 +292,7 @@ describe("TaskPanel", () => {
     await act(async () => {
       finish!.click();
     });
-    expect(hoisted.setTaskStatusAction).toHaveBeenCalledWith("task-3", "done");
+    expect(hoisted.setTaskStatusAction).toHaveBeenCalledWith("task-3", "done", "awaiting_client");
 
     const done = buildTask({ id: "task-4", code: "IN-13", status: "done" });
     await renderPanel({ code: done.code, task: done, isLoading: false });

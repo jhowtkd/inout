@@ -158,8 +158,8 @@ describe("a tarefa aberta", () => {
     await act(async () => forward()[0].click());
     // Two updates and not one: "Desfazer" needs the advance to be the last thing that happened to the task.
     expect(actions.calls).toEqual([
-      ["update", "task-1", { activityTypeId: DESIGN.id }],
-      ["status", "task-1", "todo"],
+      ["update", "task-1", { activityTypeId: DESIGN.id }, "briefing"],
+      ["status", "task-1", "todo", "briefing"],
     ]);
     expect(button("Desfazer", document)).toBeDefined();
     expect(isBlocked(button("Salvar")!)).toBe(true);

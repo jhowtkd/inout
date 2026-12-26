@@ -1,0 +1,41 @@
+/*
+ * The page of a client (#178), with the measures of the approved prototype (docs/prototipo-calmo/estilo.css,
+ * .caixa-barra, .rodape and .voltar). Unlayered, like frame.css; every color is a token. Its rows are the ones of
+ * "Hoje" (today.css) and its bar the one of Diretoria (overdue.css).
+ */
+.inout-client-late {
+  min-height: 9rem;
+  padding: var(--spacing-6) var(--spacing-5) var(--spacing-5) var(--spacing-6);
+}
+
+.inout-client-late-heading {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-normal);
+}
+
+.inout-client-totals {
+  padding: var(--spacing-3) var(--spacing-5) var(--spacing-3) var(--spacing-6);
+}
+
+.inout-client-facts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The way back, over the title: its words, not its box, line up with the title. */
+.inout-client-back {
+  align-self: start;
+  margin-inline-start: calc(-1 * var(--spacing-3));
+  color: var(--color-text-secondary);
+  font-weight: var(--font-weight-normal);
+}
+
+@media (max-width: 767px) {
+  .inout-client-late,
+  .inout-client-totals {
+    min-height: 0;
+    padding: var(--spacing-4);
+  }
+}

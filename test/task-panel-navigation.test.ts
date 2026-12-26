@@ -58,8 +58,8 @@ import { listAgentAlertsAction } from "@/app/actions";
 import { Workspace } from "@/app/_components/workspace/Workspace";
 import type { TaskPanelData } from "@/app/_components/workspace/TaskPanel";
 import type { AuthUser } from "@/auth/users";
+import type { AgentAlertListItem, ClientSummary, CompanionSummary, TaskWithDetails } from "@/data/types";
 import { agendaOf, lateTask } from "./agenda-fixture";
-import type { AgentAlertListItem, ClientSummary, CompanionSummary, PriorityTaskItem, TaskWithDetails } from "@/data/types";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -139,23 +139,8 @@ function linkedTask(overrides: Partial<TaskWithDetails> = {}): TaskWithDetails {
   };
 }
 
-const priority: PriorityTaskItem = {
-  kind: "task",
-  score: 7,
-  reasons: ["overdue", "urgent"],
-  task: {
-    id: "task-1",
-    code: "IN-310",
-    title: "Revisar criativos",
-    status: "todo",
-    priority: "urgent",
-    dueAt: new Date("2026-12-17T15:00:00Z"),
-    clientName: loja.name,
-    clientSlug: loja.slug,
-    rootCode: null,
-    rootTitle: null,
-  },
-};
+// A task of "Hoje", over the client a filter had left in the address.
+const agenda = agendaOf({ today: "2026-12-18", tasks: [lateTask("IN-310", "Revisar criativos", "2026-12-17T15:00:00Z")] });
 
 const base = {
   user,
@@ -233,7 +218,7 @@ describe("Workspace task panel navigation", () => {
     return close as HTMLButtonElement;
   }
 
-  it("opens a priority task in the panel keeping the selected client, then closes removing only the task", async () => {
+  it("opens a task of Hoje in the panel keeping the selected client, then closes removing only the task", async () => {
     const filter = { ...EMPTY, clientSlug: loja.slug };
     await act(async () => {
       root.render(
@@ -241,12 +226,13 @@ describe("Workspace task panel navigation", () => {
           ...base,
           filter,
           pageClientSlug: loja.slug,
-          priorities: [priority],
+          agenda,
+          initialView: "today",
         }),
       );
     });
 
-    const open = host.querySelector<HTMLButtonElement>('button[aria-label="Abrir: IN-310 — Revisar criativos"]');
+    const open = host.querySelector<HTMLButtonElement>('button[aria-label="Começar: Revisar criativos"]');
     expect(open).not.toBeNull();
     await act(async () => {
       open!.click();
@@ -266,7 +252,8 @@ describe("Workspace task panel navigation", () => {
           ...base,
           filter: { ...filter, taskCode: "IN-310" },
           pageClientSlug: loja.slug,
-          priorities: [priority],
+          agenda,
+          initialView: "today",
           taskPanel: { code: "IN-310", task: linkedTask() },
         }),
       );
@@ -274,7 +261,7 @@ describe("Workspace task panel navigation", () => {
     expect(host.textContent).toContain("Revisar criativos");
     expect(host.textContent).toContain("Loja Aurora · IN-310");
     expect(host.textContent).toContain("etapa 3 de 8");
-    expect(host.querySelector('button[aria-label="Abrir: IN-310 — Revisar criativos"]')).not.toBeNull();
+    expect(host.querySelector('button[aria-label="Começar: Revisar criativos"]')).not.toBeNull();
 
     await act(async () => {
       headerCloseButton().click();

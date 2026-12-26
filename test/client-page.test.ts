@@ -175,6 +175,8 @@ describe("getClientPage: próximos passos", () => {
     const assignee = async () => (await page(client, me)).nextTask!.assignee;
     const give = (assigneeId: string | null) => getDb().db.update(tasks).set({ assigneeId }).where(eq(tasks.id, row.id));
     expect(await assignee()).toEqual({ isViewer: true, name: "Ana Exemplo" });
+    const shouted = { ...me, userId: me.userId.toUpperCase() };
+    expect((await page(client, shouted)).nextTask!.assignee).toEqual({ isViewer: true, name: "Ana Exemplo" });
     await give(bruno.userId);
     expect(await assignee()).toEqual({ isViewer: false, name: "Bruno Modelo" });
     await give(unnamed.userId);

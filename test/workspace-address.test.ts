@@ -24,7 +24,6 @@ describe("which screen an address opens (#166)", () => {
     ["/?visao=alertas", "alerts"],
     ["/?visao=diretoria", "director"],
     // Links shared before "/" opened Hoje still open the list they were filtering
-    ["/?cliente=loja-aurora", "tasks"],
     ["/?status=todo", "tasks"],
     [`/?frente=${FRONT}`, "tasks"],
     ["/?busca=banner", "tasks"],
@@ -42,7 +41,22 @@ describe("which screen an address opens (#166)", () => {
     ["/?tarefa=IN-123", "today"],
     ["/?visao=tarefas&tarefa=IN-123", "tasks"],
     ["/?visao=alertas&tarefa=IN-123", "alerts"],
-    ["/?cliente=loja-aurora&tarefa=IN-123", "tasks"],
+    // The client alone opens its page (#178), with a task over it or not; anything of the list keeps the list
+    ["/?cliente=loja-aurora", "client"],
+    ["/?cliente=loja-aurora&tarefa=IN-123", "client"],
+    ["/?cliente=Loja Aurora", "client"],
+    ["/?visao=desconhecida&cliente=loja-aurora", "client"],
+    ["/?cliente=loja-aurora&faixa=ate7", "tasks"],
+    ["/?cliente=loja-aurora&visao=tarefas", "tasks"],
+    ["/?cliente=loja-aurora&visao=hoje", "today"],
+    ["/?cliente=loja-aurora&status=todo", "tasks"],
+    ["/?cliente=loja-aurora&status=etapa-que-nao-existe", "tasks"],
+    [`/?cliente=loja-aurora&frente=${FRONT}`, "tasks"],
+    ["/?cliente=loja-aurora&busca=banner", "tasks"],
+    ["/?cliente=loja-aurora&grupo=prazo", "tasks"],
+    ["/?cliente=loja-aurora&lista=sem-prazo", "tasks"],
+    ["/?cliente=loja-aurora&dia=2026-12-18", "tasks"],
+    ["/?cliente=loja-aurora&atraso=todas&com=cliente&de=cliente", "tasks"],
     // An unknown screen is dropped, and what is left of the address decides
     ["/?visao=desconhecida", "today"],
     ["/?visao=desconhecida&busca=banner", "tasks"],
@@ -66,8 +80,17 @@ describe("the address of each screen (#166)", () => {
     ["alerts", {}, "/?visao=alertas"],
     ["director", {}, "/?visao=diretoria"],
     ["clients", {}, "/?visao=clientes"],
-    // The client alone names the screen too: that address becomes the page of the client (#178)
     ["tasks", { clientSlug: "loja-aurora" }, "/?cliente=loja-aurora&visao=tarefas"],
+    // The page of a client is the client and nothing else; without one there is no page to name
+    ["client", { clientSlug: "loja-aurora" }, "/?cliente=loja-aurora"],
+    ["client", { clientSlug: "loja-aurora", taskCode: "IN-7" }, "/?cliente=loja-aurora&tarefa=IN-7"],
+    ["client", { clientSlug: "loja-aurora", status: "todo", group: "undated" }, "/?cliente=loja-aurora"],
+    ["client", {}, "/?visao=clientes"],
+    [
+      "tasks",
+      { overdue: "todas", clientSlug: "loja-aurora", holder: "client", origin: "client", topicCode: "IN-9" },
+      "/?cliente=loja-aurora&atraso=todas&com=cliente&assunto=IN-9&de=cliente",
+    ],
     // A filter already says "list", so the addresses people know stay as they are
     ["tasks", { byStage: true }, "/?grupo=etapa"],
     ["tasks", { overdue: "ate7", taskCode: "IN-7" }, "/?atraso=ate7&tarefa=IN-7"],
@@ -103,6 +126,7 @@ describe("the address of each screen (#166)", () => {
       { overdue: "todas", otherClients: true },
       { overdue: "todas", otherClients: true, holder: "agency", origin: "director" },
       { overdue: "todas", clientSlug: "loja-aurora", holder: "client", origin: "clients" },
+      { overdue: "todas", clientSlug: "loja-aurora", holder: "client", origin: "client", topicCode: "IN-9" },
       { overdue: "mais30", holder: "client", taskCode: "IN-42" },
       { group: "undated" },
       { group: "overdue", late: "paradas" },
@@ -123,6 +147,9 @@ describe("the address of each screen (#166)", () => {
   it("drops who holds the task and where the list came from when they are unknown or there is no overdue list", () => {
     expect(read("/?atraso=todas&com=todos&de=outra").filter).toEqual({ ...EMPTY_WORKSPACE_FILTER, overdue: "todas" });
     expect(read("/?com=cliente&de=diretoria")).toEqual({ view: "today", filter: EMPTY_WORKSPACE_FILTER });
+    // The way back to the page of a client needs the client, and a topic needs a code
+    expect(read("/?atraso=todas&de=cliente&assunto=abc").filter).toEqual({ ...EMPTY_WORKSPACE_FILTER, overdue: "todas" });
+    expect(read("/?assunto=IN-9")).toEqual({ view: "today", filter: EMPTY_WORKSPACE_FILTER });
   });
 
   it("drops a band of lateness that does not exist, or where the list has none", () => {

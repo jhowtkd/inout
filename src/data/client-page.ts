@@ -6,7 +6,7 @@ import { listOpenClientAlerts } from "./agentAlerts";
 import { getNextClientTask } from "./priorities";
 import { SNAPSHOT, count, listCollectionTopics, taskGroupScope } from "./task-counts";
 import type { ClientPage, CollectionTopic, PriorityViewer } from "./types";
-import { SLUG_PATTERN } from "./validation";
+import { SLUG_PATTERN, parseId } from "./validation";
 
 /**
  * The page of a client (#178): who holds its late work and up to three next steps, which are an open alert, the first
@@ -44,7 +44,7 @@ export async function getClientPage(viewer: PriorityViewer, slug: string, now: D
           .innerJoin(users, eq(tasks.assigneeId, users.id))
           .where(eq(tasks.id, nextTask.task.id))
       : [];
-    const assignee = holder ? { isViewer: holder.id === viewer.userId, name: holder.name } : null;
+    const assignee = holder ? { isViewer: holder.id === parseId(viewer.userId, "Usuário"), name: holder.name } : null;
 
     const topics = await listCollectionTopics(viewer, "most_tasks", now, { clientId, db: tx });
     // Between two of the same day, the one that already came first: more tasks, then the older number.

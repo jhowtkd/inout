@@ -48,6 +48,15 @@ export const PlusIcon = lineIcon(<path d="M12 5v14M5 12h14" />);
 
 export const OpenUpIcon = lineIcon(<path d="m6 15 6-6 6 6" />);
 
+export const WaitingIcon = lineIcon(
+  <>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 7v5l3.2 2" />
+  </>,
+);
+
+export const BackIcon = lineIcon(<path d="m15 5-7 7 7 7" />);
+
 export const ClientsIcon = lineIcon(
   <>
     <circle cx="9" cy="8" r="3.5" />

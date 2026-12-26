@@ -168,16 +168,18 @@ describe("Clientes", { timeout: 60_000 }, () => {
     expect(heading()).toBe("Clientes");
   });
 
-  it("leads each row to the tasks of that client, where it can be edited and archived", async () => {
+  it("leads each row to the page of that client, where it can be edited and archived", async () => {
     await agency();
     const admin = await person(true);
     await open("/?visao=clientes", admin);
     await click("Ver todos");
     await act(async () => main().querySelectorAll<HTMLElement>('[aria-label="Clientes ativos"] li button')[2].click());
-    expect(pushed()).toBe("/?cliente=otica-farol&visao=tarefas");
+    expect(pushed()).toBe("/?cliente=otica-farol");
     await open(pushed(), admin, { isLanding: true });
     expect(heading()).toBe("Ótica Farol");
-    expect(controls().map(nameOf)).toEqual(expect.arrayContaining(["Editar cliente", "Mais ações para Ótica Farol"]));
+    await click("Mais ações para Ótica Farol");
+    const items = [...main().querySelectorAll('[role="menuitem"]')].map((item) => item.textContent);
+    expect(items).toEqual(["Editar cliente", "Contas de anúncio", "Gerenciar frentes", "Arquivar cliente", "Excluir cliente"]);
   });
 
   it("counts only what is theirs for a member, and says so, without hiding a client", async () => {

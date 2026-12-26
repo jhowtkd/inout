@@ -47,10 +47,12 @@ describe("home page tab title from the address (#116 UX-22)", () => {
 
   it("names the client from ?cliente= when there is no other view", async () => {
     expect(await titleFor({ cliente: "loja-vento-sul" })).toBe("Loja Vento Sul · Inout");
+    expect(await titleFor({ cliente: "loja-vento-sul", visao: "tarefas" })).toBe("Loja Vento Sul · Inout");
+    expect(await titleFor({ cliente: "nao-existe" })).toBe("Cliente · Inout");
   });
 
   it("sem sessão, usa o título padrão", async () => {
     auth.session = null;
-    expect(await titleFor({ cliente: "loja-vento-sul" })).toBe("Tarefas · Inout");
+    expect(await titleFor({ cliente: "loja-vento-sul" })).toBe("Cliente · Inout");
   });
 });

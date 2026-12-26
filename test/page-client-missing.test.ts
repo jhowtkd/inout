@@ -47,7 +47,7 @@ function submitButtonTag(html: string): string {
 }
 
 describe("page client missing (page path)", () => {
-  it("blocks the draft with an empty selector when the address client left the list, without changing the list", async () => {
+  it("blocks the draft with an empty selector when the address client left the list, and says it is archived instead of listing every task", async () => {
     // Two clients exist; the open page names the shop, which is then archived elsewhere
     const loja = await createClient({ name: fx.name("Loja"), slug: fx.slug("loja") });
     const clinica = await createClient({ name: fx.name("Clínica"), slug: fx.slug("clinica") });
@@ -56,9 +56,10 @@ describe("page client missing (page path)", () => {
     await updateClient(loja.id, { archived: true });
 
     // The real path from the address: the same props builder the page calls, with data from the test database
-    const props = await getWorkspaceProps({ cliente: loja.slug });
+    const { id: userId } = await fx.createUser();
+    const viewer = { userId, isAdmin: true };
+    const props = await getWorkspaceProps({ cliente: loja.slug }, viewer);
     expect(props.pageClientSlug).toBe(loja.slug);
-    expect(props.filter.clientSlug).toBeNull();
 
     // The form, as "Nova tarefa" opens it with those props: an empty selector and a blocked submit
     const form = renderToStaticMarkup(
@@ -76,10 +77,14 @@ describe("page client missing (page path)", () => {
     expect(selector).not.toContain(DISABLED);
     expect(submitButtonTag(form)).toContain(DISABLED);
 
-    // The task list keeps showing the unfiltered view, as before this fix. The page hands the signed-in user to the workspace alongside those props; a fictional user stands in
-    const user: AuthUser = { id: "user-ficticio", email: "equipe@agencia.example.test", name: "Equipe Fictícia", avatarUrl: null, role: "member" };
-    const html = renderToStaticMarkup(createElement(Workspace, { user, ...props }));
-
-    expect(html).toContain(taskTitle);
+    // Its page and its tasks say the client is archived; no list of every client stands in for it (#178). The page hands
+    // the signed-in user to the workspace alongside those props; a fictional user stands in
+    const user: AuthUser = { id: "user-ficticio", email: "equipe@agencia.example.test", name: "Equipe Fictícia", avatarUrl: null, role: "admin" };
+    for (const address of [{ cliente: loja.slug }, { cliente: loja.slug, visao: "tarefas" }, { cliente: loja.slug, grupo: "etapa" }]) {
+      const props = await getWorkspaceProps(address, viewer);
+      const html = renderToStaticMarkup(createElement(Workspace, { user, ...props }));
+      expect(html).toContain("Este cliente está arquivado.");
+      expect(html).not.toContain(taskTitle);
+    }
   });
 });

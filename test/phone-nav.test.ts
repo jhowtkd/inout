@@ -50,7 +50,7 @@ vi.mock("@/app/actions", () => ({
 
 import { Workspace } from "@/app/_components/workspace/Workspace";
 import type { AuthUser } from "@/auth/users";
-import type { AgentAlertListItem, ClientSummary, CompanionSummary, PriorityTaskItem } from "@/data/types";
+import type { AgentAlertListItem, ClientSummary, CompanionSummary } from "@/data/types";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -104,24 +104,6 @@ function alert(id: string, title: string): AgentAlertListItem {
   };
 }
 
-const priority: PriorityTaskItem = {
-  kind: "task",
-  score: 7,
-  reasons: ["overdue", "urgent"],
-  task: {
-    id: "task-1",
-    code: "IN-310",
-    title: "Revisar criativos",
-    status: "in_progress",
-    priority: "urgent",
-    dueAt: new Date("2026-12-17T15:00:00Z"),
-    clientName: loja.name,
-    clientSlug: loja.slug,
-    rootCode: null,
-    rootTitle: null,
-  },
-};
-
 const EMPTY = { clientSlug: null, status: null, workstreamId: null, search: "", taskCode: null };
 
 function stubViewport(phone: boolean, compact: boolean = phone) {
@@ -151,7 +133,6 @@ describe("Phone layout", () => {
       activityTypes: [],
       workstreams: [],
       alerts: [alert("a1", "Gasto acima da verba"), alert("a2", "Conta ativa sem gasto")],
-      priorities: [priority],
       filter: { ...EMPTY },
       pageClientSlug: null,
     });
@@ -194,32 +175,6 @@ describe("Phone layout", () => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.clearAllMocks();
-  });
-
-  it("shows the priority cards of a client, with nothing of the quick create over the list", async () => {
-    await act(async () => {
-      root!.render(workspaceElement());
-    });
-    // They live in Hoje now (#171); the ones of a client leave with its own screen (#178).
-    expect(host!.querySelector("h1")?.textContent).toBe("Tarefas");
-    expect(host!.textContent).not.toContain("Comece por aqui");
-
-    await act(async () => {
-      root!.render(
-        createElement(Workspace, {
-          ...workspaceElement().props,
-          filter: { ...EMPTY, clientSlug: loja.slug },
-          pageClientSlug: loja.slug,
-        }),
-      );
-    });
-    expect(host!.querySelector('input[placeholder="Nova tarefa"]')).toBeNull();
-
-    // Priority block as cards, with the same actions
-    const region = host!.querySelector('[role="region"]');
-    expect(region?.textContent).toContain("Comece por aqui");
-    expect(region!.querySelectorAll("li")).toHaveLength(0);
-    expect(region!.querySelector('[aria-label="Abrir: IN-310 — Revisar criativos"]')).not.toBeNull();
   });
 
   it("opens the agent with only the conversation", async () => {

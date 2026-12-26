@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { eq, max, sql } from "drizzle-orm";
 import type { PoolClient } from "pg";
-import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { closeSharedDb, getDb } from "@/db/client";
 import { taskEvents, tasks, users } from "@/db/schema";
 import {
@@ -382,6 +382,100 @@ describe("concurrent updates to one task", () => {
       await holder.query("ROLLBACK").catch(() => undefined);
       holder.release();
     }
+  });
+});
+
+describe("an advance from a screen that is behind", () => {
+  const STALE = { code: "conflict", message: "Esta tarefa já mudou de etapa. Confira a etapa atual antes de avançar." };
+  const statusEvents = (taskId: string) =>
+    getDb()
+      .db.select({ kind: taskEvents.kind, from: taskEvents.from, to: taskEvents.to })
+      .from(taskEvents)
+      .where(eq(taskEvents.taskId, taskId))
+      .orderBy(taskEvents.createdAt, taskEvents.id);
+
+  it("refuses the old advance after two valid ones, keeping the stage, the position and the history", async () => {
+    const client = await newClient();
+    const type = await newType();
+    const task = await createTask({ clientId: client.id, title: "Revisar texto", activityTypeId: type.id });
+    await setTaskStatus(task.id, "briefing", undefined, "not_started");
+    const current = await setTaskStatus(task.id, "todo", undefined, "briefing");
+    const history = await statusEvents(task.id);
+    expect(history.filter((event) => event.kind === "status_changed")).toHaveLength(2);
+
+    // The other tab still shows "Não iniciado", so its button goes to "Briefing": a valid way back from "A fazer"
+    await expect(setTaskStatus(task.id, "briefing", undefined, "not_started")).rejects.toMatchObject(STALE);
+
+    await expect(getTask(task.id)).resolves.toMatchObject({
+      status: "todo",
+      position: current.position,
+      updatedAt: current.updatedAt,
+    });
+    expect(await statusEvents(task.id)).toEqual(history);
+
+    // Once the screen is up to date, the same task advances again
+    await expect(setTaskStatus(task.id, "in_progress", undefined, "todo")).resolves.toMatchObject({ status: "in_progress" });
+  });
+
+  it("advances once when two tabs click at the same time", async () => {
+    const client = await newClient();
+    const task = await createTask({ clientId: client.id, title: "Dois cliques" });
+    // Both clicks are in the database before either can write: this session holds the row until they wait for a lock
+    const holder = await getDb().pool.connect();
+    await holder.query("BEGIN");
+    await holder.query("SELECT id FROM tasks WHERE id = $1 FOR UPDATE", [task.id]);
+    let clicks;
+    try {
+      clicks = Promise.allSettled([
+        setTaskStatus(task.id, "briefing", undefined, "not_started"),
+        setTaskStatus(task.id, "briefing", undefined, "not_started"),
+      ]);
+      const { rows } = await holder.query("SELECT pg_backend_pid() AS pid");
+      await vi.waitFor(async () => {
+        // The first click waits for the row; the second, for the first one
+        const waiting = await getDb().db.execute(sql`
+          with recursive blocked(pid) as (
+            select pid from pg_stat_activity where ${rows[0].pid}::int = any(pg_blocking_pids(pid))
+            union
+            select a.pid from pg_stat_activity a join blocked b on b.pid = any(pg_blocking_pids(a.pid))
+          )
+          select pid from blocked`);
+        expect(waiting.rows).toHaveLength(2);
+      }, { timeout: 4_000 });
+    } finally {
+      await holder.query("ROLLBACK");
+      holder.release();
+    }
+
+    const results = await clicks;
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(results.find((result) => result.status === "rejected")?.reason).toMatchObject(STALE);
+    await expect(getTask(task.id)).resolves.toMatchObject({ status: "briefing" });
+    const history = await statusEvents(task.id);
+    expect(history.filter((event) => event.kind === "status_changed")).toEqual([
+      { kind: "status_changed", from: "not_started", to: "briefing" },
+    ]);
+  });
+
+  it("does not write the type that goes with the advance when the stage already changed", async () => {
+    const client = await newClient();
+    const [chosen, typed] = [await newType(), await newType()];
+    const task = await insertTaskRow({ clientId: client.id, title: "Sem tipo na outra aba", status: "briefing" });
+    await updateTask(task.id, { activityTypeId: typed.id });
+    await setTaskStatus(task.id, "todo", undefined, "briefing");
+    const history = await statusEvents(task.id);
+
+    await expect(updateTask(task.id, { activityTypeId: chosen.id }, undefined, "briefing")).rejects.toMatchObject(STALE);
+    await expect(getTask(task.id)).resolves.toMatchObject({ status: "todo", activityTypeId: typed.id });
+    expect(await statusEvents(task.id)).toEqual(history);
+  });
+
+  it("still takes the task back on purpose, and advances for a caller that shows no stage", async () => {
+    const client = await newClient();
+    const type = await newType();
+    const task = await insertTaskRow({ clientId: client.id, title: "Voltar", status: "todo", activityTypeId: type.id });
+    await expect(updateTask(task.id, { status: "briefing" })).resolves.toMatchObject({ status: "briefing" });
+    await expect(setTaskStatus(task.id, "todo")).resolves.toMatchObject({ status: "todo" });
   });
 });
 

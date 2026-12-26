@@ -100,9 +100,9 @@ function buttonByText(text: string) {
   );
 }
 
-function taskItem() {
+function taskItem(shown = task) {
   return createElement(TaskItem, {
-    task,
+    task: shown,
     clientChannel: "meta_ads",
     today: "2026-12-09",
     isExpanded: false,
@@ -114,8 +114,20 @@ function taskItem() {
   });
 }
 
-async function advanceRow() {
-  await render(taskItem());
+function taskPanel(shown = task) {
+  return createElement(TaskPanel, {
+    backLabel: "Tarefas",
+    today: "2026-12-18",
+    panel: { code: shown.code, task: shown, isLoading: false },
+    activityTypes: [],
+    workstreams: [],
+    clients: [client],
+    onClose: vi.fn(),
+  });
+}
+
+async function advanceRow(shown = task) {
+  await render(taskItem(shown));
   const checkbox = container.querySelector<HTMLInputElement>('input[type="checkbox"]');
   if (!checkbox) throw new Error("checkbox not found");
   await act(async () => {
@@ -126,7 +138,7 @@ async function advanceRow() {
 describe("advance with undo", () => {
   it("shows Desfazer and the remaining-time bar after advancing, and reverts when clicked", async () => {
     await advanceRow();
-    expect(actions.setTaskStatusAction).toHaveBeenCalledWith(task.id, "in_progress");
+    expect(actions.setTaskStatusAction).toHaveBeenCalledWith(task.id, "in_progress", "todo");
 
     const undoRow = toastWith("IN-1 → Fazendo");
     expect(undoRow).not.toBeNull();
@@ -187,7 +199,7 @@ describe("advance with undo", () => {
     await act(async () => {
       advance!.click();
     });
-    expect(actions.setTaskStatusAction).toHaveBeenCalledWith(task.id, "in_progress");
+    expect(actions.setTaskStatusAction).toHaveBeenCalledWith(task.id, "in_progress", "todo");
 
     const undoRow = toastWith("IN-1 → Fazendo");
     expect(undoRow).not.toBeNull();
@@ -202,6 +214,51 @@ describe("advance with undo", () => {
     });
     expect(actions.revertTaskStatusAction).toHaveBeenCalledWith(task.id);
     expect(toastWith("Avanço desfeito: IN-1 voltou para A fazer.")).not.toBeNull();
+  });
+});
+
+describe("advance from a screen that is behind", () => {
+  const STALE = {
+    ok: false as const,
+    error: "Esta tarefa já mudou de etapa. Confira a etapa atual antes de avançar.",
+    fieldErrors: {},
+  };
+
+  it("the row's checkbox says which stage it showed; refused, it neither offers Desfazer nor stays completed", async () => {
+    actions.setTaskStatusAction.mockResolvedValueOnce(STALE);
+    const shown = { ...task, status: "awaiting_client" as const };
+    await advanceRow(shown);
+    expect(actions.setTaskStatusAction.mock.calls).toEqual([[task.id, "done", "awaiting_client"]]);
+    expect(toastRows().map((row) => row.textContent)).toEqual([expect.stringContaining(STALE.error)]);
+    expect(undoButton(document.body)).toBeNull();
+    expect(container.querySelector(".inout-task-completing")).toBeNull();
+
+    // The page that comes with the refusal: the stage it really is at, with nothing left to try again
+    await render(taskItem({ ...task, status: "in_progress", updatedAt: new Date(task.updatedAt.getTime() + 1000) }));
+    expect(container.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(false);
+    expect(container.textContent).not.toContain("Não salvou");
+    expect(actions.setTaskStatusAction).toHaveBeenCalledTimes(1);
+  });
+
+  it("the button of the open task says which stage it showed; refused, it shows the real one and keeps the draft", async () => {
+    actions.setTaskStatusAction.mockResolvedValueOnce(STALE);
+    await render(taskPanel());
+    const title = () => container.querySelector<HTMLInputElement>('input[type="text"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(title(), "Título em rascunho");
+      title().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => buttonByText("Avançar para Fazendo")!.click());
+    expect(actions.setTaskStatusAction.mock.calls).toEqual([[task.id, "in_progress", "todo"]]);
+    expect(toastRows().map((row) => row.textContent)).toEqual([expect.stringContaining(STALE.error)]);
+    expect(undoButton(document.body)).toBeNull();
+
+    await render(taskPanel({ ...task, status: "client_review", updatedAt: new Date(task.updatedAt.getTime() + 1000) }));
+    expect(container.textContent).toContain("etapa 6 de 8");
+    expect(buttonByText("Avançar para Aguardando cliente")).not.toBeNull();
+    expect(title().value).toBe("Título em rascunho");
+    expect(actions.updateTaskAction).not.toHaveBeenCalled();
+    expect(actions.setTaskStatusAction).toHaveBeenCalledTimes(1);
   });
 });
 

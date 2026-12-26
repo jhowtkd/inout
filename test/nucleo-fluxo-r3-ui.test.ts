@@ -18,8 +18,12 @@ const listTaskEventsAction = vi.fn(
     return { ok: true, data: { events: [] } };
   },
 );
+type SaveResult =
+  | { ok: true; data: Record<string, never> }
+  | { ok: false; error: string; fieldErrors: Record<string, string> };
+const REFUSED: SaveResult = { ok: false, error: "Falhou.", fieldErrors: {} };
 const updateTaskAction = vi.fn(
-  async (..._call: [taskId: string, changes: unknown]): Promise<{ ok: true; data: Record<string, never> }> => {
+  async (..._call: [taskId: string, changes: unknown]): Promise<SaveResult> => {
     void _call;
     return { ok: true, data: {} };
   },
@@ -32,14 +36,14 @@ vi.mock("@/app/actions", () => ({
   setTaskStatusAction: async () => ({ ok: true, data: {} }),
   listTaskEventsAction: (...args: [string, string?, number?]) => listTaskEventsAction(...args),
   listTaskGroupAction: async () => ({ ok: true, data: { tasks: [], hasMore: false } }),
-  getTaskAction: async () => ({ ok: false, error: "not mocked", fieldErrors: {} }),
+  getTaskAction: async () => ({ ok: true, data: null }),
 }));
 
 import { deleteTaskAction } from "@/app/actions";
-import { TASK_ACTIVITY_PAGE_SIZE, TaskEditor, TaskEditorFields } from "@/app/_components/workspace/TaskEditor";
+import { TASK_ACTIVITY_PAGE_SIZE, TaskEditor } from "@/app/_components/workspace/TaskEditor";
 import { TaskGroups } from "@/app/_components/workspace/TaskGroups";
 import { TaskItem } from "@/app/_components/workspace/TaskItem";
-import { clearAllEditorDrafts, loadEditorDraft } from "@/app/_components/workspace/taskEditorState";
+import { clearAllEditorDrafts, findSession } from "@/app/_components/workspace/taskEditorState";
 import type { ActivityType, TaskWithDetails } from "@/data/types";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -47,7 +51,8 @@ import type { ActivityType, TaskWithDetails } from "@/data/types";
 beforeEach(() => {
   router.refresh.mockClear();
   listTaskEventsAction.mockReset();
-  updateTaskAction.mockClear();
+  updateTaskAction.mockReset();
+  updateTaskAction.mockImplementation(async () => ({ ok: true, data: {} }));
   clearAllEditorDrafts();
 });
 
@@ -190,9 +195,16 @@ function taskGroups(campaign: TaskWithDetails, delivery: TaskWithDetails, activi
   });
 }
 
-function saveButton(container: HTMLElement): HTMLElement {
-  return buttonWithText(container, "Salvar");
+/** Leaves the field, which is what saves a text. */
+async function leave(container: HTMLElement, value: string): Promise<void> {
+  const input = [...container.querySelectorAll("input")].find((item) => item.value === value);
+  if (!input) throw new Error(`input with value ${value} not found`);
+  await act(async () => input.focus());
+  await act(async () => input.blur());
 }
+
+/** Closed editors let go of their session a moment later. */
+const released = (key: string) => vi.waitFor(() => expect(findSession(key)).toBeUndefined());
 
 function fieldOf(container: HTMLElement, label: string): Element {
   for (const box of container.querySelectorAll('[role="combobox"]')) {
@@ -288,20 +300,20 @@ describe("r3 item 3: the activity reloads after a save", () => {
     }
   });
 
-  it("versions the saved type, not a pending Design selection", async () => {
+  it("versions the saved type, not Design while it is still being saved", async () => {
     const design = activityType();
     const before = task({ status: "not_started" });
     listTaskEventsAction.mockResolvedValue(firstPage(taskEditorVersion(before.updatedAt, null, false, [])));
     const { container, root, cleanup } = await mounted(editorElement(before, [design]));
     try {
+      const pending = Promise.withResolvers<SaveResult>();
+      updateTaskAction.mockReturnValueOnce(pending.promise);
       await clickOption(container, "Tipo de atividade", "Design");
-      expect(saveButton(container).getAttribute("aria-disabled")).not.toBe("true");
-      expect(updateTaskAction).not.toHaveBeenCalled();
+      expect(updateTaskAction).toHaveBeenCalledWith(before.id, { activityTypeId: design.id });
       expect(listTaskEventsAction).toHaveBeenCalledTimes(1);
       expect(router.refresh).not.toHaveBeenCalled();
 
-      await click(saveButton(container));
-      expect(updateTaskAction).toHaveBeenCalledWith(before.id, { activityTypeId: design.id });
+      await act(async () => pending.resolve({ ok: true, data: {} }));
       expect(listTaskEventsAction).toHaveBeenCalledTimes(1);
       const after = {
         ...before,
@@ -328,7 +340,7 @@ describe("r3 item 3: the activity reloads after a save", () => {
       const titleInput = [...container.querySelectorAll("input")].find((input) => input.value === "Antes");
       if (!titleInput) throw new Error("title input not found");
       await typeInto(titleInput, "Depois");
-      await click(saveButton(container));
+      await leave(container, "Depois");
       expect(updateTaskAction).toHaveBeenCalledTimes(1);
       expect(listTaskEventsAction).toHaveBeenCalledTimes(1);
       const after = { ...before, title: "Depois", updatedAt: new Date(before.updatedAt.getTime() + 1000) };
@@ -431,7 +443,7 @@ describe("collapsing child editors", () => {
   });
 
   it.each(["button", "switch", "delete"])(
-    "reopens the main editor with steps collapsed but drafts intact after %s",
+    "reopens the main editor with steps collapsed and what could not be saved in them, after %s",
     async (action) => {
       const other = task({ title: "Outra" });
       const { delivery, step, substep } = hierarchy();
@@ -439,6 +451,7 @@ describe("collapsing child editors", () => {
       try {
         await press("Editar"); // delivery
         await press("Editar"); // step
+        updateTaskAction.mockResolvedValue(REFUSED);
         await draft(step);
         await press("Editar"); // substep
         expect(titles()).toContain(substep.title);
@@ -458,7 +471,8 @@ describe("collapsing child editors", () => {
         expect(titles()).not.toContain("Rascunho");
         expect(titles()).not.toContain(step.title);
         await press("Editar");
-        expect(titles()).toContain("Rascunho");
+        // Deleted with the delivery, the step has nothing to give back.
+        expect(titles()).toContain(action === "delete" ? step.title : "Rascunho");
         expect(titles()).not.toContain(substep.title);
       } finally {
         await cleanup();
@@ -476,6 +490,7 @@ describe("collapsing child editors", () => {
       await press("Editar"); // sibling
       await press("Editar"); // step
       await press("Editar"); // substep
+      updateTaskAction.mockResolvedValue(REFUSED);
       await draft(substep);
       if (action === "delete") {
         await deleteFromMenu(step);
@@ -490,7 +505,7 @@ describe("collapsing child editors", () => {
       expect(titles()).not.toContain("Rascunho");
       expect(titles()).not.toContain(substep.title);
       await press("Editar");
-      expect(titles()).toContain("Rascunho");
+      expect(titles()).toContain(action === "delete" ? substep.title : "Rascunho");
     } finally {
       await cleanup();
     }
@@ -588,7 +603,7 @@ describe("changes by colleagues while the list is open", () => {
   );
 
   it.each(["row", "editor"])(
-    "keeps the open step and its draft across groups until explicitly closed from the campaign %s",
+    "keeps the open step and what is typed across groups, and saves it on closing from the campaign %s",
     async (source) => {
       const type = activityType({ isUmbrella: true });
       const campaign = task({ activityType: type, activityTypeId: type.id });
@@ -614,7 +629,9 @@ describe("changes by colleagues while the list is open", () => {
         // The step has its own close button after the delivery's.
         await click(buttonWithText(container, "Fechar", 1));
         expect(titles()).not.toContain("Rascunho");
+        expect(updateTaskAction.mock.calls).toEqual([[step.id, { title: "Rascunho" }]]);
         expect(container.textContent).toContain(step.title);
+        await released(`${source}:${step.id}`);
         await click(button("Editar"));
         expect(titles()).toContain(step.title);
       } finally {
@@ -672,14 +689,14 @@ describe("changes by colleagues while the list is open", () => {
 
         await typeInto(titles()[1], "Rascunho do editor");
         await click(buttonWithText(container, "Fechar", level === "step" ? 1 : 0));
-        expect(loadEditorDraft(`row:${target.id}`)).toBeNull();
-        expect(loadEditorDraft(`editor:${target.id}`)?.values.title).toBe("Rascunho do editor");
+        await released(`row:${target.id}`);
+        expect(findSession(`editor:${target.id}`)?.state.values.title).toBe("Rascunho do editor");
         await edit(0);
         expect(titles().map((input) => input.value)).toEqual([target.title, "Rascunho do editor"]);
 
-        expect(loadEditorDraft(campaign.id)).not.toBeNull();
+        expect(findSession(campaign.id)).toBeDefined();
         await click(buttonWithText(container, "Fechar", -1)); // campaign
-        expect(loadEditorDraft(campaign.id)).toBeNull();
+        await released(campaign.id);
       } finally {
         await cleanup();
       }
@@ -702,7 +719,7 @@ describe("changes by colleagues while the list is open", () => {
       await editDeliveryTitle(container, delivery.title, "Editada");
       const moved = { ...delivery, status: "in_progress" as const };
       await act(async () => root.render(taskGroups(campaign, moved, [])));
-      await click(saveButton(container));
+      await leave(container, "Editada");
       expect(updateTaskAction).toHaveBeenCalledWith(delivery.id, { title: "Editada" });
 
       const updated = {
@@ -715,7 +732,7 @@ describe("changes by colleagues while the list is open", () => {
     }
   });
 
-  it("clears the delivery draft when a pending save finishes after unmount", async () => {
+  it("lets go of the delivery when a pending save finishes after unmount", async () => {
     const campaign = task();
     const delivery = task({ parentId: campaign.id, title: "Entrega" });
     const pending = Promise.withResolvers<Awaited<ReturnType<typeof updateTaskAction>>>();
@@ -723,11 +740,10 @@ describe("changes by colleagues while the list is open", () => {
     const { container, root, cleanup } = await mounted(taskGroups(campaign, delivery, []));
     try {
       await editDeliveryTitle(container, delivery.title, "Editada");
-      await click(saveButton(container));
       await act(async () => root.render(null));
-      expect(loadEditorDraft(`row:${delivery.id}`)?.values.title).toBe("Editada");
+      expect(findSession(`row:${delivery.id}`)?.state.values.title).toBe("Editada");
       await act(async () => pending.resolve({ ok: true, data: {} }));
-      expect(loadEditorDraft(`row:${delivery.id}`)).toBeNull();
+      await released(`row:${delivery.id}`);
     } finally {
       await cleanup();
     }
@@ -749,7 +765,7 @@ describe("changes by colleagues while the list is open", () => {
       await click(buttonWithText(container, "Editar"));
       await clickDeleteFromMenu(container, children[0].code);
       await click(buttonWithText(document.body, "Excluir"));
-      expect(loadEditorDraft(`row:${children[0].id}`)).toBeNull();
+      expect(findSession(`row:${children[0].id}`)).toBeUndefined();
       const titles = [...container.querySelectorAll("input")].map((input) => input.value);
       expect(titles).not.toContain("Primeira");
       expect(titles).toContain("Segunda");
@@ -899,12 +915,13 @@ it("locks status for a saved archived umbrella without offering it as a choice",
   }
 });
 
-it("omits a pending advance when the saved type becomes an archived umbrella", async () => {
+it("shows the stage of the subtasks, and sends only the title, when a refused advance meets an archived umbrella", async () => {
   const design = activityType();
   const before = task({ activityTypeId: design.id, activityType: design });
   const archived = activityType({ id: "archived", name: "Campanha", isUmbrella: true, archivedAt: new Date() });
   const { container, root, cleanup } = await mounted(editorElement(before, [design]));
   try {
+    updateTaskAction.mockResolvedValueOnce(REFUSED);
     await clickOption(container, "Status", "Fazendo");
     expect(selectorText(container, "Status")).toBe("Fazendo");
     const after = { ...before, activityTypeId: archived.id, activityType: archived };
@@ -913,56 +930,15 @@ it("omits a pending advance when the saved type becomes an archived umbrella", a
     const title = [...container.querySelectorAll("input")].find((input) => input.value === before.title);
     if (!title) throw new Error("title input not found");
     await typeInto(title, "Novo título");
-    await click(saveButton(container));
-    expect(updateTaskAction).toHaveBeenCalledWith(before.id, { title: "Novo título" });
+    updateTaskAction.mockClear();
+    await leave(container, "Novo título");
+    expect(updateTaskAction.mock.calls).toEqual([[before.id, { title: "Novo título" }]]);
   } finally {
     await cleanup();
   }
 });
 
-describe("r3 item 4: clearing the type reverts an A fazer draft", () => {
-  it("does not offer A fazer for a briefing draft left at todo without a type", async () => {
-    const { container, cleanup } = await mounted(
-      createElement(TaskEditorFields, {
-        today: "2026-12-18",
-        taskId: "task-id",
-        status: "todo",
-        savedStatus: "briefing",
-        priority: "normal",
-        dueDay: undefined,
-        dueInputRef: { current: null },
-        title: "",
-        description: "",
-        activityTypeId: null,
-        workstreamId: null,
-        links: { copyUrl: "", kvUrl: "", creativeUrl: "", landingPageUrl: "" },
-        activityTypes: [activityType()],
-        workstreamOptions: [],
-        savedLinks: { copyUrl: null, kvUrl: null, creativeUrl: null, landingPageUrl: null },
-        fieldErrors: {},
-        isDisabled: false,
-        canAddChildren: true,
-        addChildPlaceholder: "Adicionar entrega...",
-        isWorkstreamLocked: false,
-        onStatusChange: () => {},
-        onPriorityChange: () => {},
-        onDueDayChange: () => {},
-        onActivityTypeChange: () => {},
-        onWorkstreamChange: () => {},
-        onTitleChange: () => {},
-        onDescriptionChange: () => {},
-        onLinkChange: () => {},
-        onSave: () => {},
-      }),
-    );
-    try {
-      expect(selectorOptions(container, "Status")).toEqual(["Briefing"]);
-      expect(selectorText(container, "Status")).toBe("Briefing");
-    } finally {
-      await cleanup();
-    }
-  });
-
+describe("r3 item 4: clearing the type reverts A fazer", () => {
   function briefingWithType(): TaskWithDetails {
     return task({
       id: "briefing-task",
@@ -978,32 +954,28 @@ describe("r3 item 4: clearing the type reverts an A fazer draft", () => {
     });
   }
 
-  it("reverts the form status to the saved one when the type is cleared after choosing A fazer", async () => {
+  it("gives back the saved stage when the type is cleared after A fazer was refused", async () => {
     const { container, cleanup } = await mounted(editorElement(briefingWithType(), [activityType()]));
     try {
+      updateTaskAction.mockResolvedValueOnce(REFUSED);
       await clickOption(container, "Status", "A fazer");
       expect(selectorText(container, "Status")).toBe("A fazer");
+      updateTaskAction.mockClear();
       await clickClear(container, "Tipo de atividade");
       expect(selectorOptions(container, "Status")).toEqual(["Briefing"]);
       expect(selectorText(container, "Status")).toBe("Briefing");
-      // Saving now sends only the cleared type: no status the server would refuse.
-      await click(saveButton(container));
-      expect(updateTaskAction).toHaveBeenCalledTimes(1);
-      const changes = updateTaskAction.mock.calls[0]?.[1] as Record<string, unknown>;
-      expect(changes.activityTypeId).toBeNull();
-      expect(changes).not.toHaveProperty("status");
+      // Only the cleared type is sent: no status the server would refuse.
+      expect(updateTaskAction.mock.calls).toEqual([["briefing-task", { activityTypeId: null }]]);
     } finally {
       await cleanup();
     }
   });
 
-  it("control: keeps A fazer when the type stays chosen", async () => {
+  it("control: sends A fazer when the type stays chosen", async () => {
     const { container, cleanup } = await mounted(editorElement(briefingWithType(), [activityType()]));
     try {
       await clickOption(container, "Status", "A fazer");
-      await click(saveButton(container));
-      const changes = updateTaskAction.mock.calls[0]?.[1] as Record<string, unknown>;
-      expect(changes.status).toBe("todo");
+      expect(updateTaskAction.mock.calls).toEqual([["briefing-task", { status: "todo" }]]);
     } finally {
       await cleanup();
     }

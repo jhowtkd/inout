@@ -330,7 +330,9 @@ describe("tarefa aberta", { timeout: 60_000 }, () => {
     await click(/Vitrine de outono/, main());
     await land();
     expect(headings()).toEqual(["Vitrine de outono"]);
-    expect(button("Salvar", page()!)).toBeDefined();
+    // The member edits it like anyone else, and each field saves by itself.
+    expect([...page()!.querySelectorAll("input")].some((input) => input.value === "Vitrine de outono")).toBe(true);
+    expect(button("Salvar", page()!)).toBeUndefined();
     await click("Fechar", page()!);
     await land();
     expect(headings()).toEqual(["Tarefas"]);

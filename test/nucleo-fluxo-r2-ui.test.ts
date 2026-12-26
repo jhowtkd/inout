@@ -18,20 +18,26 @@ const listTaskEventsAction = vi.fn(
   },
 );
 
+const updateTaskAction = vi.fn(async (..._call: [taskId: string, changes: unknown]) => {
+  void _call;
+  return { ok: true, data: {} };
+});
+
 vi.mock("@/app/actions", () => ({
-  updateTaskAction: async () => ({ ok: true, data: {} }),
+  updateTaskAction: (...args: [string, unknown]) => updateTaskAction(...args),
   deleteTaskAction: async () => ({ ok: true, data: null }),
   createTaskAction: async () => ({ ok: true, data: {} }),
   setTaskStatusAction: async () => ({ ok: true, data: {} }),
   listTaskEventsAction: (...args: [string, string?, number?]) => listTaskEventsAction(...args),
   listTaskGroupAction: async () => ({ ok: true, data: { tasks: [], hasMore: false } }),
-  getTaskAction: async () => ({ ok: false, error: "not mocked", fieldErrors: {} }),
+  getTaskAction: async () => ({ ok: true, data: null }),
 }));
 
-import { TASK_ACTIVITY_PAGE_SIZE, TaskEditor, TaskEditorFields } from "@/app/_components/workspace/TaskEditor";
+import { TASK_ACTIVITY_PAGE_SIZE, TaskEditor } from "@/app/_components/workspace/TaskEditor";
 import { TaskGroups } from "@/app/_components/workspace/TaskGroups";
 import { clearAllEditorDrafts } from "@/app/_components/workspace/taskEditorState";
 import { TaskItem } from "@/app/_components/workspace/TaskItem";
+import { editorFields } from "./editor-fields";
 import type {
   ActivityType,
   ClientSummary,
@@ -44,6 +50,7 @@ import type {
 
 beforeEach(() => {
   listTaskEventsAction.mockClear();
+  updateTaskAction.mockClear();
   listTaskEventsAction.mockResolvedValue({ ok: true, data: { events: [] } });
   clearAllEditorDrafts();
 });
@@ -168,12 +175,6 @@ async function click(button: HTMLElement): Promise<void> {
   await act(async () => {});
 }
 
-function saveButton(container: HTMLElement): HTMLElement {
-  const found = [...container.querySelectorAll("button")].find((button) => button.textContent === "Salvar");
-  if (!found) throw new Error("save button not found");
-  return found;
-}
-
 /** The option labels of a selector, read from its popup through its visible label. */
 function selectorOptions(container: HTMLElement, label: string): string[] {
   const boxes = [...container.querySelectorAll('[role="combobox"]')];
@@ -208,11 +209,8 @@ describe("finding 4: the delivery editor lists its steps", () => {
       );
       expect(editButtons.length).toBeGreaterThanOrEqual(1);
       await click(editButtons[0]);
-      // The step's own editor opened inside the delivery editor: a second "Salvar" appeared.
-      const saves = [...container.querySelectorAll("button")].filter(
-        (button) => button.textContent === "Salvar",
-      );
-      expect(saves.length).toBe(2);
+      // The step's own editor opened inside the delivery editor.
+      expect(container.querySelectorAll("[data-task-editor-root]")).toHaveLength(2);
     } finally {
       await cleanup();
     }
@@ -251,42 +249,18 @@ describe("finding 7: top-level editor offers every client fronts", () => {
 });
 
 describe("finding 8: status options come from the saved status", () => {
-  function fieldsElement(savedStatus: TaskStatus, draftStatus: TaskStatus, selectedTypeId: string | null = null) {
-    return createElement(TaskEditorFields, {
-      today: "2026-12-18",
-      taskId: "task-id",
-      status: draftStatus,
-      savedStatus,
-      priority: "normal",
-      dueDay: undefined,
-      dueInputRef: { current: null },
-      title: "",
-      description: "",
-      activityTypeId: selectedTypeId,
-      workstreamId: null,
-      links: { copyUrl: "", kvUrl: "", creativeUrl: "", landingPageUrl: "" },
-      activityTypes: selectedTypeId ? [activityType({ id: selectedTypeId })] : [],
-      workstreamOptions: [],
-      savedLinks: { copyUrl: null, kvUrl: null, creativeUrl: null, landingPageUrl: null },
-      fieldErrors: {},
-      isDisabled: false,
-      canAddChildren: true,
-      addChildPlaceholder: "Adicionar entrega...",
-      isWorkstreamLocked: false,
-      onStatusChange: () => {},
-      onPriorityChange: () => {},
-      onDueDayChange: () => {},
-      onActivityTypeChange: () => {},
-      onWorkstreamChange: () => {},
-      onTitleChange: () => {},
-      onDescriptionChange: () => {},
-      onLinkChange: () => {},
-      onSave: () => {},
-    });
+  function fieldsElement(status: TaskStatus, chosen: TaskStatus, activityTypeId: string | null = null) {
+    return editorFields(
+      { status, activityTypeId },
+      {
+        activityTypes: activityTypeId ? [activityType({ id: activityTypeId })] : [],
+        typed: chosen === status ? undefined : ["status", { status: chosen }],
+      },
+    );
   }
 
-  it("offers the transitions from the saved status, not from the unsaved draft", async () => {
-    // Saved "A fazer", draft "Fazendo" (not saved yet): the server still sees "A fazer".
+  it("offers the transitions from the saved status, not from the one still being saved", async () => {
+    // Saved "A fazer", "Fazendo" chosen and not saved yet: the server still sees "A fazer".
     const { container, cleanup } = await mounted(fieldsElement("todo", "in_progress"));
     try {
       expect(selectorOptions(container, "Status")).toEqual(["A fazer", "Fazendo", "Briefing"]);
@@ -311,37 +285,10 @@ describe("finding 8: status options come from the saved status", () => {
   });
 
   it("shows the status error next to the selector", async () => {
-    const element = createElement(TaskEditorFields, {
-      today: "2026-12-18",
-      taskId: "task-id",
-      status: "todo",
-      savedStatus: "todo",
-      priority: "normal",
-      dueDay: undefined,
-      dueInputRef: { current: null },
-      title: "",
-      description: "",
-      activityTypeId: null,
-      workstreamId: null,
-      links: { copyUrl: "", kvUrl: "", creativeUrl: "", landingPageUrl: "" },
-      activityTypes: [],
-      workstreamOptions: [],
-      savedLinks: { copyUrl: null, kvUrl: null, creativeUrl: null, landingPageUrl: null },
-      fieldErrors: { status: "Não é possível mover de A fazer para Concluído." },
-      isDisabled: false,
-      canAddChildren: true,
-      addChildPlaceholder: "Adicionar entrega...",
-      isWorkstreamLocked: false,
-      onStatusChange: () => {},
-      onPriorityChange: () => {},
-      onDueDayChange: () => {},
-      onActivityTypeChange: () => {},
-      onWorkstreamChange: () => {},
-      onTitleChange: () => {},
-      onDescriptionChange: () => {},
-      onLinkChange: () => {},
-      onSave: () => {},
-    });
+    const element = editorFields(
+      { status: "todo" },
+      { note: ["status", { kind: "invalid", message: "Não é possível mover de A fazer para Concluído." }] },
+    );
     const { container, cleanup } = await mounted(element);
     try {
       expect(container.innerHTML).toContain("Não é possível mover de A fazer para Concluído.");
@@ -465,7 +412,7 @@ describe("finding 13: the draft survives a group move", () => {
 });
 
 describe("finding 14: removing a link another person just saved", () => {
-  it("enables saving after the externally saved link is cleared", async () => {
+  it("saves the externally saved link being cleared", async () => {
     const { container, root, cleanup } = await mounted(
       createElement(TaskEditor, {
         today: "2026-12-18",
@@ -478,7 +425,6 @@ describe("finding 14: removing a link another person just saved", () => {
       }),
     );
     try {
-      expect(saveButton(container).getAttribute("aria-disabled")).toBe("true");
       // Another person saves a link while this editor is open: the field syncs.
       await act(async () => {
         root.render(
@@ -498,7 +444,9 @@ describe("finding 14: removing a link another person just saved", () => {
       );
       if (!linkInput) throw new Error("link input not found");
       await typeInto(linkInput, "");
-      expect(saveButton(container).getAttribute("aria-disabled")).not.toBe("true");
+      await act(async () => linkInput.focus());
+      await act(async () => linkInput.blur());
+      expect(updateTaskAction.mock.calls).toEqual([["link-task-id", { copyUrl: "" }]]);
     } finally {
       await cleanup();
     }

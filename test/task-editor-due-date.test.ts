@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Issue #108 in the task editor: "Salvar" never sends text that is not a date, nor the day that was there.
+// Issue #108 in the task editor, which saves by itself (#174): it never sends text that is not a date, nor the day that was there.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -9,6 +9,7 @@ import ptBR from "@astryxdesign/core/locales/pt-BR.generated.js";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/app/actions", () => ({
   updateTaskAction: vi.fn(async () => ({ ok: true as const, data: null })),
+  getTaskAction: vi.fn(async () => ({ ok: true as const, data: null })),
   deleteTaskAction: vi.fn(),
   createTaskAction: vi.fn(),
   listTaskEventsAction: () => new Promise(() => {}),
@@ -103,26 +104,18 @@ describe("TaskEditor due date", () => {
     await act(async () => due().blur());
   }
 
-  async function save() {
-    const button = [...host.querySelectorAll("button")].find((element) => element.textContent === "Salvar")!;
-    await act(async () => button.click());
-  }
-
   it("shows the saved day with its year", () => {
     expect(due().value).toBe("05/01/2027");
   });
 
-  it("blocks the save until the date is corrected", async () => {
+  it("sends nothing until the date is corrected", async () => {
     await typeDue("31/02/2027");
     expect(due().value).toBe("31/02/2027");
     expect(host.textContent).toContain("“31/02/2027” não é uma data válida");
-    await save();
     expect(updateMock).not.toHaveBeenCalled();
-    expect(document.activeElement).toBe(due());
 
     await typeDue("28/02/2027");
     expect(host.textContent).not.toContain("não é uma data válida");
-    await save();
     expect(updateMock.mock.calls).toEqual([["task-id", { dueAt: "2027-02-28T12:00:00.000Z" }]]);
   });
 
@@ -134,14 +127,12 @@ describe("TaskEditor due date", () => {
   ])("sends the day when the text is corrected to %s", async (text, day) => {
     await typeDue("31/02/2027");
     await typeDue(text);
-    await save();
     expect(updateMock.mock.calls).toEqual([["task-id", { dueAt: `${day}T12:00:00.000Z` }]]);
   });
 
   it.each(["31/02/2027", "05/13/2027", "abc"])("sends the calendar pick that replaces %s", async (text) => {
     await typeDue(text);
     const picked = await pickDay(host, 15);
-    await save();
     expect(updateMock.mock.calls).toEqual([["task-id", { dueAt: `${picked}T12:00:00.000Z` }]]);
   });
 
@@ -149,42 +140,37 @@ describe("TaskEditor due date", () => {
     await typeDue(text);
     expect(due().value).toBe(text);
     expect(host.textContent).toContain(`“${text}” não é uma data válida`);
-    await save();
     expect(updateMock).not.toHaveBeenCalled();
   });
 
   it.each([
-    ["13/05/2027", "05/13/2027"],
-    ["03/03/2027", "2027/02/31"],
-    ["31/02/2027", "20/13/2027x"],
-  ])("%s changed to %s is not saved", async (before, text) => {
+    ["13/05/2027", "05/13/2027", [["task-id", { dueAt: "2027-05-13T12:00:00.000Z" }]]],
+    ["03/03/2027", "2027/02/31", [["task-id", { dueAt: "2027-03-03T12:00:00.000Z" }]]],
+    ["31/02/2027", "20/13/2027x", []],
+  ])("%s changed to %s sends at most the first one", async (before, text, sent) => {
     await typeDue(before);
     await typeDue(text);
     expect(due().value).toBe(text);
     expect(host.textContent).toContain(`“${text}” não é uma data válida`);
-    await save();
-    expect(updateMock).not.toHaveBeenCalled();
+    expect(updateMock.mock.calls).toEqual(sent);
   });
 
   it("the saved day with its year half erased is not saved as another day", async () => {
     await typeDue("05/01/");
     expect(due().value).toBe("05/01/");
-    await save();
     expect(updateMock).not.toHaveBeenCalled();
   });
 
-  it("keeps blocking after the editor is mounted again, until the field is emptied", async () => {
+  it("still sends nothing after the editor is mounted again, until the field is emptied", async () => {
     await typeDue("31/02/2027");
     await unmount();
     await mount();
     expect(due().value).toBe("31/02/2027");
     expect(host.textContent).toContain("“31/02/2027” não é uma data válida");
-    await save();
     expect(updateMock).not.toHaveBeenCalled();
 
     await typeDue("");
     expect(host.textContent).not.toContain("não é uma data válida");
-    await save();
     expect(updateMock.mock.calls).toEqual([["task-id", { dueAt: null }]]);
   });
 });

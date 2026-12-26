@@ -312,7 +312,10 @@ describe("quick create draft per client", { timeout: 20_000 }, () => {
     await closeForm();
     expect(host.querySelector('input[placeholder="Nova tarefa"]')).toBeNull();
     await clickText("Alertas");
-    await clickText("Tarefas");
+    await openForm();
+    expect(title()).toBe("");
+    await closeForm();
+    await clickText("Voltar às tarefas");
     await openForm();
     expect(title()).toBe("Tarefa do A");
   });

@@ -249,7 +249,7 @@ describe("concluir tarefa", () => {
       vi.advanceTimersByTime(COMPLETION_HOLD_MS + 1);
     });
     expect(rowWith("Ajustar UTMs").classList.contains("inout-task-completing")).toBe(false);
-    expect(actions.setTaskStatusAction).toHaveBeenCalledWith(item.id, "done");
+    expect(actions.setTaskStatusAction).toHaveBeenCalledWith(item.id, "done", "awaiting_client");
   });
 
   it("reverts the completion class and tells the list when the advance fails", async () => {
@@ -288,7 +288,7 @@ describe("concluir tarefa", () => {
     await settle();
     expect(onCompleting).not.toHaveBeenCalled();
     expect(container.querySelector(".inout-task-completing")).toBeNull();
-    expect(actions.setTaskStatusAction).toHaveBeenCalledWith(item.id, "done");
+    expect(actions.setTaskStatusAction).toHaveBeenCalledWith(item.id, "done", "awaiting_client");
   });
 });
 

@@ -181,19 +181,34 @@ describe("server actions with a session", () => {
     const client = await createClient({ name: fx.name(), slug: fx.slug() });
     const task = await insertTaskRow({ clientId: client.id, title: "Tarefa para desfazer", status: "todo" });
 
-    await expect(actions.setTaskStatusAction(task.id, "in_progress")).resolves.toMatchObject({ ok: true });
+    await expect(actions.setTaskStatusAction(task.id, "in_progress", "todo")).resolves.toMatchObject({ ok: true });
     vi.mocked(refresh).mockClear();
     const reverted = await actions.revertTaskStatusAction(task.id);
     if (!reverted.ok) throw new Error(`expected ok, got ${JSON.stringify(reverted)}`);
     expect(reverted.data.status).toBe("todo");
     expect(refresh).toHaveBeenCalled();
 
-    await expect(actions.setTaskStatusAction(task.id, "in_progress")).resolves.toMatchObject({ ok: true });
+    await expect(actions.setTaskStatusAction(task.id, "in_progress", "todo")).resolves.toMatchObject({ ok: true });
     cookieJar.sessionToken = await fx.createSession(other.id);
     await expect(actions.revertTaskStatusAction(task.id)).resolves.toMatchObject({
       ok: false,
       error: "Só quem avançou a tarefa pode desfazer.",
     });
+  });
+
+  it("refuses an advance from a screen that is behind and sends the current page along", async () => {
+    const user = await fx.createUser();
+    cookieJar.sessionToken = await fx.createSession(user.id);
+    const client = await createClient({ name: fx.name(), slug: fx.slug() });
+    const task = await insertTaskRow({ clientId: client.id, title: "Aba antiga", status: "todo" });
+    vi.mocked(refresh).mockClear();
+
+    const stale = { ok: false, error: "Esta tarefa já mudou de etapa. Confira a etapa atual antes de avançar.", fieldErrors: {} };
+    await expect(actions.setTaskStatusAction(task.id, "briefing", "not_started")).resolves.toEqual(stale);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    // The type chosen next to the button is written first, under the same condition
+    await expect(actions.updateTaskAction(task.id, { activityTypeId: null }, "briefing")).resolves.toEqual(stale);
+    expect(refresh).toHaveBeenCalledTimes(2);
   });
 
   it("searches tasks read-only, including child tasks, without refreshing the page", async () => {

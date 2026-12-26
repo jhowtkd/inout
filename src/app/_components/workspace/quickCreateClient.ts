@@ -1,8 +1,9 @@
 // Quick create bar: one draft per client, as an explicit state machine.
 //
 // The draft on screen is stored under the key the bar shows, and the send takes both from the same place,
-// so the bar never shows one client and sends to another. The destination is the page client on a listed
-// client page; elsewhere it is only what the person picked in the selector (never an automatic one).
+// so the bar never shows one client and sends to another. The destination is the page client on a screen
+// of one listed client (Workspace.tsx says which); elsewhere it is only what the person picked in the selector
+// (never an automatic one).
 // Switching client, by navigation or by the selector, swaps drafts: nothing is carried over, and coming
 // back brings the earlier draft back.
 //
@@ -57,6 +58,11 @@ export interface QuickCreateState {
   pageClientId: string | null;
   /** Slug from the address from the latest sync, kept even when that client left the list. */
   pageClientSlug: string | null;
+  /**
+   * The latest page client. Archiving it leaves its screen before the list comes without it, and its text must
+   * not go with it.
+   */
+  lastPage: { clientId: string; slug: string | null } | null;
   /** Active client ids from the latest sync, in display order. */
   availableClientIds: readonly string[];
 }
@@ -158,6 +164,7 @@ export function createQuickCreateState(args: {
     held: {},
     pageClientId: args.pageClientId,
     pageClientSlug: args.pageClientSlug,
+    lastPage: args.pageClientId === null ? null : { clientId: args.pageClientId, slug: args.pageClientSlug },
     availableClientIds: [...args.availableClientIds],
   };
 }
@@ -248,19 +255,19 @@ export function quickCreateReducer(state: QuickCreateState, event: QuickCreateEv
           event.pageClientSlug === null && pickedClientId !== null && hasText(state.drafts[pickedClientId]);
         if (!keeps) pickedClientId = null;
       }
-      if (previous !== null && !listed(previous)) {
-        pickedClientId = null;
-        if (hasText(state.drafts[previous])) {
+      const { lastPage } = state;
+      const gone = [previous, lastPage?.clientId ?? null].find((clientId) => clientId !== null && !listed(clientId));
+      if (gone) {
+        if (gone === previous) pickedClientId = null;
+        if (hasText(state.drafts[gone])) {
           if (hasText(state.drafts[NO_CLIENT_KEY])) {
             const held = { ...next.held };
             // Where the person is now, when no other client is named there, and on its own page's address.
-            if (event.pageClientId === null) held[THIS_VIEW] = previous;
-            if (state.pageClientId === previous && state.pageClientSlug !== null) {
-              held[state.pageClientSlug] = previous;
-            }
+            if (gone === previous && event.pageClientId === null) held[THIS_VIEW] = gone;
+            if (gone === lastPage?.clientId && lastPage.slug !== null) held[lastPage.slug] = gone;
             next = { ...next, held };
           } else {
-            next = moveDraft(next, previous, NO_CLIENT_KEY);
+            next = moveDraft(next, gone, NO_CLIENT_KEY);
           }
         }
       }
@@ -269,6 +276,12 @@ export function quickCreateReducer(state: QuickCreateState, event: QuickCreateEv
         pickedClientId,
         pageClientId: event.pageClientId,
         pageClientSlug: event.pageClientSlug,
+        lastPage:
+          event.pageClientId !== null
+            ? { clientId: event.pageClientId, slug: event.pageClientSlug }
+            : lastPage && listed(lastPage.clientId)
+              ? lastPage
+              : null,
         availableClientIds: [...event.availableClientIds],
       };
     }

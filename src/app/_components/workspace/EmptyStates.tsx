@@ -31,6 +31,7 @@ export function NoTasksState() {
 export function NoResultsState({ onClear }: { onClear: () => void }) {
   return (
     <EmptyState
+      headingLevel={2}
       title="Nenhuma tarefa encontrada"
       description="Ajuste o filtro ou crie uma nova tarefa acima."
       actions={<Button size="sm" variant="secondary" label="Limpar filtros" onClick={onClear} />}

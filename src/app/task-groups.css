@@ -13,6 +13,21 @@
   flex: 1 1 min(7rem, 100% - 3rem);
 }
 
+/* The tabs give way, scrolling, so "Filtrar" is always whole at the end of the line. */
+.inout-group-bar > nav {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+/* A long name goes to a second line instead of past the edge of the screen. */
+.inout-filter-chip {
+  max-width: 100%;
+  height: auto;
+  min-height: var(--size-element-sm);
+  white-space: normal;
+  text-align: start;
+}
+
 /* The first word lines up with the title and the boxes, not with the edge of its target. */
 .inout-group-tabs {
   margin-inline: calc(-1 * var(--spacing-3));

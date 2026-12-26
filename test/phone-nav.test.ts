@@ -258,17 +258,17 @@ describe("Phone layout", () => {
     expect(document.title).toBe("Hoje, terça 22/12 · Inout");
   });
 
-  it.each([true, false])("explains the director summary once, with the way back first (#123, phone: %s)", async (phone) => {
+  it.each([true, false])("explains the director summary once, with the way back at the foot (#123, #179, phone: %s)", async (phone) => {
     stubViewport(phone);
     await act(async () => {
       root!.render(createElement(Workspace, { ...workspaceElement().props, initialView: "director" }));
     });
-    expect(host!.querySelector("h1")?.textContent).toBe("Resumo Executivo · Diretoria");
+    expect(host!.querySelector("h1")?.textContent).toBe("Diretoria");
+    expect(document.title).toBe("Resumo Executivo · Diretoria · Inout");
     expect((host!.textContent ?? "").split("Consolidado por cliente")).toHaveLength(2);
 
-    // "Voltar às tarefas" comes right after the header, before the indicators.
     const back = buttonWithText("Voltar às tarefas", host!)!;
-    expect(back.compareDocumentPosition(host!.querySelector("dl")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(back.compareDocumentPosition(host!.querySelector("dl")!) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
     await act(async () => back.click());
     expect(host!.querySelector("h1")?.textContent).toBe("Tarefas");
   });

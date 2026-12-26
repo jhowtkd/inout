@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef, type CSSProperties } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { ClickableCard } from "@astryxdesign/core/ClickableCard";
@@ -13,6 +14,7 @@ import { VisuallyHidden } from "@astryxdesign/core/VisuallyHidden";
 import type { DirectorOverdue as DirectorOverdueData, OverdueHolder, OverdueSplit } from "@/data/types";
 import { formatCount, plural } from "./labels";
 import { OverdueAges, type OverdueTarget } from "./OverdueAges";
+import { showSection } from "./showSection";
 
 const HOLDERS = [
   { key: "withAgency", holder: "agency", label: "com a agência", column: "Com a agência" },
@@ -61,7 +63,7 @@ function HolderBar({ totals, onOpenOverdue }: { totals: OverdueSplit; onOpenOver
             key={key}
             className="inout-overdue-bar-part"
             data-holder={holder}
-            style={{ flexGrow: totals[key] }}
+            style={{ flexGrow: totals[key], "--inout-share": `${(totals[key] * 100) / total(totals)}%` } as CSSProperties}
             padding={0}
             variant="transparent"
             label={said}
@@ -93,7 +95,8 @@ export function DirectorOverdue({
   onOpenOverdue: (target: OverdueTarget) => void;
 }) {
   const overdue = total(data.totals);
-  const scope = `${data.isAgencyWide ? "na agência toda" : "atribuídas a você"}, contando subtarefas`;
+  const byClientRef = useRef<HTMLElement | null>(null);
+  const holders = `${formatCount(data.totals.withAgency)} com a agência e ${formatCount(data.totals.withClient)} com o cliente`;
   const rows: { key: string; name: string; split: OverdueSplit; target: Omit<OverdueTarget, "slice"> }[] = [
     ...data.clients.map((client) => ({
       key: client.clientId,
@@ -122,31 +125,46 @@ export function DirectorOverdue({
         <VStack gap={4}>
           <HStack hAlign="between" vAlign="center" gap={3} wrap="wrap">
             <VStack gap={0.5}>
-              <Heading level={2}>{overdueShare(overdue, data.openTasks)}</Heading>
+              <Heading level={2} className="inout-today-heading">
+                {overdueShare(overdue, data.openTasks)}
+              </Heading>
               <Text color="secondary">
                 {data.openTasks === 0
                   ? `Nenhuma tarefa aberta ${data.isAgencyWide ? "na agência" : "atribuída a você"}`
-                  : `${formatCount(overdue)} de ${formatCount(data.openTasks)}, ${scope}`}
+                  : `${formatCount(overdue)} de ${formatCount(data.openTasks)}${overdue > 0 ? `: ${holders}` : ""}`}
               </Text>
             </VStack>
             {overdue > 0 ? (
               <Button
-                size={isPhone ? "lg" : "md"}
+                size="lg"
                 variant="secondary"
-                label={overdue === 1 ? "Ver a atrasada" : `Ver as ${formatCount(overdue)} atrasadas`}
-                onClick={() => onOpenOverdue({ slice: "todas" })}
+                width={isPhone ? "100%" : undefined}
+                label="Ver por cliente"
+                onClick={() => showSection(byClientRef.current)}
               />
             ) : null}
           </HStack>
           {overdue > 0 ? <HolderBar totals={data.totals} onOpenOverdue={onOpenOverdue} /> : null}
+          {data.openTasks > 0 ? (
+            <HStack hAlign="between" vAlign="center" gap={isPhone ? 1 : 3} wrap="wrap">
+              <Text color="secondary">{`${data.isAgencyWide ? "Na agência toda" : "Só as atribuídas a você"}, contando subtarefas`}</Text>
+              {overdue > 0 ? (
+                <Link className="inout-today-link" isStandalone hasUnderline onClick={() => onOpenOverdue({ slice: "todas" })}>
+                  {overdue === 1 ? "Ver a atrasada" : `Ver as ${formatCount(overdue)} atrasadas`}
+                </Link>
+              ) : null}
+            </HStack>
+          ) : null}
         </VStack>
       </Card>
 
       {overdue > 0 ? (
         <>
           <OverdueAges counts={data.ages} onOpenOverdue={onOpenOverdue} />
-          <VStack gap={2}>
-            <Heading level={2}>Atrasadas por cliente</Heading>
+          <VStack as="section" ref={byClientRef} tabIndex={-1} className="inout-director-section" gap={3} aria-label="Atrasadas por cliente">
+            <Heading level={2} className="inout-today-heading">
+              Atrasadas por cliente
+            </Heading>
             <Card padding={0}>
               {useList ? (
                 <List hasDividers edge="bleed" density="balanced">
@@ -155,7 +173,7 @@ export function DirectorOverdue({
                       key={row.key}
                       align="start"
                       label={
-                        <HStack hAlign="between" gap={2}>
+                        <HStack hAlign="between" gap={2} wrap="wrap">
                           <Text weight="semibold">{row.name}</Text>
                           <Text color="secondary" hasTabularNumbers>
                             {plural(total(row.split), "atrasada", "atrasadas")}

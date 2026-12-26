@@ -171,7 +171,7 @@ describe("Navigation scroll reset and heading/title hierarchy (F-07, F-22)", () 
     expect(scrollContainer!.scrollTop).toBe(0);
     expect(outerMain!.scrollTop).toBe(0);
     expect(scrollToSpy).toHaveBeenCalledWith({ top: 0 });
-    expect(host!.querySelector("h1")?.textContent?.trim()).toBe("Resumo Executivo · Diretoria");
+    expect(host!.querySelector("h1")?.textContent?.trim()).toBe("Diretoria");
     expect(document.title).toBe("Resumo Executivo · Diretoria · Inout");
 
     scrollContainer!.scrollTop = 750;

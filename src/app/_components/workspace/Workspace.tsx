@@ -52,7 +52,8 @@ import { ClientFormDialog } from "./ClientFormDialog";
 import { clientsSentence } from "./clientsCopy";
 import { ClientsView } from "./ClientsView";
 import { CommandPalette } from "./CommandPalette";
-import { DirectorSummary } from "./DirectorSummary";
+import { directorSentence, directorTitle } from "./directorCopy";
+import { DirectorSummary, type DirectorHandle } from "./DirectorSummary";
 import { NoClientsState, NoResultsState, NoTasksState } from "./EmptyStates";
 import type { OverdueTarget } from "./OverdueAges";
 import { OverdueList, overdueSubtitle } from "./OverdueList";
@@ -230,6 +231,7 @@ export function Workspace({
   clientsOverview = null,
   clientsNotice = null,
   director,
+  directorNotice = null,
   directorOverdue = null,
   agentRun = null,
   agentRunReadAt,
@@ -270,6 +272,8 @@ export function Workspace({
   clientsNotice?: AgentNotice | null;
   /** Director summary snapshot (accounts, spend through yesterday, budgets); defaulted for tests. */
   director?: DirectorSummaryData;
+  /** What the agent says in "Diretoria"; null when no rule applies. */
+  directorNotice?: AgentNotice | null;
   /** Overdue block of Diretoria; defaulted so tests focused elsewhere omit it. */
   directorOverdue?: DirectorOverdue | null;
   /** Latest Meta Ads round; defaulted so tests focused elsewhere omit the agent. */
@@ -330,6 +334,7 @@ export function Workspace({
   // The account an alert pointed to, and what had the focus when the dialog opened, to give it back.
   const [focusedAccountId, setFocusedAccountId] = useState<string | null>(null);
   const accountsOpenerRef = useRef<HTMLElement | null>(null);
+  const directorRef = useRef<DirectorHandle | null>(null);
   // Client of the dialog on screen: a change confirmed late, after another client was opened, must not
   // load its accounts into that other dialog.
   const accountsClientIdRef = useRef<string | null>(null);
@@ -395,7 +400,9 @@ export function Workspace({
       setAccountsError(false);
       setAccountsLoading(false);
     });
-    accountsOpenerRef.current?.focus();
+    // With its budget defined, an account leaves the list of the ones without, and "Definir verba" with it.
+    if (accountsOpenerRef.current?.isConnected) accountsOpenerRef.current.focus();
+    else directorRef.current?.focusAccounts();
   };
 
   // "Abrir conta" of an alert: the accounts of its client, over the alerts view, so the filter stays. The
@@ -682,7 +689,9 @@ export function Workspace({
       : navView === "clients"
       ? "Clientes"
       : navView === "director"
-      ? "Resumo Executivo · Diretoria"
+      ? director
+        ? directorTitle(director)
+        : "Diretoria"
       : navView === "alerts"
         ? alertsTitle(openAlerts)
         : isOverdueList
@@ -699,7 +708,9 @@ export function Workspace({
       ? formatTodayTitle(dataDay ?? today)
       : navView === "alerts"
         ? "Alertas Preventivos do Agente"
-        : headerTitle;
+        : navView === "director"
+          ? "Resumo Executivo · Diretoria"
+          : headerTitle;
   useEffect(() => {
     document.title = `${tabTitle} · Inout`;
   }, [tabTitle]);
@@ -721,10 +732,9 @@ export function Workspace({
   const isToday = navView === "today";
   // The redesigned screens open with a phrase about what is in them.
   const isClients = navView === "clients";
-  const hasPhrase = isToday || isClients || navView === "alerts";
+  const hasPhrase = isToday || isClients || navView === "alerts" || navView === "director";
   const isAgencyWide = agenda?.isAgencyWide ?? todayOverview?.isAgencyWide ?? user.role === "admin";
   const listSubtitle = formatWorkspaceSubtitle({
-    navView,
     selectedClient,
     filter,
     statusCounts,
@@ -747,6 +757,8 @@ export function Workspace({
       ? clientsOverview && clientsSentence(clientsOverview)
     : navView === "alerts"
       ? alertsSentence(openAlerts, quietState(agentRun, agentRunReadAt ?? new Date()))
+    : navView === "director"
+      ? director && directorSentence(director)
     : behindList
       ? sliceSubtitle(behindList.lines.length, behindList.slice, isAgencyWide)
     : isGrouped && !isOverdueList
@@ -896,8 +908,11 @@ export function Workspace({
         lastRunReadAt: agentRunReadAt,
         today,
         onOpenTask: openTaskPanel,
-        notice: { today: todayNotice, clients: clientsNotice, alerts: alertsNotice, tasks: null, director: null }[navView],
-        onNoticeAction: ({ action }) => action && showView(action.view),
+        notice: { today: todayNotice, clients: clientsNotice, alerts: alertsNotice, tasks: null, director: directorNotice }[navView],
+        onNoticeAction: ({ action }) => {
+          if (action?.view === "director") directorRef.current?.showMissingBudgets();
+          else if (action) showView(action.view);
+        },
       }}
       header={
         <HStack hAlign="between" vAlign={isClients ? "start" : "center"} gap={3} wrap="wrap" width="100%">
@@ -980,6 +995,7 @@ export function Workspace({
               client={accountsClient}
               accounts={accounts}
               focusAccountId={focusedAccountId}
+              focusReason={navView === "director" ? "budget" : "alert"}
               isLoading={accountsLoading}
               loadError={accountsError}
               onRetry={reloadAccounts}
@@ -1013,13 +1029,15 @@ export function Workspace({
         ) : null
       ) : navView === "director" ? (
         <DirectorSummary
+          ref={directorRef}
           clients={clients}
           director={director}
           overdue={directorOverdue}
           onOpenOverdue={openOverdue}
           alerts={openAlerts}
           onBack={() => backToView("tasks")}
-          onManageAccounts={(client) => openAccounts(client)}
+          onOpenClient={(slug) => openList({ clientSlug: slug })}
+          onManageAccounts={openAccounts}
         />
       ) : navView === "alerts" ? (
         <AgentAlertsView

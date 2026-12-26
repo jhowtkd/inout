@@ -45,7 +45,7 @@ import type {
   WorkspaceTask,
   Workstream,
 } from "@/data/types";
-import { alertsNotice, clientsNotice, todayNotice, type AgentNotice } from "./_components/workspace/agentNotice";
+import { alertsNotice, clientsNotice, directorNotice, todayNotice, type AgentNotice } from "./_components/workspace/agentNotice";
 import type { TaskPanelData } from "./_components/workspace/TaskPanel";
 import { FILTER_PARAMS, parseWorkspaceFilter, parseWorkspaceView, type WorkspaceFilter, type WorkspaceView } from "./workspace-filter";
 
@@ -73,6 +73,8 @@ export interface WorkspaceProps {
   clientsNotice: AgentNotice | null;
   /** Accounts of the director summary: month spend through yesterday, budget and pace. */
   director: DirectorSummaryData;
+  /** What the agent says in "Diretoria"; null when no rule applies. */
+  directorNotice: AgentNotice | null;
   /** The day of the viewer, for "Hoje"; null without one. */
   agenda: TodayAgenda | null;
   /** What the agent says in "Hoje"; null when no rule applies. */
@@ -235,6 +237,7 @@ export async function getWorkspaceProps(
     clientsOverview,
     clientsNotice: clientsOverview && clientsNotice(clientsOverview),
     director,
+    directorNotice: directorNotice(director),
     todayOverview: overview?.today ?? null,
     directorOverdue: overview?.overdue ?? null,
     overdueList,

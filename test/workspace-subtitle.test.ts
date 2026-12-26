@@ -85,7 +85,6 @@ describe("formatWorkspaceSubtitle (F-13)", () => {
     const summary: CompanionSummary = { openTaskCount: 703, openRootTaskCount: 261, warnings: [], warningCount: 0 };
     expect(
       formatWorkspaceSubtitle({
-        navView: "tasks",
         selectedClient: null,
         filter: BASE_FILTER,
         statusCounts: { ...EMPTY_COUNTS, not_started: 261, done: 3730 },
@@ -97,7 +96,6 @@ describe("formatWorkspaceSubtitle (F-13)", () => {
 
     expect(
       formatWorkspaceSubtitle({
-        navView: "tasks",
         selectedClient: client({ openTaskCount: 14, openRootTaskCount: 6 }),
         filter: BASE_FILTER,
         statusCounts: { ...EMPTY_COUNTS, not_started: 6 },
@@ -111,7 +109,6 @@ describe("formatWorkspaceSubtitle (F-13)", () => {
   it("uses simple wording when root count equals total open count and singular when 1", () => {
     expect(
       formatWorkspaceSubtitle({
-        navView: "tasks",
         selectedClient: null,
         filter: BASE_FILTER,
         tasks: [],
@@ -125,7 +122,6 @@ describe("formatWorkspaceSubtitle (F-13)", () => {
     const summary: CompanionSummary = { openTaskCount: 703, openRootTaskCount: 261, warnings: [], warningCount: 0 };
     expect(
       formatWorkspaceSubtitle({
-        navView: "tasks",
         selectedClient: null,
         filter: { ...BASE_FILTER, status: "done" },
         statusCounts: { ...EMPTY_COUNTS, done: 3730 },
@@ -137,7 +133,6 @@ describe("formatWorkspaceSubtitle (F-13)", () => {
 
     expect(
       formatWorkspaceSubtitle({
-        navView: "tasks",
         selectedClient: client(),
         filter: { ...BASE_FILTER, clientSlug: "loja-vento-sul", status: "in_progress" },
         statusCounts: { ...EMPTY_COUNTS, in_progress: 7 },
@@ -149,7 +144,6 @@ describe("formatWorkspaceSubtitle (F-13)", () => {
 
     expect(
       formatWorkspaceSubtitle({
-        navView: "tasks",
         selectedClient: null,
         filter: { ...BASE_FILTER, search: "campanha" },
         statusCounts: { ...EMPTY_COUNTS, todo: 1 },
@@ -161,7 +155,6 @@ describe("formatWorkspaceSubtitle (F-13)", () => {
 
     expect(
       formatWorkspaceSubtitle({
-        navView: "tasks",
         selectedClient: client(),
         filter: { clientSlug: "loja-vento-sul", workstreamId: "w-1", status: "todo", search: "", taskCode: null },
         statusCounts: { ...EMPTY_COUNTS, todo: 3 },
@@ -170,20 +163,6 @@ describe("formatWorkspaceSubtitle (F-13)", () => {
         openAlertCount: 2,
       }),
     ).toBe("Meta Ads · Saudável · SLA de 4 h · 3 tarefas encontradas em A fazer");
-  });
-
-  it("never leaks task counts into the director view", () => {
-    const summary: CompanionSummary = { openTaskCount: 703, openRootTaskCount: 261, warnings: [], warningCount: 0 };
-    expect(
-      formatWorkspaceSubtitle({
-        navView: "director",
-        selectedClient: null,
-        filter: BASE_FILTER,
-        tasks: [],
-        summary,
-        openAlertCount: 2,
-      }),
-    ).toBe("Consolidado por cliente · inclui tarefas principais, entregas e etapas");
   });
 });
 
@@ -228,8 +207,7 @@ describe("F-13 and F-14 UI rendering", () => {
         onBack: () => {},
       }),
     );
-    // The scope sentence lives in the page header only (#123); "never leaks" above keeps its wording.
-    expect(directorHtml).not.toContain("Consolidado por cliente");
+    expect(directorHtml).toContain("Consolidado por cliente, com tarefas principais, entregas e etapas.");
     expect(directorHtml).toContain("Tarefas em aberto (com filhas)");
     expect(directorHtml).toContain("Concluídas (com filhas)");
     expect(directorHtml).toContain("1.250");

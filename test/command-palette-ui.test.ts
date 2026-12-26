@@ -6,7 +6,7 @@ import { createRoot, type Root } from "react-dom/client";
 import type { TaskSearchHit } from "@/data/types";
 
 const hoisted = vi.hoisted(() => ({
-  searchTasksAction: vi.fn<(query: string) => Promise<{ ok: true; data: TaskSearchHit[] }>>(),
+  searchTasksAction: vi.fn<(query: string) => Promise<{ ok: true; data: TaskSearchHit[] } | { ok: false }>>(),
 }));
 
 vi.mock("@/app/actions", () => ({ searchTasksAction: hoisted.searchTasksAction }));
@@ -497,6 +497,64 @@ describe("CommandPalette UI", () => {
     await keyDown("Enter");
     await settle();
     expect(callbacks.onOpenTask).toHaveBeenCalledWith("IN-320");
+  });
+
+  it("says the tasks could not be searched, keeps what is local, and drops the note once a search works", async () => {
+    const note = "Não foi possível buscar tarefas agora";
+    hoisted.searchTasksAction.mockResolvedValueOnce({ ok: false }).mockRejectedValueOnce(new Error("offline"));
+    await act(async () => {
+      root.render(render());
+    });
+    await openWithClick();
+    await typeInto(input()!, client.name);
+    await waitForSearch();
+    expect(dialog()?.querySelector('[role="status"]')?.textContent).toContain(note);
+    expect(options().map((option) => option.textContent).join()).toContain(client.name);
+
+    // It is about the text it searched for: gone as soon as that changes, even to nothing.
+    await typeInto(input()!, "");
+    expect(dialog()?.textContent).not.toContain(note);
+
+    // Nothing local matches either: "no results" would be a guess.
+    await typeInto(input()!, "zzzz");
+    await waitForSearch();
+    expect(dialog()?.textContent).toContain(note);
+    expect(dialog()?.textContent).not.toContain("Nada encontrado");
+
+    // An older search that fails late does not undo the answer on the screen.
+    let failOld!: (reason: Error) => void;
+    hoisted.searchTasksAction
+      .mockImplementationOnce(() => new Promise((_, reject) => (failOld = reject)))
+      .mockResolvedValueOnce({ ok: true, data: [searchHit] });
+    await typeInto(input()!, "zzz");
+    await waitForSearch();
+    await typeInto(input()!, "IN-310");
+    await waitForSearch();
+    expect(dialog()?.textContent).not.toContain(note);
+    await act(async () => failOld(new Error("late")));
+    await settle();
+    expect(dialog()?.textContent).not.toContain(note);
+
+    // Nor does it wait for the next time the palette opens, not even when it failed after the palette closed.
+    const closeAndOpen = async (whileClosed = () => undefined as void) => {
+      await keyDown("Escape");
+      await settle();
+      expect(isOpen()).toBe(false);
+      await act(async () => whileClosed());
+      await act(async () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, cancelable: true })));
+      await settle();
+      expect(isOpen()).toBe(true);
+      expect(dialog()?.textContent).not.toContain(note);
+    };
+    hoisted.searchTasksAction.mockResolvedValueOnce({ ok: false });
+    await typeInto(input()!, "zz");
+    await waitForSearch();
+    expect(dialog()?.textContent).toContain(note);
+    await closeAndOpen();
+    hoisted.searchTasksAction.mockImplementationOnce(() => new Promise((_, reject) => (failOld = reject)));
+    await typeInto(input()!, "zz");
+    await waitForSearch();
+    await closeAndOpen(() => failOld(new Error("late")));
   });
 
   it("leaves nothing active and keeps Enter inert when there are no results", async () => {

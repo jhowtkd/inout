@@ -148,16 +148,21 @@ function DecisionRow({
 export function DirectorDecisions({
   director,
   overdue,
+  isPartial = false,
   ...actions
 }: {
-  director: DirectorSummaryData;
+  /** Null when the accounts could not be read; the late work still has what to decide. */
+  director: DirectorSummaryData | null;
   overdue: DirectorOverdue | null;
+  /** Part of what there may be to decide could not be read, so nothing found is not nothing to decide. */
+  isPartial?: boolean;
   onDefineBudgets: () => void;
   onOpenClient: (slug: string) => void;
   /** Every late task of one client. */
   onOpenLate: (slug: string) => void;
 }) {
-  const decisions = directorDecisions(director, overdue);
+  const decisions = directorDecisions(director ?? { accounts: [] }, overdue);
+  if (isPartial && decisions.length === 0) return null;
   // The spend is of every client whoever is looking; the late work is not.
   const isOwnWork = overdue !== null && !overdue.isAgencyWide && decisions.some(({ kind }) => kind === "client");
   return (

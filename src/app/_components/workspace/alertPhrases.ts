@@ -63,6 +63,7 @@ export function alertsSentence(alerts: readonly AgentAlertListItem[], quiet: Qui
   const [first] = alerts;
   if (!first) {
     if (quiet === "ok") return "Nada pede atenção nas contas de anúncio.";
+    if (quiet === "unknown") return "Não foi possível carregar quando as contas foram verificadas.";
     if (quiet === "never") return "As contas ainda não foram verificadas.";
     return quiet === "running" ? "Uma verificação está em andamento." : "Os dados podem estar desatualizados.";
   }

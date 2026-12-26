@@ -89,7 +89,8 @@ export function ClientPageView({
   onOpenTasks,
 }: {
   page: ActiveClientPage;
-  director?: DirectorSummaryData;
+  /** Null when the accounts and their spend could not be read. */
+  director?: DirectorSummaryData | null;
   /** The late tasks with the agency, with the client or, without a holder, all of them. */
   onOpenLate: (holder?: OverdueHolder) => void;
   /** The alerts view, with this alert open: the first one of the client. */
@@ -183,7 +184,7 @@ export function ClientPageView({
       <Card className="inout-client-totals" role="region" aria-label="Resumo">
         <HStack hAlign="between" vAlign="center" gap={4} wrap="wrap">
           <HStack as="ul" role="list" className="inout-client-facts" wrap="wrap">
-            {[openTasksLabel(openTasks, isAgencyWide), ...(director ? accountTotals(clientId, director) : [])].map((total) => (
+            {[openTasksLabel(openTasks, isAgencyWide), ...(director ? accountTotals(clientId, director) : director === null ? ["Contas e gasto não carregados"] : [])].map((total) => (
               <VStack as="li" key={total} gap={0}>
                 <Text color="secondary">{total}</Text>
               </VStack>

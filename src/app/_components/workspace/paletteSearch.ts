@@ -84,9 +84,12 @@ function actionItem(action: { id: string; label: string }): PaletteItem {
 export function createPaletteSearchSource({
   read,
   searchTasks,
+  onTasksSettled,
 }: {
   read: () => PaletteLocalContext;
   searchTasks: (query: string) => Promise<TaskSearchHit[]>;
+  /** Whether the tasks of the current search could be read; the late answer of an older one is not told. */
+  onTasksSettled?: (hasRead: boolean) => void;
 }): SearchSource<PaletteItem> {
   let generation = 0;
   let pending: { timer: ReturnType<typeof setTimeout>; settle: (items: PaletteItem[]) => void } | null = null;
@@ -130,15 +133,17 @@ export function createPaletteSearchSource({
         const timer = setTimeout(async () => {
           pending = null;
           let tasks: PaletteItem[] = [];
+          let hasRead = true;
           try {
             tasks = (await searchTasks(text)).map(taskItem);
           } catch {
-            tasks = [];
+            hasRead = false;
           }
           if (ticket !== generation) {
             resolve([]);
             return;
           }
+          onTasksSettled?.(hasRead);
           resolve([...tasks, ...clients, ...actions]);
         }, PALETTE_SEARCH_DELAY_MS);
         pending = { timer, settle: resolve };

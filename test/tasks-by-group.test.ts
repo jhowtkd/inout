@@ -27,6 +27,7 @@ import { getDb } from "@/db/client";
 import { tasks, users } from "@/db/schema";
 import { setupAgentTestDb, teardownAgentTestDb } from "./agent-test-db";
 import { createFixtures, insertTaskRow } from "./fixtures";
+import { landed } from "./page-helpers";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -82,7 +83,7 @@ describe("Tarefas by group", { timeout: 60_000 }, () => {
   const open = async (address: string) => {
     const params = Object.fromEntries(new URL(address, "http://inout.test").searchParams);
     const page = await Home({ searchParams: Promise.resolve(params) });
-    await act(async () => root.render(createElement(Providers, null, page)));
+    await act(async () => root.render(createElement(Providers, null, await landed(page))));
   };
   const text = () => host.querySelector("main, [role=main]")!.textContent!;
   const tabs = () =>

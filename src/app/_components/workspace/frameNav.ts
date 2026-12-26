@@ -7,7 +7,8 @@ export type NavView = WorkspaceView;
 export interface AppNavProps {
   user: AuthUser;
   isAdmin: boolean;
-  alertCount: number;
+  /** Open alerts; null when they could not be read. */
+  alertCount: number | null;
   navView: NavView | "activityTypes";
   onNavigate: (view: NavView) => void;
 }

@@ -17,7 +17,8 @@ export interface AgentNotice {
 }
 
 /** "Hoje": the most severe open alert the person answers for. */
-export function todayNotice(alert: WorstAlert | null): AgentNotice | null {
+export function todayNotice(alert: WorstAlert | null | "failed"): AgentNotice | null {
+  if (alert === "failed") return { text: "Os alertas não carregaram. Atualize a página." };
   if (!alert) return null;
   // Most titles already name the account; the client is what tells two of them apart.
   const about = alert.clientName && !alert.title.includes(alert.clientName) ? `${alert.clientName}: ` : "";
@@ -27,12 +28,15 @@ export function todayNotice(alert: WorstAlert | null): AgentNotice | null {
 /** The open task: what stops it or, when nothing does, where it came from. */
 export function taskNotice(
   task: Pick<TaskWithDetails, "status" | "activityTypeId">,
-  sourceAlert: Pick<AgentAlertListItem, "title"> | null,
+  sourceAlert: Pick<AgentAlertListItem, "title"> | null | "failed",
 ): AgentNotice | null {
   if (task.status === "briefing" && task.activityTypeId === null) {
     return { text: "Falta o tipo de atividade para a tarefa avançar. Ele define o caminho dela." };
   }
   if (!sourceAlert) return null;
+  if (sourceAlert === "failed") {
+    return { text: "Esta tarefa veio de um alerta que não carregou. Atualize a página." };
+  }
   return { text: `Esta tarefa veio de um alerta: ${sourceAlert.title}.`, action: { label: "Ver o alerta", view: "alerts" } };
 }
 

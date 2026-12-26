@@ -54,8 +54,10 @@ export function formatWorkspaceSubtitle({
   filter: WorkspaceFilter;
   statusCounts?: Partial<Record<TaskStatus, number>>;
   tasks: readonly WorkspaceTask[];
-  summary: CompanionSummary;
-  openAlertCount: number;
+  /** Null when the open tasks could not be counted. */
+  summary: CompanionSummary | null;
+  /** Null when the alerts could not be read. */
+  openAlertCount: number | null;
 }): string {
   const clientPrefix = selectedClient ? clientFacts(selectedClient) : [];
 
@@ -78,10 +80,13 @@ export function formatWorkspaceSubtitle({
     const rootOpen = selectedClient.openRootTaskCount ?? (statusCounts ? openMatching : selectedClient.openTaskCount);
     parts = [openScope(rootOpen, selectedClient.openTaskCount)];
   } else {
-    const rootOpen = summary.openRootTaskCount ?? (statusCounts ? openMatching : summary.openTaskCount);
     parts = [
-      openScope(rootOpen, summary.openTaskCount),
-      `${formatCount(openAlertCount)} ${openAlertCount === 1 ? "alerta" : "alertas"} em mídia paga`,
+      summary
+        ? openScope(summary.openRootTaskCount ?? (statusCounts ? openMatching : summary.openTaskCount), summary.openTaskCount)
+        : "total de abertas não carregado",
+      openAlertCount === null
+        ? "alertas não carregados"
+        : `${formatCount(openAlertCount)} ${openAlertCount === 1 ? "alerta" : "alertas"} em mídia paga`,
     ];
   }
 

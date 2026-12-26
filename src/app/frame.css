@@ -382,3 +382,27 @@
   background-image: var(--gradient-brand);
   color: var(--color-on-brand);
 }
+
+/* The frame before its data comes (WorkspaceLoading): the wrapper that keeps it from answering takes no room. */
+.inout-loading {
+  display: contents;
+}
+
+/* It comes in both shapes, because no script is there yet to choose one. */
+@media (max-width: 1279px) {
+  .inout-loading-wide {
+    display: none;
+  }
+}
+
+@media (min-width: 1280px) {
+  .inout-loading-compact {
+    display: none;
+  }
+}
+
+/* In a narrow place, such as the box of the agent, "Tentar de novo" goes under the words. */
+.inout-part-failure {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

@@ -38,6 +38,7 @@ export function WorkspaceFrame({
   children,
   task,
   overlays,
+  isCompact: isCompactShape,
 }: {
   nav: AppNavProps;
   /** Commands offered on every screen: search and new task. */
@@ -52,8 +53,11 @@ export function WorkspaceFrame({
   task?: ReactNode;
   /** Dialogs, drawers and sheets. */
   overlays?: ReactNode;
+  /** The shape of the frame; without it, the one of the window. */
+  isCompact?: boolean;
 }) {
-  const isCompact = useIsCompact();
+  const isCompactWindow = useIsCompact();
+  const isCompact = isCompactShape ?? isCompactWindow;
   const [isAgentOpen, setIsAgentOpen] = useState(false);
   const agentTriggerRef = useRef<HTMLButtonElement | null>(null);
   const screenRef = useRef<HTMLDivElement | null>(null);

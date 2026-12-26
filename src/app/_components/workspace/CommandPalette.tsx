@@ -68,7 +68,7 @@ function renderPaletteItem(item: PaletteItem) {
  * picked. Enter stays inert while a newer query is still loading so a stale
  * option cannot run.
  */
-function PaletteInput() {
+function PaletteInput({ onType }: { onType: () => void }) {
   const ctx = useCommandPaletteContext();
   const settledResultsRef = useRef<readonly unknown[] | null>(null);
   const isLoadingRef = useRef(false);
@@ -94,6 +94,7 @@ function PaletteInput() {
       onKeyDown={handleKeyDown}
       onValueChange={(value) => {
         isLoadingRef.current = true;
+        onType();
         ctx?.setSearch(value);
       }}
     />
@@ -107,18 +108,22 @@ function PaletteInput() {
  */
 export function CommandPalette({
   clients,
+  hasClientsFailed = false,
   onOpenTask,
   onOpenClient,
   onOpenView,
   onNewTask,
 }: {
   clients: ClientSummary[];
+  /** The clients could not be read: not finding one says nothing about it. */
+  hasClientsFailed?: boolean;
   onOpenTask: (code: string) => void;
   onOpenClient: (slug: string) => void;
   onOpenView: (view: WorkspaceView) => void;
   onNewTask: () => void;
 }) {
   const [isOpen, setIsOpen] = useState(false);
+  const [hasSearchFailed, setHasSearchFailed] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const selectedRef = useRef(false);
   const isCompact = useIsCompact();
@@ -130,8 +135,10 @@ export function CommandPalette({
         read: () => ({ mode, clients }),
         searchTasks: async (query) => {
           const result = await searchTasksAction(query);
-          return result.ok ? result.data : [];
+          if (!result.ok) throw new Error("task search failed");
+          return result.data;
         },
+        onTasksSettled: (hasRead) => setHasSearchFailed(!hasRead),
       }),
     [clients, mode],
   );
@@ -156,6 +163,7 @@ export function CommandPalette({
 
   const handleOpenChange = (nextOpen: boolean) => {
     setIsOpen(nextOpen);
+    setHasSearchFailed(false);
     if (!nextOpen && !selectedRef.current) triggerRef.current?.focus();
   };
 
@@ -178,6 +186,12 @@ export function CommandPalette({
     else if (value === PALETTE_ACTION_IDS.newTask) onNewTask();
   };
 
+  const failure = hasSearchFailed
+    ? "Não foi possível buscar tarefas agora. Mude o texto para tentar de novo."
+    : hasClientsFailed
+      ? "Os clientes não carregaram: um nome pode faltar aqui."
+      : null;
+  const emptyText = failure ?? EMPTY_TEXT;
   const triggerLabel = "Buscar ou executar um comando";
 
   return (
@@ -204,9 +218,14 @@ export function CommandPalette({
           onOpenChange={handleOpenChange}
           searchSource={searchSource}
           label="Buscar ou executar"
-          input={<PaletteInput />}
+          input={<PaletteInput onType={() => setHasSearchFailed(false)} />}
           footer={
             <CommandPaletteFooter>
+              {failure ? (
+                <Text type="supporting" role="status">
+                  {failure}
+                </Text>
+              ) : null}
               <HStack gap={4} vAlign="center" wrap="wrap">
                 <HStack gap={1} vAlign="center">
                   <Kbd keys="up" />
@@ -232,8 +251,8 @@ export function CommandPalette({
           }
           renderItem={renderPaletteItem}
           onValueChange={select}
-          emptySearchText={EMPTY_TEXT}
-          emptyBootstrapText={EMPTY_TEXT}
+          emptySearchText={emptyText}
+          emptyBootstrapText={emptyText}
         />
       ) : null}
     </>

@@ -9,38 +9,51 @@ import { Text } from "@astryxdesign/core/Text";
 import { CommandPalette } from "@/app/_components/workspace/CommandPalette";
 import { QuickCreateDialog } from "@/app/_components/workspace/QuickCreateDialog";
 import { useAssistant } from "@/app/_components/workspace/useAssistant";
+import { PartFailure } from "@/app/_components/workspace/PartFailure";
+import type { AgentRunRead } from "@/app/_components/workspace/quietState";
+import { useCatalog } from "@/app/_components/workspace/useCatalog";
 import { useQuickCreate } from "@/app/_components/workspace/useQuickCreate";
 import { useToday } from "@/app/_components/workspace/useToday";
 import { WorkspaceFrame } from "@/app/_components/workspace/WorkspaceFrame";
 import { EMPTY_WORKSPACE_FILTER, workspaceAddress, type WorkspaceView } from "@/app/workspace-filter";
+import type { WorkspacePart } from "@/app/workspace-parts";
 import type { AssistantQuota, Chat } from "@/assistant/history";
 import type { AuthUser } from "@/auth/users";
-import type { ActivityType, AgentRun, ClientSummary, Workstream } from "@/data/types";
+import type { ActivityType, ClientSummary, Workstream } from "@/data/types";
 import { ActivityTypesManager } from "./ActivityTypesManager";
 
 /** Renders the activity types catalogue inside the same frame used on "/": the ways around, the commands on top and the agent. */
 export function ActivityTypesShell({
+  failedParts = [],
   user,
   types,
-  clients,
-  workstreams,
+  clients: landedClients,
+  workstreams: landedWorkstreams,
   alertCount,
   agentRun,
   agentRunReadAt,
   initialChat,
   initialQuota,
 }: {
+  /** The parts the page could not read (#167). */
+  failedParts?: readonly WorkspacePart[];
   user: AuthUser;
   types: ActivityType[];
   clients: ClientSummary[];
   /** Only the active fronts. */
   workstreams: Workstream[];
-  alertCount: number;
-  agentRun: AgentRun | null;
+  /** Null when the alerts could not be read. */
+  alertCount: number | null;
+  agentRun: AgentRunRead;
   agentRunReadAt: Date;
   initialChat: Chat | null;
   initialQuota: AssistantQuota | null;
 }) {
+  const hasFailed = (part: WorkspacePart) => failedParts.includes(part);
+  const { clients, workstreams } = useCatalog(
+    { clients: landedClients, workstreams: landedWorkstreams, activityTypes: types },
+    hasFailed("catalog"),
+  );
   const router = useRouter();
   const today = useToday();
   const [isNewTaskOpen, setIsNewTaskOpen] = useState(false);
@@ -66,6 +79,7 @@ export function ActivityTypesShell({
         <>
           <CommandPalette
             clients={clients}
+            hasClientsFailed={hasFailed("catalog")}
             onOpenTask={openTask}
             onOpenClient={openClient}
             onOpenView={openView}
@@ -74,6 +88,7 @@ export function ActivityTypesShell({
           <QuickCreateDialog
             isOpen={isNewTaskOpen}
             onOpenChange={setIsNewTaskOpen}
+            hasFailed={hasFailed("catalog")}
             clients={clients}
             workstreams={workstreams}
             today={today}
@@ -83,6 +98,7 @@ export function ActivityTypesShell({
       }
       agent={{
         assistant,
+        hasFailed: hasFailed("assistant"),
         lastRun: agentRun,
         lastRunReadAt: agentRunReadAt,
         today,
@@ -100,7 +116,11 @@ export function ActivityTypesShell({
         </HStack>
       }
     >
-      <ActivityTypesManager types={types} showHeader={false} />
+      {hasFailed("activityTypes") ? (
+        <PartFailure title="Não foi possível carregar os tipos de atividade" />
+      ) : (
+        <ActivityTypesManager types={types} showHeader={false} />
+      )}
     </WorkspaceFrame>
   );
 }

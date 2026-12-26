@@ -9,13 +9,15 @@ import { Heading } from "@astryxdesign/core/Heading";
 import { Icon } from "@astryxdesign/core/Icon";
 import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { Section } from "@astryxdesign/core/Section";
+import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { Text } from "@astryxdesign/core/Text";
-import type { AgentRun } from "@/data/types";
 import type { AgentNotice } from "./agentNotice";
 import { AgentStatus } from "./AgentStatus";
 import { AgentMark } from "./FrameMarks";
 import { formatDayKeyBR, formatDayKeyShort, toDayKey } from "./dates";
+import { PartFailure } from "./PartFailure";
+import type { AgentRunRead } from "./quietState";
 import { RevealingMarkdown } from "./RevealingMarkdown";
 import type { useAssistant } from "./useAssistant";
 import { useIsCompact } from "./useViewport";
@@ -55,6 +57,7 @@ function dayKeyOf(value?: Date | string): string | null {
  */
 export function CompanionPanel({
   assistant,
+  hasFailed = false,
   lastRun,
   lastRunReadAt,
   today,
@@ -65,7 +68,10 @@ export function CompanionPanel({
   onNoticeAction,
 }: {
   assistant?: ReturnType<typeof useAssistant>;
-  lastRun: AgentRun | null;
+  /** The conversation is on and could not be read, which is not the same as being off. */
+  hasFailed?: boolean;
+  /** "loading" while the page is on its way: nothing about the conversation is known yet. */
+  lastRun: AgentRunRead | "loading";
   /** Opens a task code cited by the agent in the detail panel, without closing this conversation. */
   onOpenTask?: (code: string) => void;
   /** When `lastRun` was read from the database; lateness is judged against it, not the browser clock. */
@@ -141,7 +147,15 @@ export function CompanionPanel({
         </Section>
       ) : null}
 
-      {!assistant ? (
+      {lastRun === "loading" ? (
+        <Section paddingInline={5} paddingBlock={3}>
+          <Skeleton height={96} radius={2} />
+        </Section>
+      ) : hasFailed ? (
+        <Section paddingInline={isDocked ? 3 : 5} paddingBlock={3}>
+          <PartFailure title="Não foi possível carregar a conversa" />
+        </Section>
+      ) : !assistant ? (
         <Section paddingInline={5} paddingBlock={3}>
           <VStack gap={1}>
             <HStack gap={1.5} vAlign="center">

@@ -31,6 +31,7 @@ import { DirectorOverdue } from "./DirectorOverdue";
 import { BUDGET_NOT_INFORMED, directorAccountSituation, directorTotals, type DirectorSituation } from "./directorTable";
 import { CHANNEL_LABELS, formatCount } from "./labels";
 import type { OverdueTarget } from "./OverdueAges";
+import { PartFailure } from "./PartFailure";
 import { ResponsiveDialog } from "./ResponsiveDialog";
 import { showSection } from "./showSection";
 import { useElementWidth, useIsPhone } from "./useViewport";
@@ -174,6 +175,8 @@ export function DirectorSummary({
   clients,
   director,
   overdue = null,
+  hasOverdueFailed = false,
+  hasClientsFailed = false,
   alerts = [],
   onBack,
   onOpenOverdue,
@@ -182,12 +185,15 @@ export function DirectorSummary({
 }: {
   ref?: Ref<DirectorHandle>;
   clients: ClientSummary[];
-  /** Accounts, month spend through yesterday and budgets; omitted in tests focused on the CTA. */
-  director?: DirectorSummaryData;
+  /** Accounts, month spend through yesterday and budgets; null when they could not be read, omitted in tests focused on the CTA. */
+  director?: DirectorSummaryData | null;
   /** Overdue tasks by age, holder and client; omitted in tests focused on the accounts. */
   overdue?: DirectorOverdueData | null;
-  /** Open alerts, critical first: the situation column gives them priority over the pace reading. */
-  alerts?: AgentAlertListItem[];
+  hasOverdueFailed?: boolean;
+  /** The clients, and the counts that come with them, could not be read. */
+  hasClientsFailed?: boolean;
+  /** Open alerts, critical first: the situation column gives them priority over the pace reading. Null when they could not be read. */
+  alerts?: AgentAlertListItem[] | null;
   onBack: () => void;
   /** Opens the list behind an overdue number, with the same scope as the number. */
   onOpenOverdue?: (target: OverdueTarget) => void;
@@ -244,7 +250,7 @@ export function DirectorSummary({
   return (
     <div ref={containerRef}>
     <VStack className="inout-clients inout-director" gap={isPhone ? 5 : 6} paddingBlockEnd={6}>
-      {clients.length > 0 && clients.every((client) => client.connectedAdAccountCount === 0) && (
+      {!hasClientsFailed && clients.length > 0 && clients.every((client) => client.connectedAdAccountCount === 0) && (
         <Banner
           status="info"
           title="Nenhuma conta de anúncio conectada"
@@ -305,22 +311,33 @@ export function DirectorSummary({
         </ResponsiveDialog>
       ) : null}
 
-      <DirectorSpend director={data} onSeeAccounts={() => showAccounts(false)} />
+      {director === null ? (
+        <PartFailure
+          title="Não foi possível carregar o gasto"
+          description="Faltam o gasto do mês e as contas de anúncio. O resto da página continua funcionando."
+        />
+      ) : (
+        <DirectorSpend director={data} onSeeAccounts={() => showAccounts(false)} />
+      )}
 
       {onOpenClient && onOpenOverdue ? (
         <DirectorDecisions
-          director={data}
+          director={director === null ? null : data}
           overdue={overdue}
+          isPartial={director === null || hasOverdueFailed}
           onDefineBudgets={() => showAccounts(true)}
           onOpenClient={onOpenClient}
           onOpenLate={(clientSlug) => onOpenOverdue({ slice: "todas", clientSlug })}
         />
       ) : null}
 
-      {overdue && onOpenOverdue ? (
+      {hasOverdueFailed ? (
+        <PartFailure title="Não foi possível carregar as tarefas atrasadas" />
+      ) : overdue && onOpenOverdue ? (
         <DirectorOverdue data={overdue} useList={useList} isPhone={isPhone} onOpenOverdue={onOpenOverdue} />
       ) : null}
 
+      {director === null ? null : (
       <VStack
         as="section"
         ref={accountsRef}
@@ -345,6 +362,12 @@ export function DirectorSummary({
             </SegmentedControl>
           ) : null}
         </HStack>
+        {alerts === null && rows.length > 0 ? (
+          <PartFailure
+            title="Não foi possível carregar os alertas"
+            description="Sem eles, a situação das contas não aparece. Gasto, verba e ritmo estão certos."
+          />
+        ) : null}
         {rows.length === 0 ? (
           <Card padding={4}>
             <Text color="secondary" role={isOnlyMissing ? "status" : undefined}>
@@ -500,18 +523,23 @@ export function DirectorSummary({
           Dados até ontem. O dia de hoje chega parcial e nunca entra na avaliação.
         </Text>
       </VStack>
+      )}
 
       <VStack as="section" gap={3} aria-label="Clientes e tarefas">
         <Heading level={2} className="inout-today-heading">
           Clientes e tarefas
         </Heading>
         <Text color="secondary">Consolidado por cliente, com tarefas principais, entregas e etapas.</Text>
+        {hasClientsFailed ? (
+          <PartFailure title="Não foi possível contar os clientes e as tarefas" />
+        ) : (
         <Grid className="inout-director-metrics" columns={4} gap={4}>
           <Metric label="Clientes em estado crítico" value={String(critical)} />
           <Metric label="Clientes em atenção" value={String(warning)} />
           <Metric label="Tarefas em aberto (com filhas)" value={formatCount(open)} />
           <Metric label="Concluídas (com filhas)" value={`${formatCount(total - open)}/${formatCount(total)}`} />
         </Grid>
+        )}
         <HStack>
           <Link className="inout-today-link" isStandalone hasUnderline onClick={onBack}>
             Voltar às tarefas

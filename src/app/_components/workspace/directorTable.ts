@@ -108,9 +108,11 @@ function alertSituation(alert: AgentAlertListItem, row: DirectorAccountRow): Dir
  */
 export function directorAccountSituation(
   row: DirectorAccountRow,
-  alerts: readonly AgentAlertListItem[],
+  /** Null when they could not be read: "No plano" beside an alert nobody sees would be a wrong answer. */
+  alerts: readonly AgentAlertListItem[] | null,
   timing: Pick<DirectorSummaryData, "elapsedDays" | "monthDays">,
 ): DirectorSituation {
+  if (!alerts) return { label: "Alertas não carregados", variant: "neutral" };
   const open = worstAccountAlert(row.accountId, alerts);
   if (open) return { ...alertSituation(open, row), note: alertNote(open) };
   if (row.spendCents === null) return { label: "Sem dados", variant: "neutral" };

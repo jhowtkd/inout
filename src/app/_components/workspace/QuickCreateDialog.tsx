@@ -10,6 +10,7 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { HStack, Layout, LayoutContent, VStack } from "@astryxdesign/core/Layout";
 import type { ClientSummary, Workstream } from "@/data/types";
 import { PlusIcon } from "./FrameMarks";
+import { PartFailure } from "./PartFailure";
 import { QuickCreateBar } from "./QuickCreateBar";
 import type { QuickCreate } from "./useQuickCreate";
 import { useIsCompact, useIsPhone } from "./useViewport";
@@ -21,10 +22,13 @@ import { useIsCompact, useIsPhone } from "./useViewport";
 export function QuickCreateDialog({
   isOpen,
   onOpenChange,
+  hasFailed = false,
   ...form
 }: {
   isOpen: boolean;
   onOpenChange: (isOpen: boolean) => void;
+  /** The clients and the fronts could not be read: there is nothing to choose from. */
+  hasFailed?: boolean;
   clients: ClientSummary[];
   workstreams: Workstream[];
   today: string;
@@ -42,7 +46,14 @@ export function QuickCreateDialog({
   const onDismiss = (open: boolean) => {
     if (!open) close();
   };
-  const body = <QuickCreateBar {...form} onDone={close} />;
+  const body = hasFailed ? (
+    <PartFailure
+      title="Não foi possível carregar os clientes"
+      description="Sem eles, não dá para escolher de quem é a tarefa. O que você já escreveu continua guardado."
+    />
+  ) : (
+    <QuickCreateBar {...form} onDone={close} />
+  );
   return (
     <>
       <Button

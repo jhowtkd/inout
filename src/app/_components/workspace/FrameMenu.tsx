@@ -1,8 +1,7 @@
 "use client";
 
 import { SideNav, SideNavHeading, SideNavItem, SideNavSection } from "@astryxdesign/core/SideNav";
-import { Text } from "@astryxdesign/core/Text";
-import { VisuallyHidden } from "@astryxdesign/core/VisuallyHidden";
+import { AlertCount } from "./AlertCount";
 import type { AppNavProps } from "./frameNav";
 import { DESTINATIONS, InoutMark } from "./FrameMarks";
 import { ProfileMenu } from "./ProfileMenu";
@@ -29,10 +28,7 @@ export function FrameMenu({ alertCount, navView, onNavigate, user, isAdmin }: Ap
             isSelected={navView === view}
             endContent={
               view === "alerts" ? (
-                <Text as="span" color="secondary">
-                  {alertCount}
-                  <VisuallyHidden> {alertCount === 1 ? "aberto" : "abertos"}</VisuallyHidden>
-                </Text>
+                <AlertCount count={alertCount} />
               ) : undefined
             }
             onClick={() => onNavigate(view)}

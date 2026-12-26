@@ -169,12 +169,11 @@ describe("salvamento automático", { timeout: 60_000 }, () => {
       found!.click();
     });
   const summary = () => page().querySelector(".inout-save-state")?.textContent ?? "";
-  // Long enough for several real saves in a row on a busy machine.
   const eventually = (check: () => void | Promise<void>) =>
     vi.waitFor(async () => {
       await act(async () => {});
       await check();
-    }, { timeout: 10_000 });
+    });
   const saved = () => eventually(() => expect(summary()).toBe("Salvo"));
   /** What a screen reader was told, in order. */
   function listen() {
@@ -297,7 +296,9 @@ describe("salvamento automático", { timeout: 60_000 }, () => {
         await eventually(() => expect(place(field).contains(document.activeElement)).toBe(true));
       }
       await choose("activityType", type_.name);
+      await saved();
       await choose("workstream", front.name);
+      await saved();
       await type("copyUrl", "https://exemplo.test/copy");
       await leave("copyUrl");
       await saved();
@@ -570,6 +571,7 @@ describe("salvamento automático", { timeout: 60_000 }, () => {
         await eventually(() => expect(update).toHaveBeenCalledTimes(1));
         expect(setTaskStatusAction).not.toHaveBeenCalled();
         await release();
+        await eventually(async () => expect((await stored()).activityTypeId).toBe(typeId));
         await eventually(async () => expect((await stored()).status).toBe("todo"));
         expect(setTaskStatusAction).toHaveBeenCalledTimes(1);
       });

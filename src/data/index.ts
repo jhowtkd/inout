@@ -4,6 +4,7 @@ export * from "./activity-types";
 export * from "./adAccounts";
 export * from "./agentAlerts";
 export * from "./agentRunRequests";
+export * from "./client-page";
 export * from "./clients";
 export * from "./clients-overview";
 export * from "./collection";

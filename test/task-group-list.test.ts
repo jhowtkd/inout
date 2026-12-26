@@ -13,7 +13,7 @@ import {
   TASK_GROUP_FIRST_SIZE,
   updateClient,
 } from "@/data";
-import type { PriorityViewer, TaskGroupListInput } from "@/data";
+import type { PriorityViewer, TaskGroupListInput, TaskStatus } from "@/data";
 import { setupAgentTestDb, teardownAgentTestDb } from "./agent-test-db";
 import { createFixtures, insertTaskRow } from "./fixtures";
 
@@ -50,12 +50,12 @@ async function task(
 }
 
 /** Many tasks in one insert, all with the same deadline and creation: only the number tells them apart. */
-async function manyTasks(clientId: string, total: number, dueAt: string | null) {
+async function manyTasks(clientId: string, total: number, dueAt: string | null, status: TaskStatus = "todo") {
   await getDb().db.insert(tasks).values(
     Array.from({ length: total }, (_, index) => ({
       clientId,
       title: `Tarefa ${index + 1}`,
-      status: "todo" as const,
+      status,
       dueAt: dueAt ? new Date(dueAt) : null,
       position: index,
     })),
@@ -143,6 +143,7 @@ describe("listTaskGroupLines: what each group holds, and in which order", () => 
       group: "overdue",
       lines: [],
       urgentOnTop: 0,
+      stalled: 0,
     });
     const { id } = await newClient();
     await task(id, "Sem prazo", null);
@@ -226,6 +227,63 @@ describe("listTaskGroupLines: filters, people and the day", () => {
     expect((await read({ search: "nada disso" })).counts).toEqual({ overdue: 0, upcoming: 0, undated: 0, with_client: 0 });
   });
 
+  it("cuts by how late a task is, alone and with every other filter, before counting", async () => {
+    const [mine, other] = [await newClient("Cliente A"), await newClient("Cliente B")];
+    const front = await createWorkstream({ clientId: mine.id, name: "Lançamento" });
+    // 1, 7, 8, 30 and 31 days late, today and with no deadline.
+    for (const day of ["17", "11", "10"]) await task(mine.id, `Dia ${day}`, noon(`2026-12-${day}`));
+    await task(mine.id, "Dia 18 de novembro", noon("2026-11-18"));
+    await task(mine.id, "Dia 17 de novembro", noon("2026-11-17"));
+    await task(mine.id, "Hoje", noon("2026-12-18"));
+    await task(mine.id, "Sem prazo", null);
+    await task(mine.id, "Com o cliente há 5 dias", noon("2026-12-13"), { status: "awaiting_client" });
+    await task(mine.id, "Arte do lançamento", noon("2026-12-16"), { workstreamId: front.id, status: "in_progress" });
+    await task(other.id, "Arte de outro cliente", noon("2026-12-16"), { status: "in_progress" });
+    const me = await viewer(true);
+    const read = (input: TaskGroupListInput) => listTaskGroupLines(me, { group: "overdue", shown: 50, ...input }, NOW);
+    const names = async (input: TaskGroupListInput) => (await read(input)).lines.map((line) => line.title);
+
+    expect(await names({ late: "ate7", clientId: mine.id })).toEqual(["Dia 17", "Arte do lançamento", "Dia 11"]);
+    expect(await names({ late: "8a30" })).toEqual(["Dia 10", "Dia 18 de novembro"]);
+    expect(await names({ late: "mais30" })).toEqual(["Dia 17 de novembro"]);
+    // The tabs count under the same filter: nothing ahead or without a deadline is late.
+    expect((await read({ late: "ate7" })).counts).toEqual({ overdue: 4, upcoming: 0, undated: 0, with_client: 1 });
+    const all = { late: "ate7", clientId: mine.id, workstreamId: front.id, status: "in_progress", search: "arte" } as const;
+    expect(await read(all)).toMatchObject({ counts: { overdue: 1, with_client: 0 }, lines: [{ title: "Arte do lançamento" }] });
+    expect((await read({ ...all, late: "8a30" })).counts.overdue).toBe(0);
+  });
+
+  it('counts as "paradas" what is with the agency, never started and more than 180 days late, and lists as many', async () => {
+    const [client, other] = [await newClient("Cliente A"), await newClient("Cliente B")];
+    const [admin, member] = [await viewer(true), await viewer(false)];
+    const umbrella = await createActivityType({ name: fx.name("Campanha"), area: "management", isUmbrella: true });
+    const [day180, day181] = [noon("2026-06-21"), noon("2026-06-20")];
+    await task(client.id, "180 dias", day180, { status: "not_started" });
+    await task(client.id, "181 dias", day181, { status: "not_started", assigneeId: member.userId });
+    await task(client.id, "Já começada", day181, { status: "in_progress" });
+    await task(client.id, "A fazer", day181, { status: "todo" });
+    await task(client.id, "Com o cliente", day181, { status: "awaiting_client" });
+    await task(client.id, "Campanha vazia", day181, { status: "in_progress", activityTypeId: umbrella.id });
+    await manyTasks(other.id, 7, day181, "not_started");
+
+    for (const [who, input, total] of [
+      [admin, {}, 9],
+      [admin, { clientId: client.id }, 2],
+      [admin, { clientId: client.id, search: "181" }, 1],
+      [admin, { status: "todo" }, 0],
+      [member, {}, 1],
+    ] as [PriorityViewer, TaskGroupListInput, number][]) {
+      const { stalled } = await listTaskGroupLines(who, input, NOW);
+      expect(stalled, JSON.stringify(input)).toBe(total);
+      const list = await listTaskGroupLines(who, { ...input, group: "overdue", late: "paradas", shown: 50 }, NOW);
+      expect(list).toMatchObject({ stalled: total, counts: { overdue: total, with_client: 0 } });
+      expect(list.lines).toHaveLength(total);
+    }
+    // At midnight in São Paulo the one of 180 days turns 181.
+    const midnight = new Date("2026-12-19T03:00:00Z");
+    expect((await listTaskGroupLines(admin, { clientId: client.id }, midnight)).stalled).toBe(3);
+  });
+
   it("shows a member only their own tasks, never those of an archived client, with the counts of the shared base", async () => {
     const [client, gone] = [await newClient("Cliente A"), await newClient("Cliente B")];
     const [admin, member] = [await viewer(true), await viewer(false)];
@@ -273,6 +331,7 @@ describe("listTaskGroupLines: filters, people and the day", () => {
       { shown: 1.5 },
       { clientId: "x" },
       { status: "aberta" },
+      { late: "todas" },
       { viewer: { isAdmin: true } },
       null,
     ]) {

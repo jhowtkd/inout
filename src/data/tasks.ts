@@ -1043,7 +1043,7 @@ export async function getTask(id: unknown): Promise<TaskWithDetails> {
   return resolveRootTask(task);
 }
 
-const TASK_CODE_PATTERN = /^IN-\d{1,9}$/i;
+export const TASK_CODE_PATTERN = /^IN-\d{1,9}$/i;
 
 /**
  * One task by its friendly code (IN-123), with the same children and details as getTask. The direct

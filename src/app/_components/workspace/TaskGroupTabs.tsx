@@ -10,11 +10,11 @@ import { List, ListItem } from "@astryxdesign/core/List";
 import { Tab, TabList } from "@astryxdesign/core/TabList";
 import { Text } from "@astryxdesign/core/Text";
 import { VisuallyHidden } from "@astryxdesign/core/VisuallyHidden";
-import { TASK_COUNT_GROUPS, type TaskCountGroup, type TaskGroupList, type TaskGroupListInput, type TaskLine } from "@/data/types";
+import { STALLED_AFTER_DAYS, TASK_COUNT_GROUPS, type TaskCountGroup, type TaskGroupList, type TaskGroupListInput, type TaskLine } from "@/data/types";
 import { NoResultsState } from "./EmptyStates";
-import { formatCount } from "./labels";
+import { formatCount, plural } from "./labels";
 import { StageMark } from "./StageMark";
-import { GROUP_TITLES, dueWords } from "./todayCopy";
+import { GROUP_TITLES, STALLED_TITLE, dueWords } from "./todayCopy";
 import { useTaskGroupList } from "./useTaskGroupList";
 import { useIsPhone } from "./useViewport";
 
@@ -31,6 +31,16 @@ const EMPTY_TITLES: Record<TaskCountGroup, string> = {
   upcoming: "Nenhum prazo pela frente",
   undated: "Nenhuma tarefa sem prazo",
   with_client: "Nada esperando o cliente",
+};
+
+/** Stands in while Tarefas is the list by stage, so "Filtrar" stays mounted between the two ways of seeing it. */
+const NO_GROUPS: TaskGroupList = {
+  today: "",
+  counts: { overdue: 0, upcoming: 0, undated: 0, with_client: 0 },
+  group: "overdue",
+  lines: [],
+  urgentOnTop: 0,
+  stalled: 0,
 };
 
 function TaskLineRow({
@@ -70,7 +80,8 @@ function TaskLineRow({
 
 /**
  * Tarefas (#171): one group at a time, with the count of the four. A row opens the task, where it is edited and
- * advanced. Late work is a date in neutral text.
+ * advanced. Late work is a date in neutral text. Without `landed` it is the list by stage (`children`), under the
+ * same "Filtrar" and applied filters.
  */
 export function TaskGroupTabs({
   landed,
@@ -83,10 +94,16 @@ export function TaskGroupTabs({
   onSelectGroup,
   onOpenTask,
   onShowByStage,
+  onShowByGroup,
+  onShowStalled,
   onClearFilters,
+  filterButton,
+  appliedFilters,
+  total,
+  children,
 }: {
-  landed: TaskGroupList;
-  /** The client, front, stage and search in use, which "Mostrar mais" repeats. */
+  landed: TaskGroupList | null;
+  /** The client, front, stage, lateness and search in use, which "Mostrar mais" repeats. */
   filter: Omit<TaskGroupListInput, "group" | "shown">;
   /** The day of the browser: once it is another one, the list is read again. */
   today: string;
@@ -98,11 +115,24 @@ export function TaskGroupTabs({
   onSelectGroup: (group: TaskCountGroup) => void;
   onOpenTask: (code: string) => void;
   onShowByStage: () => void;
+  onShowByGroup?: () => void;
+  /** Opens the forgotten tasks, with the other filters as they are. */
+  onShowStalled?: () => void;
   onClearFilters: () => void;
+  /** "Filtrar", at the end of the tabs; on the phone it sits beside the title. */
+  filterButton?: ReactNode;
+  appliedFilters?: ReactNode;
+  /** How many tasks the filters leave, in words: said once the list comes. */
+  total?: string;
+  children?: ReactNode;
 }) {
   const isPhone = useIsPhone();
-  const { list, showMore, isLoadingMore, hasFailed, announcement, retryRef } = useTaskGroupList(landed, filter, browserToday);
-  const { group, counts, lines, urgentOnTop, today } = list;
+  const { list, showMore, isLoadingMore, hasFailed, announcement, retryRef } = useTaskGroupList(
+    landed ?? NO_GROUPS,
+    filter,
+    landed ? browserToday : NO_GROUPS.today,
+  );
+  const { group, counts, lines, urgentOnTop, stalled, today } = list;
   const left = counts[group] - lines.length;
   const isAllEmpty = TASK_COUNT_GROUPS.every((key) => counts[key] === 0);
   const sections = [
@@ -137,6 +167,24 @@ export function TaskGroupTabs({
   } else {
     body = (
       <>
+        {group === "overdue" && stalled > 0 && filter.late !== "paradas" ? (
+          <Card padding={isPhone ? 4 : 3}>
+            <HStack className="inout-group-foot" hAlign="between" vAlign="center" gap={3} wrap="wrap" paddingInline={isPhone ? 0 : 2}>
+              <VStack gap={0.5}>
+                <Text weight="bold">{STALLED_TITLE}</Text>
+                <Text color="secondary">Não iniciadas, vencidas há mais de {STALLED_AFTER_DAYS} dias</Text>
+              </VStack>
+              <Button
+                variant="secondary"
+                size="lg"
+                label={`${STALLED_TITLE}: ver ${plural(stalled, "tarefa", "tarefas")}`}
+                onClick={onShowStalled}
+              >
+                Ver {plural(stalled, "tarefa", "tarefas")}
+              </Button>
+            </HStack>
+          </Card>
+        ) : null}
         {sections.map((section, index) => (
           <VStack key={section.title} as="section" gap={3} aria-label={section.title}>
             <Heading level={2} className="inout-today-heading">
@@ -182,30 +230,44 @@ export function TaskGroupTabs({
 
   return (
     <VStack gap={5} paddingBlockEnd={6}>
-      <TabList
-        className="inout-group-tabs"
-        aria-label="Grupos de tarefas"
-        size="lg"
-        value={requestedGroup ?? group}
-        onChange={(value) => onSelectGroup(value as TaskCountGroup)}
-      >
-        {TASK_COUNT_GROUPS.map((key) => (
-          <Tab
-            key={key}
-            value={key}
-            label={GROUP_TITLES[key]}
-            endContent={
-              <Text as="span" color="secondary" hasTabularNumbers>
-                {formatCount(counts[key])}
-              </Text>
-            }
-          />
-        ))}
-      </TabList>
-      <VisuallyHidden role="status">{isNavigating ? "Carregando tarefas…" : announcement}</VisuallyHidden>
-      <VStack gap={5} className="inout-group-body" aria-busy={isNavigating || undefined}>
-        {body}
-      </VStack>
+      <HStack className="inout-group-bar" hAlign="between" vAlign="center" gap={2}>
+        {landed ? (
+          <TabList
+            className="inout-group-tabs"
+            aria-label="Grupos de tarefas"
+            size="lg"
+            value={requestedGroup ?? group}
+            onChange={(value) => onSelectGroup(value as TaskCountGroup)}
+          >
+            {TASK_COUNT_GROUPS.map((key) => (
+              <Tab
+                key={key}
+                value={key}
+                label={GROUP_TITLES[key]}
+                endContent={
+                  <Text as="span" color="secondary" hasTabularNumbers>
+                    {formatCount(counts[key])}
+                  </Text>
+                }
+              />
+            ))}
+          </TabList>
+        ) : (
+          <Button variant="secondary" size="lg" label="Ver por grupo" onClick={onShowByGroup} />
+        )}
+        {filterButton}
+      </HStack>
+      {appliedFilters}
+      <VisuallyHidden role="status">
+        {isNavigating ? (landed ? "Carregando tarefas…" : "") : announcement || (hasFilter ? total : "")}
+      </VisuallyHidden>
+      {landed ? (
+        <VStack gap={5} className="inout-group-body" aria-busy={isNavigating || undefined}>
+          {body}
+        </VStack>
+      ) : (
+        children
+      )}
     </VStack>
   );
 }

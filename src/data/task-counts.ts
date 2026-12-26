@@ -194,19 +194,20 @@ export async function listTopicTasks(
  * and with the client, by the same rule as the counts, so the topics add up to `overdue.withClient`. A member only
  * gets their own tasks counted, even when the top-level task is someone else's. With "most_tasks", the first three
  * are the initial suggestion. A tie falls to the other order and then to the task number; deadlines are compared
- * by day.
+ * by day. `clientId` keeps the topics of one client.
  */
 export async function listCollectionTopics(
   viewer: PriorityViewer,
   order: TopicOrder = "most_tasks",
   now: Date = new Date(),
+  { clientId, db = getDb().db }: { clientId?: string; db?: Pick<Database, "transaction"> } = {},
 ): Promise<CollectionTopic[]> {
   if (!TOPIC_ORDERS.includes(order)) throw new DataError("invalid_input", "Ordem inválida.");
   const { openWork, dueDay, overdueWithClient } = taskGroupScope(viewer, now);
   const root = alias(tasks, "root");
   const mostTasks = desc(count());
   const oldest = asc(sql`min(${dueDay})`);
-  return getDb().db.transaction(
+  return db.transaction(
     (tx) =>
       tx
         .select({
@@ -224,7 +225,7 @@ export async function listCollectionTopics(
         .leftJoin(activityTypes, eq(tasks.activityTypeId, activityTypes.id))
         .leftJoin(parentTask, eq(parentTask.id, tasks.parentId))
         .innerJoin(root, eq(root.id, topicOfTask))
-        .where(and(openWork, overdueWithClient))
+        .where(and(openWork, overdueWithClient, clientId ? eq(tasks.clientId, clientId) : undefined))
         .groupBy(root.id, clients.id)
         .orderBy(...(order === "oldest" ? [oldest, mostTasks] : [mostTasks, oldest]), asc(root.number)),
     SNAPSHOT,

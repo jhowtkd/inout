@@ -43,6 +43,7 @@ function answer({ group, shown = FIRST }: TaskGroupListInput, today: string): Ta
     group: asked,
     lines: groups[asked].slice(0, shown),
     urgentOnTop: 0,
+    stalled: 0,
   };
 }
 
@@ -81,8 +82,8 @@ describe("TaskGroupTabs", () => {
     vi.clearAllMocks();
   });
 
-  type Extra = Partial<Parameters<typeof TaskGroupTabs>[0]>;
-  function Screen(props: { landed: TaskGroupList } & Extra) {
+  type Extra = Partial<Omit<Parameters<typeof TaskGroupTabs>[0], "landed">>;
+  function Screen({ landed, ...props }: { landed: TaskGroupList } & Extra) {
     const today = useToday();
     return createElement(TaskGroupTabs, {
       filter: {},
@@ -94,6 +95,7 @@ describe("TaskGroupTabs", () => {
       onShowByStage,
       onClearFilters,
       ...props,
+      landed,
       today,
     });
   }

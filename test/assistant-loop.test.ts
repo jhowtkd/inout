@@ -1,4 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { getDb } from "@/db/client";
+import { clients, tasks } from "@/db/schema";
+import { setupAgentTestDb, teardownAgentTestDb } from "./agent-test-db";
 import { generate } from "@/assistant/loop";
 import type { Respond } from "@/assistant/openai";
 import { clip } from "@/assistant/text";
@@ -59,4 +62,32 @@ it("records the tool name clipped and uses the output_text of the final message"
   expect(result.tools).toEqual([{ name: "today", arguments: "{}" }]);
   expect(result.inputTokens).toBe(4);
   expect(result.outputTokens).toBe(6);
+});
+
+it("guides a retry by client and returns the options to the model", async () => {
+  await setupAgentTestDb("retry");
+  try {
+    const { db } = getDb();
+    const [client] = await db.insert(clients).values({ name: "Alfa", slug: "alfa" }).returning();
+    const options = await db.insert(tasks).values(["Campanha de verão", "Campanha de inverno"].map(title =>
+      ({ title, clientId: client.id }))).returning({ title: tasks.title, code: tasks.code });
+    const usage = { input_tokens: 1, output_tokens: 1 };
+    const search = (call_id: string, args: object) => ({
+      status: "completed", usage,
+      output: [{ type: "function_call", name: "search_tasks", call_id, arguments: JSON.stringify(args) }],
+    });
+    const fake = vi.fn(respond(
+      search("first", { title: "campanha Alfa" }),
+      search("retry", { client: "Alfa", title: "campanha" }),
+      { status: "completed", usage, output: [{ type: "message", content: [{ type: "output_text", text: "Qual delas?" }] }] },
+    ));
+    const result = await generate({ ...query, question: "Qual o prazo da campanha da Alfa?" }, fake);
+    expect(result.error).toBeNull();
+    const request = fake.mock.calls[2][0] as { instructions: string; input: { output?: string }[] };
+    const outputs = request.input.flatMap(item => item.output ? [JSON.parse(item.output)] : []);
+    expect(outputs).toMatchObject([{ total: 0 }, { total: 2, items: options }]);
+    expect(request.instructions).toMatch(/antes de perguntar.*client.*uma só.*título e código.*pergunte qual/i);
+  } finally {
+    await teardownAgentTestDb();
+  }
 });

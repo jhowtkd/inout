@@ -151,6 +151,24 @@ describe("Página do cliente", { timeout: 60_000 }, () => {
     expect(document.activeElement?.textContent).toContain("Data registrada");
   });
 
+  it("keeps focus and undo when scrollIntoView is unavailable", async () => {
+    const who = await person(true);
+    await agency();
+    vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+    vi.spyOn(actions, "registerClientChaseAction").mockResolvedValue({ ok: true, data: { eventIds: ["event"], undoWindow: 300000 } });
+    await open(PAGE + "&visao=cobranca", who);
+    const scroll = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollIntoView");
+    try {
+      Object.assign(HTMLElement.prototype, { scrollIntoView: undefined });
+      await click("Copiar");
+      expect(document.activeElement?.textContent).toContain("Data registrada");
+      expect(text()).toContain("Desfazer");
+    } finally {
+      if (scroll) Object.defineProperty(HTMLElement.prototype, "scrollIntoView", scroll);
+      else Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+    }
+  });
+
   it("keeps a selection made while copying and only offers undo for the recorded message", async () => {
     const who = await person(true);
     await agency();

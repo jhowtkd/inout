@@ -51,7 +51,7 @@ export function ChaseBar({ choice, value }: {
   useEffect(() => {
     if (!current || !status.current) return;
     status.current.focus({ preventScroll: true });
-    status.current.scrollIntoView({ block: "nearest" });
+    status.current.scrollIntoView?.({ block: "nearest" });
   }, [current]);
 
   async function record(action: string) {

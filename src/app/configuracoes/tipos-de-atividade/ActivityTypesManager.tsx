@@ -133,30 +133,32 @@ export function ActivityTypesManager({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [isSaving, setIsSaving] = useState(false);
   const [editing, setEditing] = useState<ActivityType | null>(null);
-  const [order, setOrder] = useState<string[] | null>(null);
+  const [order, setOrder] = useState<{ ids: string[]; types: ActivityType[] } | null>(null);
 
   const active = types.filter((type) => !type.archivedAt);
   const archived = types.filter((type) => type.archivedAt);
   const serverOrder = active.map((type) => type.id);
-  const visibleOrder = order ?? serverOrder;
-  if (order && (order.length !== serverOrder.length || order.some((id, index) => serverOrder[index] !== id && !serverOrder.includes(id)))) {
-    // A server refresh (our own save echoing back) adopts the new order
-    setOrder(null);
+  const differs = (ids: string[]) => ids.some((id, index) => serverOrder[index] !== id);
+  const visibleOrder = order?.ids ?? serverOrder;
+  if (order && order.types !== types) {
+    // Forget archived positions so restored types join at the end, just like new ones.
+    const ids = order.ids.filter((id) => serverOrder.includes(id));
+    ids.push(...serverOrder.filter((id) => !order.ids.includes(id)));
+    setOrder(differs(ids) ? { ids, types } : null);
   }
   const ordered = visibleOrder
     .map((id) => active.find((type) => type.id === id))
     .filter((type): type is ActivityType => type !== undefined);
-  const orderDirty =
-    order !== null &&
-    (order.length !== serverOrder.length || order.some((id, index) => serverOrder[index] !== id));
+  const orderDirty = differs(visibleOrder);
 
   const move = (id: string, delta: -1 | 1) => {
-    const current = [...(order ?? serverOrder)];
+    const current = [...visibleOrder];
     const index = current.indexOf(id);
     const swapped = index + delta;
     if (index < 0 || swapped < 0 || swapped >= current.length) return;
     [current[index], current[swapped]] = [current[swapped]!, current[index]!];
-    setOrder(current);
+    // Undoing a move during a save can still differ from the incoming server order.
+    setOrder(differs(current) || isSaving ? { ids: current, types } : null);
   };
 
   const create = async () => {
@@ -188,14 +190,14 @@ export function ActivityTypesManager({
   };
 
   const saveOrder = async () => {
-    if (!order || isSaving) return;
+    if (!orderDirty || isSaving) return;
     setIsSaving(true);
-    const result = await runAction(reorderActivityTypesAction(order), {
+    const result = await runAction(reorderActivityTypesAction(visibleOrder), {
       errorToastId: "activity-type:reorder",
       success: "Ordem salva.",
     });
     setIsSaving(false);
-    if (result.ok) setOrder(null);
+    if (result.ok) setOrder((current) => current === order ? null : current);
   };
 
   const archive = (type: ActivityType, archivedFlag: boolean) => {

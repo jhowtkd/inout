@@ -35,7 +35,8 @@ export function chaseMessage(rows: readonly MessageItem[], channel: Channel, ton
 
 /** Budget the entire ASCII URL after escaping, including the email subject and CRLF (RFC 6068). */
 export function chaseLink(channel: Channel, { subject, body }: ReturnType<typeof chaseMessage>) {
-  const encode = (text: string) => encodeURIComponent(text.toWellFormed());
+  // Unicode mode treats a valid surrogate pair as one code point, leaving only lone halves to replace.
+  const encode = (text: string) => encodeURIComponent(text.replace(/[\uD800-\uDFFF]/gu, "\uFFFD"));
   const email = channel === "email";
   const url = email
     ? `mailto:?subject=${encode(subject.replace(/[\r\n]+/g, " "))}&body=${encode(body.replace(/\r?\n/g, "\r\n"))}`

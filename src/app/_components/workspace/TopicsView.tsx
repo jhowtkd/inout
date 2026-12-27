@@ -42,7 +42,7 @@ export function useTopics(topics: CollectionTopic[] | null, userId: string, slug
   return {
     message,
     byCount: rows,
-    pin: () => setDraft({ ...draft, ids }),
+    pin: () => setDraft((current) => current.scope === scope && !current.ids ? { ...current, ids } : current),
     suggested: draft.ids === undefined && !rows.some((row) => row.chasedByToday),
     rows: draft.oldest ? oldest : rows,
     ids,

@@ -48,3 +48,13 @@ describe.each(["whatsapp", "email"] as const)("link sem destinatário por %s", (
     expect(chaseLink(channel, { subject, body: body + fill + "x" })).toBeNull();
   });
 });
+
+it("encodes emoji and replaces lone surrogates without toWellFormed", () => {
+  const method = String.prototype.toWellFormed;
+  try {
+    Object.defineProperty(String.prototype, "toWellFormed", { value: undefined });
+    expect(chaseLink("whatsapp", { subject: "", body: "😀\ud800" })).toBe("https://wa.me/?text=%F0%9F%98%80%EF%BF%BD");
+  } finally {
+    Object.defineProperty(String.prototype, "toWellFormed", { value: method });
+  }
+});

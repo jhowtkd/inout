@@ -135,6 +135,25 @@ describe("Página do cliente", { timeout: 60_000 }, () => {
   const pushed = () => String(router.push.mock.calls.at(-1)?.[0]);
   const text = () => main().textContent!.replaceAll("\u00a0", " ");
   const steps = () => [...main().querySelectorAll<HTMLElement>('[aria-label="Próximos passos"] li')];
+  it("keeps a selection made while copying and only offers undo for the recorded message", async () => {
+    const who = await person(true);
+    await agency();
+    const copy = Promise.withResolvers<void>();
+    vi.spyOn(navigator.clipboard, "writeText").mockReturnValueOnce(copy.promise).mockResolvedValue(undefined);
+    const register = vi.spyOn(actions, "registerClientChaseAction")
+      .mockResolvedValue({ ok: true, data: { eventIds: ["event"], undoWindow: 300000 } });
+    await open(PAGE + "&visao=cobranca", who);
+    await click("Copiar");
+    const box = main().querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    await act(async () => box.click());
+    await act(async () => copy.resolve());
+    expect(box.checked).toBe(false);
+    expect(text()).not.toContain("Desfazer");
+    await click("Copiar");
+    expect(register.mock.calls.map(([ids]) => ids.length)).toEqual([2, 1]);
+    expect(text()).toContain("Desfazer");
+  });
+
   it("keeps the message, retries only the record, avoids duplicates and undoes", async () => {
     const who = await person(true);
     await agency();

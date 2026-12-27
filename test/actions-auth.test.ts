@@ -291,6 +291,10 @@ it.each(["admin", "member"] as const)("records only the displayed tasks and chec
   await db.update(tasks).set({ assigneeId: user.id }).where(eq(tasks.id, row.id));
   expect(await actions.registerClientChaseAction([row.id], "sms", [row.id])).toMatchObject({ ok: false });
   expect(await actions.registerClientChaseAction([row.id], "email", [client.id])).toMatchObject({ ok: false, error: expect.stringContaining("assuntos mudaram") });
+  const child = await insertTaskRow({ clientId: client.id, parentId: row.id, title: "Nova", status: "awaiting_client", dueAt: "2020-01-02T15:00:00Z" });
+  await db.update(tasks).set({ assigneeId: user.id }).where(eq(tasks.id, child.id));
+  expect(await register()).toMatchObject({ ok: false, error: expect.stringContaining("assuntos mudaram") });
+  await db.update(tasks).set({ dueAt: null }).where(eq(tasks.id, child.id));
   const result = await register();
   if (!result.ok) throw Error(result.error);
   const undo = () => actions.undoClientChaseAction(result.data.eventIds);

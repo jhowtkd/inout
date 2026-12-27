@@ -760,6 +760,10 @@ describe("before the data comes", { timeout: 60_000 }, () => {
     await act(async () => {
       root = hydrateRoot(host, element);
     });
+    // LayerProvider mounts the toast viewport after hydration; flush that commit here.
+    await act(async () => {
+      await Promise.resolve();
+    });
     expect(logged.mock.calls).toEqual([]);
     // No script chooses a shape here, so the one of the phone comes too, with its top and its dock.
     const phone = host.querySelector(".inout-loading-compact")!;

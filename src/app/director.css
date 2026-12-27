@@ -38,8 +38,24 @@
   background-color: var(--color-border-control);
 }
 
-[data-largest] > .inout-spend-fill {
+[data-spend="0"] > .inout-spend-fill {
   background-color: var(--color-action);
+}
+
+[data-spend="1"] > .inout-spend-fill {
+  background-color: var(--color-info);
+}
+
+[data-spend="2"] > .inout-spend-fill {
+  background-color: var(--color-success);
+}
+
+[data-spend="3"] > .inout-spend-fill {
+  background-color: color-mix(in srgb, var(--color-info) 55%, var(--color-success));
+}
+
+[data-spend="others"] > .inout-spend-fill {
+  background-color: var(--color-border-control);
 }
 
 .inout-spend-percent {
@@ -99,8 +115,20 @@
     text-align: start;
   }
 
-  [data-largest] > .inout-spend-percent {
+  [data-spend="0"] > .inout-spend-percent {
     color: var(--color-on-action);
+  }
+
+  [data-spend="1"] > .inout-spend-percent {
+    color: var(--color-on-info);
+  }
+
+  [data-spend="2"] > .inout-spend-percent {
+    color: var(--color-on-success);
+  }
+
+  [data-spend="3"] > .inout-spend-percent {
+    color: var(--color-on-info);
   }
 }
 
@@ -119,7 +147,7 @@
 }
 
 /* The numbers of late tasks end at the same place, under the button of the first line. */
-.inout-director .inout-client-row > :has(> .inout-client-count) {
+.inout-director .inout-client-row > :has(.inout-client-count) {
   justify-content: end;
 }
 
@@ -152,7 +180,7 @@
     font-size: min(var(--font-size-lg), max(8.5cqi, var(--font-size-base)));
   }
 
-  .inout-director .inout-client-row > :has(> .inout-client-count) {
+  .inout-director .inout-client-row > :has(.inout-client-count) {
     min-width: 0;
     margin-inline: calc(-1 * var(--spacing-1)) auto;
   }

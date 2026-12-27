@@ -137,6 +137,10 @@ describe("Hoje", { timeout: 60_000 }, () => {
       "Relatório paradoPadaria Fictíciaera para 3 nov",
       "Outra atrasada 1Padaria Fictíciaera para 1 dez",
     ]);
+    const startRows = [...main().querySelectorAll("ul li")];
+    expect(startRows[0]?.querySelector(".inout-row-open")).toBeNull();
+    expect(startRows[1]?.querySelector(".inout-row-open")).not.toBeNull();
+    expect(startRows[2]?.querySelector(".inout-row-open")).not.toBeNull();
     // The week, with today marked and the next deadline named.
     expect(week().map((day) => day.textContent)).toEqual([
       "seg 14 sem prazo", "ter 15 sem prazo", "qua 16 sem prazo", "qui 17 1 prazo", "sex 18 sem prazo", "sáb 19 sem prazo", "dom 20 sem prazo",
@@ -403,12 +407,12 @@ describe("Hoje", { timeout: 60_000 }, () => {
       await alert("Conta parada", "critical", clientId);
       const admin = await person(true);
       await open("/", admin);
-      expect(notices().map((item) => item.textContent)).toEqual(["Padaria Fictícia: Conta paradaVer alertas"]);
+      expect(notices().map((item) => item.textContent)).toEqual(["Nesta telaPadaria Fictícia: Conta paradaVer alertas"]);
       expect(host.textContent).toContain("Assistente não configurado");
       await act(async () => notices()[0].querySelector("button")!.click());
       expect(router.push).toHaveBeenLastCalledWith("/?visao=alertas", { scroll: false });
       // Each screen has a rule of its own: the alerts say what they have in common, with nothing to click.
-      expect(notices().map((item) => item.textContent)).toEqual([expect.stringMatching(/^Os dois alertas abertos são do mesmo cliente, Padaria Fictícia\./)]);
+      expect(notices().map((item) => item.textContent)).toEqual([expect.stringMatching(/^Nesta telaOs dois alertas abertos são do mesmo cliente, Padaria Fictícia\./)]);
     });
 
     it.each([true, false])("opens the alert it talks about, not the first of the screen (admin: %s)", async (isAdmin) => {
@@ -424,7 +428,7 @@ describe("Hoje", { timeout: 60_000 }, () => {
         await getDb().db.update(agentAlerts).set({ createdAt: at, lastNotifiedAt: at }).where(eq(agentAlerts.title, title));
       }
       await open("/", who);
-      expect(notices().map((item) => item.textContent)).toEqual(["Padaria Fictícia: Conta paradaVer alertas"]);
+      expect(notices().map((item) => item.textContent)).toEqual(["Nesta telaPadaria Fictícia: Conta paradaVer alertas"]);
       await act(async () => notices()[0].querySelector("button")!.click());
       const items = [...main().querySelectorAll("[data-alert-id]")];
       expect(items.map((item) => [item.querySelector("button")!.textContent!.includes("Padaria Fictícia"), item.querySelector("button")!.getAttribute("aria-expanded")])).toEqual([

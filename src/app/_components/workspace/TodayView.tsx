@@ -16,6 +16,7 @@ import { NoActiveClientState, NoClientsState } from "./EmptyStates";
 import { plural } from "./labels";
 import { StageMark } from "./StageMark";
 import { dayKind, deadlinesToday, dueWords, leftovers, nextFreeDay, startAction, startContext, startTitle } from "./todayCopy";
+import { RowOpenHint } from "./RowOpenHint";
 import { useIsPhone } from "./useViewport";
 
 /** Monday to Sunday with the deadlines of each day. A day with any is a button that opens them. */
@@ -118,21 +119,21 @@ function StartRow({
         <Text color="secondary">{[startContext(item, today, isPhone), isPhone ? due : null].filter(Boolean).join(" · ")}</Text>
       }
       endContent={
-        isPhone && !isFirst ? undefined : (
-          <HStack className="inout-today-end" gap={4} vAlign="center">
-            {isPhone ? null : <Text color="secondary">{due}</Text>}
-            {isFirst ? (
-              <Button
-                ref={actionRef}
-                variant="primary"
-                size="lg"
-                label={action}
-                aria-label={`${action}: ${item.task.title}`}
-                onClick={open}
-              />
-            ) : null}
-          </HStack>
-        )
+        <HStack className={isFirst ? "inout-today-end" : "inout-row-end"} gap={4} vAlign="center">
+          {isPhone ? null : <Text color="secondary">{due}</Text>}
+          {isFirst ? (
+            <Button
+              ref={actionRef}
+              variant="primary"
+              size="lg"
+              label={action}
+              aria-label={`${action}: ${item.task.title}`}
+              onClick={open}
+            />
+          ) : (
+            <RowOpenHint />
+          )}
+        </HStack>
       }
       {...(isFirst ? { interactiveRef: actionRef } : { onClick: open })}
     />

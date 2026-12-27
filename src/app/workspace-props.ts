@@ -17,6 +17,8 @@ import {
   listActivityTypes,
   listAgentAlerts,
   listClients,
+  getTopicChases,
+  getTaskChases,
   listCollectionTopics,
   listOverdueTasks,
   listPeople,
@@ -184,6 +186,8 @@ export async function getWorkspaceProps(
   const readTask = async (code: string): Promise<TaskPanelData> => {
     try {
       const task = await getTaskByCode(code);
+      const [chase] = await getTaskChases([task.id], now);
+      task.lastChase = chase.last ? { at: chase.last.at, by: chase.last.author?.name || chase.last.author?.email || "usuário removido" } : null;
       // A task born from an alert carries the alert back, so the panel badge leads to it.
       const sourceAlert = task.source === "agent" ? await read("taskAlert", getAgentAlertForTask(task.id)) : null;
       return {
@@ -249,6 +253,16 @@ export async function getWorkspaceProps(
   const canListTasks = catalog !== null || (askedSlug === null && opensPlainList(filter));
   if (!canListTasks) failed.add("tasks");
 
+  async function loadTopics(person: PriorityViewer, clientId: string) {
+    const rows = await listCollectionTopics(person, "most_tasks", now, { clientId, withItems: initialView === "chase" });
+    if (!rows.length) return rows;
+    const statuses = await getTopicChases(rows.map(({ id }) => id), now);
+    return rows.map((row, index) => {
+      const { chasedToday, last } = statuses[index];
+      return chasedToday ? { ...row, chasedByToday: last?.author?.name || last?.author?.email || "usuário removido" } : row;
+    });
+  }
+
   const [lists, summary, alerts, director, agent, taskPanel, people, overview, agenda, worstAlert, resolvedAlerts, clientsOverview, clientPage, topics] =
     await Promise.all([
       canListTasks ? read("tasks", readTasks()) : null,
@@ -266,7 +280,7 @@ export async function getWorkspaceProps(
       viewer ? read("clients", getClientsOverview(viewer, now)) : null,
       viewer && askedSlug && isOnClient ? read("client", getClientPage(viewer, askedSlug, now)) : null,
       viewer && needsTopics && selectedClient
-        ? read("topics", listCollectionTopics(viewer, "most_tasks", now, { clientId: selectedClient.id, withItems: initialView === "chase" }))
+        ? read("topics", loadTopics(viewer, selectedClient.id))
         : null,
     ]);
   const [agentRun, agentRunRequest, agentSyncedAt] = agent ?? ["failed" as const, null, null];

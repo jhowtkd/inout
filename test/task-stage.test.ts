@@ -288,6 +288,14 @@ describe("recado do agente na tarefa", () => {
     });
   });
 
+  it("only reports an unchanged chase, after the alert rule", () => {
+    const lastChase = { at: new Date(100), by: "Pessoa" };
+    const chased = { ...task(), lastChase, updatedAt: new Date(99) };
+    expect(taskNotice(chased, null)?.text).toContain("já cobrada e sem mudança");
+    expect(taskNotice(chased, alert)?.action?.view).toBe("alerts");
+    expect(taskNotice({ ...chased, updatedAt: new Date(101) }, null)).toBeNull();
+  });
+
   it("says nothing about any other task", () => {
     expect(taskNotice(task(), null)).toBeNull();
   });

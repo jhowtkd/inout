@@ -34,13 +34,17 @@ export function todayNotice(alert: WorstAlert | null | "failed"): AgentNotice | 
 
 /** The open task: what stops it or, when nothing does, where it came from. */
 export function taskNotice(
-  task: Pick<TaskWithDetails, "status" | "activityTypeId">,
+  task: Pick<TaskWithDetails, "status" | "activityTypeId" | "lastChase"> & Partial<Pick<TaskWithDetails, "updatedAt">>,
   sourceAlert: Pick<AgentAlertListItem, "title"> | null | "failed",
 ): AgentNotice | null {
   if (task.status === "briefing" && task.activityTypeId === null) {
     return { text: "Falta o tipo de atividade para a tarefa avançar. Ele define o caminho dela." };
   }
-  if (!sourceAlert) return null;
+  if (!sourceAlert) {
+    return task.lastChase && task.updatedAt && task.updatedAt <= task.lastChase.at
+      ? { text: "Tarefa já cobrada e sem mudança desde então." }
+      : null;
+  }
   if (sourceAlert === "failed") {
     return { text: "Esta tarefa veio de um alerta que não carregou. Atualize a página." };
   }

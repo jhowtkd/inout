@@ -10,6 +10,9 @@ const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.
 vi.mock("next/cache", () => ({ refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
+import * as actions from "@/app/actions";
+import { registerClientChase } from "@/data";
+import { taskEvents } from "@/db/schema";
 import { Workspace } from "@/app/_components/workspace/Workspace";
 import { Providers } from "@/app/providers";
 import { getWorkspaceProps } from "@/app/workspace-props";
@@ -45,6 +48,7 @@ describe("Página do cliente", { timeout: 60_000 }, () => {
   });
   afterEach(async () => {
     await act(async () => root.unmount());
+    vi.restoreAllMocks();
     host.remove();
     vi.useRealTimers();
     const { db } = getDb();
@@ -131,6 +135,62 @@ describe("Página do cliente", { timeout: 60_000 }, () => {
   const pushed = () => String(router.push.mock.calls.at(-1)?.[0]);
   const text = () => main().textContent!.replaceAll("\u00a0", " ");
   const steps = () => [...main().querySelectorAll<HTMLElement>('[aria-label="Próximos passos"] li')];
+  it("keeps the message, retries only the record, avoids duplicates and undoes", async () => {
+    const who = await person(true);
+    await agency();
+    const write = vi.spyOn(navigator.clipboard, "writeText").mockRejectedValueOnce(Error()).mockResolvedValue(undefined);
+    const register = vi.spyOn(actions, "registerClientChaseAction")
+      .mockRejectedValueOnce(Error())
+      .mockResolvedValueOnce({ ok: false, error: "Os assuntos mudaram.", fieldErrors: {} })
+      .mockResolvedValue({ ok: true, data: { eventIds: ["event"], undoWindow: 300000 } });
+    const undo = vi.spyOn(actions, "undoClientChaseAction").mockResolvedValue({ ok: true, data: null });
+    const popup = { opener: window, location: { replace: vi.fn() } };
+    vi.spyOn(window, "open").mockReturnValueOnce(null).mockReturnValue(popup as unknown as Window);
+    await open(PAGE + "&visao=cobranca", who);
+    await click("Copiar");
+    expect(text()).toContain("Não foi possível copiar");
+    await click("Abrir no WhatsApp");
+    expect(register).not.toHaveBeenCalled();
+    await click("Copiar");
+    expect(text()).toContain("Mensagem copiada");
+    expect(text()).toContain("data não foi registrada");
+    await click("Tentar de novo");
+    expect(text()).toContain("Os assuntos mudaram");
+    expect(write).toHaveBeenCalledTimes(2);
+    await click("Copiar");
+    await click("Copiar");
+    await click("Abrir no WhatsApp");
+    expect(popup.opener).toBeNull();
+    expect(popup.location.replace).toHaveBeenCalledWith(expect.stringMatching(/^https:\/\/wa.me\/\?text=/));
+    expect(register).toHaveBeenCalledTimes(3);
+    await click("Desfazer");
+    expect(undo).toHaveBeenCalledWith(["event"]);
+    expect(text()).toContain("Registro desfeito");
+  });
+
+  it.each([true, false])("skips chased topics until midnight in São Paulo (admin: %s)", async (isAdmin) => {
+    const who = await person(isAdmin);
+    const client = await createClient({ name: "Clínica Girassol", slug: "clinica-girassol" });
+    const row = await add(client.id, "Cartaz", "2026-12-01", { status: "awaiting_client", assigneeId: who.userId });
+    await getDb().db.update(users).set({ name: null }).where(eq(users.id, who.userId));
+    await registerClientChase(who, [row.id], "email", NOW);
+    await getDb().db.update(taskEvents).set({ createdAt: NOW }).where(eq(taskEvents.taskId, row.id));
+    for (const view of ["assuntos", "cobranca"]) {
+      await open(PAGE + "&visao=" + view, who);
+      expect(text()).toContain("Já cobrado hoje por " + who.user.email);
+      expect(main().querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(false);
+    }
+    expect(text()).toContain("Todos os assuntos já foram cobrados hoje");
+    await act(async () => main().querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
+    expect(text()).toContain("Cartaz (prazo era 01/12)");
+    await open(PAGE + "&tarefa=" + row.code, who);
+    expect(text()).toContain("Cobrada em 18/12 por " + who.user.email);
+    vi.setSystemTime(new Date("2026-12-19T03:00:00Z"));
+    await open(PAGE + "&visao=cobranca", who);
+    expect(text()).not.toContain("Já cobrado hoje");
+    expect(text()).toContain("Cartaz (prazo era 01/12)");
+  });
+
 
   it.each([true, false])("shows the same three activity labels in the row and the message (admin: %s)", async (isAdmin) => {
     const who = await person(isAdmin);
@@ -150,8 +210,8 @@ describe("Página do cliente", { timeout: 60_000 }, () => {
     const body = main().querySelector('[aria-label="Texto da mensagem"]')!.textContent!;
     expect(rows).toContain(list + " · prazo era 01/12");
     expect(body).toContain("Campanha: " + list + " (prazo era 01/12)");
-    expect(rows).toContain("Ana Paula · prazo era 02/12");
-    expect(body).toContain("Ana Paula: Ana Paula (prazo era 02/12)");
+    expect(rows.match(/Ana Paula/g)).toHaveLength(1);
+    expect(body).toContain("Ana Paula (prazo era 02/12)");
     expect(rows + body).not.toMatch(/vídeo|roteiro/i);
   });
 
@@ -171,7 +231,9 @@ describe("Página do cliente", { timeout: 60_000 }, () => {
     expect(body()).toContain(isAdmin ? "prazo era 12/11" : "Semana da Saúde: Cartaz (prazo era 01/12)");
     expect(body().includes("Banner")).toBe(isAdmin);
     expect(body()).not.toContain("Campanha de março");
-    expect(text()).not.toMatch(/Abrir no|Copiar|Desfazer/);
+    expect(text()).toContain("Copiar");
+    expect(text()).toContain("Abrir no WhatsApp");
+    expect(text()).not.toContain("Desfazer");
     await click(isAdmin ? "Ver os 3" : "Ver os 2");
     await open(pushed(), who, { isLanding: true });
     await act(async () => main().querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());

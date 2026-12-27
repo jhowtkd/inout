@@ -29,7 +29,7 @@ export function useTopics(topics: CollectionTopic[] | null, userId: string, slug
     .map((row) => ({ row, day: toDayKey(row.oldestDue) }))
     .sort((a, b) => a.day.localeCompare(b.day))
     .map(({ row }) => row), [topics]);
-  const ids = draft.ids ?? new Set(rows.slice(0, 3).map(({ id }) => id));
+  const ids = draft.ids ?? new Set(rows.filter((row) => !row.chasedByToday).slice(0, 3).map(({ id }) => id));
   const selected = rows.filter(({ id }) => ids.has(id));
   const missing = oldest.slice(0, 2).filter(({ id }) => !ids.has(id));
   const notice: AgentNotice | null = !rows.length ? null : missing.length ? {
@@ -42,7 +42,8 @@ export function useTopics(topics: CollectionTopic[] | null, userId: string, slug
   return {
     message,
     byCount: rows,
-    suggested: draft.ids === undefined,
+    pin: () => setDraft({ ...draft, ids }),
+    suggested: draft.ids === undefined && !rows.some((row) => row.chasedByToday),
     rows: draft.oldest ? oldest : rows,
     ids,
     subtitle: rows.length ? `${plural(rows.length, "assunto espera", "assuntos esperam")} resposta de ${rows[0].clientName}.` : null,
@@ -82,12 +83,13 @@ export function TopicsView({ choice, today, onOpen, onUse }: {
           <table className="inout-topics" aria-label="Assuntos">
             <thead><tr><th scope="col">Assunto</th><th scope="col">Tarefas</th><th scope="col">Primeiro prazo</th></tr></thead>
             <tbody>
-              {choice.rows.map(({ id, code, title, taskCount, oldestDue }) => {
+              {choice.rows.map(({ id, code, title, taskCount, oldestDue, chasedByToday }) => {
                 const tasks = plural(taskCount, "tarefa", "tarefas");
                 return (
                   <tr key={id}>
                     <th scope="row">
                       <CheckboxInput label={title} value={choice.ids.has(id)} onChange={(checked) => choice.toggle(id, checked)} />
+                      {chasedByToday ? <Text color="secondary">Já cobrado hoje por {chasedByToday}</Text> : null}
                     </th>
                     <td>
                       <Button variant="ghost" size={isPhone ? "sm" : "lg"} label={isPhone ? tasks : formatCount(taskCount)}

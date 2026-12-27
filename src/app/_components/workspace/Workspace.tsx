@@ -86,6 +86,7 @@ import {
 import { PartFailure } from "./PartFailure";
 import { QuickCreateDialog } from "./QuickCreateDialog";
 import { useQuickCreate } from "./useQuickCreate";
+import { useFilterNavigation } from "./useFilterNavigation";
 import { initialSearchSync, markSearchSubmitted, resolveSearchSync } from "./searchSync";
 import { AppliedFilters, TaskFilter } from "./TaskFilter";
 import { TaskGroups } from "./TaskGroups";
@@ -470,9 +471,28 @@ export function Workspace({
   // Important destinations (view switches, the overdue list) push a history entry so Back/Forward walk
   // between them; filters, search typing and the panel replace the current entry instead of flooding it.
   // shortcut: router doubles in older tests may omit push; the real router always has it, then replace.
-  const go = (url: string, mode: "push" | "replace") => {
+  const writeAddress = (url: string, mode: "push" | "replace") => {
     if (mode === "push" && typeof router.push === "function") router.push(url, { scroll: false });
     else router.replace(url, { scroll: false });
+  };
+
+  const { submit, cancel, pending, blockedSearch } = useFilterNavigation(
+    navView,
+    filter,
+    ({ next, view, mode }) => {
+      setSyncState((state) => markSearchSubmitted(state, next.search));
+      setFilterSync((state) => markFilterRequested(state, next));
+      startNavigation(() => writeAddress(workspaceAddress(next, view), mode));
+    },
+    () => {
+      setSyncState(initialSearchSync(filter.search));
+      setFilterSync(initialFilterSync(filter));
+    },
+  );
+
+  const go = (url: string, mode: "push" | "replace") => {
+    cancel();
+    writeAddress(url, mode);
   };
 
   const navigate = (next: WorkspaceFilter, mode: "push" | "replace" = "replace") => {
@@ -522,37 +542,24 @@ export function Workspace({
     go(workspaceAddress(next, view), mode);
   };
 
-  // A filter click carries the current search text, so the click never drops what was typed, and submits it
-  // like the debounced send, so the click response never rewrites text typed after it; the navigation it sends
-  // restarts this effect, which cancels the debounced send the click supersedes
+  // Compose rapid filter clicks while the probe runs, without recording a navigation until it succeeds.
+  const requested = pending ?? navigationBase(filterSync, filter);
   const navigateFilter = (patch: Partial<WorkspaceFilter>) => {
-    const { next, submittedSearch } = filterClickRequest(
-      navigationBase(filterSync, filter),
-      patch,
-      patch.search ?? searchText,
-    );
-    setSyncState((state) => markSearchSubmitted(state, submittedSearch));
-    navigate(next);
+    const { next } = filterClickRequest(requested, patch, patch.search ?? searchText);
+    submit(next, "tasks");
   };
 
   useEffect(() => {
-    const base = navigationBase(filterSync, filter);
     const search = normalizeSearch(searchText);
-    if (search === base.search) return;
-    const timer = setTimeout(() => {
-      setSyncState((state) => markSearchSubmitted(state, search));
-      const next = { ...navigationBase(filterSync, filter), search };
-      setFilterSync((state) => markFilterRequested(state, next));
-      startNavigation(() => router.replace(workspaceAddress(next, navView), { scroll: false }));
-    }, SEARCH_DEBOUNCE_MS);
+    if (search === requested.search || search === blockedSearch) return;
+    const timer = setTimeout(() => submit({ ...requested, search }, navView), SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [searchText, filter, filterSync, router, navView]);
+  }, [searchText, requested, blockedSearch, submit, navView]);
 
   const selectedClient = clients.find((client) => client.slug === filter.clientSlug) ?? null;
   // "Nova tarefa" goes to a client on its own only where the screen is of that client: its page and its tasks. The other
   // screens keep the filter of the list in the address for the way back, and the list behind a number is of every
   // client. It follows the last address asked for, so an answer that lands late does not change the destination.
-  const requested = navigationBase(filterSync, filter);
   const isTopics = navView === "topics";
   const isChase = navView === "chase";
   const needsTopics = isTopics || isChase;
@@ -570,7 +577,7 @@ export function Workspace({
     ? Object.values(statusCounts).some((count) => (count ?? 0) > 0)
     : tasks.length > 0;
 
-  const showAllTasks = (mode: "push" | "replace" = "replace") => {
+  const showAllTasks = (mode: "push" | "replace" = "replace", reason: "filter" | "removed" = "filter") => {
     if (mode === "push") historyOriginRef.current = screenKey(navView, navigationBase(filterSync, filter));
     setFocusedAlert(null);
     setNavView("tasks");
@@ -578,8 +585,8 @@ export function Workspace({
     // Clear the field at once: our own late landing must not resurrect the search being cleared
     setSearchText("");
     // The way of seeing the list is not a filter: it stays.
-    const { byStage, group } = navigationBase(filterSync, filter);
-    navigate({
+    const { byStage, group } = requested;
+    const next = {
       clientSlug: null,
       status: null,
       workstreamId: null,
@@ -587,7 +594,10 @@ export function Workspace({
       taskCode: null,
       ...(byStage ? { byStage } : {}),
       ...(group ? { group } : {}),
-    }, mode);
+    };
+    // After a confirmed removal the old client is no longer a valid destination, even if a probe would fail.
+    if (reason === "filter" && mode === "replace" && navView === "tasks" && !panelCode) submit(next, "tasks");
+    else navigate(next, mode);
   };
 
   // The page of a client takes no filter: whatever the list was narrowed by stays behind.
@@ -627,6 +637,7 @@ export function Workspace({
     const isListBehind = behindTask !== null && sameWorkspaceFilter(behindTask, next);
     if (isListBehind && filter.taskCode !== null && typeof router.back === "function") {
       setFilterSync((state) => markFilterRequested(state, next));
+      cancel();
       router.back();
     } else {
       // What is behind now may be this same screen.
@@ -721,6 +732,7 @@ export function Workspace({
       // Follow the popped address at once, like every other switch: heading/title track the target
       // while the server answers, instead of contradicting the URL that is already on screen.
       setNavView(target);
+      cancel();
       startNavigation(() => router.back());
       return;
     }
@@ -954,7 +966,7 @@ export function Workspace({
           }}
           onShowStalled={() => {
             historyOriginRef.current = screenKey(navView, requested);
-            navigate({ ...requested, group: "overdue", late: "paradas" }, "push");
+            submit({ ...requested, group: "overdue", late: "paradas" }, "tasks", "push");
             focusFilter();
           }}
           onClearFilters={clearFilters}
@@ -985,7 +997,7 @@ export function Workspace({
       isAdmin={user.role === "admin"}
       isMenuOnly={isMenuOnly}
       onEdit={() => setClientDialog({ mode: "edit", client })}
-      onRemoved={isMenuOnly ? () => showView("clients", "replace") : showAllTasks}
+      onRemoved={isMenuOnly ? () => showView("clients", "replace") : () => showAllTasks("replace", "removed")}
       onManageAccounts={() => openAccounts(client)}
     />
   );

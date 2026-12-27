@@ -317,6 +317,38 @@ describe("destination of Nova tarefa on each screen", { timeout: 20_000 }, () =>
     expect(titleField()!.value).toBe("Do cliente B");
   });
 
+  it("sends to the selected client even before the filter probe answers", async () => {
+    await land(LIST_OF_A);
+    const pending = Promise.withResolvers<Response>();
+    const health = vi.spyOn(globalThis, "fetch").mockReturnValueOnce(pending.promise);
+    try {
+      await click("Filtrar");
+      const selector = host.querySelector<HTMLElement>('[popover] [role="combobox"]')!;
+      await act(async () => selector.click());
+      const option = [...host.querySelectorAll<HTMLElement>('[role="option"]')].find((item) => item.textContent?.trim() === B.name)!;
+      await act(async () => option.click());
+      await press("Escape");
+      expect(health).toHaveBeenCalledWith("/api/health", expect.anything());
+      expect(router.replace).not.toHaveBeenCalled();
+      await expectSendsTo(B);
+    } finally {
+      await act(async () => pending.resolve(Response.json({ status: "ok" })));
+      health.mockRestore();
+    }
+  });
+
+  it("leaves an archived client immediately without depending on a filter probe", async () => {
+    await land(LIST_OF_A);
+    const health = vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    try {
+      await archive();
+      await expectAsks();
+      expect(router.replace).toHaveBeenCalledWith("/?visao=tarefas", { scroll: false });
+    } finally {
+      health.mockRestore();
+    }
+  });
+
   it("a screen that changes under the open form keeps each text with its client", async () => {
     await land("/?visao=hoje");
     await openByClick();

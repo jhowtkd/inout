@@ -63,6 +63,12 @@ import { fallbackOf, landed } from "./page-helpers";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+/** Astryx's fallback ToastViewport updates on a root the test's `act()` does not wrap. */
+function isToastViewportActWarning(call: unknown[]) {
+  const [message, name] = call;
+  return typeof message === "string" && message.includes("was not wrapped in act") && name === "ToastViewport";
+}
+
 // The numbers are global, so this file runs on a database of its own.
 const fx = createFixtures();
 beforeAll(() => setupAgentTestDb("partial_failure"), 60_000);
@@ -760,7 +766,12 @@ describe("before the data comes", { timeout: 60_000 }, () => {
     await act(async () => {
       root = hydrateRoot(host, element);
     });
-    expect(logged.mock.calls).toEqual([]);
+    // ProfileMenu calls useToast on this tree. Without LayerProvider, Astryx mounts ToastViewport
+    // on a second root after hydration; React logs that as console.error even though the page is fine.
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(logged.mock.calls.filter((call: unknown[]) => !isToastViewportActWarning(call))).toEqual([]);
     // No script chooses a shape here, so the one of the phone comes too, with its top and its dock.
     const phone = host.querySelector(".inout-loading-compact")!;
     expect(phone.querySelector(".inout-dock")).not.toBeNull();

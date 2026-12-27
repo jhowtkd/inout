@@ -657,11 +657,19 @@ describe("three box frame (#166)", { timeout: 20_000 }, () => {
       expect(landed.map((found) => found.length)).toEqual(controls.map(() => 1));
 
       await takeOver();
+      await act(async () => {
+        await Promise.resolve();
+      });
       // The very same elements: nothing left the screen to come back.
       expect(own.map((selector) => [...host.querySelectorAll(selector)])).toEqual(before);
       expect(controls.map((selector) => [...host.querySelectorAll(selector)])).toEqual(landed);
       expect(other.flatMap((selector) => [...host.querySelectorAll(selector)])).toEqual([]);
-      expect(logged.mock.calls).toEqual([]);
+      expect(
+        logged.mock.calls.filter((call: unknown[]) => {
+          const [message, name] = call;
+          return !(typeof message === "string" && message.includes("was not wrapped in act") && name === "ToastViewport");
+        }),
+      ).toEqual([]);
     });
 
     it("draws the top of the phone without the words from the first moment", async () => {

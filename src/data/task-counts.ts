@@ -245,7 +245,7 @@ export async function listCollectionTopics(
       tx
         .select({
           // Aggregate only the rows counted for this viewer, in the very same snapshot.
-          ...(withItems ? { items } : {}),
+          ...(withItems ? { items, taskIds: sql<string[]>`array_agg(${tasks.id}::text order by ${tasks.id})` } : {}),
           id: root.id,
           code: root.code,
           title: root.title,

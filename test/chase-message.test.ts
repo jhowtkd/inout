@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chaseMessage } from "@/app/_components/workspace/chaseMessage";
+import { chaseMessage, chaseLink } from "@/app/_components/workspace/chaseMessage";
 
 const first = { title: "Campanha", items: "Arte e texto", deadline: "03/02", budget: "Dado interno" };
 const second = { title: "Loja", items: "Foto", deadline: "05/02", alert: "Dado interno" };
@@ -31,4 +31,30 @@ it("escreve até onze por extenso e não prepara texto sem seleção", () => {
   expect(chaseMessage([], "email", "normal")).toEqual({ subject: "", body: "" });
   expect(chaseMessage(Array(11).fill(first), "email", "normal").subject).toBe("Onze assuntos para vocês responderem");
   expect(chaseMessage(Array(12).fill(first), "email", "formal").subject).toBe("12 assuntos aguardam o retorno de vocês");
+});
+
+describe.each(["whatsapp", "email"] as const)("link sem destinatário por %s", (channel) => {
+  it("preserva o texto e corta só acima do limite do endereço codificado", () => {
+    const subject = "Ação & # % + 😀";
+    const body = subject + "\nOutra linha";
+    const url = new URL(chaseLink(channel, { subject, body })!);
+    const email = channel === "email";
+    expect(url.href.split("?")[0]).toBe(email ? "mailto:" : "https://wa.me/");
+    expect([...url.searchParams]).toEqual(email
+      ? [["subject", subject], ["body", subject + "\r\nOutra linha"]]
+      : [["text", body]]);
+    const fill = "x".repeat((email ? 1800 : 3600) - url.href.length);
+    expect(chaseLink(channel, { subject, body: body + fill })).toBe(url.href + fill);
+    expect(chaseLink(channel, { subject, body: body + fill + "x" })).toBeNull();
+  });
+});
+
+it("encodes emoji and replaces lone surrogates without toWellFormed", () => {
+  const method = String.prototype.toWellFormed;
+  try {
+    Object.defineProperty(String.prototype, "toWellFormed", { value: undefined });
+    expect(chaseLink("whatsapp", { subject: "", body: "😀\ud800" })).toBe("https://wa.me/?text=%F0%9F%98%80%EF%BF%BD");
+  } finally {
+    Object.defineProperty(String.prototype, "toWellFormed", { value: method });
+  }
 });

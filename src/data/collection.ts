@@ -88,7 +88,9 @@ export async function registerClientChase(
   topicIds: unknown,
   channel: unknown,
   now: Date = new Date(),
+  displayedTasks?: unknown,
 ): Promise<RegisteredChase> {
+  const expected = displayedTasks === undefined ? null : parseIds(displayedTasks, "Tarefa").sort();
   const userId = parseId(viewer.userId, "Usuário");
   const ids = parseIds(topicIds, "Assunto");
   if (!CHASE_CHANNELS.includes(channel as ChaseChannel)) throw new DataError("invalid_input", "Canal: valor inválido.");
@@ -104,7 +106,7 @@ export async function registerClientChase(
     const rows = await listTopicTasks(tx, viewer, ids, now);
 
     const found = new Set(rows.map((row) => row.topicId));
-    if (rows.map((row) => row.taskId).join() !== taskIds.join() || ids.some((id) => !found.has(id))) {
+    if ((expected && expected.join() !== taskIds.join()) || rows.map((row) => row.taskId).join() !== taskIds.join() || ids.some((id) => !found.has(id))) {
       throw new DataError("conflict", "Os assuntos mudaram e nada foi registrado. Atualize a lista e tente de novo.");
     }
     const eventIds = await writeTaskEvents(
@@ -121,7 +123,7 @@ export async function registerClientChase(
  * advance, it does not matter what happened to the task or the client since; an event that went away with its
  * deleted task is left out.
  */
-export async function undoClientChase(userId: unknown, eventIds: unknown, now: Date = new Date()): Promise<void> {
+export async function undoClientChase(userId: unknown, eventIds: unknown, now: Date = new Date(), ownTasksOnly = false): Promise<void> {
   const actorId = parseId(userId, "Usuário");
   const ids = parseIds(eventIds, "Cobrança");
   checkNow(now);
@@ -139,6 +141,13 @@ export async function undoClientChase(userId: unknown, eventIds: unknown, now: D
     }
     if (events.some((event) => event.actorUserId !== actorId)) {
       throw new DataError("conflict", "Só quem registrou a cobrança pode desfazer.");
+    }
+    if (ownTasksOnly) {
+      const visible = await tx.select({ id: tasks.id }).from(tasks)
+        .innerJoin(clients, eq(tasks.clientId, clients.id))
+        .where(and(inArray(tasks.id, events.map((event) => event.taskId)), eq(tasks.assigneeId, actorId), sql`${clients.archivedAt} is null`));
+      const allowed = new Set(visible.map(({ id }) => id));
+      if (events.some(({ taskId }) => !allowed.has(taskId))) throw new DataError("forbidden", "A tarefa não está mais com você.");
     }
     const [undone] = await tx
       .select({ id: taskEvents.id })

@@ -11,6 +11,7 @@ import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/Segme
 import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
+import { ChaseBar } from "./ChaseBar";
 import type { AgentNotice } from "./agentNotice";
 import { chaseMessage, topicQuantity, type Channel, type Tone } from "./chaseMessage";
 import { formatDayKeyShort, toDayKey } from "./dates";
@@ -100,14 +101,16 @@ export function ChaseView({ choice }: { choice: Choice }) {
     message.edit(next.body === generated.body && next.subject === generated.subject ? undefined : next);
   };
   return (
+    <>
     <VStack gap={5} className="inout-chase">
       <Card padding={0} role="region" aria-label="Assuntos da mensagem">
-        {visible.map(({ id, title, items, deadline, taskCount }) => (
+        {visible.map(({ id, title, items, deadline, taskCount, chasedByToday }) => (
           <HStack key={id} className="inout-chase-row" gap={3} hAlign="between" vAlign="center">
-            <VStack gap={1}>
-              <CheckboxInput label={title} value={ids.has(id)} onChange={(checked) => choice.toggle(id, checked)} />
-              <Text color="secondary">{items} · prazo era {deadline}</Text>
-            </VStack>
+            <CheckboxInput label={title} value={ids.has(id)} onChange={(checked) => choice.toggle(id, checked)}
+              description={[
+                items === title ? `(prazo era ${deadline})` : `${items} · prazo era ${deadline}`,
+                ...(chasedByToday ? [`Já cobrado hoje por ${chasedByToday}`] : []),
+              ].join("\n")} />
             <Text color="secondary">{plural(taskCount, "tarefa", "tarefas")}</Text>
           </HStack>
         ))}
@@ -124,7 +127,9 @@ export function ChaseView({ choice }: { choice: Choice }) {
         </SegmentedControl>
       </HStack>
       <Card role="region" aria-label="Texto da mensagem" elevation="high" padding={5}>
-        {!choice.selected && !message.edited ? <Text>Escolha ao menos um assunto para montar a mensagem.</Text> : (
+        {!choice.selected && !message.edited ? <Text>{choice.rows.every((row) => row.chasedByToday)
+          ? "Todos os assuntos já foram cobrados hoje. Escolha um para cobrar de novo."
+          : "Escolha ao menos um assunto para montar a mensagem."}</Text> : (
           <VStack gap={4}>
             {message.editing ? (
               <>
@@ -145,5 +150,7 @@ export function ChaseView({ choice }: { choice: Choice }) {
         )}
       </Card>
     </VStack>
+    <ChaseBar key={message.scope} choice={choice} value={value} />
+    </>
   );
 }

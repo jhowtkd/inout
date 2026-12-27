@@ -146,6 +146,7 @@ export interface TaskEventWithAuthor extends TaskEvent {
  * load the whole history); the editor loads one task's activity on demand with listTaskEvents.
  */
 export interface TaskWithDetails extends Task {
+  lastChase?: { at: Date; by: string } | null;
   client: Pick<Client, "id" | "name" | "slug" | "healthStatus">;
   activityType: Pick<ActivityType, "id" | "name" | "area" | "skipsInternalReview" | "isUmbrella"> | null;
   workstream: Pick<Workstream, "id" | "name"> | null;
@@ -802,6 +803,8 @@ export type TopicOrder = (typeof TOPIC_ORDERS)[number];
 export interface CollectionTopic {
   /** Only requested by the message screen. Up to three distinct activity types or untyped task titles. */
   items?: string[];
+  taskIds?: string[];
+  chasedByToday?: string;
   /** The top-level task. */
   id: string;
   code: string;

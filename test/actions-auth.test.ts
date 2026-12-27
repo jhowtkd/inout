@@ -85,6 +85,8 @@ describe("server actions without a session", () => {
     expect(names.length).toBeGreaterThan(0);
     for (const expected of [
       "createClientAction",
+      "registerClientChaseAction",
+      "undoClientChaseAction",
       "updateClientAction",
       "setClientArchivedAction",
       "deleteClientAction",
@@ -275,4 +277,30 @@ describe("server actions with a session", () => {
     });
     expect(refresh).not.toHaveBeenCalled();
   });
+});
+
+it.each(["admin", "member"] as const)("records only the displayed tasks and checks visibility again on undo (%s)", async (role) => {
+  const user = await fx.createUser();
+  const { db } = getDb();
+  await db.update(users).set({ role }).where(eq(users.id, user.id));
+  cookieJar.sessionToken = await fx.createSession(user.id);
+  const client = await createClient({ name: fx.name(), slug: fx.slug() });
+  const row = await insertTaskRow({ clientId: client.id, title: "Cartaz", status: "awaiting_client", dueAt: "2020-01-01T15:00:00Z" });
+  const register = () => actions.registerClientChaseAction([row.id], "email", [row.id]);
+  if (role === "member") expect(await register()).toMatchObject({ ok: false });
+  await db.update(tasks).set({ assigneeId: user.id }).where(eq(tasks.id, row.id));
+  expect(await actions.registerClientChaseAction([row.id], "sms", [row.id])).toMatchObject({ ok: false });
+  expect(await actions.registerClientChaseAction([row.id], "email", [client.id])).toMatchObject({ ok: false, error: expect.stringContaining("assuntos mudaram") });
+  const child = await insertTaskRow({ clientId: client.id, parentId: row.id, title: "Nova", status: "awaiting_client", dueAt: "2020-01-02T15:00:00Z" });
+  await db.update(tasks).set({ assigneeId: user.id }).where(eq(tasks.id, child.id));
+  expect(await register()).toMatchObject({ ok: false, error: expect.stringContaining("assuntos mudaram") });
+  await db.update(tasks).set({ dueAt: null }).where(eq(tasks.id, child.id));
+  const result = await register();
+  if (!result.ok) throw Error(result.error);
+  const undo = () => actions.undoClientChaseAction(result.data.eventIds);
+  await db.update(tasks).set({ assigneeId: null }).where(eq(tasks.id, row.id));
+  if (role === "member") expect(await undo()).toMatchObject({ ok: false });
+  await db.update(tasks).set({ assigneeId: user.id }).where(eq(tasks.id, row.id));
+  expect(await undo()).toMatchObject({ ok: true });
+  expect(await undo()).toMatchObject({ ok: false });
 });

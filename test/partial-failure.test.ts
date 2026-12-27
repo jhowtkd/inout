@@ -272,6 +272,29 @@ const CASES: {
 ];
 
 describe.each(["admin", "member"] as const)("one part fails, signed in as %s", { timeout: 120_000 }, (role) => {
+  it("keeps the task editable when only its chase cannot be checked", async () => {
+    await agency(role);
+    broken.add("getTaskChases");
+    await open("/?tarefa=" + code);
+    expect(words(sheet())).toContain("Tarefa da pessoa");
+    expect(sheet()?.querySelector("input")).toBeTruthy();
+    expect(words(sheet())).not.toContain("Cobrada em");
+    expect(failures().map(words)).toEqual([expect.stringContaining("Não foi possível conferir")]);
+  });
+
+  it.each(["assuntos", "cobranca"])("keeps %s selectable without guessing who was chased", async (view) => {
+    await agency(role);
+    broken.add("getTopicChases");
+    await open(`/?cliente=${slug}&visao=${view}`);
+    expect(words(main())).toContain("Tarefa parada da pessoa");
+    expect(words(main())).not.toMatch(/Já cobrado hoje|Todos os assuntos já/);
+    expect(failures(main()).map(words)).toEqual([expect.stringContaining("Não foi possível conferir as cobranças de hoje")]);
+    const box = main().querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    expect(box.checked).toBe(false);
+    await act(async () => box.click());
+    expect(box.checked).toBe(true);
+  });
+
   it("shows a retry instead of an empty choice when topics fail", async () => {
     await agency(role);
     broken.add("listCollectionTopics");

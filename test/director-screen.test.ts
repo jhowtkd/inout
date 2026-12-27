@@ -139,6 +139,10 @@ describe("Diretoria", { timeout: 60_000 }, () => {
       "Clínica Girassol3 dos 4 atrasos esperam o cliente4 atrasos",
       "Móveis JatobáTudo venceu há mais de 30 dias2 atrasos",
     ]);
+    const decisionRows = [...section("Para decidir")!.querySelectorAll("li")];
+    expect(decisionRows[0]?.querySelector(".inout-row-open")).toBeNull();
+    expect(decisionRows[1]?.querySelector(".inout-row-open")).not.toBeNull();
+    expect(decisionRows[2]?.querySelector(".inout-row-open")).not.toBeNull();
     expect(text(section("Tarefas atrasadas"))).toContain("6 de 6: 3 com a agência e 3 com o cliente");
     expect(text(main())).not.toContain("só as suas tarefas");
     expect(text(host.querySelector('[role="complementary"]'))).toContain(

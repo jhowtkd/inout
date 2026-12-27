@@ -135,6 +135,7 @@ describe("TaskGroupTabs", () => {
     const row = host.querySelector('[data-task-row-id="task-0"]')!;
     expect(row.textContent).toContain("era para 9 mar");
     expect(row.querySelector('[role="img"]')!.getAttribute("aria-label")).toBe("A fazer");
+    expect(row.querySelector(".inout-stage-wrap")!.getAttribute("title")).toBe("A fazer");
     expect(host.querySelector('[data-task-row-id="task-1"]')!.textContent).toContain("subtarefa de Campanha de verão");
     expect(host.textContent).toContain("2 neste grupo");
     expect(button(/Mostrar mais/)).toBeUndefined();

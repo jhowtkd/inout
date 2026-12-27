@@ -223,6 +223,9 @@ describe("ClientsView", () => {
       expect.stringContaining("Página de matrículas é urgente e atrasou"),
     ]);
     expect(rows("Por onde começar")[1].textContent).toContain("24 dez");
+    expect(rows("Por onde começar")[0].querySelector(".inout-row-open")).toBeNull();
+    expect(rows("Por onde começar")[1].querySelector(".inout-row-open")).not.toBeNull();
+    expect(rows("Por onde começar")[2].querySelector(".inout-row-open")).not.toBeNull();
     await click(button("Ver alertas: Clínica Girassol"));
     expect(calls.onOpenAlert).toHaveBeenCalledExactlyOnceWith((FULL.start[0].reason as { alerts: unknown[] }).alerts[0]);
     expect(calls.onOpenClient).not.toHaveBeenCalled();

@@ -246,8 +246,9 @@ describe("listTaskGroupLines: filters, people and the day", () => {
     expect(await names({ late: "ate7", clientId: mine.id })).toEqual(["Dia 17", "Arte do lançamento", "Dia 11"]);
     expect(await names({ late: "8a30" })).toEqual(["Dia 10", "Dia 18 de novembro"]);
     expect(await names({ late: "mais30" })).toEqual(["Dia 17 de novembro"]);
-    // The tabs count under the same filter: nothing ahead or without a deadline is late.
-    expect((await read({ late: "ate7" })).counts).toEqual({ overdue: 4, upcoming: 0, undated: 0, with_client: 1 });
+    // A delay band only cuts Atrasadas (and, for age slices, Com o cliente). The other queues keep their counts.
+    expect((await read({ late: "ate7" })).counts).toEqual({ overdue: 4, upcoming: 1, undated: 1, with_client: 1 });
+    expect((await read({ late: "ate7", group: "undated" })).lines.map((line) => line.title)).toEqual(["Sem prazo"]);
     const all = { late: "ate7", clientId: mine.id, workstreamId: front.id, status: "in_progress", search: "arte" } as const;
     expect(await read(all)).toMatchObject({ counts: { overdue: 1, with_client: 0 }, lines: [{ title: "Arte do lançamento" }] });
     expect((await read({ ...all, late: "8a30" })).counts.overdue).toBe(0);
@@ -273,10 +274,13 @@ describe("listTaskGroupLines: filters, people and the day", () => {
       [admin, { status: "todo" }, 0],
       [member, {}, 1],
     ] as [PriorityViewer, TaskGroupListInput, number][]) {
-      const { stalled } = await listTaskGroupLines(who, input, NOW);
+      const { stalled, counts } = await listTaskGroupLines(who, input, NOW);
       expect(stalled, JSON.stringify(input)).toBe(total);
+      // The shortcut replaces the age band and retains every other filter.
+      const recent = await listTaskGroupLines(who, { ...input, group: "overdue", late: "ate7" }, NOW);
+      expect(recent.stalled).toBe(total);
       const list = await listTaskGroupLines(who, { ...input, group: "overdue", late: "paradas", shown: 50 }, NOW);
-      expect(list).toMatchObject({ stalled: total, counts: { overdue: total, with_client: 0 } });
+      expect(list).toMatchObject({ stalled: total, counts: { overdue: total, with_client: counts.with_client } });
       expect(list.lines).toHaveLength(total);
     }
     // At midnight in São Paulo the one of 180 days turns 181.

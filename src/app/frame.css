@@ -116,6 +116,19 @@
     white-space: normal;
   }
 
+  /*
+   * The ChatLayout dock is sticky glass over the thread. Give it a solid
+   * footer so messages and the page behind it do not bleed through the input,
+   * and keep the scroll-to-bottom button in that footer instead of on the text.
+   */
+  .inout-frame-agent .inout-agent-chat-layout > :last-child {
+    background-color: var(--color-background-surface);
+  }
+
+  .inout-frame-agent .inout-agent-chat-layout > :first-child {
+    padding-block-end: var(--spacing-4);
+  }
+
   .inout-frame-top {
     position: fixed;
     inset-block-start: 22px;
@@ -391,6 +404,22 @@
   border-radius: 25%;
   background-image: var(--gradient-brand);
   color: var(--color-on-brand);
+}
+
+.inout-agent-notice {
+  background-color: color-mix(in srgb, var(--color-background-surface) 88%, var(--color-accent-muted));
+}
+
+.inout-agent-composer {
+  background-color: var(--color-background-surface);
+}
+
+.inout-agent-chat-layout > :last-child {
+  background-color: var(--color-background-surface);
+}
+
+.inout-agent-chat-layout > :first-child {
+  padding-block-end: var(--spacing-4);
 }
 
 /* The frame before its data comes (WorkspaceLoading): the wrapper that keeps it from answering takes no room. */

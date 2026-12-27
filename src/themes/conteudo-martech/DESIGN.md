@@ -117,7 +117,7 @@ The Sintaxe theme gives Inout the visual identity of Conteúdo Martech in light 
 
 The reference is the approved prototype in `docs/prototipo-calmo` (its Fundamentos page lists every value), and the roles come from the "Tema Sintaxe" table of issue #160. Where the two disagree, roles, contrast and accessibility follow #160, and looks follow the prototype.
 
-Values live in `conteudoMartechTheme.ts`. Run `pnpm theme:build` after changing it; `test/theme.test.ts` recomputes every contrast from the built CSS and fails when the generated files are stale.
+The current values live in `conteudoMartechTheme.ts`. Run `pnpm theme:build` after changing it; `test/theme.test.ts` recomputes every contrast from the built CSS and fails when the generated files are stale.
 
 ## Colors
 Each role is a token with a light and a dark value. Components and screens name the role, never the color.
@@ -138,7 +138,8 @@ Each role is a token with a light and a dark value. Components and screens name 
 | Focus | `--focus-outline-color` | #8139DE | #45FFFF |
 | Line | `--color-border` | #E3E4EA | #313656 |
 | Field border | `--color-border-control` | #7C7E8D | #8289AE |
-| Chosen row or item | `--color-background-muted` | #ECEDF1 | #2D3251 |
+| Current menu item | `--color-background-muted` | #ECEDF1 | #2D3251 |
+| Selected segment | `--color-background-selected` | #FFFFFF | #3B4270 |
 | Quiet field | `--color-background-field` | #E3EDF1 | #29344F |
 | Error | `--color-error`, `--color-text-error` | #B8193A | #FF8299 |
 | Attention | `--color-warning`, `--color-text-warning` | #9A5B00 | #FFC766 |
@@ -156,13 +157,13 @@ Montserrat is self-hosted (`@fontsource-variable/montserrat`, SIL Open Font Lice
 
 Noir Pro is not in the app: it waits for a confirmed license.
 
-The type scale (14px base, ratio 1.2) is the one the screens were built with. The larger titles of the prototype (44px on a screen, 28px on a task) arrive with each redesigned screen.
+The type scale (14px base, ratio 1.2) is the one the screens were built with. The open task uses a 1.75rem title (28px at the default browser setting) in `src/app/task-page.css`.
 
 ## Layout
-Padding and gaps come from the `--spacing-*` tokens and belong to each screen: the theme does not change them. The page color and stains stay fixed while the content scrolls.
+At 1280px and above, the menu, content and agent occupy 256px, 680px and 256px. Only the gaps and margins change up to 1440px. Below 1280px the content uses one column up to 680px wide, with a bottom dock and an agent sheet. See `src/app/frame.css` for the fixed widths and responsive gaps. Use `--spacing-*` for spacing inside each screen. The page color and stains stay fixed while the content scrolls.
 
 ## Elevation & Depth
-**Glass.** An outer box is translucent, with a lit top edge (`--glass-edge`) and one of three shadows. `--glass-panel` with `--glass-filter` (28px blur, 1.5 saturation) is for a box that things can pass behind, as the agent panel. `--glass-card` is for a box that scrolls with the content: it has no filter, because only the page's own smooth stains are behind it, and a blur there costs scrolling and changes nothing. `--glass-dock` is for the phone dock.
+**Glass.** An outer box is translucent, with a lit top edge (`--glass-edge`) and one of three shadows. `--glass-panel` with `--glass-filter` (28px blur, 1.5 saturation) is for a box that things can pass behind, including the menu and agent panel. `--glass-card` is for a box that scrolls with the content: it has no filter, because only the page's own smooth stains are behind it, and a blur there costs scrolling and changes nothing. `--glass-dock` is for the phone and tablet dock.
 
 **Glass is never nested.** A card inside a card, side panel, drawer, dialog, sheet or popover becomes a solid surface with a line. The theme does this on its own; do not add glass to a part inside a box.
 
@@ -173,7 +174,7 @@ Padding and gaps come from the `--spacing-*` tokens and belong to each screen: t
 **Three shadows.** `--shadow-low` for a box, `--shadow-med` for a box over others, `--shadow-high` for the main box of the screen, dialogs and sheets. On a card, use `elevation="med"` or `elevation="high"`.
 
 ## Shapes
-10px on buttons and fields, 16px on boxes, 24px on the phone dock (`--radius-dock`), full pills for badges and segmented controls, 4px on checkboxes.
+10px on buttons and fields, 16px on boxes, 24px on the phone and tablet dock (`--radius-dock`), full pills for badges and segmented controls, 4px on checkboxes.
 
 ## Components
 - **Button.** `primary` is the main action, `secondary` the soft fill, `ghost` plain text. Hover underlines the label, press changes the fill. Disabled keeps its label readable on `--color-background-disabled`, without fading; a busy button keeps its colors under the spinner.

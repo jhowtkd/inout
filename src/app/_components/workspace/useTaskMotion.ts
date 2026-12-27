@@ -1,12 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { WorkspaceTask } from "@/data/types";
+import type { TaskStatus, WorkspaceTask } from "@/data/types";
 
 /** Row stays in place while the circle, stroke and title animate; then List removes it. */
 export const COMPLETION_HOLD_MS = 320;
-/** Whole completion moment in the prototype (520 ms): hold plus the List exit/reflow. */
-export const COMPLETION_TOTAL_MS = 520;
 /** Blue flash of a task created by the agent (600 ms in the prototype). */
 export const AGENT_ENTRY_MS = 600;
 
@@ -24,7 +22,7 @@ export function prefersReducedMotion(): boolean {
 /** A completed task kept on screen until its completion animation ends. */
 export interface LingeringCompletion {
   /** Group the row belonged to when the person clicked, so it leaves from the same place. */
-  group: string;
+  group: TaskStatus;
   /** Task snapshot in its final done state. */
   task: WorkspaceTask;
   /** Position inside the group before the completion, so the row never jumps. */
@@ -47,7 +45,7 @@ export function useCompletionLinger() {
     };
   }, []);
 
-  const hold = useCallback((group: string, task: WorkspaceTask, index: number) => {
+  const hold = useCallback((group: TaskStatus, task: WorkspaceTask, index: number) => {
     const snapshot: WorkspaceTask = { ...task, status: "done", derivedStatus: null };
     setLingering((current) => {
       const next = new Map(current);

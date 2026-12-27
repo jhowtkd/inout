@@ -1,19 +1,23 @@
-import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { eq, inArray, like } from "drizzle-orm";
-import { closeSharedDb, getDb } from "@/db/client";
+import { getDb } from "@/db/client";
 import { agentAlerts, clients, tasks } from "@/db/schema";
 import {
   createActivityType,
   createClient,
   createCorrectiveTask,
   DataError,
-  listPriorityQueue,
+  listTasksToStart,
+  getNextClientTask,
+  getWorstOpenAlert,
+  listOpenClientAlerts,
   PRIORITY_MIN_SCORE,
   PRIORITY_QUEUE_SIZE,
   PRIORITY_WEIGHTS,
   updateClient,
 } from "@/data";
-import type { AgentAlertSeverity, AgentAlertState, PriorityItem } from "@/data";
+import type { AgentAlertSeverity, AgentAlertState, PriorityTaskItem } from "@/data";
+import { setupAgentTestDb, teardownAgentTestDb } from "./agent-test-db";
 import { createFixtures, insertTaskRow } from "./fixtures";
 
 const fx = createFixtures();
@@ -27,7 +31,8 @@ async function cleanup() {
 }
 
 afterEach(cleanup);
-afterAll(() => closeSharedDb());
+beforeAll(() => setupAgentTestDb("priorities"));
+afterAll(() => teardownAgentTestDb());
 
 // A fixed Friday morning in São Paulo (UTC-3): "today" is 2026-12-18 whatever the day the suite runs.
 const NOW = new Date("2026-12-18T13:00:00Z");
@@ -66,14 +71,14 @@ async function assign(taskId: string, userId: string) {
   await getDb().db.update(tasks).set({ assigneeId: userId }).where(eq(tasks.id, taskId));
 }
 
-const titles = (items: PriorityItem[]) => items.map((item) => (item.kind === "task" ? item.task.title : item.alert.title));
+const titles = (items: PriorityTaskItem[]) => items.map((item) => item.task.title);
 
 async function adminViewer() {
   const user = await fx.createUser();
   return { userId: user.id, isAdmin: true };
 }
 
-describe("listPriorityQueue", () => {
+describe("listTasksToStart", () => {
   it("keeps the validated weights", () => {
     expect(PRIORITY_WEIGHTS).toEqual({
       overdue: 4,
@@ -85,9 +90,6 @@ describe("listPriorityQueue", () => {
       clientWarningAlert: 1,
       fromAgent: 1,
       awaitingClient: -3,
-      alertCritical: 6,
-      alertWarning: 3,
-      alertInfo: 1,
     });
     expect(PRIORITY_MIN_SCORE).toBe(3);
     expect(PRIORITY_QUEUE_SIZE).toBe(3);
@@ -96,7 +98,7 @@ describe("listPriorityQueue", () => {
   it("scores deadline and priority, drops what stays under the minimum and says why each item is there", async () => {
     const viewer = await adminViewer();
     const client = await createClient({ name: fx.name(), slug: fx.slug() });
-    await insertTaskRow({ clientId: client.id, title: "atrasada urgente", priority: "urgent", dueAt: YESTERDAY });
+    const first = await insertTaskRow({ clientId: client.id, title: "atrasada urgente", priority: "urgent", dueAt: YESTERDAY });
     await insertTaskRow({ clientId: client.id, title: "hoje alta", priority: "high", dueAt: TODAY });
     await insertTaskRow({ clientId: client.id, title: "atrasada baixa", priority: "low", dueAt: YESTERDAY });
     await insertTaskRow({ clientId: client.id, title: "atrasada normal", dueAt: YESTERDAY });
@@ -108,18 +110,19 @@ describe("listPriorityQueue", () => {
     // Finished work never enters, whatever its score would be
     await insertTaskRow({ clientId: client.id, title: "concluída", status: "done", priority: "urgent", dueAt: YESTERDAY });
 
-    const all = await listPriorityQueue(viewer, { clientId: client.id, limit: 20 }, NOW);
+    const all = await listTasksToStart(viewer, false, NOW);
     expect(all.map((item) => [titles([item])[0], item.score, item.reasons])).toEqual([
       ["atrasada urgente", 7, ["overdue", "urgent"]],
       // Same score: the earliest deadline first
       ["atrasada normal", 4, ["overdue"]],
       ["hoje alta", 4, ["due_today", "high"]],
-      ["atrasada baixa", 3, ["overdue"]],
     ]);
-
-    // The default size is the three best
-    const top = await listPriorityQueue(viewer, { clientId: client.id }, NOW);
-    expect(titles(top)).toEqual(["atrasada urgente", "atrasada normal", "hoje alta"]);
+    await getDb().db.delete(tasks).where(eq(tasks.id, first.id));
+    const next = await listTasksToStart(viewer, false, NOW);
+    expect(titles(next)).toEqual(["atrasada normal", "hoje alta", "atrasada baixa"]);
+    expect(next[2]).toMatchObject({ score: 3, reasons: ["overdue"] });
+    await getDb().db.delete(tasks).where(eq(tasks.id, next[2].task.id));
+    expect(titles(await listTasksToStart(viewer, false, NOW))).toEqual(["atrasada normal", "hoje alta"]);
   });
 
   it("orders a tie by the earliest deadline, then by the oldest task", async () => {
@@ -129,7 +132,7 @@ describe("listPriorityQueue", () => {
     await insertTaskRow({ clientId: client.id, title: "urgente depois", priority: "urgent", dueAt: NEXT_WEEK });
     await insertTaskRow({ clientId: client.id, title: "urgente sem prazo mais nova", priority: "urgent" });
 
-    const items = await listPriorityQueue(viewer, { clientId: client.id, limit: 20 }, NOW);
+    const items = await listTasksToStart(viewer, false, NOW);
     expect(titles(items)).toEqual(["urgente depois", "urgente sem prazo", "urgente sem prazo mais nova"]);
   });
 
@@ -142,7 +145,7 @@ describe("listPriorityQueue", () => {
     await insertTaskRow({ clientId: client.id, title: "dia 16 em SP", priority: "high", dueAt: "2026-12-17T02:30:00Z" });
     await insertTaskRow({ clientId: client.id, title: "dia 18 em SP", priority: "urgent", dueAt: "2026-12-18T03:30:00Z" });
 
-    const items = await listPriorityQueue(viewer, { clientId: client.id, limit: 20 }, lateNight);
+    const items = await listTasksToStart(viewer, false, lateNight);
     expect(items.map((item) => [titles([item])[0], item.score, item.reasons])).toEqual([
       ["dia 16 em SP", 6, ["overdue", "high"]],
       ["dia 17 em SP", 4, ["due_today", "high"]],
@@ -150,7 +153,7 @@ describe("listPriorityQueue", () => {
     ]);
   });
 
-  it("raises the tasks of a client with an open alert and lists the alert nobody turned into a task", async () => {
+  it("raises the tasks of a client with an open alert according to the worst severity", async () => {
     const viewer = await adminViewer();
     const critical = await createClient({ name: fx.name(), slug: fx.slug() });
     const warning = await createClient({ name: fx.name(), slug: fx.slug() });
@@ -165,23 +168,20 @@ describe("listPriorityQueue", () => {
     await insertAlert({ clientId: warning.id, severity: "warning", title: "alerta atenção" });
     await insertAlert({ clientId: info.id, severity: "info", title: "alerta informativo" });
 
-    const ofCritical = await listPriorityQueue(viewer, { clientId: critical.id, limit: 20 }, NOW);
+    const suggestions = await listTasksToStart(viewer, false, NOW);
+    const ofCritical = suggestions.filter(({ task }) => task.clientSlug === critical.slug);
     expect(ofCritical.map((item) => [item.kind, titles([item])[0], item.score, item.reasons])).toEqual([
-      // On a tie the task comes before the alert
       ["task", "urgente em cliente crítico", 6, ["urgent", "client_critical_alert"]],
-      ["alert", "alerta crítico", 6, ["alert_without_task"]],
       ["task", "tarefa em cliente crítico", 3, ["client_critical_alert"]],
-      ["alert", "alerta atenção do crítico", 3, ["alert_without_task"]],
     ]);
 
-    const ofWarning = await listPriorityQueue(viewer, { clientId: warning.id, limit: 20 }, NOW);
+    const ofWarning = suggestions.filter(({ task }) => task.clientSlug === warning.slug);
     expect(ofWarning.map((item) => [titles([item])[0], item.score, item.reasons])).toEqual([
       ["alta em cliente com atenção", 3, ["high", "client_warning_alert"]],
-      ["alerta atenção", 3, ["alert_without_task"]],
     ]);
 
-    // An informative alert neither raises the tasks nor reaches the minimum by itself
-    expect(await listPriorityQueue(viewer, { clientId: info.id, limit: 20 }, NOW)).toEqual([]);
+    // An informative alert does not raise the score.
+    expect(await getNextClientTask(viewer, info.id, NOW)).toBeNull();
   });
 
   it("keeps the alert scoring its corrective task while it is only seen, until it is resolved", async () => {
@@ -191,9 +191,7 @@ describe("listPriorityQueue", () => {
     await insertAlert({ clientId: client.id, severity: "critical", state: "resolved", title: "alerta resolvido" });
 
     const { task } = await createCorrectiveTask(alert.id, viewer.userId);
-    const items = await listPriorityQueue(viewer, { clientId: client.id, limit: 20 }, NOW);
-    // The alert became acknowledged, so it is no longer a standalone item, but it still counts for the
-    // client's tasks until resolved (D11)
+    const items = await listTasksToStart(viewer, false, NOW);
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({
       kind: "task",
@@ -210,14 +208,14 @@ describe("listPriorityQueue", () => {
     });
 
     await getDb().db.update(agentAlerts).set({ state: "resolved" }).where(eq(agentAlerts.id, alert.id));
-    const resolved = await listPriorityQueue(viewer, { clientId: client.id, limit: 20 }, NOW);
+    const resolved = await listTasksToStart(viewer, false, NOW);
     expect(resolved[0]).toMatchObject({
       score: PRIORITY_WEIGHTS.urgent + PRIORITY_WEIGHTS.fromAgent,
       reasons: ["urgent", "from_agent"],
     });
   });
 
-  it("counts an acknowledged alert on the client's tasks but does not list it as a standalone item", async () => {
+  it("counts an acknowledged alert on the client's tasks", async () => {
     const viewer = await adminViewer();
     const criticalClient = await createClient({ name: fx.name(), slug: fx.slug() });
     const warningClient = await createClient({ name: fx.name(), slug: fx.slug() });
@@ -236,16 +234,17 @@ describe("listPriorityQueue", () => {
       title: "atenção visto",
     });
 
-    const criticalItems = await listPriorityQueue(viewer, { clientId: criticalClient.id, limit: 20 }, NOW);
+    const suggestions = await listTasksToStart(viewer, false, NOW);
+    const criticalItems = suggestions.filter(({ task }) => task.clientSlug === criticalClient.slug);
     expect(criticalItems).toHaveLength(1);
     expect(criticalItems[0]).toMatchObject({ kind: "task", score: 3, reasons: ["client_critical_alert"] });
-    const warningItems = await listPriorityQueue(viewer, { clientId: warningClient.id, limit: 20 }, NOW);
+    const warningItems = suggestions.filter(({ task }) => task.clientSlug === warningClient.slug);
     expect(warningItems).toHaveLength(1);
     expect(warningItems[0]).toMatchObject({ kind: "task", score: 3, reasons: ["high", "client_warning_alert"] });
 
-    // Resolved: leaves the client's tasks and the standalone queue for good
+    // Resolved alerts no longer affect the score.
     await getDb().db.update(agentAlerts).set({ state: "resolved" }).where(eq(agentAlerts.id, critical.id));
-    expect(await listPriorityQueue(viewer, { clientId: criticalClient.id, limit: 20 }, NOW)).toEqual([]);
+    expect(await getNextClientTask(viewer, criticalClient.id, NOW)).toBeNull();
   });
 
   it("leaves out umbrella tasks and archived clients", async () => {
@@ -269,7 +268,7 @@ describe("listPriorityQueue", () => {
 
     const grandchild = await insertTaskRow({ clientId: client.id, title: "neta", priority: "urgent", parentId: child.id });
 
-    const items = await listPriorityQueue(viewer, { clientId: client.id, limit: 20 }, NOW);
+    const items = await listTasksToStart(viewer, false, NOW);
     expect(titles(items)).toEqual(["filha", "neta"]);
     // The work area lists top-level tasks: a child and a grandchild both name the task they sit under
     expect(items.map((item) => item.kind === "task" && [item.task.rootCode, item.task.rootTitle])).toEqual([
@@ -280,7 +279,7 @@ describe("listPriorityQueue", () => {
 
     await insertAlert({ clientId: client.id, severity: "critical" });
     await updateClient(client.id, { archived: true });
-    expect(await listPriorityQueue(viewer, { clientId: client.id, limit: 20 }, NOW)).toEqual([]);
+    expect(await listTasksToStart(viewer, false, NOW)).toEqual([]);
   });
 
   it("shows a member only the tasks assigned to them and the alerts of the clients where they hold a task", async () => {
@@ -305,30 +304,28 @@ describe("listPriorityQueue", () => {
       lastNotifiedAt: new Date("2999-01-01T00:00:00Z"),
     });
 
-    const memberQueue = await listPriorityQueue({ userId: member.id, isAdmin: false }, { limit: 20 }, NOW);
-    expect(titles(memberQueue)).toEqual(["minha urgente", "alerta do meu cliente"]);
+    const memberViewer = { userId: member.id, isAdmin: false };
+    const memberQueue = await listTasksToStart(memberViewer, false, NOW);
+    expect(titles(memberQueue)).toEqual(["minha urgente"]);
     // The member's own task also gets the points of the client's alert
     expect(memberQueue[0]).toMatchObject({ score: 8, reasons: ["overdue", "urgent", "client_warning_alert"] });
 
+    expect((await listOpenClientAlerts(memberViewer)).map(({ title }) => title)).toEqual(["alerta do meu cliente"]);
+    const admin = { userId: other.id, isAdmin: true };
+    expect(await getWorstOpenAlert(admin)).toMatchObject({ id: global.id, clientName: null });
+    expect((await listOpenClientAlerts(admin)).some(({ id }) => id === global.id)).toBe(false);
+
     // Someone with no task at all sees an empty queue
     const nobody = await fx.createUser();
-    expect(await listPriorityQueue({ userId: nobody.id, isAdmin: false }, { limit: 20 }, NOW)).toEqual([]);
-
-    // The admin's alert list starts with the global one (other suites may add tasks, so only the alerts are checked)
-    const adminQueue = await listPriorityQueue({ userId: other.id, isAdmin: true }, { limit: 20 }, NOW);
-    const adminAlerts = adminQueue.filter((item) => item.kind === "alert");
-    expect(adminAlerts[0]).toMatchObject({
-      score: PRIORITY_WEIGHTS.alertCritical,
-      alert: { id: global.id, clientId: null, clientName: null, clientSlug: null },
-    });
-    // With a client selected, an alert without a client is out even for the admin
-    const scoped = await listPriorityQueue({ userId: other.id, isAdmin: true }, { clientId: mine.id, limit: 20 }, NOW);
-    expect(scoped.some((item) => item.kind === "alert" && item.alert.id === global.id)).toBe(false);
+    const unassigned = { userId: nobody.id, isAdmin: false };
+    expect(await listTasksToStart(unassigned, false, NOW)).toEqual([]);
+    expect(await listOpenClientAlerts(unassigned)).toEqual([]);
+    expect(await getWorstOpenAlert(unassigned)).toBeNull();
   });
 
   it("rejects identifiers that are not UUIDs", async () => {
-    await expect(listPriorityQueue({ userId: "x", isAdmin: true })).rejects.toBeInstanceOf(DataError);
+    expect(() => listTasksToStart({ userId: "x", isAdmin: true }, false)).toThrow(DataError);
     const viewer = await adminViewer();
-    await expect(listPriorityQueue(viewer, { clientId: "x" })).rejects.toBeInstanceOf(DataError);
+    await expect(getNextClientTask(viewer, "x")).rejects.toBeInstanceOf(DataError);
   });
 });

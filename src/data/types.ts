@@ -197,28 +197,6 @@ export interface TaskGroupPage {
   hasMore: boolean;
 }
 
-/** Due buckets of the workspace list, in display order. "done" is the collapsed group at the end. */
-export const TASK_DUE_GROUPS = ["late", "today", "week", "later", "no_due", "done"] as const;
-export type TaskDueGroup = (typeof TASK_DUE_GROUPS)[number];
-export type TaskDueCounts = Record<TaskDueGroup, number>;
-
-export interface WorkspaceTaskDueGroups {
-  tasks: TaskListItem[];
-  dueCounts: TaskDueCounts;
-  /** Same filtered totals as the status grouping, so the header subtitle stays accurate in either view. */
-  statusCounts: TaskStatusCounts;
-}
-
-export interface TaskDueGroupPageInput {
-  clientId?: string;
-  workstreamId?: string;
-  search?: string;
-  status?: TaskStatus;
-  group: TaskDueGroup;
-  limit?: number;
-  offset?: number;
-}
-
 /** One task row of the command palette search: code or title, children included, read-only. */
 export interface TaskSearchHit {
   id: string;
@@ -411,18 +389,15 @@ export interface PriorityViewer {
 }
 
 /** Why an item is in the priority queue. The interface turns each one into a short phrase. */
-export const PRIORITY_REASONS = [
-  "overdue",
-  "due_today",
-  "urgent",
-  "high",
-  "client_critical_alert",
-  "client_warning_alert",
-  "from_agent",
-  "awaiting_client",
-  "alert_without_task",
-] as const;
-export type PriorityReason = (typeof PRIORITY_REASONS)[number];
+export type PriorityReason =
+  | "overdue"
+  | "due_today"
+  | "urgent"
+  | "high"
+  | "client_critical_alert"
+  | "client_warning_alert"
+  | "from_agent"
+  | "awaiting_client";
 
 export interface PriorityTaskItem {
   kind: "task";
@@ -442,23 +417,6 @@ export interface PriorityTaskItem {
     rootTitle: string | null;
   };
 }
-
-export interface PriorityAlertItem {
-  kind: "alert";
-  score: number;
-  reasons: PriorityReason[];
-  alert: {
-    id: string;
-    title: string;
-    severity: AgentAlertSeverity;
-    /** Null for an alert that belongs to no client (a missed round, a missing key). */
-    clientId: string | null;
-    clientName: string | null;
-    clientSlug: string | null;
-  };
-}
-
-export type PriorityItem = PriorityTaskItem | PriorityAlertItem;
 
 export interface CreateActivityTypeInput {
   name: string;

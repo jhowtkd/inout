@@ -208,11 +208,9 @@ describe("animatedLayout wiring", () => {
     expect(workspace).toContain("useAnimatedLayout({ containerRef: contentRef })");
     expect(workspace).toMatch(/<TaskGroups[\s\S]*?animatedLayout=\{animatedLayout\}/);
 
-    for (const file of ["TaskGroups.tsx", "TaskDueGroups.tsx"]) {
-      const source = await readFile(`src/app/_components/workspace/${file}`, "utf8");
-      expect(source).toContain("<List hasDividers edge=\"bleed\" density=\"balanced\" animatedLayout={animatedLayout}>");
-      expect(source).toMatch(/<Collapsible\s+animatedLayout=\{animatedLayout\}/);
-    }
+    const source = await readFile("src/app/_components/workspace/TaskGroups.tsx", "utf8");
+    expect(source).toContain("<List hasDividers edge=\"bleed\" density=\"balanced\" animatedLayout={animatedLayout}>");
+    expect(source).toMatch(/<Collapsible\s+animatedLayout=\{animatedLayout\}/);
 
     const item = await readFile("src/app/_components/workspace/TaskItem.tsx", "utf8");
     expect(item).toContain("itemKey={task.id}");

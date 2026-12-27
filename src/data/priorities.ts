@@ -5,18 +5,12 @@ import { taskOpenCondition } from "./tasks";
 import {
   CLIENT_WAITING_STATUSES,
   UNDERWAY_STATUSES,
-  type PriorityItem,
   type PriorityReason,
   type PriorityTaskItem,
   type PriorityViewer,
 } from "./types";
 import { parseId } from "./validation";
 
-/**
- * The points of the "Comece por aqui" queue. One place on purpose: the ranking query reads these numbers and
- * nothing else, so the order on screen and this table cannot drift apart. A task adds the factors that apply
- * to it; an open alert that has no corrective task yet enters with a fixed score for its severity.
- */
 export const PRIORITY_WEIGHTS = {
   overdue: 4,
   dueToday: 2,
@@ -30,9 +24,6 @@ export const PRIORITY_WEIGHTS = {
   fromAgent: 1,
   /** The next move is the client's, not ours. */
   awaitingClient: -3,
-  alertCritical: 6,
-  alertWarning: 3,
-  alertInfo: 1,
 } as const;
 
 /** An item needs at least this score to enter the queue. */
@@ -40,16 +31,9 @@ export const PRIORITY_MIN_SCORE = 3;
 /** How many items the queue shows. */
 export const PRIORITY_QUEUE_SIZE = 3;
 
-// Same zone as the Companion deadline warnings: the server and the browser must agree on what "today" means.
 const PRIORITY_TIME_ZONE = "America/Sao_Paulo";
 
 const weight = (value: number) => sql.raw(String(value));
-
-export interface PriorityQueueOptions {
-  /** Restricts the queue to one client (the client view of the workspace). */
-  clientId?: string;
-  limit?: number;
-}
 
 /**
  * Which alerts a person sees (needs the query to left-join `clients`): an admin, those of the active clients
@@ -177,76 +161,8 @@ async function rankTasks(
 }
 
 /**
- * The first things to act on, best first: open tasks scored by deadline, priority, the alerts of their client
- * and who waits for whom, mixed with open agent alerts that nobody turned into a task yet. Each item carries
- * the reasons that applied, so the interface can say why it is there.
- *
- * Scope mirrors the daily overview: an admin sees every active client and the alerts without a client; anyone
- * else sees the tasks assigned to them and the alerts of the clients where they hold a task. Umbrella tasks
- * are left out (the work is in their children). Days are compared in São Paulo time; `now` is a parameter so
- * tests can fix it.
- */
-export async function listPriorityQueue(
-  viewer: PriorityViewer,
-  options: PriorityQueueOptions = {},
-  now: Date = new Date(),
-): Promise<PriorityItem[]> {
-  const userId = parseId(viewer.userId, "Usuário");
-  const clientId = options.clientId === undefined ? undefined : parseId(options.clientId, "Cliente");
-  const limit = Math.min(Math.max(Math.trunc(options.limit ?? PRIORITY_QUEUE_SIZE), 1), 20);
-  const { db } = getDb();
-  const W = PRIORITY_WEIGHTS;
-
-  const taskItems = await rankTasks({ userId, isAdmin: viewer.isAdmin }, { clientId, limit }, now, db);
-
-  const alertScore = sql<number>`(case ${agentAlerts.severity} when 'critical' then ${weight(W.alertCritical)} when 'warning' then ${weight(W.alertWarning)} else ${weight(W.alertInfo)} end)`;
-  const alertScope = alertScopeFor({ userId, isAdmin: viewer.isAdmin });
-  const alertRows = await db
-    .select({
-      id: agentAlerts.id,
-      title: agentAlerts.title,
-      severity: agentAlerts.severity,
-      clientId: agentAlerts.clientId,
-      clientName: clients.name,
-      clientSlug: clients.slug,
-      score: alertScore,
-    })
-    .from(agentAlerts)
-    .leftJoin(clients, eq(agentAlerts.clientId, clients.id))
-    .where(
-      and(
-        eq(agentAlerts.state, "open"),
-        isNull(agentAlerts.createdTaskId),
-        sql`${alertScore} >= ${weight(PRIORITY_MIN_SCORE)}`,
-        alertScope,
-        clientId ? eq(agentAlerts.clientId, clientId) : undefined,
-      ),
-    )
-    .orderBy(desc(alertScore), desc(agentAlerts.lastNotifiedAt), asc(agentAlerts.id))
-    .limit(limit);
-
-  const alertItems: PriorityItem[] = alertRows.map((row) => ({
-    kind: "alert",
-    score: row.score,
-    reasons: ["alert_without_task"],
-    alert: {
-      id: row.id,
-      title: row.title,
-      severity: row.severity,
-      clientId: row.clientId,
-      clientName: row.clientName,
-      clientSlug: row.clientSlug,
-    },
-  }));
-
-  // Both lists arrive ordered; on a tie the task comes first (it already has an owner and a next step).
-  // Array.prototype.sort is stable, so the database order survives inside each score.
-  return [...taskItems, ...alertItems].sort((a, b) => b.score - a.score).slice(0, limit);
-}
-
-/**
- * What "Hoje" suggests to start by: the same tasks, points and reasons as "Comece por aqui", without the alerts,
- * which have a place of their own. On a full day only what is due today is in, however low it scores.
+ * What "Hoje" suggests to start by. Alerts have a place of their own.
+ * On a full day only what is due today is in, however low it scores.
  */
 export function listTasksToStart(
   viewer: PriorityViewer,

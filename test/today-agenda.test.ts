@@ -8,7 +8,6 @@ import {
   getTaskGroupCounts,
   getTodayAgenda,
   getWorstOpenAlert,
-  listPriorityQueue,
   listTasksBehind,
   updateClient,
   type PriorityViewer,
@@ -102,11 +101,6 @@ describe("getTodayAgenda", () => {
     expect(titles(agenda.tasks)).toEqual(["atrasada urgente", "atrasada em andamento", "atrasada antiga"]);
     expect(agenda.tasks[0].reasons).toEqual(["overdue", "urgent"]);
     expect(agenda.rest).toEqual({ overdue: 1, upcoming: 3, undated: 0, with_client: 0, today: 3 });
-    // The block in Tarefas keeps its own order, alerts included.
-    const queue = await listPriorityQueue(admin, {}, NOW);
-    expect(queue.map((item) => (item.kind === "task" ? item.task.title : item.alert.title))).toEqual([
-      "atrasada urgente", "Aviso solto", "atrasada antiga",
-    ]);
   });
 
   it("keeps to what is due today on a full day, with the same score, the underway first and then the oldest", async () => {

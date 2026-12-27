@@ -5,7 +5,6 @@ import {
   AGENT_ALERT_STATES,
   CLIENT_CHANNELS,
   CLIENT_HEALTH_STATUSES,
-  TASK_DUE_GROUPS,
   TASK_PRIORITIES,
   TASK_STATUSES,
   type ActivityArea,
@@ -14,7 +13,6 @@ import {
   type AgentAlertState,
   type ClientChannel,
   type ClientHealthStatus,
-  type TaskDueGroup,
   type TaskEventWithAuthor,
   type TaskPriority,
   type TaskStatus,
@@ -26,30 +24,8 @@ export const STATUS_LABELS: Record<TaskStatus, string> = TASK_STATUS_LABELS;
 /** Order of the status groups in the work area: the pipeline order. */
 export const STATUS_GROUP_ORDER: readonly TaskStatus[] = STATUS_ORDER;
 
-/** Order of the due groups in the work area: earliest deadline first, completed collapsed at the end. */
-export const DUE_GROUP_ORDER: readonly TaskDueGroup[] = TASK_DUE_GROUPS;
-
-export const DUE_GROUP_LABELS: Record<TaskDueGroup, string> = {
-  late: "Atrasadas",
-  today: "Hoje",
-  week: "Esta semana",
-  later: "Depois",
-  no_due: "Sem prazo",
-  done: "Concluídas",
-};
-
-/** StatusDot variant of each due group header. */
-export const DUE_GROUP_DOT_VARIANT: Record<TaskDueGroup, "accent" | "neutral" | "warning" | "success" | "error"> = {
-  late: "error",
-  today: "warning",
-  week: "accent",
-  later: "neutral",
-  no_due: "neutral",
-  done: "success",
-};
-
 /** Order of priorities in selectors, most urgent first (prototype). */
-export const PRIORITY_ORDER: readonly TaskPriority[] = ["urgent", "high", "normal", "low"];
+const PRIORITY_ORDER: readonly TaskPriority[] = ["urgent", "high", "normal", "low"];
 
 export const PRIORITY_LABELS: Record<TaskPriority, string> = {
   low: "Baixa",
@@ -180,16 +156,6 @@ export const ALERT_STATE_OPTIONS = [
 
 export function isAlertState(value: string | null): value is AgentAlertState {
   return value !== null && (AGENT_ALERT_STATES as readonly string[]).includes(value);
-}
-
-/** "agora mesmo", "há 5 min", "há 3 h", "há 4 d": coarse on purpose, so server and client agree. */
-export function timeAgo(from: Date, now: Date): string {
-  const minutes = Math.max(0, Math.floor((now.getTime() - from.getTime()) / 60000));
-  if (minutes < 1) return "agora mesmo";
-  if (minutes < 60) return `há ${minutes} min`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `há ${hours} h`;
-  return `há ${Math.floor(hours / 24)} d`;
 }
 
 export function isActivityArea(value: string | null): value is ActivityArea {

@@ -833,6 +833,29 @@ describe("AgentAlertsView", () => {
     expect(text).toContain("Aviso vinculado à tarefa");
   });
 
+  it("scrolls once to a linked alert outside the first page and leaves the keyboard on the new rows", async () => {
+    const linked = alert({ id: "fora", state: "resolved", createdTaskId: "tarefa-1" });
+    const page = Array.from({ length: 50 }, (_, index) => alert({ id: `linha-${index}`, state: "resolved" }));
+    hoisted.listAgentAlertsAction.mockResolvedValueOnce({ ok: true, data: page });
+    const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
+    try {
+      await act(async () => root!.render(createElement(AgentAlertsView, { ...props, alerts: [], focusAlert: linked })));
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+      const linkedRow = host!.querySelector('[data-alert-id="fora"]')!;
+      expect(linkedRow.textContent).toContain("Aviso vinculado à tarefa");
+      expect(scroll.mock.contexts).toEqual([linkedRow]);
+
+      hoisted.listAgentAlertsAction.mockResolvedValueOnce({
+        ok: true, data: [page[49], alert({ id: "nova", state: "resolved" })],
+      });
+      await act(async () => click("Carregar mais"));
+      expect(document.activeElement?.closest("[data-alert-id]")?.getAttribute("data-alert-id")).toBe("nova");
+      expect(scroll).toHaveBeenCalledTimes(1);
+    } finally {
+      scroll.mockRestore();
+    }
+  });
+
   it("focuses an open alert without reloading the open list shipped with the page", async () => {
     const linked = alert({ id: "alerta-aberto", state: "open", createdTaskId: "tarefa-1" });
     await act(async () => {

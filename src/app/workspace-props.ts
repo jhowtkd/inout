@@ -186,8 +186,8 @@ export async function getWorkspaceProps(
   const readTask = async (code: string): Promise<TaskPanelData> => {
     try {
       const task = await getTaskByCode(code);
-      const [chase] = await getTaskChases([task.id], now);
-      task.lastChase = chase.last ? { at: chase.last.at, by: chase.last.author?.name || chase.last.author?.email || "usuário removido" } : null;
+      const chase = (await read("taskChase", getTaskChases([task.id], now)))?.[0];
+      task.lastChase = chase?.last ? { at: chase.last.at, by: chase.last.author?.name || chase.last.author?.email || "usuário removido" } : null;
       // A task born from an alert carries the alert back, so the panel badge leads to it.
       const sourceAlert = task.source === "agent" ? await read("taskAlert", getAgentAlertForTask(task.id)) : null;
       return {
@@ -256,7 +256,8 @@ export async function getWorkspaceProps(
   async function loadTopics(person: PriorityViewer, clientId: string) {
     const rows = await listCollectionTopics(person, "most_tasks", now, { clientId, withItems: initialView === "chase" });
     if (!rows.length) return rows;
-    const statuses = await getTopicChases(rows.map(({ id }) => id), now);
+    const statuses = await read("topicChases", getTopicChases(rows.map(({ id }) => id), now));
+    if (!statuses) return rows;
     return rows.map((row, index) => {
       const { chasedToday, last } = statuses[index];
       return chasedToday ? { ...row, chasedByToday: last?.author?.name || last?.author?.email || "usuário removido" } : row;

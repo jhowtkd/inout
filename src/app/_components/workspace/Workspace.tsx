@@ -508,6 +508,7 @@ export function Workspace({
           code: panelCode,
           task: taskPanel.task,
           hasFailed: taskPanel.hasFailed,
+          chaseFailed: hasFailed("taskChase"),
           ...(taskPanel.sourceAlert ? { sourceAlert: taskPanel.sourceAlert } : {}),
           notice: taskPanel.notice,
           isLoading: false,
@@ -733,7 +734,7 @@ export function Workspace({
   // The page that landed is of the client asked for last; until then its name is all there is to show.
   const isClientLanded = filter.clientSlug === requested.clientSlug;
   const topicList = needsTopics && initialView === navView && isClientLanded ? topics : null;
-  const choice = useTopics(topicList, user.id, requested.clientSlug, panelCode ?? navView);
+  const choice = useTopics(topicList, user.id, requested.clientSlug, panelCode ?? navView, hasFailed("topicChases"));
   const page = navView === "client" && isClientLanded ? clientPage : null;
   const activePage = page?.state === "active" ? page : null;
   // Archived or unknown, on its page or in Tarefas: the screen says so, and no list stands in for it.
@@ -1176,13 +1177,20 @@ export function Workspace({
       {gonePage ? (
         <ClientUnavailable page={gonePage} today={today} onOpenClients={() => showView("clients")} />
       ) : needsTopics ? (
-        topicList ? isChase ? <ChaseView choice={choice} /> : (
-          <TopicsView
-            onUse={() => showView("chase")}
-            choice={choice}
-            today={today}
-            onOpen={(code) => openOverdue({ slice: "todas", clientSlug: filter.clientSlug!, holder: "client" }, code)}
-          />
+        topicList ? (
+          <>
+            {hasFailed("topicChases") ? (
+              <PartFailure title="Não foi possível conferir as cobranças de hoje" description="Escolha os assuntos manualmente ou tente de novo." />
+            ) : null}
+            {isChase ? <ChaseView choice={choice} /> : (
+              <TopicsView
+                onUse={() => showView("chase")}
+                choice={choice}
+                today={today}
+                onOpen={(code) => openOverdue({ slice: "todas", clientSlug: filter.clientSlug!, holder: "client" }, code)}
+              />
+            )}
+          </>
         ) : hasFailed("topics") || hasFailed("catalog") || hasFailed("client") ? (
           <PartFailure title="Não foi possível carregar os assuntos" />
         ) : (

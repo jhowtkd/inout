@@ -28,7 +28,7 @@
   border-block-start: 1px solid var(--color-border);
 }
 
-.inout-topic-summary {
+:is(.inout-topic-summary, .inout-chase-bar) {
   flex: none;
   margin-block-start: var(--spacing-4);
   padding: var(--spacing-4);
@@ -39,22 +39,33 @@
 
 /* The table scrolls in the space left by the header and summary, both in normal flow. */
 @media (width >= 1280px) {
-  .inout-frame-sheet:has(.inout-topic-card) {
+  .inout-frame-sheet:has(.inout-topic-card, .inout-chase-bar) {
     box-sizing: border-box;
     height: 100dvh;
   }
 
-  .inout-frame-sheet:has(.inout-topic-card) > :only-child {
+  .inout-frame-sheet:has(.inout-topic-card, .inout-chase-bar) > :only-child {
     display: grid;
     height: 100%;
     grid-template-rows: auto minmax(12rem, 1fr);
   }
 
-  .inout-frame-content:has(.inout-topic-card) {
+  .inout-frame-content:has(.inout-topic-card, .inout-chase-bar) {
     display: flex;
     flex-direction: column;
     height: 100%;
     min-height: 0;
+  }
+
+  .inout-chase {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .inout-chase > * {
+    flex: none;
   }
 
   .inout-topic-card {
@@ -157,8 +168,8 @@
   flex: none;
 }
 
-.inout-chase-row > :first-child > :last-child {
-  padding-inline-start: var(--spacing-8);
+.inout-chase-row > :first-child {
+  white-space: pre-line;
 }
 
 .inout-chase-body {
@@ -167,47 +178,19 @@
 }
 
 @media (width < 768px) {
-  .inout-topic-summary {
+  :is(.inout-topic-summary, .inout-chase-bar) {
     padding: var(--spacing-3);
-  }
-
-  .inout-topic-summary button {
-    font-size: var(--font-size-sm);
-  }
-}
-
-.inout-chase-bar {
-  margin-block-start: 0;
-}
-
-@media (width < 1280px) {
-  .inout-chase-bar {
-    max-height: max(8rem, calc(100dvh - var(--inout-dock-room) - var(--spacing-8)));
-    overflow-y: auto;
-  }
-
-  .inout-frame-content:has(.inout-chase-bar) {
-    padding-block-end: 16rem;
-  }
-
-  html:has(.inout-chase-bar) {
-    scroll-padding-block-end: calc(var(--inout-dock-room) + 17rem);
-  }
-}
-
-@media (width < 768px) {
-  .inout-topics th:has(> :nth-child(2)) {
-    flex-direction: column;
-    align-items: start;
   }
 
   .inout-chase-bar button {
     padding-inline: var(--spacing-3);
   }
+
+  :is(.inout-topic-summary, .inout-chase-bar) button {
+    font-size: var(--font-size-sm);
+  }
 }
 
-@media (width < 1280px) and (pointer: coarse) {
-  .inout-chase:has(:is(textarea, input[type="text"]):focus) .inout-chase-bar {
-    visibility: hidden;
-  }
+.inout-chase-bar :is([role="status"], [role="alert"]) button {
+  flex: none;
 }

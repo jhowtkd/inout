@@ -101,15 +101,16 @@ export function ChaseView({ choice }: { choice: Choice }) {
     message.edit(next.body === generated.body && next.subject === generated.subject ? undefined : next);
   };
   return (
+    <>
     <VStack gap={5} className="inout-chase">
       <Card padding={0} role="region" aria-label="Assuntos da mensagem">
         {visible.map(({ id, title, items, deadline, taskCount, chasedByToday }) => (
           <HStack key={id} className="inout-chase-row" gap={3} hAlign="between" vAlign="center">
-            <VStack gap={1}>
-              <CheckboxInput label={title} value={ids.has(id)} onChange={(checked) => choice.toggle(id, checked)} />
-              <Text color="secondary">{items === title ? `(prazo era ${deadline})` : `${items} · prazo era ${deadline}`}</Text>
-              {chasedByToday ? <Text color="secondary">Já cobrado hoje por {chasedByToday}</Text> : null}
-            </VStack>
+            <CheckboxInput label={title} value={ids.has(id)} onChange={(checked) => choice.toggle(id, checked)}
+              description={[
+                items === title ? `(prazo era ${deadline})` : `${items} · prazo era ${deadline}`,
+                ...(chasedByToday ? [`Já cobrado hoje por ${chasedByToday}`] : []),
+              ].join("\n")} />
             <Text color="secondary">{plural(taskCount, "tarefa", "tarefas")}</Text>
           </HStack>
         ))}
@@ -148,7 +149,8 @@ export function ChaseView({ choice }: { choice: Choice }) {
           </VStack>
         )}
       </Card>
-      <ChaseBar key={message.scope} choice={choice} value={value} />
     </VStack>
+    <ChaseBar key={message.scope} choice={choice} value={value} />
+    </>
   );
 }

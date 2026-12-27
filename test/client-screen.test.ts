@@ -135,6 +135,22 @@ describe("Página do cliente", { timeout: 60_000 }, () => {
   const pushed = () => String(router.push.mock.calls.at(-1)?.[0]);
   const text = () => main().textContent!.replaceAll("\u00a0", " ");
   const steps = () => [...main().querySelectorAll<HTMLElement>('[aria-label="Próximos passos"] li')];
+  it("opens email in place and brings the whole confirmation into view", async () => {
+    const who = await person(true);
+    await agency();
+    const popup = vi.spyOn(window, "open").mockReturnValue(null);
+    const link = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    vi.spyOn(actions, "registerClientChaseAction").mockResolvedValue({ ok: true, data: { eventIds: ["event"], undoWindow: 300000 } });
+    await open(PAGE + "&visao=cobranca", who, { isPhone: true });
+    await click("E-mail");
+    const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
+    await click("Abrir no e-mail");
+    expect(popup).not.toHaveBeenCalled();
+    expect(link.mock.instances[0]).toMatchObject({ href: expect.stringMatching(/^mailto:\?subject=/), target: "" });
+    expect(scroll.mock.instances.some((node) => node instanceof HTMLElement && node.textContent?.includes("Desfazer"))).toBe(true);
+    expect(document.activeElement?.textContent).toContain("Data registrada");
+  });
+
   it("keeps a selection made while copying and only offers undo for the recorded message", async () => {
     const who = await person(true);
     await agency();

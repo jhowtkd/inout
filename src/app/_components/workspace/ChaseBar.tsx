@@ -14,6 +14,12 @@ type Feedback = { text: string; retry?: () => void; error?: boolean; key?: strin
 /** Opening with the noopener feature always returns null, even on success. Detach the blank
  * window first so we can distinguish a blocked popup before handing it the destination. */
 function openDraft(url: string) {
+  if (url.startsWith("mailto:")) {
+    const link = document.createElement("a");
+    link.href = url;
+    link.click();
+    return;
+  }
   const popup = window.open("about:blank", "_blank");
   if (!popup) throw Error();
   popup.opener = null;
@@ -42,7 +48,11 @@ export function ChaseBar({ choice, value }: {
     const timer = setTimeout(() => setReceipt({ ...receipt, undoWindow: 0 }), receipt.undoWindow);
     return () => clearTimeout(timer);
   }, [receipt]);
-  useEffect(() => { if (current) status.current?.focus(); }, [current]);
+  useEffect(() => {
+    if (!current || !status.current) return;
+    status.current.focus({ preventScroll: true });
+    status.current.scrollIntoView({ block: "nearest" });
+  }, [current]);
 
   async function record(action: string) {
     setBusy(true);
@@ -98,7 +108,7 @@ export function ChaseBar({ choice, value }: {
   }
 
   return (
-    <VStack className="inout-topic-summary inout-chase-bar" gap={2}>
+    <VStack className="inout-chase-bar" gap={2}>
       <HStack hAlign="between" vAlign="center" wrap="wrap" gap={2}>
         <VStack gap={1}>
           <Text weight="bold">Você confere e envia</Text>

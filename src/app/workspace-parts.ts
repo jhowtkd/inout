@@ -18,6 +18,8 @@ export type WorkspacePart =
   | "clients"
   | "client"
   | "topics"
+  | "topicChases"
+  | "taskChase"
   /** The open alerts. */
   | "alerts"
   | "resolvedAlerts"

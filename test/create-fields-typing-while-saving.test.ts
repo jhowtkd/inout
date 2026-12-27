@@ -2,6 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { flushSync } from "react-dom";
+import { TextInput } from "@astryxdesign/core/TextInput";
 import { ToastViewport } from "@astryxdesign/core/Toast";
 import { AddChildInput } from "@/app/_components/workspace/ChildTaskList";
 import { WorkstreamDialog } from "@/app/_components/workspace/WorkstreamDialog";
@@ -11,6 +13,8 @@ import { client, failure, task } from "./workspace-helpers";
 
 const actions = vi.hoisted(() => ({ createTaskAction: vi.fn(), createWorkstreamAction: vi.fn() }));
 vi.mock("@/app/actions", () => actions);
+vi.mock("@astryxdesign/core/TextInput", { spy: true });
+vi.mock("react-dom", { spy: true });
 
 describe.each([
   {
@@ -96,6 +100,27 @@ describe.each([
     expect(input.value).toBe("Etapa B");
     expect(document.querySelector("[data-toast-id]")?.textContent).toMatch(/Etapa A.*Valor recusado/);
     expect(input.getAttribute("aria-invalid")).not.toBe("true");
+  });
+
+  it("releases the send even if displaying the error throws", async () => {
+    // Await the handler directly: the keyboard listener discards its rejected promise.
+    const submit = vi.mocked(TextInput).mock.calls.at(-1)![0].onEnter!;
+    const toast = vi.mocked(flushSync).mockImplementationOnce(() => {
+      throw new Error("Toast failed");
+    });
+    try {
+      action.mockResolvedValueOnce(failure);
+      await act(async () => {
+        await expect(submit()).rejects.toThrow("Toast failed");
+      });
+    } finally {
+      toast.mockRestore();
+    }
+    expect(input.value).toBe("Etapa A");
+    action.mockResolvedValueOnce({ ok: true });
+    await act(async () => enter());
+    expect(action).toHaveBeenCalledTimes(2);
+    expect(input.value).toBe("");
   });
 
   it("ignores a second Enter before render and while waiting", async () => {

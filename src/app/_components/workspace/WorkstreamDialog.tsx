@@ -126,15 +126,19 @@ export function WorkstreamDialog({
     if (saving.current) return;
     saving.current = true;
     setIsSaving(true);
-    const result = await runAction(createWorkstreamAction({ clientId: client.id, name }), {
-      errorToastId: `workstream:create:${client.id}`,
-      hasInlineFieldErrors: true,
-      hiddenFieldNotice: (errors) => latest.current === name
-        ? null
-        : `A frente “${name}” não foi criada: ${Object.values(errors).join(" ")}`,
-    });
-    saving.current = false;
-    setIsSaving(false);
+    let result;
+    try {
+      result = await runAction(createWorkstreamAction({ clientId: client.id, name }), {
+        errorToastId: `workstream:create:${client.id}`,
+        hasInlineFieldErrors: true,
+        hiddenFieldNotice: (errors) => latest.current === name
+          ? null
+          : `A frente “${name}” não foi criada: ${Object.values(errors).join(" ")}`,
+      });
+    } finally {
+      saving.current = false;
+      setIsSaving(false);
+    }
     if (latest.current !== name) return;
     if (result.ok) {
       latest.current = "";

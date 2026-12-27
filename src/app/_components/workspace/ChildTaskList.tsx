@@ -212,15 +212,19 @@ export function AddChildInput({
     if (saving.current) return;
     saving.current = true;
     setIsSaving(true);
-    const result = await runAction(createTaskAction({ parentId, title }), {
-      errorToastId: `task:add-child:${parentId}`,
-      hasInlineFieldErrors: true,
-      hiddenFieldNotice: (errors) => latest.current === title
-        ? null
-        : `A filha “${title}” não foi criada: ${Object.values(errors).join(" ")}`,
-    });
-    saving.current = false;
-    setIsSaving(false);
+    let result;
+    try {
+      result = await runAction(createTaskAction({ parentId, title }), {
+        errorToastId: `task:add-child:${parentId}`,
+        hasInlineFieldErrors: true,
+        hiddenFieldNotice: (errors) => latest.current === title
+          ? null
+          : `A filha “${title}” não foi criada: ${Object.values(errors).join(" ")}`,
+      });
+    } finally {
+      saving.current = false;
+      setIsSaving(false);
+    }
     if (latest.current !== title) return;
     if (result.ok) {
       latest.current = "";

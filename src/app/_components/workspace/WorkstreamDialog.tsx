@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { Text } from "@astryxdesign/core/Text";
@@ -114,6 +114,8 @@ export function WorkstreamDialog({
   const runAction = useActionFeedback();
   const controlSize = useIsPhone() ? "md" : "sm";
   const [name, setName] = useState("");
+  const saving = useRef(false);
+  const latest = useRef("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [isSaving, setIsSaving] = useState(false);
 
@@ -121,14 +123,25 @@ export function WorkstreamDialog({
   const archived = workstreams.filter((front) => front.archivedAt);
 
   const create = async () => {
-    if (isSaving) return;
+    if (saving.current) return;
+    saving.current = true;
     setIsSaving(true);
-    const result = await runAction(createWorkstreamAction({ clientId: client.id, name }), {
-      errorToastId: `workstream:create:${client.id}`,
-      hasInlineFieldErrors: true,
-    });
-    setIsSaving(false);
+    let result;
+    try {
+      result = await runAction(createWorkstreamAction({ clientId: client.id, name }), {
+        errorToastId: `workstream:create:${client.id}`,
+        hasInlineFieldErrors: true,
+        hiddenFieldNotice: (errors) => latest.current === name
+          ? null
+          : `A frente “${name}” não foi criada: ${Object.values(errors).join(" ")}`,
+      });
+    } finally {
+      saving.current = false;
+      setIsSaving(false);
+    }
+    if (latest.current !== name) return;
     if (result.ok) {
+      latest.current = "";
       setName("");
       setFieldErrors({});
     } else {
@@ -159,6 +172,7 @@ export function WorkstreamDialog({
               placeholder="Ex.: Graduação, Pós-graduação, Institucional"
               value={name}
               onChange={(value) => {
+                latest.current = value;
                 setName(value);
                 setFieldErrors((errors) => withoutError(errors, "name"));
               }}

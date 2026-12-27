@@ -44,6 +44,7 @@ export interface TaskPanelData {
 
 /** The open task while the navigation that opens it is still on the way. */
 export interface TaskPanelView extends TaskPanelData {
+  chaseFailed?: boolean;
   isLoading: boolean;
 }
 
@@ -270,6 +271,7 @@ export function TaskPanel({
       <Heading key={String(isLoading)} ref={titleRef} level={1} tabIndex={-1} className="inout-task-title">
         {title}
       </Heading>
+      {task && view.chaseFailed ? <PartFailure title="Não foi possível conferir a última cobrança desta tarefa" /> : null}
       {task && hasFailed ? (
         <PartFailure
           title="Não foi possível atualizar esta tarefa"

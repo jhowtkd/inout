@@ -13,7 +13,14 @@ export interface AgentNotice {
    * A screen to open, with the alert the message talks about (`alertId`); "director" is already there, so it leads to
    * the accounts without a budget.
    */
-  action?: { label: string; view: "alerts" | "director"; alertId?: string };
+  action?: { label: string; view: "alerts" | "director" | "topics" | "chase" | "formal"; alertId?: string; clientSlug?: string };
+}
+
+/** Keep the destination tied to the same snapshot as the notice, including when the catalog fails. */
+export function withChase(notice: AgentNotice | null, clientSlug?: string): AgentNotice | null {
+  return notice && clientSlug
+    ? { ...notice, action: { label: "Preparar cobrança", view: "chase", clientSlug } }
+    : notice;
 }
 
 /** "Hoje": the most severe open alert the person answers for. */
@@ -27,13 +34,17 @@ export function todayNotice(alert: WorstAlert | null | "failed"): AgentNotice | 
 
 /** The open task: what stops it or, when nothing does, where it came from. */
 export function taskNotice(
-  task: Pick<TaskWithDetails, "status" | "activityTypeId">,
+  task: Pick<TaskWithDetails, "status" | "activityTypeId" | "lastChase"> & Partial<Pick<TaskWithDetails, "updatedAt">>,
   sourceAlert: Pick<AgentAlertListItem, "title"> | null | "failed",
 ): AgentNotice | null {
   if (task.status === "briefing" && task.activityTypeId === null) {
     return { text: "Falta o tipo de atividade para a tarefa avançar. Ele define o caminho dela." };
   }
-  if (!sourceAlert) return null;
+  if (!sourceAlert) {
+    return task.lastChase && task.updatedAt && task.updatedAt <= task.lastChase.at
+      ? { text: "Tarefa já cobrada e sem mudança desde então." }
+      : null;
+  }
   if (sourceAlert === "failed") {
     return { text: "Esta tarefa veio de um alerta que não carregou. Atualize a página." };
   }

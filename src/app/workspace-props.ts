@@ -17,6 +17,9 @@ import {
   listActivityTypes,
   listAgentAlerts,
   listClients,
+  getTopicChases,
+  getTaskChases,
+  listCollectionTopics,
   listOverdueTasks,
   listPeople,
   listTaskGroupLines,
@@ -29,6 +32,7 @@ import type {
   AgentAlertListItem,
   AgentRunRequestWithRun,
   ClientPage,
+  CollectionTopic,
   ClientSummary,
   ClientsOverview,
   CompanionSummary,
@@ -94,6 +98,7 @@ export interface WorkspaceProps {
   clientsNotice: AgentNotice | null;
   /** The page of the client in the address, or why there is none; null when the address needs neither. */
   clientPage: ClientPage | null;
+  topics: CollectionTopic[] | null;
   /** What the agent says in the page of a client; null when no rule applies. */
   clientNotice: AgentNotice | null;
   /** Accounts of the director summary: month spend through yesterday, budget and pace; null when they could not be read. */
@@ -175,11 +180,14 @@ export async function getWorkspaceProps(
   const askedClient = searchParams[FILTER_PARAMS.client];
   const askedSlug = filter.clientSlug ?? ((Array.isArray(askedClient) ? askedClient[0] : askedClient)?.trim() || null);
   const isClientGone = catalog !== null && askedSlug !== null && !selectedClient;
-  const isOnClient = initialView === "client" || (initialView === "tasks" && isClientGone);
+  const needsTopics = initialView === "topics" || initialView === "chase";
+  const isOnClient = initialView === "client" || ((initialView === "tasks" || needsTopics) && isClientGone);
 
   const readTask = async (code: string): Promise<TaskPanelData> => {
     try {
       const task = await getTaskByCode(code);
+      const chase = (await read("taskChase", getTaskChases([task.id], now)))?.[0];
+      task.lastChase = chase?.last ? { at: chase.last.at, by: chase.last.author?.name || chase.last.author?.email || "usuário removido" } : null;
       // A task born from an alert carries the alert back, so the panel badge leads to it.
       const sourceAlert = task.source === "agent" ? await read("taskAlert", getAgentAlertForTask(task.id)) : null;
       return {
@@ -245,7 +253,18 @@ export async function getWorkspaceProps(
   const canListTasks = catalog !== null || (askedSlug === null && opensPlainList(filter));
   if (!canListTasks) failed.add("tasks");
 
-  const [lists, summary, alerts, director, agent, taskPanel, people, overview, agenda, worstAlert, resolvedAlerts, clientsOverview, clientPage] =
+  async function loadTopics(person: PriorityViewer, clientId: string) {
+    const rows = await listCollectionTopics(person, "most_tasks", now, { clientId, withItems: initialView === "chase" });
+    if (!rows.length) return rows;
+    const statuses = await read("topicChases", getTopicChases(rows.map(({ id }) => id), now));
+    if (!statuses) return rows;
+    return rows.map((row, index) => {
+      const { chasedToday, last } = statuses[index];
+      return chasedToday ? { ...row, chasedByToday: last?.author?.name || last?.author?.email || "usuário removido" } : row;
+    });
+  }
+
+  const [lists, summary, alerts, director, agent, taskPanel, people, overview, agenda, worstAlert, resolvedAlerts, clientsOverview, clientPage, topics] =
     await Promise.all([
       canListTasks ? read("tasks", readTasks()) : null,
       // Only the open count and the first deadline warnings: the open tasks themselves stay on the server
@@ -261,6 +280,9 @@ export async function getWorkspaceProps(
       read("resolvedAlerts", getResolvedAlerts()),
       viewer ? read("clients", getClientsOverview(viewer, now)) : null,
       viewer && askedSlug && isOnClient ? read("client", getClientPage(viewer, askedSlug, now)) : null,
+      viewer && needsTopics && selectedClient
+        ? read("topics", loadTopics(viewer, selectedClient.id))
+        : null,
     ]);
   const [agentRun, agentRunRequest, agentSyncedAt] = agent ?? ["failed" as const, null, null];
 
@@ -279,6 +301,7 @@ export async function getWorkspaceProps(
     clientsOverview,
     clientsNotice: clientsOverview && clientsNotice(clientsOverview),
     clientPage,
+    topics,
     clientNotice: clientPage && clientNotice(clientPage),
     director,
     directorNotice: director && directorNotice(director),

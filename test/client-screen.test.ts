@@ -10,10 +10,13 @@ const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.
 vi.mock("next/cache", () => ({ refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
+import * as actions from "@/app/actions";
+import { registerClientChase } from "@/data";
+import { taskEvents } from "@/db/schema";
 import { Workspace } from "@/app/_components/workspace/Workspace";
 import { Providers } from "@/app/providers";
 import { getWorkspaceProps } from "@/app/workspace-props";
-import { createAdAccount, createClient, updateClient, type PriorityViewer } from "@/data";
+import { createActivityType, createAdAccount, createClient, listActivityTypes, updateClient, type PriorityViewer } from "@/data";
 import { getDb } from "@/db/client";
 import { adAccountDaily, adAccounts, agentAlerts, clients, tasks, users } from "@/db/schema";
 import { setupAgentTestDb, teardownAgentTestDb } from "./agent-test-db";
@@ -45,6 +48,7 @@ describe("Página do cliente", { timeout: 60_000 }, () => {
   });
   afterEach(async () => {
     await act(async () => root.unmount());
+    vi.restoreAllMocks();
     host.remove();
     vi.useRealTimers();
     const { db } = getDb();
@@ -131,6 +135,268 @@ describe("Página do cliente", { timeout: 60_000 }, () => {
   const pushed = () => String(router.push.mock.calls.at(-1)?.[0]);
   const text = () => main().textContent!.replaceAll("\u00a0", " ");
   const steps = () => [...main().querySelectorAll<HTMLElement>('[aria-label="Próximos passos"] li')];
+  it("opens email in place and brings the whole confirmation into view", async () => {
+    const who = await person(true);
+    await agency();
+    const popup = vi.spyOn(window, "open").mockReturnValue(null);
+    const link = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    vi.spyOn(actions, "registerClientChaseAction").mockResolvedValue({ ok: true, data: { eventIds: ["event"], undoWindow: 300000 } });
+    await open(PAGE + "&visao=cobranca", who, { isPhone: true });
+    await click("E-mail");
+    const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
+    await click("Abrir no e-mail");
+    expect(popup).not.toHaveBeenCalled();
+    expect(link.mock.instances[0]).toMatchObject({ href: expect.stringMatching(/^mailto:\?subject=/), target: "" });
+    expect(scroll.mock.instances.some((node) => node instanceof HTMLElement && node.textContent?.includes("Desfazer"))).toBe(true);
+    expect(document.activeElement?.textContent).toContain("Data registrada");
+  });
+
+  it("keeps focus and undo when scrollIntoView is unavailable", async () => {
+    const who = await person(true);
+    await agency();
+    vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+    vi.spyOn(actions, "registerClientChaseAction").mockResolvedValue({ ok: true, data: { eventIds: ["event"], undoWindow: 300000 } });
+    await open(PAGE + "&visao=cobranca", who);
+    const scroll = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollIntoView");
+    try {
+      Object.assign(HTMLElement.prototype, { scrollIntoView: undefined });
+      await click("Copiar");
+      expect(document.activeElement?.textContent).toContain("Data registrada");
+      expect(text()).toContain("Desfazer");
+    } finally {
+      if (scroll) Object.defineProperty(HTMLElement.prototype, "scrollIntoView", scroll);
+      else Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+    }
+  });
+
+  it("keeps a selection made while copying and only offers undo for the recorded message", async () => {
+    const who = await person(true);
+    await agency();
+    const copy = Promise.withResolvers<void>();
+    vi.spyOn(navigator.clipboard, "writeText").mockReturnValueOnce(copy.promise).mockResolvedValue(undefined);
+    const register = vi.spyOn(actions, "registerClientChaseAction")
+      .mockResolvedValue({ ok: true, data: { eventIds: ["event"], undoWindow: 300000 } });
+    await open(PAGE + "&visao=cobranca", who);
+    await click("Copiar");
+    const box = main().querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    await act(async () => box.click());
+    await act(async () => copy.resolve());
+    expect(box.checked).toBe(false);
+    expect(text()).not.toContain("Desfazer");
+    await click("Copiar");
+    expect(register.mock.calls.map(([ids]) => ids.length)).toEqual([2, 1]);
+    expect(text()).toContain("Desfazer");
+  });
+
+  it("keeps the message, retries only the record, avoids duplicates and undoes", async () => {
+    const who = await person(true);
+    await agency();
+    const write = vi.spyOn(navigator.clipboard, "writeText").mockRejectedValueOnce(Error()).mockResolvedValue(undefined);
+    const register = vi.spyOn(actions, "registerClientChaseAction")
+      .mockRejectedValueOnce(Error())
+      .mockResolvedValueOnce({ ok: false, error: "Os assuntos mudaram.", fieldErrors: {} })
+      .mockResolvedValue({ ok: true, data: { eventIds: ["event"], undoWindow: 300000 } });
+    const undo = vi.spyOn(actions, "undoClientChaseAction").mockResolvedValue({ ok: true, data: null });
+    const popup = { opener: window, location: { replace: vi.fn() } };
+    vi.spyOn(window, "open").mockReturnValueOnce(null).mockReturnValue(popup as unknown as Window);
+    await open(PAGE + "&visao=cobranca", who);
+    await click("Copiar");
+    expect(text()).toContain("Não foi possível copiar");
+    await click("Abrir no WhatsApp");
+    expect(register).not.toHaveBeenCalled();
+    await click("Copiar");
+    expect(text()).toContain("Mensagem copiada");
+    expect(text()).toContain("data não foi registrada");
+    await click("Tentar de novo");
+    expect(text()).toContain("Os assuntos mudaram");
+    expect(write).toHaveBeenCalledTimes(2);
+    await click("Copiar");
+    await click("Copiar");
+    await click("Abrir no WhatsApp");
+    expect(popup.opener).toBeNull();
+    expect(popup.location.replace).toHaveBeenCalledWith(expect.stringMatching(/^https:\/\/wa.me\/\?text=/));
+    expect(register).toHaveBeenCalledTimes(3);
+    await click("Desfazer");
+    expect(undo).toHaveBeenCalledWith(["event"]);
+    expect(text()).toContain("Registro desfeito");
+  });
+
+  it.each([true, false])("skips chased topics until midnight in São Paulo (admin: %s)", async (isAdmin) => {
+    const who = await person(isAdmin);
+    const client = await createClient({ name: "Clínica Girassol", slug: "clinica-girassol" });
+    const row = await add(client.id, "Cartaz", "2026-12-01", { status: "awaiting_client", assigneeId: who.userId });
+    await getDb().db.update(users).set({ name: null }).where(eq(users.id, who.userId));
+    await registerClientChase(who, [row.id], "email", NOW);
+    await getDb().db.update(taskEvents).set({ createdAt: NOW }).where(eq(taskEvents.taskId, row.id));
+    for (const view of ["assuntos", "cobranca"]) {
+      await open(PAGE + "&visao=" + view, who);
+      expect(text()).toContain("Já cobrado hoje por " + who.user.email);
+      expect(main().querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(false);
+    }
+    expect(text()).toContain("Todos os assuntos já foram cobrados hoje");
+    await act(async () => main().querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
+    expect(text()).toContain("Cartaz (prazo era 01/12)");
+    await open(PAGE + "&tarefa=" + row.code, who);
+    expect(text()).toContain("Cobrada em 18/12 por " + who.user.email);
+    vi.setSystemTime(new Date("2026-12-19T03:00:00Z"));
+    await open(PAGE + "&visao=cobranca", who);
+    expect(text()).not.toContain("Já cobrado hoje");
+    expect(text()).toContain("Cartaz (prazo era 01/12)");
+  });
+
+
+  it.each([true, false])("shows the same three activity labels in the row and the message (admin: %s)", async (isAdmin) => {
+    const who = await person(isAdmin);
+    const client = await createClient({ name: "Clínica Girassol", slug: "clinica-girassol" });
+    const root = await add(client.id, "Campanha", null);
+    const mine = { assigneeId: who.userId, status: "awaiting_client" as const };
+    const labels = isAdmin ? ["Copy", "Design", "SEO", "Vídeo"] : ["Arte", "Edição", "PDF", "Roteiro"];
+    const catalog = await listActivityTypes();
+    for (const name of labels) {
+      const type = catalog.find((item) => item.name === name) ?? await createActivityType({ name, area: "management" });
+      await add(client.id, "Peça", "2026-12-01", { ...mine, parentId: root.id, activityTypeId: type.id });
+    }
+    await add(client.id, "Ana Paula", "2026-12-02", mine);
+    await open(PAGE + "&visao=cobranca", who);
+    const list = isAdmin ? "copy, design e SEO" : "arte, edição e PDF";
+    const rows = main().querySelector('[aria-label="Assuntos da mensagem"]')!.textContent!;
+    const body = main().querySelector('[aria-label="Texto da mensagem"]')!.textContent!;
+    expect(rows).toContain(list + " · prazo era 01/12");
+    expect(body).toContain("Campanha: " + list + " (prazo era 01/12)");
+    expect(rows.match(/Ana Paula/g)).toHaveLength(1);
+    expect(body).toContain("Ana Paula (prazo era 02/12)");
+    expect(rows + body).not.toMatch(/vídeo|roteiro/i);
+  });
+
+  it.each([true, false])("prepares only visible items, and carries choices between screens (admin: %s)", async (isAdmin) => {
+    const who = await person(isAdmin);
+    const { girassol, semana } = await agency();
+    const mine = { assigneeId: who.userId, status: "awaiting_client" as const };
+    await add(girassol.id, "Cartaz", "2026-12-01", { ...mine, parentId: semana.id });
+    await add(girassol.id, "Vitrine", "2026-12-08", mine);
+    await open(PAGE, who);
+    await click("Preparar cobrança");
+    const address = `${PAGE}&visao=cobranca`;
+    expect(pushed()).toBe(address);
+    await open(address, who, { isLanding: true });
+    const body = () => main().querySelector('[aria-label="Texto da mensagem"]')!.textContent!;
+    expect(body()).toContain("Oi, tudo bem?");
+    expect(body()).toContain(isAdmin ? "prazo era 12/11" : "Semana da Saúde: Cartaz (prazo era 01/12)");
+    expect(body().includes("Banner")).toBe(isAdmin);
+    expect(body()).not.toContain("Campanha de março");
+    expect(text()).toContain("Copiar");
+    expect(text()).toContain("Abrir no WhatsApp");
+    expect(text()).not.toContain("Desfazer");
+    await click(isAdmin ? "Ver os 3" : "Ver os 2");
+    await open(pushed(), who, { isLanding: true });
+    await act(async () => main().querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
+    await click("Usar na mensagem");
+    await open(address, who, { isLanding: true });
+    expect(body()).not.toContain("Semana da Saúde");
+    expect(body()).toContain("Vitrine");
+    await click("E-mail");
+    expect(body()).toContain(isAdmin ? "Dois assuntos para vocês responderem" : "Um assunto para vocês responderem");
+    await click("Formal");
+    expect(body()).toContain("Prezados,");
+    await click("Editar mensagem");
+    const area = main().querySelector("textarea")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(area, "Minha versão");
+      area.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click("WhatsApp");
+    await click("Manter edição", document);
+    expect(area.value).toBe("Minha versão");
+    await click("Normal");
+    await click("Refazer mensagem", document);
+    expect(body()).toContain("Olá, tudo bem?");
+  });
+
+  it("protects edits to the email subject alone, including on the full topic list", async () => {
+    const who = await person(true);
+    await agency();
+    const address = `${PAGE}&visao=cobranca`;
+    await open(address, who);
+    await click("E-mail");
+    await click("Editar mensagem");
+    const subject = () => main().querySelector<HTMLInputElement>('[aria-label="Texto da mensagem"] input')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(subject(), "Assunto ajustado");
+      subject().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click("Formal");
+    expect(controls(document).map(nameOf)).toContain("Refazer mensagem");
+    await open(PAGE, who, { isLanding: true });
+    expect(controls(document).map(nameOf)).not.toContain("Refazer mensagem");
+    await open(address, who, { isLanding: true });
+    expect(controls(document).map(nameOf)).not.toContain("Refazer mensagem");
+    expect(subject().value).toBe("Assunto ajustado");
+    await click("Ver os 2");
+    await open(pushed(), who, { isLanding: true });
+    const first = main().querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    await act(async () => first.click());
+    await click("Manter edição", document);
+    expect(first.checked).toBe(true);
+    await click("Usar na mensagem");
+    await open(pushed(), who, { isLanding: true });
+    expect(subject().value).toBe("Assunto ajustado");
+    await act(async () => main().querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
+    await click("Refazer mensagem", document);
+    expect(text()).toContain("Um assunto para vocês responderem");
+    expect(text()).not.toContain("Assunto ajustado");
+  });
+
+  it.each([true, false])("shows empty chase without message controls (admin: %s)", async (isAdmin) => {
+    await createClient({ name: "Lua", slug: "lua" });
+    await open("/?cliente=lua&visao=cobranca", await person(isAdmin), { isPhone: true });
+    expect(text()).toContain("Nada espera o cliente.");
+    expect(text()).not.toMatch(/Editar mensagem|WhatsApp|Usar na mensagem/);
+  });
+
+  it.each([true, false])("chooses and counts only this person's topics, across orders (admin: %s)", async (isAdmin) => {
+    const who = await person(isAdmin);
+    const { girassol, semana } = await agency();
+    const mine = { assigneeId: who.userId, status: "awaiting_client" as const };
+    for (const title of ["Cartaz", "Folheto"]) {
+      await add(girassol.id, title, "2026-12-01", { ...mine, parentId: semana.id });
+    }
+    for (const title of ["Festival", "Agenda", "Convite"]) await add(girassol.id, title, "2026-10-01", mine);
+    await open(PAGE, who);
+    await click("Ver assuntos");
+    expect(pushed()).toBe(`${PAGE}&visao=assuntos`);
+    await open(pushed(), who, { isLanding: true });
+    expect(heading()).toBe("Assuntos parados");
+    expect(text().includes("Aqui contam só as suas tarefas.")).toBe(!isAdmin);
+    expect(text().includes("Fachada")).toBe(isAdmin);
+    expect(text()).not.toContain("Da escola");
+    const boxes = () => [...main().querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+    expect(boxes().map((box) => box.checked)).toEqual(isAdmin ? [true, true, true, false, false] : [true, true, true, false]);
+    expect(text()).toContain(isAdmin ? "7 das 9 tarefas" : "4 das 5 tarefas");
+    await act(async () => boxes()[0].click());
+    await click("Mais antigos");
+    // Let the segmented control settle before navigation unmounts its animation in happy-dom.
+    const order = main().querySelector<HTMLElement>('[role="radiogroup"]')!;
+    await vi.waitFor(() => expect(order.getAnimations().some((animation) => animation.playState === "running")).toBe(false));
+    expect(boxes().at(-1)?.checked).toBe(false);
+    expect(text()).toContain(isAdmin ? "2 das 9 tarefas" : "2 das 5 tarefas");
+    await click(`Ver ${isAdmin ? 5 : 2} tarefas de Semana da Saúde`);
+    const list = await open(pushed(), who, { isLanding: true });
+    expect(list.overdueList).toHaveLength(isAdmin ? 5 : 2);
+    expect(list.filter.topicCode).toBe(semana.code);
+    await click("Voltar para Assuntos");
+  });
+
+  it.each([true, false])("never substitutes another client for an empty or missing one (admin: %s)", async (isAdmin) => {
+    const who = await person(isAdmin);
+    await agency();
+    await createClient({ name: "Lua", slug: "lua" });
+    await open("/?cliente=lua&visao=assuntos", who, { isPhone: true });
+    expect(text()).toContain("Nada espera o cliente.");
+    expect(text()).not.toContain("Usar na mensagem");
+    await open("/?cliente=sumiu&visao=assuntos", who);
+    expect(heading()).toBe("Cliente não encontrado");
+    expect(text()).not.toContain("Nada espera");
+  });
 
   it.each([true, false])("opens the alert of this client, not the first of the screen (admin: %s)", async (isAdmin) => {
     const who = await person(isAdmin);

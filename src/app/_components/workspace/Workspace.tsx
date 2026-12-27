@@ -33,6 +33,7 @@ import type {
   AgentRunRequestWithRun,
   Client,
   ClientPage,
+  CollectionTopic,
   ClientSummary,
   ClientsOverview,
   CompanionSummary,
@@ -53,7 +54,7 @@ import type {
 import { AdAccountsDialog } from "./AdAccountsDialog";
 import { AgentAlertsView } from "./AgentAlertsView";
 import { ClientActions } from "./ClientActions";
-import type { AgentNotice } from "./agentNotice";
+import { withChase, type AgentNotice } from "./agentNotice";
 import { alertsSentence, alertsTitle } from "./alertPhrases";
 import { quietState, type AgentRunRead } from "./quietState";
 import type { NavView } from "./frameNav";
@@ -61,6 +62,8 @@ import { ClientFormDialog } from "./ClientFormDialog";
 import { ClientPageView, ClientUnavailable } from "./ClientPageView";
 import { clientSentence } from "./clientPageCopy";
 import { clientsSentence } from "./clientsCopy";
+import { ChaseView, chaseNotice, chaseSummary } from "./ChaseView";
+import { TopicsView, useTopics } from "./TopicsView";
 import { ClientsView } from "./ClientsView";
 import { CommandPalette } from "./CommandPalette";
 import { directorSentence, directorTitle } from "./directorCopy";
@@ -236,6 +239,7 @@ export function Workspace({
   clientsOverview = null,
   clientsNotice = null,
   clientPage = null,
+  topics = null,
   clientNotice = null,
   director,
   directorNotice = null,
@@ -282,6 +286,7 @@ export function Workspace({
   clientsNotice?: AgentNotice | null;
   /** The page of the client in the address, or why there is none; defaulted so tests focused elsewhere omit it. */
   clientPage?: ClientPage | null;
+  topics?: CollectionTopic[] | null;
   /** What the agent says in the page of a client; null when no rule applies. */
   clientNotice?: AgentNotice | null;
   /** Director summary snapshot (accounts, spend through yesterday, budgets); defaulted for tests. */
@@ -301,7 +306,7 @@ export function Workspace({
   filter: WorkspaceFilter;
   /** The client slug from the address, even when that client is no longer listed. */
   pageClientSlug: string | null;
-  /** Initial view requested in the URL (?visao=hoje|tarefas|clientes|alertas|diretoria, or ?cliente= alone). */
+  /** Initial view requested in the URL (?visao=hoje|tarefas|clientes|assuntos|cobranca|alertas|diretoria, or ?cliente= alone). */
   initialView?: NavView;
   /** Task requested by the direct link (?tarefa=IN-123); defaulted so tests focused elsewhere omit it. */
   taskPanel?: TaskPanelData | null;
@@ -503,6 +508,7 @@ export function Workspace({
           code: panelCode,
           task: taskPanel.task,
           hasFailed: taskPanel.hasFailed,
+          chaseFailed: hasFailed("taskChase"),
           ...(taskPanel.sourceAlert ? { sourceAlert: taskPanel.sourceAlert } : {}),
           notice: taskPanel.notice,
           isLoading: false,
@@ -547,7 +553,10 @@ export function Workspace({
   // screens keep the filter of the list in the address for the way back, and the list behind a number is of every
   // client. It follows the last address asked for, so an answer that lands late does not change the destination.
   const requested = navigationBase(filterSync, filter);
-  const isOfOneClient = navView === "client" || (navView === "tasks" && !requested.behind);
+  const isTopics = navView === "topics";
+  const isChase = navView === "chase";
+  const needsTopics = isTopics || isChase;
+  const isOfOneClient = needsTopics || navView === "client" || (navView === "tasks" && !requested.behind);
   const quickCreate = useQuickCreate({
     clients,
     selectedClient: (isOfOneClient && clients.find((client) => client.slug === requested.clientSlug)) || null,
@@ -592,6 +601,12 @@ export function Workspace({
     const next = { ...EMPTY_WORKSPACE_FILTER, clientSlug: slug };
     setFilterSync((state) => markFilterRequested(state, next));
     startNavigation(() => go(workspaceAddress(next, "client"), mode));
+  };
+
+  const prepareChase = (slug: string) => {
+    historyOriginRef.current = navView;
+    setNavView("chase");
+    navigatePanel({ ...EMPTY_WORKSPACE_FILTER, clientSlug: slug }, "chase", "push");
   };
 
   const openTaskPanel = (code: string) => {
@@ -641,7 +656,7 @@ export function Workspace({
       // Its client was picked by the number clicked, so it does not survive the way back to the screen of that
       // number; a client that is gone does not survive the way out at all.
       const isWayBack = view === "today" || view === base.origin;
-      const keepsClient = view === "client" || (!isWayBack && isListed(base.clientSlug));
+      const keepsClient = view === "client" || view === "topics" || (!isWayBack && isListed(base.clientSlug));
       const next = { ...withoutPlainList(base), ...(keepsClient ? {} : { clientSlug: null }), taskCode: null };
       if (view === "tasks") navigate(next, mode);
       else navigatePanel(next, view, mode);
@@ -649,7 +664,8 @@ export function Workspace({
       // With a task open, the entry behind is the task.
       historyOriginRef.current = mode === "push" && !panelCode ? screenKey(navView, base) : null;
       // The client of a page is that page's, not a filter the person chose for the next screen.
-      const keepsClient = navView !== "client" && isListed(base.clientSlug);
+      const leavesClient = (navView === "client" || needsTopics) && view !== "client" && view !== "topics" && view !== "chase";
+      const keepsClient = !leavesClient && isListed(base.clientSlug);
       navigatePanel({ ...base, ...(keepsClient ? {} : { clientSlug: null }), taskCode: null }, view, mode);
     }
     setNavView(view);
@@ -691,7 +707,7 @@ export function Workspace({
       ...(otherClients ? { otherClients: true } : {}),
       ...(holder ? { holder } : {}),
       ...(topicCode ? { topicCode } : {}),
-      ...(navView === "director" || navView === "clients" || navView === "client" ? { origin: navView } : {}),
+      ...(navView === "director" || navView === "clients" || navView === "client" || navView === "topics" ? { origin: navView } : {}),
     });
 
   // An in-app back button ("Voltar para Hoje", "Voltar para Clientes", "Voltar às tarefas"): when the entry behind is exactly
@@ -717,11 +733,13 @@ export function Workspace({
   const isOpeningPlainList = navView === "tasks" && !opensPlainList(filter) && opensPlainList(requested);
   // The page that landed is of the client asked for last; until then its name is all there is to show.
   const isClientLanded = filter.clientSlug === requested.clientSlug;
+  const topicList = needsTopics && initialView === navView && isClientLanded ? topics : null;
+  const choice = useTopics(topicList, user.id, requested.clientSlug, panelCode ?? navView, hasFailed("topicChases"));
   const page = navView === "client" && isClientLanded ? clientPage : null;
   const activePage = page?.state === "active" ? page : null;
   // Archived or unknown, on its page or in Tarefas: the screen says so, and no list stands in for it.
   const gonePage =
-    clientPage && clientPage.state !== "active" && isClientLanded && (navView === "client" || (navView === "tasks" && !isNavigating && !filter.overdue))
+    clientPage && clientPage.state !== "active" && isClientLanded && (needsTopics || navView === "client" || (navView === "tasks" && !isNavigating && !filter.overdue))
       ? clientPage
       : null;
   const pageClient = navView === "client" ? (clients.find(({ slug }) => slug === requested.clientSlug) ?? null) : null;
@@ -731,7 +749,7 @@ export function Workspace({
   // another day) they are yesterday's.
   const dataDay = agenda?.today ?? clientsOverview?.today ?? todayOverview?.today;
   const showsDayCounts =
-    navView === "today" || navView === "clients" || navView === "client" || navView === "director" || (navView === "tasks" && opensPlainList(filter));
+    needsTopics || navView === "today" || navView === "clients" || navView === "client" || navView === "director" || (navView === "tasks" && opensPlainList(filter));
   const refreshedDay = useRef<string | null>(null);
   useEffect(() => {
     if (!showsDayCounts || !dataDay || dataDay === today || refreshedDay.current === today) return;
@@ -748,6 +766,10 @@ export function Workspace({
       ? gonePage.state === "archived"
         ? gonePage.name
         : "Cliente não encontrado"
+      : isChase
+      ? selectedClient ? `Cobrança para ${selectedClient.name}` : "Cobrança"
+      : isTopics
+      ? "Assuntos parados"
       : navView === "client"
       ? (activePage?.name ?? pageClient?.name ?? "Cliente")
       : navView === "clients"
@@ -800,7 +822,7 @@ export function Workspace({
   // The redesigned screens open with a phrase about what is in them.
   const isClients = navView === "clients";
   const isClientPage = navView === "client" || gonePage !== null;
-  const hasPhrase = isToday || isClients || isClientPage || navView === "alerts" || navView === "director";
+  const hasPhrase = needsTopics || isToday || isClients || isClientPage || navView === "alerts" || navView === "director";
   const isAgencyWide = agenda?.isAgencyWide ?? todayOverview?.isAgencyWide ?? user.role === "admin";
   const listSubtitle = formatWorkspaceSubtitle({
     selectedClient,
@@ -832,6 +854,8 @@ export function Workspace({
       ? activePage
         ? clientSentence(activePage)
         : gonePage && (gonePage.state === "archived" ? "Este cliente está arquivado." : "Nenhum cliente tem este endereço.")
+    : needsTopics
+      ? topicList?.length ? (isChase ? chaseSummary(choice) : choice.subtitle) : null
     : navView === "alerts"
       ? !hasFailed("alerts") && alertsSentence(openAlerts, quietState(agentRun, agentRunReadAt ?? new Date()))
     : navView === "director"
@@ -968,7 +992,9 @@ export function Workspace({
   // The way up from the page of a client and from the tasks of one, over the title.
   const wayUp = isClientPage
     ? ({ label: "Clientes", view: "clients" } as const)
-    : hasFilters && selectedClient
+    : isTopics && selectedClient
+      ? ({ label: "Cobrança", view: "chase" } as const)
+    : (hasFilters || isChase) && selectedClient
       ? ({ label: selectedClient.name, view: "client" } as const)
       : null;
 
@@ -978,7 +1004,7 @@ export function Workspace({
       nav={{
         user,
         alertCount: hasFailed("alerts") ? null : openAlerts.length,
-        navView: navView === "client" ? "clients" : navView,
+        navView: needsTopics || navView === "client" ? "clients" : navView,
         isAdmin: user.role === "admin",
         onNavigate: openTab,
       }}
@@ -1015,21 +1041,27 @@ export function Workspace({
           ? panel.notice
           : {
               today: todayNotice,
-              clients: clientsNotice,
-              client: activePage && clientNotice,
+              clients: withChase(clientsNotice, clientsOverview?.mostWaiting[0]?.clientSlug),
+              client: activePage && withChase(clientNotice, activePage.topic?.clientSlug),
               alerts: alertsNotice,
               tasks: null,
+              topics: choice.notice,
+              chase: chaseNotice(choice),
               director: directorNotice,
             }[navView],
         onNoticeAction: ({ action }) => {
           const about = panel?.sourceAlert ?? alerts.find((alert) => alert.id === action?.alertId);
           if (about) openAlert(about);
           else if (action?.view === "director") directorRef.current?.showMissingBudgets();
-          else if (action) showView(action.view);
+          else if (action?.view === "topics") choice.includeOldest();
+          else if (action?.view === "formal") choice.message.model(choice.message.channel, "formal");
+          else if (action?.view === "chase") {
+            if (action.clientSlug) prepareChase(action.clientSlug);
+          } else if (action) showView(action.view);
         },
       }}
       header={
-        <HStack hAlign="between" vAlign={isClients || isClientPage ? "start" : "center"} gap={3} wrap="wrap" width="100%">
+        <HStack hAlign="between" vAlign={isClients || isClientPage || needsTopics ? "start" : "center"} gap={3} wrap="wrap" width="100%">
           {wayUp ? (
             <HStack width="100%">
               <Button
@@ -1043,7 +1075,7 @@ export function Workspace({
               />
             </HStack>
           ) : null}
-          <VStack className={isClients || isClientPage ? "inout-clients-title" : undefined} gap={hasPhrase ? 2 : 0.5}>
+          <VStack className={isClients || isClientPage || needsTopics ? "inout-clients-title" : undefined} gap={hasPhrase ? 2 : 0.5}>
             <HStack gap={2} vAlign="center">
               <Heading level={1} {...(hasLargeTitle ? { type: isPhone ? "display-3" : "display-1", weight: "bold" } : {})}>
                 {headerTitle}
@@ -1060,7 +1092,7 @@ export function Workspace({
                 Aqui aparecem só as suas tarefas.
               </Text>
             ) : (isClients && clientsOverview && !clientsOverview.isAgencyWide && clientsOverview.clients.length > 0) ||
-              (activePage && !activePage.isAgencyWide) ? (
+              (activePage && !activePage.isAgencyWide) || (topicList && !isAgencyWide) ? (
               <Text type="supporting" color="secondary">
                 Aqui contam só as suas tarefas.
               </Text>
@@ -1068,6 +1100,15 @@ export function Workspace({
           </VStack>
           {isClients && clientsOverview && clientsOverview.clients.length > 0 ? (
             <Button size="lg" variant="secondary" label="Novo cliente" onClick={() => setClientDialog({ mode: "create" })} />
+          ) : null}
+          {topicList?.length ? isChase ? (
+            <Button variant="ghost" size="lg" label={topicList.length === 1 ? "Ver o assunto" : `Ver os ${topicList.length}`} onClick={() => showView("topics")} />
+          ) : choice.orderControl : null}
+          {activePage?.topic && selectedClient ? (
+            <HStack gap={2} wrap="wrap">
+              <Button variant="ghost" size="lg" label="Ver assuntos" onClick={() => showView("topics")} />
+              <Button variant="secondary" size="lg" label="Preparar cobrança" onClick={() => prepareChase(selectedClient.slug)} />
+            </HStack>
           ) : null}
           {activePage && selectedClient ? clientActions(selectedClient, true) : null}
           {navView === "tasks" && !gonePage ? (
@@ -1083,7 +1124,7 @@ export function Workspace({
           <TaskPanel
             key={panel.code}
             panel={panel}
-            backLabel={navView === "tasks" || navView === "client" ? headerTitle : DESTINATIONS.find(({ view }) => view === navView)!.label}
+            backLabel={navView === "tasks" || navView === "client" || needsTopics ? headerTitle : DESTINATIONS.find(({ view }) => view === navView)!.label}
             today={today}
             activityTypes={activityTypes}
             workstreams={workstreams}
@@ -1098,6 +1139,7 @@ export function Workspace({
       }
       overlays={
         <>
+          {choice.message.confirmation}
           {clientDialog ? (
             <ClientFormDialog
               client={clientDialog.mode === "edit" ? clientDialog.client : undefined}
@@ -1134,6 +1176,26 @@ export function Workspace({
     >
       {gonePage ? (
         <ClientUnavailable page={gonePage} today={today} onOpenClients={() => showView("clients")} />
+      ) : needsTopics ? (
+        topicList ? (
+          <>
+            {hasFailed("topicChases") ? (
+              <PartFailure title="Não foi possível conferir as cobranças de hoje" description="Escolha os assuntos manualmente ou tente de novo." />
+            ) : null}
+            {isChase ? <ChaseView choice={choice} /> : (
+              <TopicsView
+                onUse={() => showView("chase")}
+                choice={choice}
+                today={today}
+                onOpen={(code) => openOverdue({ slice: "todas", clientSlug: filter.clientSlug!, holder: "client" }, code)}
+              />
+            )}
+          </>
+        ) : hasFailed("topics") || hasFailed("catalog") || hasFailed("client") ? (
+          <PartFailure title="Não foi possível carregar os assuntos" />
+        ) : (
+          <Spinner size="sm" aria-label="Carregando assuntos" />
+        )
       ) : navView === "client" ? (
         activePage ? (
           <ClientPageView
@@ -1173,6 +1235,7 @@ export function Workspace({
             onOpenClient={openClient}
             onOpenTasks={(slug) => openList({ clientSlug: slug })}
             onOpenAlert={openAlert}
+            onPrepare={prepareChase}
             onOpenWaiting={(slug) => openOverdue({ slice: "todas", clientSlug: slug, holder: "client" })}
             onCreateClient={() => setClientDialog({ mode: "create" })}
           />
@@ -1219,7 +1282,7 @@ export function Workspace({
           today={today}
           onOpenTask={openTaskPanel}
           backLabel={`Voltar para ${
-            { today: "Hoje", clients: "Clientes", client: selectedClient?.name ?? "o cliente", director: "Diretoria" }[
+            { today: "Hoje", topics: "Assuntos", clients: "Clientes", client: selectedClient?.name ?? "o cliente", director: "Diretoria" }[
               filter.origin ?? "today"
             ]
           }`}

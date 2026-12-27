@@ -8,6 +8,9 @@
 import { refresh } from "next/cache";
 import { requireAuth, signOutCurrentSession, UnauthenticatedError } from "@/auth/session";
 import {
+  registerClientChase,
+  undoClientChase,
+  CHASE_UNDO_WINDOW_MS,
   acknowledgeAlert,
   createActivityType,
   createAdAccount,
@@ -414,6 +417,23 @@ export async function logoutAction(): Promise<ActionResult<null>> {
   return run("logout", async () => {
     await requireAuth();
     await signOutCurrentSession();
+    return null;
+  });
+}
+
+export async function registerClientChaseAction(topicIds: string[], channel: string, taskIds: string[]) {
+  return run("registerClientChase", async () => {
+    const { user } = await requireAuth();
+    const viewer = { userId: user.id, isAdmin: user.role === "admin" };
+    const recorded = await registerClientChase(viewer, topicIds, channel, new Date(), taskIds ?? null);
+    return { eventIds: recorded.eventIds, undoWindow: CHASE_UNDO_WINDOW_MS };
+  });
+}
+
+export async function undoClientChaseAction(eventIds: string[]) {
+  return run("undoClientChase", async () => {
+    const { user } = await requireAuth();
+    await undoClientChase(user.id, eventIds, new Date(), user.role !== "admin");
     return null;
   });
 }

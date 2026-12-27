@@ -222,17 +222,30 @@ export async function listCollectionTopics(
   viewer: PriorityViewer,
   order: TopicOrder = "most_tasks",
   now: Date = new Date(),
-  { clientId, db = getDb().db }: { clientId?: string; db?: Pick<Database, "transaction"> } = {},
+  { clientId, db = getDb().db, withItems }: { clientId?: string; db?: Pick<Database, "transaction">; withItems?: boolean } = {},
 ): Promise<CollectionTopic[]> {
   if (!TOPIC_ORDERS.includes(order)) throw new DataError("invalid_input", "Ordem inválida.");
   const { openWork, dueDay, overdueWithClient } = taskGroupScope(viewer, now);
   const root = alias(tasks, "root");
+  // Keep the original sort key for the three suggestions. Only activity types change case, never task titles.
+  const item = sql`array[coalesce(${activityTypes.name}, ${tasks.title}), ${activityTypes.name}]`;
+  const items = sql`array_agg(distinct ${item} order by ${item})`.mapWith((rows: [string, string | null][]) => {
+    // A title and a type can produce the same visible label. Only distinct labels take a slot.
+    const labels = new Set<string>();
+    for (const [label, type] of rows) {
+      labels.add(type === null ? label : type.replace(/^\p{Lu}(?=\p{Ll})/u, (first) => first.toLowerCase()));
+      if (labels.size === 3) break;
+    }
+    return [...labels];
+  });
   const mostTasks = desc(count());
   const oldest = asc(sql`min(${dueDay})`);
   return db.transaction(
     (tx) =>
       tx
         .select({
+          // Aggregate only the rows counted for this viewer, in the very same snapshot.
+          ...(withItems ? { items, taskIds: sql<string[]>`array_agg(${tasks.id}::text order by ${tasks.id})` } : {}),
           id: root.id,
           code: root.code,
           title: root.title,

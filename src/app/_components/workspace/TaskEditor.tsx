@@ -42,7 +42,7 @@ import type {
   Workstream,
 } from "@/data/types";
 import { AssigneeField, describeAssignee } from "./AssigneeField";
-import { formatDateTime, formatDayKeyBR } from "./dates";
+import { formatDateTime, formatDayKeyBR, formatDayKeyShort, toDayKey } from "./dates";
 import { DueDateInput, type IsoDay } from "./DueDateInput";
 import { errorStatus } from "./fieldErrors";
 import { OpenUpIcon, PlusIcon } from "./FrameMarks";
@@ -982,6 +982,11 @@ export function TaskEditor({
           ) : null}
         </TaskStage>
       </SavedField>
+      {task.lastChase ? (
+        <Text color="secondary">
+          Cobrada em {formatDayKeyShort(toDayKey(task.lastChase.at))} por {task.lastChase.by}
+        </Text>
+      ) : null}
       {fields}
       {children || addChild ? (
         <VStack as="section" aria-labelledby="task-children" gap={2}>

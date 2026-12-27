@@ -276,6 +276,9 @@ describe("listTaskGroupLines: filters, people and the day", () => {
     ] as [PriorityViewer, TaskGroupListInput, number][]) {
       const { stalled, counts } = await listTaskGroupLines(who, input, NOW);
       expect(stalled, JSON.stringify(input)).toBe(total);
+      // The shortcut replaces the age band and retains every other filter.
+      const recent = await listTaskGroupLines(who, { ...input, group: "overdue", late: "ate7" }, NOW);
+      expect(recent.stalled).toBe(total);
       const list = await listTaskGroupLines(who, { ...input, group: "overdue", late: "paradas", shown: 50 }, NOW);
       expect(list).toMatchObject({ stalled: total, counts: { overdue: total, with_client: counts.with_client } });
       expect(list.lines).toHaveLength(total);

@@ -241,3 +241,54 @@ it("hides tasks and accounts of archived clients", async () => {
   expect(await call("client_summary", { client: "beta-arquivado" })).toMatchObject({ error: "Cliente não encontrado" });
   expect(await call("ad_spend", { account: "99", from: "2026-06-01", to: "2026-06-07" })).toMatchObject({ error: "Conta não encontrada" });
 });
+
+it("matches every literal title fragment in any order, ignoring case and accents", async () => {
+  const search = (title: string) => call("search_tasks", { title });
+  const { db } = getDb();
+  const [client] = await db.insert(clients).values({ name: "Teste", slug: "teste" }).returning();
+  const [task] = await db.insert(tasks).values({
+    clientId: client.id, title: "Revisão da campanha de verão 50%_A",
+  }).returning();
+  try {
+    for (const title of ["VERAO  revis", "revisão campanha", "50%", "_A", task.code.toLowerCase()]) {
+      expect.soft(await search(title), title).toMatchObject({ total: 1, items: [{ id: task.id }] });
+    }
+    for (const title of ["verão inverno", "teste verão", "50_", "%A"]) {
+      expect(await search(title)).toMatchObject({ total: 0 });
+    }
+    const withoutTitle = await call("search_tasks", { client: "teste" });
+    expect(withoutTitle).toMatchObject({ total: 1, items: [{ id: task.id }] });
+    for (const title of ["", "   ", "\u0301"]) {
+      expect(await call("search_tasks", { client: "teste", title })).toEqual(withoutTitle);
+    }
+  } finally {
+    await db.delete(tasks).where(eq(tasks.id, task.id));
+    await db.delete(clients).where(eq(clients.id, client.id));
+  }
+});
+
+it("keeps other people's active work visible to members and admins, excluding archived clients", async () => {
+  const { db } = getDb();
+  const [admin] = await db.insert(users).values({ email: "admin@example.test", role: "admin" }).returning();
+  const [active, archived] = await db.insert(clients).values([
+    { name: "Ativo", slug: "ativo" }, { name: "Arquivo", slug: "arquivo", archivedAt: new Date() },
+  ]).returning();
+  const title = "Campanha especial";
+  const visible = await db.insert(tasks).values([ctx.userId, admin.id].map(assigneeId =>
+    ({ clientId: active.id, title, assigneeId }))).returning();
+  await db.insert(tasks).values({ clientId: archived.id, title, assigneeId: ctx.userId });
+  for (const userId of [ctx.userId, admin.id]) {
+    const search = async (filters: object) =>
+      JSON.parse(await toolOutput("search_tasks", JSON.stringify({ title, ...filters }), { ...ctx, userId }));
+    expect((await search({})).items.map((t: { id: string }) => t.id).sort()).toEqual(visible.map(t => t.id).sort());
+    for (const filters of [{}, { client: "ativo" }, { title: "especial CAMP" }]) {
+      expect.soft(await search(filters)).toMatchObject({
+        total: 2, items: visible.map(({ code, title }) => ({ code, title })),
+      });
+    }
+    expect.soft(await search({ assignee: "eu" })).toMatchObject({
+      total: 1, items: [{ id: visible.find(t => t.assigneeId === userId)!.id }],
+    });
+    expect(await search({ client: "arquivo" })).toEqual({ error: "Cliente não encontrado", slugs: [] });
+  }
+});

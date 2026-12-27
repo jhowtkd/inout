@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useContext, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { HStack, StackItem, VStack } from "@astryxdesign/core/Layout";
 import { Link } from "@astryxdesign/core/Link";
@@ -203,18 +203,27 @@ export function AddChildInput({
   const runAction = useActionFeedback();
   const controlSize = useIsPhone() ? "md" : "sm";
   const [title, setTitle] = useState("");
+  const saving = useRef(false);
+  const latest = useRef("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [isSaving, setIsSaving] = useState(false);
 
   const add = async () => {
-    if (isSaving) return;
+    if (saving.current) return;
+    saving.current = true;
     setIsSaving(true);
     const result = await runAction(createTaskAction({ parentId, title }), {
       errorToastId: `task:add-child:${parentId}`,
       hasInlineFieldErrors: true,
+      hiddenFieldNotice: (errors) => latest.current === title
+        ? null
+        : `A filha “${title}” não foi criada: ${Object.values(errors).join(" ")}`,
     });
+    saving.current = false;
     setIsSaving(false);
+    if (latest.current !== title) return;
     if (result.ok) {
+      latest.current = "";
       setTitle("");
       setFieldErrors({});
     } else {
@@ -232,6 +241,7 @@ export function AddChildInput({
           placeholder={placeholder}
           value={title}
           onChange={(value) => {
+            latest.current = value;
             setTitle(value);
             setFieldErrors((errors) => withoutError(errors, "title"));
           }}

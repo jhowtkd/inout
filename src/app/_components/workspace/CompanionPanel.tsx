@@ -128,8 +128,11 @@ export function CompanionPanel({
       </Section>
 
       {notice ? (
-        <Section paddingInline={5} paddingBlock={3} dividers={isDocked ? [] : ["bottom"]}>
+        <Section className="inout-agent-notice" paddingInline={5} paddingBlock={3} dividers={["bottom"]}>
           <VStack as="section" gap={3} hAlign="start" aria-label="Recado do agente">
+            <Text type="supporting" color="secondary" weight="semibold">
+              Nesta tela
+            </Text>
             <Text>{notice.text}</Text>
             {notice.action ? (
               <Button
@@ -181,11 +184,12 @@ export function CompanionPanel({
           </VStack>
         </Section>
       ) : (
-        <StackItem size="fill" style={{ minHeight: 0, display: "flex", flexDirection: "column" }}>
+        <StackItem className="inout-agent-chat" size="fill" style={{ minHeight: 0, display: "flex", flexDirection: "column" }}>
           <ChatLayout
+            className="inout-agent-chat-layout"
             density="compact"
             composer={
-              <VStack gap={1.5}>
+              <VStack className="inout-agent-composer" gap={1.5}>
                 {!hasConversation ? (
                   <VStack gap={2} paddingInline={isDocked ? 3 : 0}>
                     <Text type="supporting" color="secondary">
@@ -219,6 +223,13 @@ export function CompanionPanel({
               </VStack>
             }
           >
+            {hasConversation ? (
+              <VStack className="inout-agent-history" gap={1} paddingInline={isDocked ? 3 : 2} paddingBlockStart={3} paddingBlockEnd={2}>
+                <Text type="supporting" color="secondary" weight="semibold">
+                  Conversa
+                </Text>
+              </VStack>
+            ) : null}
             <ChatMessageList density="compact" align="top" gap={5}>
               {assistant.turns.map((turn, i) => {
                 const turnDay = dayKeyOf(turn.createdAt);
@@ -226,7 +237,10 @@ export function CompanionPanel({
                 return (
                   <Fragment key={i}>
                     {turnDay !== null && turnDay !== previousDay ? (
-                      <Divider label={turnDay === today ? `Hoje, ${formatDayKeyShort(turnDay)}` : formatDayKeyBR(turnDay)} />
+                      <Divider
+                        className="inout-agent-day"
+                        label={turnDay === today ? `Hoje, ${formatDayKeyShort(turnDay)}` : formatDayKeyBR(turnDay)}
+                      />
                     ) : null}
                     <Exchange
                       question={turn.question}

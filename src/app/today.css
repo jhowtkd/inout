@@ -2,9 +2,15 @@
  * "Hoje" (#170), with the measures of the approved prototype (docs/prototipo-calmo/estilo.css, .semana and .linhas).
  * Unlayered, like frame.css; every color is a token.
  */
+.inout-stage-wrap,
 .inout-stage {
   flex: none;
   color: var(--color-icon-secondary);
+}
+
+.inout-stage-wrap {
+  display: inline-flex;
+  line-height: 0;
 }
 
 .inout-stage[data-highlighted] {
@@ -82,6 +88,21 @@
 
 .inout-today-row {
   min-height: 5.5rem;
+}
+
+.inout-row-open {
+  flex: none;
+  opacity: 0.55;
+}
+
+.inout-today-row:hover .inout-row-open,
+.inout-client-row:hover .inout-row-open {
+  opacity: 1;
+  color: var(--color-text-primary);
+}
+
+.inout-row-end {
+  margin-inline-start: auto;
 }
 
 /* 24 px of target for a line of text; a finger gets 44. */

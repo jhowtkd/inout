@@ -79,12 +79,14 @@ function ChatPanel({
   turns = [],
   initialQuota = { limit: 30, remaining: 26, resetAt: null },
   onOpenTask,
+  notice = null,
 }: {
   lastRun?: AgentRun | null;
   lastRunReadAt?: Date;
   turns?: ChatTurn[];
   initialQuota?: AssistantQuota | null;
   onOpenTask?: (code: string) => void;
+  notice?: { text: string; action?: { label: string; view: "alerts" | "director"; alertId?: string } } | null;
 }) {
   const [quota, setQuota] = useState<AssistantQuota | null>(initialQuota);
   const assistant = useAssistant(
@@ -98,6 +100,7 @@ function ChatPanel({
     lastRunReadAt,
     today: TODAY,
     onOpenTask,
+    notice,
   });
 }
 
@@ -266,6 +269,39 @@ describe("CompanionPanel assistant states (Etapa 9)", () => {
     expect((container!.textContent ?? "").match(/Resposta antiga/g)).toHaveLength(1);
     expect(liveRegion()).toBeNull();
     expect(hoisted.askAction).not.toHaveBeenCalled();
+  });
+
+  it("keeps the screen recado apart from an old conversation, with the day in the open", async () => {
+    await render(
+      createElement(ChatPanel, {
+        notice: { text: "Cliente Exemplo tem o maior gasto de dezembro.", action: { label: "Definir verbas", view: "director" } },
+        turns: [
+          {
+            question: "Cadê Campanha de verão?",
+            answer: "Não encontrei tarefas com o título 'Campanha de verão'.",
+            error: null,
+            createdAt: new Date("2026-12-14T15:00:00Z"),
+          },
+        ],
+      }),
+    );
+    expect(hasText("Nesta tela")).toBe(true);
+    expect(hasText("Cliente Exemplo tem o maior gasto de dezembro.")).toBe(true);
+    expect(hasText("Conversa")).toBe(true);
+    expect(hasText("14/12/2026")).toBe(true);
+    expect(container!.querySelector(".inout-agent-notice")).not.toBeNull();
+    expect(container!.querySelector(".inout-agent-history")).not.toBeNull();
+    expect(container!.querySelector(".inout-agent-composer")).not.toBeNull();
+  });
+
+  it("names the send arrow for a screen reader", async () => {
+    // With a conversation there are no starter buttons in the composer, only the send arrow.
+    await render(createElement(ChatPanel, {
+      turns: [{ question: "Olá", answer: "Olá!", error: null, createdAt: new Date() }],
+    }));
+    const buttons = container!.querySelectorAll(".inout-agent-composer button");
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0].getAttribute("aria-label")).toMatch(/^(Enviar|Send)$/);
   });
 
   it("shows the reply in full immediately with prefers-reduced-motion", async () => {

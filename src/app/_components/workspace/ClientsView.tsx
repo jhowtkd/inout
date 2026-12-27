@@ -16,6 +16,7 @@ import { formatDayKeyPlain, toDayKey } from "./dates";
 import { NoClientsState } from "./EmptyStates";
 import { formatCount, plural } from "./labels";
 import { useActionFeedback } from "./useActionFeedback";
+import { RowOpenHint } from "./RowOpenHint";
 import { useIsPhone } from "./useViewport";
 
 /** A date breaks as a whole: "14 nov" never ends one line and begins the next. */
@@ -84,20 +85,20 @@ function StartRow({
       description={[startReason(reason, today), date && isPhone ? unbroken(date) : null].filter(Boolean).join(" · ")}
       onOpen={() => onOpenClient(clientSlug)}
       end={
-        isFirst || showsDate ? (
-          <HStack className={isFirst ? "inout-client-action" : undefined} gap={4} vAlign="center">
-            {showsDate ? <Text color="secondary">{date}</Text> : null}
-            {isFirst ? (
-              <Button
-                variant="primary"
-                size="lg"
-                label={action}
-                aria-label={`${action}: ${clientName}`}
-                onClick={reason.kind === "alert" ? () => onOpenAlert(reason.alerts[0]) : () => onOpenTasks(clientSlug)}
-              />
-            ) : null}
-          </HStack>
-        ) : undefined
+        <HStack className={isFirst ? "inout-client-action" : "inout-row-end"} gap={4} vAlign="center">
+          {showsDate ? <Text color="secondary">{date}</Text> : null}
+          {isFirst ? (
+            <Button
+              variant="primary"
+              size="lg"
+              label={action}
+              aria-label={`${action}: ${clientName}`}
+              onClick={reason.kind === "alert" ? () => onOpenAlert(reason.alerts[0]) : () => onOpenTasks(clientSlug)}
+            />
+          ) : (
+            <RowOpenHint />
+          )}
+        </HStack>
       }
     />
   );

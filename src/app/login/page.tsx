@@ -49,13 +49,20 @@ export default async function Login({
                       Gerenciador de tarefas da agência
                     </Text>
                   </VStack>
-                  {message ? <Banner status="error" title={message} /> : null}
+                  {message ? <Banner status="error" title={message} role="alert" collapsible={false} /> : null}
                   {configured ? (
                     // A plain anchor on purpose: the router link would prefetch this route on sight and replace
                     // the attempt cookie of a sign-in already in progress in another tab
-                    <Button variant="primary" label="Entrar com Google" href="/api/auth/google/login" as="a" />
+                    <Button
+                      className="inout-login-cta"
+                      variant="primary"
+                      size="lg"
+                      label="Entrar com Google"
+                      href="/api/auth/google/login"
+                      as="a"
+                    />
                   ) : (
-                    <Button variant="primary" label="Entrar com Google" isDisabled />
+                    <Button className="inout-login-cta" variant="primary" size="lg" label="Entrar com Google" isDisabled />
                   )}
                   <Text type="supporting" color="secondary" justify="center">
                     Use sua conta Google do Workspace da agência.

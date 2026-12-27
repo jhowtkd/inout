@@ -162,6 +162,13 @@ describe("the split of the spend", () => {
     expect(host.querySelector("h2")?.textContent).toBe("Como o gasto se divide, até 17 de dezembro");
     expect(parts()).toEqual(["Cliente 1 28%", "Cliente 2 21%", "Cliente 3 18%", "Cliente 4 16%", "Outros 3 17%"]);
     expect([...host.querySelectorAll("li")].map((item) => item.hasAttribute("data-largest"))).toEqual([true, false, false, false, false]);
+    expect([...host.querySelectorAll("li")].map((item) => item.getAttribute("data-spend"))).toEqual([
+      "0",
+      "1",
+      "2",
+      "3",
+      "others",
+    ]);
   });
 
   it("has no others with four clients or fewer, and says a small share without calling it zero", async () => {

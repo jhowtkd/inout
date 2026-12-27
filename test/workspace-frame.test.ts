@@ -639,6 +639,7 @@ describe("three box frame (#166)", { timeout: 20_000 }, () => {
     const takeOver = (props: Screen = { view: "clients" }) =>
       act(async () => {
         root = hydrateRoot(host, screen(props));
+        await Promise.resolve();
       });
 
     it.each([

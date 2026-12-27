@@ -8,7 +8,9 @@ import { STATUS_LABELS } from "./labels";
 export function StageMark({ status, isHighlighted = false }: { status: TaskStatus; isHighlighted?: boolean }) {
   const step = TASK_STATUSES.indexOf(status);
   const turn = 2 * Math.PI * 3;
+  const name = STATUS_LABELS[status];
   return (
+    <span className="inout-stage-wrap" title={name}>
     <svg
       className="inout-stage"
       data-highlighted={isHighlighted || undefined}
@@ -19,7 +21,7 @@ export function StageMark({ status, isHighlighted = false }: { status: TaskStatu
       stroke="currentColor"
       strokeWidth={2}
       role="img"
-      aria-label={STATUS_LABELS[status]}
+      aria-label={name}
     >
       {step === 0 ? (
         <circle cx="10" cy="10" r="8" strokeDasharray="3.1 3.18" />
@@ -42,5 +44,6 @@ export function StageMark({ status, isHighlighted = false }: { status: TaskStatu
         </>
       )}
     </svg>
+    </span>
   );
 }

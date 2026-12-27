@@ -40,7 +40,8 @@ const ORDERS: Record<TaskCountGroup, SQL[]> = {
 
 /**
  * One group of Tarefas (#171) and the count of all four, by the rule of taskGroupScope and with the filters applied
- * before anything is cut. An admin sees every active client, anyone else their own tasks.
+ * before anything is cut. A delay band (`late`) only cuts Atrasadas and, for age slices, Com o cliente; the other
+ * tabs keep the counts of their own queues. An admin sees every active client, anyone else their own tasks.
  *
  * It always reads from the first line: "Mostrar mais" asks for the lines on screen plus one batch. A page by offset
  * would repeat or skip a line whenever a task changes group between two reads, which is what midnight does to
@@ -71,30 +72,39 @@ export async function listTaskGroupLines(
 
   return getDb().db.transaction(async (tx) => {
     const matches = search ? await findSearchMatches(tx, search, clientId, workstreamId) : null;
-    const scope = and(
+    const baseScope = and(
       openWork,
       clientId ? eq(tasks.clientId, clientId) : undefined,
       workstreamId ? eq(tasks.workstreamId, workstreamId) : undefined,
       wantedStatus ? sql`${status} = ${wantedStatus}` : undefined,
       matches ? inArray(tasks.id, [...matches.matched]) : undefined,
-      late ? bands[late] : undefined,
     );
+    // A delay band only cuts late work. Upcoming and undated keep their own
+    // counts, so the tabs do not read as empty just because nothing there is late.
+    // "Paradas" is agency-only, so it never applies to "Com o cliente".
+    const lateOn = (group: TaskCountGroup) =>
+      Boolean(late) && (group === "overdue" || (group === "with_client" && late !== "paradas"));
     const [{ urgent, stalled: stalledCount, ...counts }] = await tx
       .select({
-        overdue: count(groups.overdue),
+        overdue: count(and(groups.overdue, late ? bands[late] : undefined)),
         upcoming: count(groups.upcoming),
         undated: count(groups.undated),
-        with_client: count(groups.with_client),
-        urgent: count(sql`${groups.overdue} and ${isUrgent}`),
+        with_client: count(and(groups.with_client, late && late !== "paradas" ? bands[late] : undefined)),
+        urgent: count(and(groups.overdue, isUrgent, late ? bands[late] : undefined)),
         stalled: count(stalled),
       })
       .from(tasks)
       .innerJoin(clients, eq(tasks.clientId, clients.id))
       .leftJoin(activityTypes, eq(tasks.activityTypeId, activityTypes.id))
-      .where(scope);
+      .where(baseScope);
 
     const group = asked ?? TASK_COUNT_GROUPS.find((key) => counts[key] > 0) ?? "overdue";
-    const lines = await selectTaskLines(tx, and(scope, groups[group]), ORDERS[group], shown);
+    const lines = await selectTaskLines(
+      tx,
+      and(baseScope, groups[group], lateOn(group) ? bands[late!] : undefined),
+      ORDERS[group],
+      shown,
+    );
     return {
       today,
       counts,

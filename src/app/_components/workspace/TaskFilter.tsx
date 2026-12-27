@@ -101,7 +101,7 @@ export function TaskFilter({
   };
   const pickLate = (value: string) => {
     const late = LATE_BANDS.find((band) => band === value);
-    // Nothing ahead or without a deadline is late: the list opens on the first group that has a task.
+    // Nothing ahead or without a deadline is late: those tabs keep their queues, and the list opens on the first group that has a task.
     const leavesTab = late && (filter.group === "upcoming" || filter.group === "undated");
     onChange({ late, ...(leavesTab ? { group: undefined } : {}) });
   };

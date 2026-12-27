@@ -162,7 +162,9 @@ describe("Alertas", { timeout: 60_000 }, () => {
 
     // The agent beside it, with the rule of this screen and nothing to click.
     const notice = host.querySelector('[aria-label="Recado do agente"]');
-    expect(notice?.textContent).toBe("Os dois alertas abertos são do mesmo cliente, Clínica Girassol. Vale conferir se a causa é a mesma.");
+    expect(notice?.textContent).toBe(
+      "Nesta telaOs dois alertas abertos são do mesmo cliente, Clínica Girassol. Vale conferir se a causa é a mesma.",
+    );
     // Who may ask for another check.
     expect(Boolean(button("Verificar agora"))).toBe(role === "admin");
     expect(main().textContent).toContain("Verificado hoje às 08:31");

@@ -502,6 +502,8 @@ export function Workspace({
       : "closed" in panelOverride
         ? null
         : panelOverride.code;
+  // Covers both opening a task here and reaching it through browser history.
+  if (panelCode && focusedAlert && focusedAlert.createdTaskCode !== panelCode) setFocusedAlert(null);
   const panel: TaskPanelView | null = panelCode
     ? taskPanel && taskPanel.code === panelCode
       ? {

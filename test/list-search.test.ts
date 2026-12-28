@@ -4,10 +4,8 @@ import {
   createClient,
   createWorkstream,
   getTask,
-  listTaskDueGroupPage,
   listTaskGroupPage,
   listWorkspaceTaskGroups,
-  listWorkspaceTaskGroupsByDue,
   searchTasksForPalette,
   updateClient,
   updateTask,
@@ -47,13 +45,6 @@ function matched(tasks: TaskListItem[]): string[] {
   return tasks.flatMap((task) => [...(task.isSearchMatch ? [task.id] : []), ...matched(task.children)]);
 }
 
-/** Both groupings of the list, for the same filter. */
-async function search(filter: { clientId: string; search: string; workstreamId?: string; status?: string }) {
-  const byStatus = await listWorkspaceTaskGroups(filter);
-  const byDue = await listWorkspaceTaskGroupsByDue(filter);
-  return { byStatus, byDue };
-}
-
 describe("list search", () => {
   it("finds a child and a grandchild by title and by code, showing the root that holds them", async () => {
     const client = await newClient();
@@ -65,11 +56,9 @@ describe("list search", () => {
       [`${fx.run} etapa bigorna`, grandchild.id],
       [grandchild.code.toLowerCase(), grandchild.id],
     ]) {
-      const { byStatus, byDue } = await search({ clientId: client.id, search: term });
+      const byStatus = await listWorkspaceTaskGroups({ clientId: client.id, search: term });
       expect(byStatus.tasks.map((task) => task.id), term).toEqual([root.id]);
-      expect(byDue.tasks.map((task) => task.id), term).toEqual([root.id]);
       expect(matched(byStatus.tasks), term).toEqual([hit]);
-      expect(matched(byDue.tasks), term).toEqual([hit]);
     }
   });
 
@@ -78,11 +67,9 @@ describe("list search", () => {
     const { root } = await newTree(client.id, fx.run);
     await insertTaskRow({ clientId: client.id, parentId: root.id, title: `${fx.run} segunda entrega` });
 
-    const { byStatus, byDue } = await search({ clientId: client.id, search: fx.run });
+    const byStatus = await listWorkspaceTaskGroups({ clientId: client.id, search: fx.run });
     expect(byStatus.tasks.map((task) => task.id)).toEqual([root.id]);
     expect(byStatus.statusCounts.not_started).toBe(1);
-    expect(byDue.statusCounts.not_started).toBe(1);
-    expect(byDue.dueCounts.no_due).toBe(1);
   });
 
   it("ignores accents and upper case like the command palette, in both directions", async () => {
@@ -98,9 +85,8 @@ describe("list search", () => {
     const expected = [accented.id, plain.id, child.id].sort();
 
     for (const term of [`relatorios de marco ${fx.run}`, `RELATÓRIOS DE MARÇO ${fx.run}`]) {
-      const { byStatus, byDue } = await search({ clientId: client.id, search: term });
+      const byStatus = await listWorkspaceTaskGroups({ clientId: client.id, search: term });
       expect(matched(byStatus.tasks).sort(), term).toEqual(expected);
-      expect(matched(byDue.tasks).sort(), term).toEqual(expected);
       expect(byStatus.statusCounts.not_started, term).toBe(3);
       expect((await searchTasksForPalette(term)).map((hit) => hit.id).sort(), term).toEqual(expected);
     }
@@ -117,7 +103,7 @@ describe("list search", () => {
       description: `REVISAO ${fx.run}`,
     });
 
-    const { byStatus } = await search({ clientId: client.id, search: `revisao ${fx.run}` });
+    const byStatus = await listWorkspaceTaskGroups({ clientId: client.id, search: `revisao ${fx.run}` });
     expect(byStatus.tasks.map((task) => task.id)).toEqual([root.id, parent.id]);
     expect(matched(byStatus.tasks)).toEqual([root.id, child.id]);
   });
@@ -127,23 +113,20 @@ describe("list search", () => {
     const literal = await insertTaskRow({ clientId: client.id, title: `Meta 50%_off ${fx.run}` });
     await insertTaskRow({ clientId: client.id, title: `Meta 500 off ${fx.run}` });
 
-    const { byStatus } = await search({ clientId: client.id, search: `50%_off ${fx.run}` });
+    const byStatus = await listWorkspaceTaskGroups({ clientId: client.id, search: `50%_off ${fx.run}` });
     expect(byStatus.tasks.map((task) => task.id)).toEqual([literal.id]);
   });
 
-  it("loads a match that only exists among completed tasks, in both groupings", async () => {
+  it("loads a match that only exists among completed tasks", async () => {
     const client = await newClient();
     const done = await insertTaskRow({ clientId: client.id, title: `Entregue ${fx.run}`, status: "done" });
 
-    const { byStatus, byDue } = await search({ clientId: client.id, search: done.code });
+    const byStatus = await listWorkspaceTaskGroups({ clientId: client.id, search: done.code });
     expect(byStatus.tasks.map((task) => task.id)).toEqual([done.id]);
     expect(byStatus.statusCounts.done).toBe(1);
-    expect(byDue.tasks.map((task) => task.id)).toEqual([done.id]);
-    expect(byDue.dueCounts.done).toBe(1);
 
     // Without a search, completed tasks still wait for the group to be opened.
     expect((await listWorkspaceTaskGroups({ clientId: client.id })).tasks).toEqual([]);
-    expect((await listWorkspaceTaskGroupsByDue({ clientId: client.id })).tasks).toEqual([]);
   });
 
   it("pages roots found through a descendant", async () => {
@@ -159,10 +142,6 @@ describe("list search", () => {
     const status = await listTaskGroupPage({ ...filter, status: "not_started", limit: 1, offset: 1 });
     expect(status.tasks.map((task) => task.id)).toEqual([second.root.id]);
     expect(matched(status.tasks)).toEqual([second.grandchild.id]);
-
-    const due = await listTaskDueGroupPage({ ...filter, group: "no_due", limit: 1, offset: 1 });
-    expect(due.tasks.map((task) => task.id)).toEqual([second.root.id]);
-    expect(matched(due.tasks)).toEqual([second.grandchild.id]);
   });
 
   it("never returns a subtask from outside the scope of the list", async () => {
@@ -177,30 +156,25 @@ describe("list search", () => {
     await updateClient(archived.id, { archived: true });
 
     // Another client selected: its subtasks stay out, even by exact code.
-    const byClient = await search({ clientId: mine.id, search: foreign.child.code });
-    expect(byClient.byStatus.tasks).toEqual([]);
-    expect(byClient.byDue.tasks).toEqual([]);
+    const byClient = await listWorkspaceTaskGroups({ clientId: mine.id, search: foreign.child.code });
+    expect(byClient.tasks).toEqual([]);
 
     // Another front selected.
-    const byFront = await search({ clientId: mine.id, workstreamId: front.id, search: outOfFront.child.code });
-    expect(byFront.byStatus.tasks).toEqual([]);
-    expect(byFront.byDue.tasks).toEqual([]);
-    const inside = await search({ clientId: mine.id, workstreamId: front.id, search: inFront.child.code });
-    expect(inside.byStatus.tasks.map((task) => task.id)).toEqual([inFront.root.id]);
+    const byFront = await listWorkspaceTaskGroups({ clientId: mine.id, workstreamId: front.id, search: outOfFront.child.code });
+    expect(byFront.tasks).toEqual([]);
+    const inside = await listWorkspaceTaskGroups({ clientId: mine.id, workstreamId: front.id, search: inFront.child.code });
+    expect(inside.tasks.map((task) => task.id)).toEqual([inFront.root.id]);
 
     // Archived client, with no client selected.
     for (const node of [hidden.child, hidden.grandchild]) {
       expect((await listWorkspaceTaskGroups({ search: node.code })).tasks.map((task) => task.id)).not.toContain(
         hidden.root.id,
       );
-      expect((await listWorkspaceTaskGroupsByDue({ search: node.code })).tasks.map((task) => task.id)).not.toContain(
-        hidden.root.id,
-      );
     }
     expect((await listWorkspaceTaskGroups({ clientId: archived.id, search: fx.run })).tasks).toEqual([]);
   });
 
-  it.each(["status", "due", "status page", "due page"])(
+  it.each(["status", "status page"])(
     "reads the match and the rows from one snapshot, so a rename in between cannot mislabel a row (%s)",
     async (entry) => {
       const client = await newClient();
@@ -233,11 +207,7 @@ describe("list search", () => {
         const result =
           entry === "status"
             ? await listWorkspaceTaskGroups(filter)
-            : entry === "due"
-              ? await listWorkspaceTaskGroupsByDue(filter)
-              : entry === "status page"
-                ? await listTaskGroupPage({ ...filter, status: "not_started" })
-                : await listTaskDueGroupPage({ ...filter, group: "no_due" });
+            : await listTaskGroupPage({ ...filter, status: "not_started" });
         expect(renamed).toBe(true);
         expect(result.tasks[0].children).toMatchObject([{ title: `Natal ${fx.run}`, isSearchMatch: true }]);
       } finally {
@@ -251,18 +221,16 @@ describe("list search", () => {
     const { child, grandchild } = await newTree(client.id, fx.run);
     await updateTask(grandchild.id, { description: `Páscoa ${fx.run}` });
     const filter = { clientId: client.id, search: `pascoa ${fx.run}` };
-    const listed = await search(filter);
+    const listed = await listWorkspaceTaskGroups(filter);
     await updateTask(grandchild.id, { priority: "high" });
 
     const [step] = (await getTask(child.id)).children;
-    const read = await search(filter);
-    for (const grouping of ["byStatus", "byDue"] as const) {
-      const before = listed[grouping].tasks[0].children[0].children[0];
-      const after = read[grouping].tasks[0].children[0].children[0];
-      // The mark needs the same date in both copies, so the next reading of the list brings it back.
-      expect(step.updatedAt.getTime()).toBeGreaterThan(before.updatedAt.getTime());
-      expect(after).toMatchObject({ id: grandchild.id, isSearchMatch: true, updatedAt: step.updatedAt });
-    }
+    const read = await listWorkspaceTaskGroups(filter);
+    const before = listed.tasks[0].children[0].children[0];
+    const after = read.tasks[0].children[0].children[0];
+    // The mark needs the same date in both copies, so the next reading of the list brings it back.
+    expect(step.updatedAt.getTime()).toBeGreaterThan(before.updatedAt.getTime());
+    expect(after).toMatchObject({ id: grandchild.id, isSearchMatch: true, updatedAt: step.updatedAt });
   });
 
   it("marks nothing when there is no search", async () => {

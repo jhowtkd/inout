@@ -10,7 +10,6 @@ vi.mock("@/app/assistant-actions", () => ({ askAction: vi.fn(), newChatAction: v
 const actions = vi.hoisted(() => ({
   getTask: vi.fn(),
   listTaskGroup: vi.fn(),
-  listTaskDueGroup: vi.fn(),
 }));
 vi.mock("@/app/actions", () => ({
   createTaskAction: vi.fn(),
@@ -21,7 +20,6 @@ vi.mock("@/app/actions", () => ({
   getTaskAction: actions.getTask,
   listTaskEventsAction: vi.fn(async () => ({ ok: true as const, data: { events: [] } })),
   listTaskGroupAction: actions.listTaskGroup,
-  listTaskDueGroupAction: actions.listTaskDueGroup,
 }));
 
 import { WorkspaceTaskArea } from "@/app/_components/workspace/Workspace";

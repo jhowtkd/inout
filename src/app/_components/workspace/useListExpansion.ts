@@ -10,7 +10,7 @@ export function isSearchMatch(task: WorkspaceTask): boolean {
 }
 
 /** Something below the task matched: the path to it has to be open. */
-export function hasSearchMatchBelow(task: WorkspaceTask): boolean {
+function hasSearchMatchBelow(task: WorkspaceTask): boolean {
   return task.children.some((child) => isSearchMatch(child) || hasSearchMatchBelow(child));
 }
 

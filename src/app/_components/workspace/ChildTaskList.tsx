@@ -65,7 +65,7 @@ type ChildEditor<T extends WorkspaceTask> = (
 ) => ReactNode;
 
 /** One child row: status, code + title, type, and its own inline editor behind "Editar". */
-export function ChildTaskRow<T extends WorkspaceTask>({
+function ChildTaskRow<T extends WorkspaceTask>({
   child,
   editors,
   origin,

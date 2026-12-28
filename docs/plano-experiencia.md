@@ -1,3 +1,5 @@
+> **Histórico.** O desenho atual está em [prototipo-calmo](prototipo-calmo/) e as regras do produto em [AGENTS.md](../AGENTS.md).
+
 # Plano: levar o protótipo de experiência inteiro para o produto
 
 Documento de execução. Foi escrito para ser rodado por outra pessoa ou outro agente, em outro ambiente, sem depender da conversa que o gerou. Quem executa lê este arquivo, o `AGENTS.md` e os arquivos de `docs/prototipo/`.
@@ -62,8 +64,8 @@ O protótipo foi desenhado livre, sem as regras do domínio. Estas diferenças s
 
 Commit `feat: fila de prioridades "Comece por aqui" no topo das tarefas`. Leia a seção "Comece por aqui (fila de prioridades)" do `AGENTS.md` antes de tocar nisso. Resumo:
 
-- `src/data/priorities.ts`: `listPriorityQueue(viewer, { clientId?, limit? }, now)`. A ordem sai de uma consulta; os pesos ficam em `PRIORITY_WEIGHTS` e foram validados pelo dono do produto. **Não mude peso sem pedir.**
-- `src/app/_components/workspace/PriorityBlock.tsx` e `priorityCopy.ts`: o bloco e os textos de motivo.
+- `src/data/priorities.ts`: fila original de prioridades. A ordem sai de uma consulta; os pesos ficam em `PRIORITY_WEIGHTS` e foram validados pelo dono do produto. **Não mude peso sem pedir.**
+- `src/app/_components/workspace/PriorityBlock.tsx`: o bloco e os textos de motivo.
 - `getWorkspaceProps(params, viewer)` devolve `priorities`; `src/app/page.tsx` passa quem está olhando.
 - Testes: `test/priorities.test.ts` (banco) e `test/priority-block.test.ts` (tela).
 

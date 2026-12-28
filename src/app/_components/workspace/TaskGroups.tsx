@@ -48,7 +48,7 @@ const MAX_REFRESH_LIMIT = 100;
 const EMPTY_IDS: ReadonlySet<string> = new Set();
 const noop = () => {};
 
-export const TaskGroupRow = memo(function TaskGroupRow({
+const TaskGroupRow = memo(function TaskGroupRow({
   task,
   clientChannel,
   today,
@@ -182,7 +182,7 @@ export function TaskGroups({
   const lingeringByStatus = useMemo(() => {
     const byStatus = new Map<TaskStatus, LingeringCompletion[]>();
     for (const entry of lingering.values()) {
-      const status = entry.group as TaskStatus;
+      const status = entry.group;
       const entries = byStatus.get(status);
       if (entries) entries.push(entry);
       else byStatus.set(status, [entry]);

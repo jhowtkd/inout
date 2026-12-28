@@ -116,7 +116,7 @@ function StartRow({
         </Text>
       }
       description={
-        <Text color="secondary">{[startContext(item, today, isPhone), isPhone ? due : null].filter(Boolean).join(" · ")}</Text>
+        <Text color="secondary">{[startContext(item, isPhone), isPhone ? due : null].filter(Boolean).join(" · ")}</Text>
       }
       endContent={
         <HStack className={isFirst ? "inout-today-end" : "inout-row-end"} gap={4} vAlign="center">

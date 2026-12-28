@@ -94,7 +94,7 @@ describe("server actions without a session", () => {
       "updateTaskAction",
       "setTaskStatusAction",
       "revertTaskStatusAction",
-      "listTaskDueGroupAction",
+      "listTaskGroupAction",
       "listTaskGroupLinesAction",
       "searchTasksAction",
       "deleteTaskAction",
@@ -236,15 +236,15 @@ describe("server actions with a session", () => {
     expect(refresh).not.toHaveBeenCalled();
   });
 
-  it("pages a due bucket read-only without refreshing the page", async () => {
+  it("pages a status group read-only without refreshing the page", async () => {
     const user = await fx.createUser();
     cookieJar.sessionToken = await fx.createSession(user.id);
     const client = await createClient({ name: fx.name(), slug: fx.slug() });
-    const done = await insertTaskRow({ clientId: client.id, title: "Concluída do prazo", status: "done" });
+    const done = await insertTaskRow({ clientId: client.id, title: "Concluída da etapa", status: "done" });
 
-    const result = await actions.listTaskDueGroupAction({
+    const result = await actions.listTaskGroupAction({
       clientId: client.id,
-      group: "done",
+      status: "done",
       limit: 5,
       offset: 0,
     });
@@ -253,8 +253,8 @@ describe("server actions with a session", () => {
     expect(refresh).not.toHaveBeenCalled();
 
     await expect(
-      actions.listTaskDueGroupAction({ group: "invalid" } as unknown as Parameters<typeof actions.listTaskDueGroupAction>[0]),
-    ).resolves.toMatchObject({ ok: false, fieldErrors: { group: expect.any(String) } });
+      actions.listTaskGroupAction({ status: "invalid" } as unknown as Parameters<typeof actions.listTaskGroupAction>[0]),
+    ).resolves.toMatchObject({ ok: false, fieldErrors: { status: expect.any(String) } });
     expect(refresh).not.toHaveBeenCalled();
   });
 

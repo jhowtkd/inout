@@ -11,7 +11,6 @@ import {
   DEADLINE_WARNING_FILTERS,
   DEADLINE_WARNINGS_PAGE_SIZE,
   OPEN_TASK_STATUSES,
-  TASK_DUE_GROUPS,
   TASK_GROUP_PAGE_SIZE,
   TASK_PRIORITIES,
   TASK_SOURCES,
@@ -21,8 +20,6 @@ import {
   type DeadlineWarningsPage,
   type Task,
   type TaskActor,
-  type TaskDueCounts,
-  type TaskDueGroup,
   type TaskEventKind,
   type TaskGroupPage,
   type TaskListItem,
@@ -30,7 +27,6 @@ import {
   type TaskStatus,
   type TaskStatusCounts,
   type TaskWithDetails,
-  type WorkspaceTaskDueGroups,
   type WorkspaceTaskGroups,
   type Workstream,
 } from "./types";
@@ -55,8 +51,6 @@ const TASK_KEYS = [
 ] as const;
 const WORKSPACE_GROUP_FILTER_KEYS = ["clientId", "status", "search", "workstreamId"] as const;
 const TASK_GROUP_PAGE_KEYS = ["clientId", "workstreamId", "search", "status", "limit", "offset"] as const;
-const TASK_DUE_GROUP_PAGE_KEYS = ["clientId", "workstreamId", "search", "status", "group", "limit", "offset"] as const;
-const OPEN_DUE_GROUPS: readonly TaskDueGroup[] = TASK_DUE_GROUPS.filter((group) => group !== "done");
 const TASK_GROUP_PAGE_MAX = 100;
 const TASK_GROUP_OFFSET_MAX = 1_000_000;
 const TITLE_MAX = 200;
@@ -332,33 +326,6 @@ function buildTaskConditions({
 
 function emptyStatusCounts(): TaskStatusCounts {
   return Object.fromEntries(TASK_STATUSES.map((status) => [status, 0])) as TaskStatusCounts;
-}
-
-function emptyDueCounts(): TaskDueCounts {
-  return Object.fromEntries(TASK_DUE_GROUPS.map((group) => [group, 0])) as TaskDueCounts;
-}
-
-/** SQL bounds of the due grouping: today and the coming Sunday (inclusive) in São Paulo time, like the daily overview. */
-function dueGroupBounds(now: Date): { today: SQL; sunday: SQL } {
-  const today = sql`(${now.toISOString()}::timestamptz at time zone 'America/Sao_Paulo')::date`;
-  const sunday = sql`(${today} + (7 - extract(isodow from ${today})::int))`;
-  return { today, sunday };
-}
-
-/**
- * Bucket of a root task in the due grouping. Expects the CTE columns `displayed_status` and `due_at`.
- * Completed tasks (displayed status done) go to their own group at the end, whatever their deadline.
- */
-function dueGroupCaseSql(today: SQL, sunday: SQL): SQL<TaskDueGroup> {
-  const dueDay = sql`(due_at at time zone 'America/Sao_Paulo')::date`;
-  return sql<TaskDueGroup>`case
-    when displayed_status = 'done' then 'done'
-    when due_at is null then 'no_due'
-    when ${dueDay} < ${today} then 'late'
-    when ${dueDay} = ${today} then 'today'
-    when ${dueDay} <= ${sunday} then 'week'
-    else 'later'
-  end`;
 }
 
 /**
@@ -846,177 +813,6 @@ export async function listTaskGroupPage(input: unknown): Promise<TaskGroupPage> 
       select id
       from filtered
       where displayed_status = ${status!}::"public"."task_status"
-      order by position asc, created_at asc, id asc
-      limit ${limit + 1} offset ${offset}`);
-
-    const hasMore = idResult.rows.length > limit;
-    const rootIds = idResult.rows.slice(0, limit).map((row) => row.id);
-    if (rootIds.length === 0) return { tasks: [], hasMore: false };
-
-    const rows = await leanJoinedTaskQuery(db)
-      .where(inArray(tasks.id, rootIds))
-      .orderBy(...GROUP_ORDER);
-    return {
-      tasks: await attachLeanDetails(db, rows, matches?.matched),
-      hasMore,
-    };
-  });
-}
-
-/**
- * Due grouping sibling of listWorkspaceTaskGroups: counts matching root tasks per due bucket in São
- * Paulo time (late, today, this week up to Sunday like the daily overview, later, no due date) and
- * returns up to `limit` lean root rows per open bucket. Completed tasks (displayed status done) stay
- * out of the initial load unless the status filter asks for them or a search is on; they live in their
- * own group at the end, collapsed outside a search. Also returns the same filtered status counts as the
- * status grouping, so the header subtitle does not change when the grouping does.
- */
-export async function listWorkspaceTaskGroupsByDue(
-  filter: unknown = {},
-  options: { limit?: number } = {},
-  now: Date = new Date(),
-): Promise<WorkspaceTaskDueGroups> {
-  const reader = new InputReader(filter ?? {}, WORKSPACE_GROUP_FILTER_KEYS);
-  const clientId = reader.has("clientId") ? reader.uuid("clientId", "Cliente") : undefined;
-  const status = reader.has("status") ? reader.oneOf("status", TASK_STATUSES, "Status") : undefined;
-  const workstreamId = reader.has("workstreamId") ? reader.uuid("workstreamId", "Frente") : undefined;
-  const search = reader.has("search") ? reader.nullableText("search", { max: SEARCH_MAX, label: "Busca" }) : undefined;
-  reader.done();
-
-  const optionsReader = new InputReader(options ?? {}, ["limit"]);
-  const limit = optionsReader.has("limit")
-    ? optionsReader.int("limit", { min: 1, max: TASK_GROUP_PAGE_MAX, label: "Limite" })!
-    : TASK_GROUP_PAGE_SIZE;
-  optionsReader.done();
-
-  return readList(search, async (db) => {
-    const matches = search ? await findSearchMatches(db, search, clientId, workstreamId) : null;
-    const baseWhere = and(
-      ...buildTaskConditions({
-        clientId,
-        workstreamId,
-        parentId: null,
-        includeArchivedClients: false,
-        searchRootIds: matches?.rootIds,
-      }),
-    )!;
-    const { today, sunday } = dueGroupBounds(now);
-
-    const countResult = await db.execute<{ status: TaskStatus; group: TaskDueGroup; count: number }>(sql`
-      with filtered as (
-        select ${displayedStatusSql()} as displayed_status, ${tasks.dueAt} as due_at
-        from ${tasks}
-        inner join ${clients} on ${eq(tasks.clientId, clients.id)}
-        left join ${activityTypes} on ${eq(tasks.activityTypeId, activityTypes.id)}
-        where ${baseWhere}
-      ),
-      bucketed as (
-        select displayed_status, ${dueGroupCaseSql(today, sunday)} as due_group
-        from filtered
-      )
-      select displayed_status as status, due_group as "group", count(*)::int as count
-      from bucketed
-      ${status ? sql`where displayed_status = ${status}::"public"."task_status"` : sql``}
-      group by displayed_status, due_group`);
-
-    const statusCounts = emptyStatusCounts();
-    const dueCounts = emptyDueCounts();
-    for (const row of countResult.rows) {
-      statusCounts[row.status] += row.count;
-      dueCounts[row.group] += row.count;
-    }
-
-    const groupsToLoad: TaskDueGroup[] =
-      status === "done"
-        ? dueCounts.done > 0
-          ? ["done"]
-          : []
-        : (search ? TASK_DUE_GROUPS : OPEN_DUE_GROUPS).filter((group) => dueCounts[group] > 0);
-    if (groupsToLoad.length === 0) return { tasks: [], dueCounts, statusCounts };
-
-    const idResult = await db.execute<{ id: string }>(sql`
-      with filtered as (
-        select ${tasks.id} as id, ${tasks.position} as position, ${tasks.createdAt} as created_at,
-               ${displayedStatusSql()} as displayed_status, ${tasks.dueAt} as due_at
-        from ${tasks}
-        inner join ${clients} on ${eq(tasks.clientId, clients.id)}
-        left join ${activityTypes} on ${eq(tasks.activityTypeId, activityTypes.id)}
-        where ${baseWhere}
-      ),
-      bucketed as (
-        select id, position, created_at, displayed_status,
-               ${dueGroupCaseSql(today, sunday)} as due_group
-        from filtered
-      ),
-      ranked as (
-        select id,
-               row_number() over (partition by due_group order by position asc, created_at asc, id asc) as rn
-        from bucketed
-        where due_group in (${sql.join(groupsToLoad.map((group) => sql`${group}::text`), sql`, `)})
-          ${status ? sql`and displayed_status = ${status}::"public"."task_status"` : sql``}
-      )
-      select id from ranked where rn <= ${limit}`);
-
-    const rootIds = idResult.rows.map((row) => row.id);
-    if (rootIds.length === 0) return { tasks: [], dueCounts, statusCounts };
-
-    const rows = await leanJoinedTaskQuery(db)
-      .where(inArray(tasks.id, rootIds))
-      .orderBy(...GROUP_ORDER);
-    return {
-      tasks: await attachLeanDetails(db, rows, matches?.matched),
-      dueCounts,
-      statusCounts,
-    };
-  });
-}
-
-/** One page of lean root tasks for a single due bucket ("Carregar mais" or expanding Concluídas). */
-export async function listTaskDueGroupPage(input: unknown, now: Date = new Date()): Promise<TaskGroupPage> {
-  const reader = new InputReader(input ?? {}, TASK_DUE_GROUP_PAGE_KEYS);
-  const clientId = reader.has("clientId") ? reader.uuid("clientId", "Cliente") : undefined;
-  const workstreamId = reader.has("workstreamId") ? reader.uuid("workstreamId", "Frente") : undefined;
-  const search = reader.has("search") ? reader.nullableText("search", { max: SEARCH_MAX, label: "Busca" }) : undefined;
-  const status = reader.has("status") ? reader.oneOf("status", TASK_STATUSES, "Status") : undefined;
-  const group = reader.oneOf("group", TASK_DUE_GROUPS, "Grupo");
-  const limit = reader.has("limit")
-    ? reader.int("limit", { min: 1, max: TASK_GROUP_PAGE_MAX, label: "Limite" })!
-    : TASK_GROUP_PAGE_SIZE;
-  const offset = reader.has("offset")
-    ? reader.int("offset", { min: 0, max: TASK_GROUP_OFFSET_MAX, label: "Deslocamento" })!
-    : 0;
-  reader.done();
-
-  return readList(search, async (db) => {
-    const matches = search ? await findSearchMatches(db, search, clientId, workstreamId) : null;
-    const baseWhere = and(
-      ...buildTaskConditions({
-        clientId,
-        workstreamId,
-        parentId: null,
-        includeArchivedClients: false,
-        searchRootIds: matches?.rootIds,
-      }),
-    )!;
-    const { today, sunday } = dueGroupBounds(now);
-    const idResult = await db.execute<{ id: string }>(sql`
-      with filtered as (
-        select ${tasks.id} as id, ${tasks.position} as position, ${tasks.createdAt} as created_at,
-               ${displayedStatusSql()} as displayed_status, ${tasks.dueAt} as due_at
-        from ${tasks}
-        inner join ${clients} on ${eq(tasks.clientId, clients.id)}
-        left join ${activityTypes} on ${eq(tasks.activityTypeId, activityTypes.id)}
-        where ${baseWhere}
-      ),
-      bucketed as (
-        select id, position, created_at, displayed_status,
-               ${dueGroupCaseSql(today, sunday)} as due_group
-        from filtered
-      )
-      select id
-      from bucketed
-      where due_group = ${group!}::text
-        ${status ? sql`and displayed_status = ${status}::"public"."task_status"` : sql``}
       order by position asc, created_at asc, id asc
       limit ${limit + 1} offset ${offset}`);
 

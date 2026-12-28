@@ -5,6 +5,7 @@ import {
   FULL_DAY_DEADLINES,
   UNDERWAY_STATUSES,
   isWithClient,
+  type PriorityReason,
   type PriorityTaskItem,
   type TaskCountGroup,
   type TaskLine,
@@ -13,7 +14,6 @@ import {
 } from "@/data/types";
 import { formatDayKeyPlain, formatDayKeyShort, toDayKey, weekdayOf } from "./dates";
 import { formatCount, plural } from "./labels";
-import { priorityReasonLabels } from "./priorityCopy";
 
 export type DayKind = "empty" | "some" | "full";
 
@@ -94,13 +94,22 @@ export function subtaskOf({ parentTitle, rootTitle }: Pick<TaskLine, "parentTitl
   return parentTitle && `subtarefa de ${parentTitle}${rootTitle ? `, em ${rootTitle}` : ""}`;
 }
 
+const REASON_LABELS: Record<Exclude<PriorityReason, "overdue" | "due_today">, string> = {
+  urgent: "Urgente",
+  high: "Prioridade alta",
+  client_critical_alert: "Cliente com alerta crítico",
+  client_warning_alert: "Cliente com alerta de atenção",
+  from_agent: "Criada pelo agente",
+  awaiting_client: "Aguardando o cliente",
+};
+
 /** Whose task it is and why it is here, or only the first reason. The deadline has a place of its own in the row. */
-export function startContext(item: PriorityTaskItem, today: string, onlyFirstReason = false): string {
+export function startContext(item: PriorityTaskItem, onlyFirstReason = false): string {
   const reasons = item.reasons.filter((reason) => reason !== "overdue" && reason !== "due_today");
   return [
     item.task.clientName,
     item.task.rootTitle ? `em ${item.task.rootTitle}` : null,
-    ...priorityReasonLabels({ ...item, reasons }, today).slice(0, onlyFirstReason ? 1 : undefined),
+    ...reasons.slice(0, onlyFirstReason ? 1 : undefined).map((reason) => REASON_LABELS[reason]),
   ]
     .filter(Boolean)
     .join(" · ");

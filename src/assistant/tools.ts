@@ -21,7 +21,7 @@ const search = z.strictObject({
   to: day.optional(),
   overdue: z.boolean().optional(),
   openOnly: z.boolean().optional(),
-  title: text.optional(),
+  title: z.string().trim().max(200).refine(s => !s.includes("\0")).optional(),
 });
 const spend = z.strictObject({
   client: client.optional(),
@@ -129,8 +129,13 @@ async function findTasks(a: z.infer<typeof search>, { userId, today }: Context) 
   const tasks = roots.flatMap(flatten).filter(t =>
     !a.front || a.front === t.workstreamId || fold(t.workstream?.name ?? "") === fold(a.front));
   const rows = byAssignee(await taskRows(tasks), a.assignee, userId);
+  const query = fold(a.title ?? "").trim();
+  const parts = query ? query.split(/\s+/u) : [];
   const matches = rows.filter(t => {
-    if (a.title && !fold(t.title).includes(fold(a.title)) && fold(t.code) !== fold(a.title)) return false;
+    if (parts.length && fold(t.code) !== query) {
+      const title = fold(t.title);
+      if (!parts.every(part => title.includes(part))) return false;
+    }
     if (a.status && t.status !== a.status) return false;
     if (a.priority && t.priority !== a.priority) return false;
     if ((a.openOnly || a.overdue) && !isOpenStatus(t.status)) return false;
@@ -142,7 +147,8 @@ async function findTasks(a: z.infer<typeof search>, { userId, today }: Context) 
   const pastOnly = !!a.overdue || (!!a.to && a.to < today);
   // A list that looks ahead puts open work first: years of finished tasks must not fill the cap and hide it.
   const closed = (status: TaskStatus) => Number(!pastOnly && !isOpenStatus(status));
-  matches.sort((x, y) => closed(x.status) - closed(y.status) || compareDue(x, y, pastOnly));
+  matches.sort((x, y) => closed(x.status) - closed(y.status) || compareDue(x, y, pastOnly)
+    || x.code.localeCompare(y.code, "en", { numeric: true }));
   const { total, items } = page(matches);
   return { total, order: pastOnly ? "due_desc" : "due_asc", items: items.map(present) };
 }
@@ -259,7 +265,7 @@ function tool<T extends z.ZodObject>(name: string, description: string, schema: 
 }
 
 const registry = [
-  tool("search_tasks", "Tarefas e filhas. Vencimentos inclusivos. Todas por padrão; overdue só abertas. title aceita código IN-. total conta todas; até 50 itens ordenados por prazo, conforme order (due_desc quando só há prazos passados; due_asc nos demais: abertas antes das concluídas e, em cada parte, sem prazo no fim).", search, findTasks),
+  tool("search_tasks", "Tarefas e filhas. Vencimentos inclusivos. Todas por padrão; overdue só abertas. Em title, use o código IN- completo ou partes do título em qualquer ordem, sem distinguir acentos ou maiúsculas. Informe o cliente em client. total conta todas; até 50 itens ordenados por prazo, conforme order (due_desc quando só há prazos passados; due_asc nos demais: abertas antes das concluídas e, em cada parte, sem prazo no fim).", search, findTasks),
   tool("task_detail", "Descrição, filhas e eventos recentes pelo UUID.", z.strictObject({ id: z.uuid() }), detail),
   tool("client_summary", "Status, prazos, frentes, alertas e contas.", z.strictObject({ client }), summary),
   tool("open_alerts", "Alertas abertos.", z.strictObject({ client: client.optional() }), async a => {

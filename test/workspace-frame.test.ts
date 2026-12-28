@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { healthyServer } from "./healthy-server";
 import { act, createElement } from "react";
 import { createRoot, hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
@@ -127,6 +128,7 @@ describe("three box frame (#166)", { timeout: 20_000 }, () => {
   let root: Root;
   let resize: (width: number) => Promise<void>;
 
+  beforeEach(healthyServer);
   beforeEach(() => {
     window.localStorage.clear();
     vi.clearAllMocks();
@@ -210,6 +212,126 @@ describe("three box frame (#166)", { timeout: 20_000 }, () => {
       field.dispatchEvent(new Event("input", { bubbles: true }));
     });
   }
+
+  describe("task filter connection check", () => {
+    const health = vi.fn<typeof fetch>();
+    const search = () => host.querySelector<HTMLInputElement>('input[type="search"]')!;
+    const advance = async (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    const retry = () => control("Tentar de novo", document);
+    beforeEach(() => {
+      vi.useFakeTimers();
+      health.mockReset().mockImplementation(async () => Response.json({ status: "ok" }));
+      vi.stubGlobal("fetch", health);
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    });
+
+    it.each(["rejected", "503", "timeout"])("keeps the draft and retries once after %s while online", async (failure) => {
+      expect(navigator.onLine).toBe(true);
+      if (failure === "rejected") health.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+      if (failure === "503") health.mockResolvedValueOnce(new Response(null, { status: 503 }));
+      if (failure === "timeout") health.mockReturnValueOnce(new Promise(() => {}));
+      await render({ clientSlug: aurora.slug });
+      await click(control("Nova tarefa", top()));
+      await type(titleField()!, "Rascunho guardado");
+      await click(control("Fechar", document.querySelector("dialog[open]")!));
+      const screen = main();
+      await type(search(), "arte");
+      await advance(300);
+      if (failure === "timeout") await advance(1500);
+      expect(router.replace).not.toHaveBeenCalled();
+      expect(health).toHaveBeenCalledWith("/api/health", expect.objectContaining({ cache: "no-store" }));
+      if (failure === "timeout") expect(health.mock.calls[0][1]?.signal?.aborted).toBe(true);
+      expect(document.body.textContent).toContain("Não foi possível falar com o servidor. Tente de novo.");
+      expect(main() === screen).toBe(true);
+      expect(search().value).toBe("arte");
+      await advance(600);
+      expect(health).toHaveBeenCalledTimes(1);
+      await click(retry());
+      await advance(600);
+      expect(router.replace).toHaveBeenCalledExactlyOnceWith(`/?cliente=${aurora.slug}&busca=arte`, { scroll: false });
+      expect(router.push).not.toHaveBeenCalled();
+      await click(control("Nova tarefa", top()));
+      expect(titleField()!.value).toBe("Rascunho guardado");
+    });
+
+    it("ignores a late success and retries only the latest failed search", async () => {
+      const first = Promise.withResolvers<Response>();
+      health.mockReturnValueOnce(first.promise).mockRejectedValueOnce(new TypeError());
+      await render();
+      await type(search(), "antiga");
+      await advance(300);
+      await type(search(), "nova");
+      await advance(300);
+      await act(async () => first.resolve(Response.json({})));
+      expect(router.replace).not.toHaveBeenCalled();
+      expect(health.mock.calls[0][1]?.signal?.aborted).toBe(true);
+      await click(retry());
+      expect(router.replace).toHaveBeenCalledExactlyOnceWith("/?busca=nova", { scroll: false });
+    });
+
+    it("drops a failed filter and leaves an open draft untouched when the debounce fires", async () => {
+      await render();
+      health.mockRejectedValueOnce(new TypeError());
+      await click(host.querySelector<HTMLInputElement>('input[role="switch"]')!);
+      expect(router.replace).not.toHaveBeenCalled();
+      expect(retry()).toBeDefined();
+      await type(search(), "texto");
+      await click(control("Nova tarefa", top()));
+      await type(titleField()!, "Em edição");
+      health.mockRejectedValueOnce(new TypeError());
+      await advance(300);
+      expect(titleField()!.value).toBe("Em edição");
+      await click(control("Fechar", document.querySelector("dialog[open]")!));
+      await click(retry());
+      expect(router.replace).toHaveBeenCalledExactlyOnceWith("/?busca=texto", { scroll: false });
+    });
+
+    it("adds only the health round trip to the debounce and keeps the history entry", async () => {
+      health.mockImplementationOnce(() => new Promise((resolve) => setTimeout(() => resolve(Response.json({})), 40)));
+      await render();
+      await type(search(), "arte");
+      await advance(300);
+      await advance(39);
+      expect(router.replace).not.toHaveBeenCalled();
+      await advance(1);
+      expect(router.replace).toHaveBeenCalledExactlyOnceWith("/?busca=arte", { scroll: false });
+      expect(router.push).not.toHaveBeenCalled();
+    });
+
+    it("does not overwrite browser history with a cancelled probe", async () => {
+      const first = Promise.withResolvers<Response>();
+      health.mockReturnValueOnce(first.promise);
+      await render();
+      await type(search(), "arte");
+      await advance(299);
+      expect(health).not.toHaveBeenCalled();
+      await advance(1);
+      expect(health).toHaveBeenCalledTimes(1);
+      await act(async () => { window.dispatchEvent(new PopStateEvent("popstate")); });
+      await act(async () => first.resolve(Response.json({})));
+      await advance(600);
+      expect(router.replace).not.toHaveBeenCalled();
+      expect(health).toHaveBeenCalledTimes(1);
+    });
+
+    it("replaces once after a successful probe and ignores an older failure", async () => {
+      const first = Promise.withResolvers<Response>();
+      health.mockReturnValueOnce(first.promise);
+      await render();
+      await type(search(), "a");
+      await advance(300);
+      await type(search(), "arte");
+      await advance(300);
+      await act(async () => first.resolve(new Response(null, { status: 503 })));
+      await advance(600);
+      expect(router.replace).toHaveBeenCalledExactlyOnceWith("/?busca=arte", { scroll: false });
+      expect(retry()).toBeUndefined();
+      expect(health).toHaveBeenCalledTimes(2);
+    });
+  });
 
   async function openProfile(name: string) {
     await click(control(`Perfil de ${name}`, menu()));

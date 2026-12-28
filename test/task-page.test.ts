@@ -2,6 +2,7 @@
 // The open task (#173), from the address and the person to the screen, with the database and a history that walks:
 // the task takes the place of the screen it was opened from, and closing gives back that screen, its scroll and the focus.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { healthyServer } from "./healthy-server";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { eq } from "drizzle-orm";
@@ -68,6 +69,7 @@ describe("tarefa aberta", { timeout: 60_000 }, () => {
   let who: Person;
   let width = 1440;
 
+  beforeEach(healthyServer);
   beforeEach(async () => {
     vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
     width = 1440;
@@ -393,6 +395,35 @@ describe("tarefa aberta", { timeout: 60_000 }, () => {
     await land();
     expect(address()).toBe("/?visao=tarefas");
     expect(applied()).toEqual([]);
+  });
+
+  it.each(["checking", "failed"])("keeps the search across a task round trip while the probe is %s", async (state) => {
+    await add("Arte de outono", "2026-12-10");
+    await visit("/?visao=tarefas");
+    const input = host.querySelector<HTMLInputElement>('input[type="search"]')!;
+    const probe = Promise.withResolvers<Response>();
+    if (state === "checking") vi.mocked(fetch).mockReturnValueOnce(probe.promise);
+    else vi.mocked(fetch).mockRejectedValueOnce(new TypeError());
+    const pause = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 350)); });
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "arte");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await pause();
+    await click(/Arte de outono/, main());
+    await land();
+    await click("Fechar", page()!);
+    await land();
+    await act(async () => probe.resolve(Response.json({})));
+    await pause();
+    if (state === "failed") {
+      expect(address()).toBe("/?visao=tarefas");
+      await click("Tentar de novo", document);
+    }
+    expect(input.value).toBe("arte");
+    expect(address()).toBe("/?busca=arte");
+    await land();
+    expect(applied()).toContain("Busca: arte");
   });
 
   it("closes to the list with the filter that was still loading when the task opened", async () => {

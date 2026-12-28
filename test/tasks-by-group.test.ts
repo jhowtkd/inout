@@ -2,6 +2,7 @@
 // Tarefas by group (#171) and its filters (#172), from the address and the signed-in person to the screen, with the database: what each
 // person counts, the addresses of the tabs and the turn of the day under an open task.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { healthyServer } from "./healthy-server";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { eq } from "drizzle-orm";
@@ -44,6 +45,7 @@ describe("Tarefas by group", { timeout: 60_000 }, () => {
   let root: Root;
   let client: Pick<ClientSummary, "id" | "slug" | "name">;
 
+  beforeEach(healthyServer);
   beforeEach(async () => {
     // Only the date: the database driver needs the real timers.
     vi.useFakeTimers({ now: NOW, toFake: ["Date"] });

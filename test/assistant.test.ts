@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
-import { askAction, newChatAction } from "@/app/assistant-actions";
+import { POST, type AskResult } from "@/app/api/assistant/ask/route";
+import { newChatAction, quotaAction } from "@/app/assistant-actions";
 import { currentChat, reserve } from "@/assistant/history";
 import { generate } from "@/assistant/loop";
 import { assistantEnabled, responsesClient } from "@/assistant/openai";
@@ -25,6 +26,18 @@ const reply = (...output: object[]) => Response.json({
   status: "completed", output, usage: { input_tokens: 10, output_tokens: 3 },
 });
 
+function request(body: string, origin: string = TEST_AUTH_ENV.APP_URL) {
+  return POST(new Request(TEST_AUTH_ENV.APP_URL + "/api/assistant/ask", {
+    method: "POST", headers: { origin, "Content-Type": "application/json" }, body,
+  }));
+}
+
+async function postQuestion(input: unknown): Promise<AskResult> {
+  const response = await request(JSON.stringify(input));
+  expect(response.headers.get("Cache-Control")).toBe("no-store");
+  return response.json();
+}
+
 async function login() {
   const [user] = await getDb().db.insert(users).values({ name: "Pessoa Um", email: "um@example.com" }).returning();
   token = (await createSession(user.id, TEST_AUTH_ENV.GOOGLE_ALLOWED_DOMAIN)).token;
@@ -47,13 +60,28 @@ afterEach(() => {
 afterAll(teardownAgentTestDb);
 
 it("recusa sem sessão ou sem chave, inclusive Nova conversa", async () => {
-  expect((await askAction(input)).error).toMatch(/autenticado/);
+  expect((await request(JSON.stringify(input))).status).toBe(401);
+  expect((await postQuestion(input)).error).toMatch(/autenticado/);
+  await expect(quotaAction()).rejects.toThrow(/autenticado/);
   expect(await newChatAction()).toMatchObject({ error: expect.stringMatching(/autenticado/) });
   await login();
   vi.stubEnv("OPENAI_API_KEY", " ");
   expect(assistantEnabled()).toBe(false);
-  expect((await askAction(input)).error).toBe("Assistente não configurado");
+  expect((await postQuestion(input)).error).toBe("Assistente não configurado");
   expect(await newChatAction()).toMatchObject({ error: "Assistente não configurado" });
+});
+
+it("recusa origem diferente, JSON inválido e corpo excessivo antes de gastar cota", async () => {
+  await login();
+  const send = vi.fn();
+  vi.stubGlobal("fetch", send);
+  const body = JSON.stringify(input);
+  expect((await request(body, "https://outra.example.test")).status).toBe(403);
+  expect((await request(body, "")).status).toBe(403);
+  expect((await request("{")).status).toBe(400);
+  expect((await request(" ".repeat(16_384) + body)).status).toBe(400);
+  expect(await quotaAction()).toEqual({ limit: 30, remaining: 30, resetAt: null });
+  expect(send).not.toHaveBeenCalled();
 });
 
 it("envia filtros e resultado ao modelo falso, guarda só auditoria e isola as conversas", async () => {
@@ -62,8 +90,8 @@ it("envia filtros e resultado ao modelo falso, guarda só auditoria e isola as c
     .mockResolvedValueOnce(reply(call()))
     .mockResolvedValueOnce(reply(message("Não encontrei alertas abertos.")));
   vi.stubGlobal("fetch", send);
-  expect((await askAction({ ...input, question: "x".repeat(2001) })).error).toBeTruthy();
-  const result = await askAction(input);
+  expect((await postQuestion({ ...input, question: "x".repeat(2001) })).error).toBeTruthy();
+  const result = await postQuestion(input);
   if (!result.id) throw new Error("sem resposta");
   expect(result.answer).toBe("Não encontrei alertas abertos.");
   expect(result.quota).toEqual({ limit: 30, remaining: 29, resetAt: null });
@@ -87,11 +115,11 @@ it("envia filtros e resultado ao modelo falso, guarda só auditoria e isola as c
   const previous = token;
   const other = await login();
   expect((await currentChat(other)).turns).toEqual([]);
-  expect((await askAction({ ...input, id: result.id })).error).toMatch(/indisponível/);
+  expect((await postQuestion({ ...input, id: result.id })).error).toMatch(/indisponível/);
   expect(send).toHaveBeenCalledTimes(2);
   token = previous;
   send.mockResolvedValueOnce(reply(message("Não há alertas para listar.")));
-  await askAction({ ...input, question: "Quais?", id: result.id });
+  await postQuestion({ ...input, question: "Quais?", id: result.id });
   const followup = JSON.parse(String(send.mock.calls[2][1]?.body));
   expect(followup.input.slice(0, 2)).toEqual([
     { role: "user", content: input.question }, { role: "assistant", content: result.answer },
@@ -111,7 +139,7 @@ it("soma no banco o consumo da rodada incompleta sem aproveitar a saída parcial
       usage: { input_tokens: 17, output_tokens: 4096 },
     }));
   vi.stubGlobal("fetch", send);
-  const result = await askAction(input);
+  const result = await postQuestion(input);
   if (!result.id) throw new Error("sem conversa");
   expect(result.error).toMatch(/Não consegui responder/);
   const [row] = await getDb().db.select().from(assistantMessages)
@@ -134,7 +162,7 @@ it("reserva só 30 na janela móvel, mesmo em paralelo e trocando de conversa", 
   if (!next.id) throw new Error();
   const send = vi.fn<typeof fetch>().mockResolvedValueOnce(reply(message("OK")));
   vi.stubGlobal("fetch", send);
-  const ask = () => askAction({ ...input, id: next.id });
+  const ask = () => postQuestion({ ...input, id: next.id });
   expect(await ask()).toMatchObject({
     error: expect.stringMatching(/30 perguntas por hora/),
     quota: { limit: 30, remaining: 0, resetAt: expect.any(String) },
@@ -148,6 +176,7 @@ it("reserva só 30 na janela móvel, mesmo em paralelo e trocando de conversa", 
   await ageReservation(59);
   expect((await ask()).error).toMatch(/30 perguntas por hora/);
   await ageReservation(61);
+  expect(await quotaAction()).toEqual({ limit: 30, remaining: 1, resetAt: null });
   expect(await ask()).toMatchObject({
     answer: "OK",
     error: null,
@@ -194,9 +223,9 @@ it("recusa outro host e não expõe erros, texto ou chave ecoada", async () => {
   expect(send).not.toHaveBeenCalled();
   vi.stubGlobal("fetch", send);
   const owner = await login();
-  const first = await askAction(input);
+  const first = await postQuestion(input);
   if (!first.id) throw new Error();
-  const second = await askAction({ ...input, id: first.id });
+  const second = await postQuestion({ ...input, id: first.id });
   expect(first.error).toBeTruthy();
   expect(second.error).toBeTruthy();
   expect(JSON.stringify([first, second, log.mock.calls])).not.toContain(input.question);

@@ -28,6 +28,7 @@ import {
   listAgentAlerts,
   listDeadlineWarningsPage,
   listTaskEventsPage,
+  listOverdueTasks,
   listTaskGroupLines,
   listTaskGroupPage,
   pgErrorCode,
@@ -59,6 +60,8 @@ import {
   type Task,
   type TaskActor,
   type TaskEventsPage,
+  type OverdueListFilter,
+  type OverduePage,
   type TaskGroupList,
   type TaskGroupListInput,
   type TaskGroupPage,
@@ -129,10 +132,10 @@ export async function updateClientAction(id: string, input: UpdateClientInput): 
   });
 }
 
-export async function setClientArchivedAction(id: string, archived: boolean): Promise<ActionResult<Client>> {
+export async function setClientArchivedAction(id: string, archived: boolean, undoArchiveAt?: Date): Promise<ActionResult<Client>> {
   return run("setClientArchived", async () => {
     await requireAuth();
-    return updateClient(id, { archived });
+    return updateClient(id, { archived }, undoArchiveAt);
   });
 }
 
@@ -236,6 +239,13 @@ export async function listTaskGroupLinesAction(input: TaskGroupListInput): Promi
   return run("listTaskGroupLines", async () => {
     const { user } = await requireAuth();
     return listTaskGroupLines({ userId: user.id, isAdmin: user.role === "admin" }, input);
+  }, { readOnly: true });
+}
+
+export async function listOverdueTasksAction(input: OverdueListFilter): Promise<ActionResult<OverduePage>> {
+  return run("listOverdueTasks", async () => {
+    const { user } = await requireAuth();
+    return listOverdueTasks({ userId: user.id, isAdmin: user.role === "admin" }, input);
   }, { readOnly: true });
 }
 

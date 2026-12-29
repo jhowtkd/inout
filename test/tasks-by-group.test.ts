@@ -2,6 +2,7 @@
 // Tarefas by group (#171) and its filters (#172), from the address and the signed-in person to the screen, with the database: what each
 // person counts, the addresses of the tabs and the turn of the day under an open task.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { healthyServer } from "./healthy-server";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { eq } from "drizzle-orm";
@@ -22,7 +23,7 @@ vi.mock("@/auth/session", async (importOriginal) => ({
 
 import Home from "@/app/page";
 import { Providers } from "@/app/providers";
-import { createClient, createWorkstream, type ClientSummary, type TaskStatus } from "@/data";
+import { createClient, createWorkstream, updateWorkstream, type ClientSummary, type TaskStatus } from "@/data";
 import { getDb } from "@/db/client";
 import { tasks, users } from "@/db/schema";
 import { setupAgentTestDb, teardownAgentTestDb } from "./agent-test-db";
@@ -44,6 +45,7 @@ describe("Tarefas by group", { timeout: 60_000 }, () => {
   let root: Root;
   let client: Pick<ClientSummary, "id" | "slug" | "name">;
 
+  beforeEach(healthyServer);
   beforeEach(async () => {
     // Only the date: the database driver needs the real timers.
     vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
@@ -224,6 +226,25 @@ describe("Tarefas by group", { timeout: 60_000 }, () => {
       expect(tabs()).toEqual(["Atrasadas 2", "A vencer 0", "Sem prazo 1", "Com o cliente 0"]);
       for (const call of Object.values(router)) call.mockClear();
     }
+  });
+
+  it.each(["admin", "member"] as const)("drops an archived front from a saved link for %s", async (role) => {
+    const assigneeId = await signIn(role);
+    const front = await createWorkstream({ clientId: client.id, name: "Lançamento" });
+    if (role === "member") await createWorkstream({ clientId: client.id, name: "Outra" });
+    await add("Na frente", "2026-12-16", { assigneeId, workstreamId: front.id });
+    await add("Sem frente", "2026-12-16", { assigneeId });
+    const link = `/?cliente=${client.slug}&frente=${front.id}`;
+    await open(link);
+    expect(rows()).toBe(1);
+    await updateWorkstream(front.id, { archived: true });
+    await open(link);
+    expect(tabs()[0]).toBe("Atrasadas 2");
+    expect(rows()).toBe(2);
+    expect(applied()).toEqual([`Cliente: ${client.name}`, "Limpar filtros"]);
+    await open(link + "&grupo=etapa");
+    expect(text()).toContain("Sem frente");
+    expect(text()).toContain("Na frente");
   });
 
   it("combines the filters, takes one off keeping the others and the focus, and clears them all", async () => {

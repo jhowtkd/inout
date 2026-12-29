@@ -99,6 +99,13 @@
       "when": 1798123459204,
       "tag": "0013_registro_cobranca",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1798500228612,
+      "tag": "0014_avisos_e_anuncios_ativos",
+      "breakpoints": true
     }
   ]
 }

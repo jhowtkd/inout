@@ -542,8 +542,11 @@ describe("deactivation", () => {
     );
     expect((await findLiveAlert(dedupeKey))?.state).toBe("open");
 
-    await updateClient(client.id, { archived: true });
+    const { archivedAt } = await updateClient(client.id, { archived: true });
 
+    expect(await findLiveAlert(dedupeKey)).toBeNull();
+    await updateAdAccount(account.id, { active: false });
+    await updateClient(client.id, { archived: false }, archivedAt!);
     expect(await findLiveAlert(dedupeKey)).toBeNull();
   });
 });

@@ -278,13 +278,32 @@ describe("action feedback", () => {
     expect(row.isConnected).toBe(top === 0);
   });
 
-  it("shows another failure after manual dismissal", async () => {
-    await failActivity("A");
-    expect(messages()).toEqual(["A"]);
-    await closeVisibleErrors();
-    expect(messages()).toEqual([]);
-    await failActivity("A", "A2");
-    expect(messages()).toEqual(["A2"]);
+  it.each([true, false])("finishes a manual dismissal before a pending retry answers (success: %s)", async (ok) => {
+    const dialog = document.body.appendChild(document.createElement("dialog"));
+    dialog.appendChild(container);
+    dialog.showModal();
+    try {
+      await failActivity("A");
+      expect(messages()).toEqual(["A"]);
+      const [row] = toastRows();
+      Object.assign(row, {
+        getAnimations: () => row.style.transition === "none" ? [] : [{ transitionProperty: "grid-template-rows" }],
+      });
+      const retry = Promise.withResolvers<unknown>();
+      actions.listTaskEventsAction.mockReturnValueOnce(retry.promise);
+      await render(activity("A", "retry"));
+      const close = row.querySelector("button")!;
+      close.focus();
+      await closeVisibleErrors();
+      // A dialog can move the viewport before transitionend, and a new error can replace the exiting row.
+      expect(row.isConnected).toBe(false);
+      expect(document.activeElement).not.toBe(close);
+      await act(async () => retry.resolve(ok ? { ok, data: { events: [] } } : { ...failure, error: "A2" }));
+      expect(messages()).toEqual(ok ? [] : ["A2"]);
+    } finally {
+      document.body.appendChild(container);
+      dialog.remove();
+    }
   });
 
   async function deleteTask() {
@@ -566,10 +585,12 @@ describe("other action feedback", () => {
     for (const error of ["Um", "Dois"]) {
       await press("Mais ações para Loja");
       await press("Arquivar cliente");
-      actions.setClientArchivedAction.mockResolvedValueOnce({ ok: true, data: client });
+      const archivedAt = new Date();
+      actions.setClientArchivedAction.mockResolvedValueOnce({ ok: true, data: { ...client, archivedAt } });
       await press("Arquivar", currentDialog());
       actions.setClientArchivedAction.mockResolvedValueOnce({ ...failure, error });
       await press("Desfazer");
+      expect(actions.setClientArchivedAction).toHaveBeenLastCalledWith(client.id, false, archivedAt);
     }
     expect(messages()).toContain("Dois");
     expect(messages()).not.toContain("Um");

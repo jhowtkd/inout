@@ -446,6 +446,7 @@ function AdAccountForm({
         />
         <NumberInput
           ref={budgetRef}
+          isWheelEnabled={false}
           label="Verba deste mês"
           description={`Planejado para ${formatMonthKey(current)}, em reais. Em branco, fica a definir (sem avisos de ritmo).`}
           value={budgetReais}
@@ -461,6 +462,7 @@ function AdAccountForm({
         />
         <NumberInput
           ref={nextBudgetRef}
+          isWheelEnabled={false}
           label="Verba do próximo mês"
           description={`Planejado para ${formatMonthKey(next)}, em reais. Pode cadastrar antes da virada, sem mudar a deste mês.`}
           value={nextBudgetReais}
@@ -476,6 +478,7 @@ function AdAccountForm({
         />
         <NumberInput
           ref={toleranceRef}
+          isWheelEnabled={false}
           label="Tolerância do ritmo"
           description="O aviso de ritmo passa dessa porcentagem do esperado e da diferença mínima."
           value={paceTolerancePct}
@@ -490,6 +493,7 @@ function AdAccountForm({
         />
         <NumberInput
           ref={minDiffRef}
+          isWheelEnabled={false}
           label="Diferença mínima"
           description="O aviso de ritmo passa dessa diferença em reais e da tolerância."
           value={minDiffReais}
@@ -503,7 +507,7 @@ function AdAccountForm({
         />
         <Switch
           label="Conta pré-paga"
-          description="O agente avisa quando o saldo não cobre os dias restantes no ritmo planejado."
+          description="O saldo pré-pago está indisponível. Por enquanto, o agente não avisa quando o saldo está baixo."
           value={isPrepaid}
           onChange={setIsPrepaid}
         />

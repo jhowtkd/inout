@@ -17,6 +17,8 @@ function RenameRow({ front, isDisabled }: { front: Workstream; isDisabled: boole
   const controlSize = useIsPhone() ? "md" : "sm";
   const [isEditing, setIsEditing] = useState(false);
   const [name, setName] = useState(front.name);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const saving = useRef(false);
   const [error, setError] = useState<string | undefined>();
   const [isSaving, setIsSaving] = useState(false);
 
@@ -56,16 +58,29 @@ function RenameRow({ front, isDisabled }: { front: Workstream; isDisabled: boole
   }
 
   const save = async () => {
+    if (saving.current) return;
     if (name.trim() === front.name) {
       setIsEditing(false);
       return;
     }
+    const editor = nameRef.current;
+    const isCurrent = () => editor === nameRef.current && editor?.value === name;
+    saving.current = true;
     setIsSaving(true);
-    const result = await runAction(updateWorkstreamAction(front.id, { name }), {
-      errorToastId: `workstream:rename:${front.id}`,
-      hasInlineFieldErrors: true,
-    });
-    setIsSaving(false);
+    let result;
+    try {
+      result = await runAction(updateWorkstreamAction(front.id, { name }), {
+        errorToastId: `workstream:rename:${front.id}`,
+        hasInlineFieldErrors: true,
+        hiddenFieldNotice: (errors) => isCurrent()
+          ? null
+          : `A frente não foi renomeada para “${name}”: ${Object.values(errors).join(" ")}`,
+      });
+    } finally {
+      saving.current = false;
+      setIsSaving(false);
+    }
+    if (!isCurrent()) return;
     if (result.ok) {
       setIsEditing(false);
       setError(undefined);
@@ -78,6 +93,7 @@ function RenameRow({ front, isDisabled }: { front: Workstream; isDisabled: boole
     <HStack gap={2} vAlign="start">
       <StackItem size="fill">
         <TextInput
+          ref={nameRef}
           label={`Nome da frente ${front.name}`}
           isLabelHidden
           size={controlSize}

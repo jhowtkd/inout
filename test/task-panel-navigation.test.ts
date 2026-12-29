@@ -18,7 +18,7 @@ vi.mock("next/navigation", () => ({
     refresh: hoisted.refresh,
   }),
 }));
-vi.mock("@/app/assistant-actions", () => ({ askAction: vi.fn(), newChatAction: vi.fn() }));
+vi.mock("@/app/assistant-actions", () => ({ quotaAction: vi.fn(), newChatAction: vi.fn() }));
 vi.mock("@/app/actions", () => ({
   setTaskStatusAction: hoisted.setTaskStatusAction,
   createTaskAction: vi.fn(async () => ({ ok: true as const, data: null })),
@@ -642,9 +642,10 @@ describe("Workspace task panel navigation", () => {
     expect(heading()).toBe("Nenhum alerta aberto");
   });
 
-  it("returns from the task badge to the alert that created it", async () => {
+  it("returns to the linked alert and clears its highlight when another task opens", async () => {
     const alert = linkedAlert();
-    vi.mocked(listAgentAlertsAction).mockResolvedValueOnce({ ok: true, data: [alert] });
+    const other = { ...alert, id: "alerta-2", createdTaskId: "task-2", createdTaskCode: "IN-311" };
+    vi.mocked(listAgentAlertsAction).mockResolvedValueOnce({ ok: true, data: [alert, other] });
     const task = linkedTask({ source: "agent" });
     await act(async () => {
       root.render(
@@ -679,6 +680,25 @@ describe("Workspace task panel navigation", () => {
     );
     expect(host.textContent).toContain("Aviso vinculado à tarefa");
     expect(host.textContent).toContain("Gasto acima da verba");
+
+    await act(async () => root.render(createElement(Workspace, { ...base, initialView: "alerts", filter: EMPTY })));
+    const row = host.querySelector<HTMLElement>('[data-alert-id="alerta-2"]')!;
+    await act(async () => row.querySelector("button")!.click());
+    const opener = [...row.querySelectorAll("button")].find((button) => button.textContent === "Abrir tarefa IN-311")!;
+    await act(async () => {
+      opener.focus();
+      opener.click();
+    });
+    expect(lastUrl()).toContain("tarefa=IN-311");
+    await act(async () => root.render(createElement(Workspace, {
+      ...base,
+      initialView: "alerts",
+      filter: { ...EMPTY, taskCode: "IN-311" },
+      taskPanel: { code: "IN-311", task: linkedTask({ id: "task-2", code: "IN-311" }), sourceAlert: other },
+    })));
+    await act(async () => headerCloseButton().click());
+    expect(host.textContent).not.toContain("Aviso vinculado à tarefa");
+    expect(document.activeElement === opener).toBe(true);
   });
 
   it.each([

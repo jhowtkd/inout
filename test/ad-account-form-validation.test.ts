@@ -198,6 +198,34 @@ describe.each(MODES)("AdAccountsDialog: valor recusado ($mode)", ({ open, save, 
   });
 });
 
+it("explica a indisponibilidade do saldo sem prometer o aviso de saldo baixo", async () => {
+  await openForm("Nova conta");
+  expect(container.textContent).toContain("O saldo pré-pago está indisponível.");
+  expect(container.textContent).toContain("o agente não avisa quando o saldo está baixo");
+});
+
+it("deixa a roda rolar o formulário sem alterar os valores enviados", async () => {
+  await openForm("Editar");
+  for (const [label, value] of [
+    ["Verba deste mês", "5000"],
+    ["Verba do próximo mês", "4500,50"],
+    ["Tolerância do ritmo", "15"],
+    ["Diferença mínima", "100"],
+  ]) {
+    await type(label, value);
+    const input = field(label);
+    expect(document.activeElement).toBe(input);
+    const wheel = new WheelEvent("wheel", { deltaY: 100, bubbles: true, cancelable: true });
+    await act(async () => { input.dispatchEvent(wheel); });
+    expect(input.value).toBe(value);
+    expect(wheel.defaultPrevented).toBe(false);
+  }
+  await press("Salvar alterações");
+  expect(actions.updateAdAccountAction).toHaveBeenCalledWith(account.id, expect.objectContaining({
+    monthlyBudgetCents: 500000, nextMonthBudgetCents: 450050, paceTolerancePct: 15, paceMinDiffCents: 10000,
+  }));
+});
+
 it("voltar ao valor que já estava gravado tira a recusa e não manda a verba de novo", async () => {
   await openForm("Editar");
   await type("Verba deste mês", "R$ 3.500,00");

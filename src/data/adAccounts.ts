@@ -1,8 +1,8 @@
-import { and, asc, between, eq, gte, inArray, isNull, lte, notInArray, sql } from "drizzle-orm";
+import { and, asc, between, eq, gte, inArray, isNotNull, isNull, lte, notInArray, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { collectionWindowStart, monthKeyOf, nextMonthKey, previousDayKey, toAgentDayKey } from "@/agent/calendar";
 import { getDb, type Database, type DbTransaction } from "@/db/client";
-import { adAccountBalance, adAccountBudgets, adAccountCollectedDays, adAccountDaily, adAccounts, clients } from "@/db/schema";
+import { adAccountActiveAds, adAccountBalance, adAccountBudgets, adAccountCollectedDays, adAccountDaily, adAccounts, agentAlerts, clients } from "@/db/schema";
 import { resolveAccountAlerts } from "./agentAlerts";
 import { assertActiveClient } from "./clients";
 import { DataError, pgErrorCode } from "./errors";
@@ -230,13 +230,16 @@ export async function listActiveAdAccounts(platform: AdPlatform): Promise<AdAcco
  * Whether the round may publish for an account right now: still active, and its client not
  * archived since the round listed it. The round re-checks after collecting, before publishing.
  */
-export async function isAccountCollectible(accountId: string): Promise<boolean> {
+export async function isAccountCollectible(accountId: string, sourceSlug?: string): Promise<boolean> {
   const { db } = getDb();
   const [row] = await db
     .select({ id: adAccounts.id })
     .from(adAccounts)
     .innerJoin(clients, eq(adAccounts.clientId, clients.id))
-    .where(and(eq(adAccounts.id, accountId), eq(adAccounts.active, true), isNull(clients.archivedAt)));
+    .where(and(
+      eq(adAccounts.id, accountId), eq(adAccounts.active, true), isNull(clients.archivedAt),
+      sourceSlug === undefined ? undefined : eq(adAccounts.nektSourceSlug, sourceSlug),
+    ));
   return row !== undefined;
 }
 
@@ -394,7 +397,11 @@ export async function updateAdAccount(id: unknown, input: unknown): Promise<AdAc
     const current = currentMonthKey();
     assertBudgetMonthIsCurrent(fields, current);
     if (!row) throw new DataError("not_found", "Conta de anúncio não encontrada.");
-    if (previousSource !== undefined && previousSource !== row.nektSourceSlug) {
+    const changedSource = previousSource !== undefined && previousSource !== row.nektSourceSlug;
+    if (changedSource || fields.active === false) {
+      await tx.delete(adAccountActiveAds).where(eq(adAccountActiveAds.adAccountId, accountId));
+    }
+    if (changedSource) {
       const dataAsOf = previousDayKey(toAgentDayKey(new Date()));
       await forgetCollectedDays(tx, accountId, collectionWindowStart(dataAsOf));
     }
@@ -402,7 +409,13 @@ export async function updateAdAccount(id: unknown, input: unknown): Promise<AdAc
     if (fields.nextMonthBudgetCents !== undefined) {
       await syncBudget(tx, accountId, nextMonthKey(current), fields.nextMonthBudgetCents);
     }
-    if (fields.active === false) await resolveAccountAlerts(accountId, tx);
+    if (fields.active === false) {
+      await resolveAccountAlerts(accountId, tx);
+      // Deactivation supersedes undoing a concurrent client archive.
+      await tx.update(agentAlerts)
+        .set({ stateBeforeArchive: null, updatedAt: sql`${agentAlerts.updatedAt}` })
+        .where(and(eq(agentAlerts.adAccountId, accountId), isNotNull(agentAlerts.stateBeforeArchive)));
+    }
     return row;
   });
   return getAdAccount(accountId);
@@ -569,6 +582,26 @@ export async function getLastCollectedDay(accountId: string, through: string): P
     .from(adAccountCollectedDays)
     .where(and(eq(adAccountCollectedDays.adAccountId, accountId), lte(adAccountCollectedDays.day, through)));
   return row?.day ?? null;
+}
+
+/** A concurrent change of source either wins the lock or invalidates this count on its own commit. */
+export async function storeActiveAds(account: AdAccount, count: number, syncedAt: Date) {
+  const { db } = getDb();
+  await db.transaction(async tx => {
+    const [current] = await tx.select({ source: adAccounts.nektSourceSlug, active: adAccounts.active })
+      .from(adAccounts).where(eq(adAccounts.id, account.id)).for("update");
+    if (!current?.active || current.source !== account.nektSourceSlug) return;
+    await tx.insert(adAccountActiveAds).values({ adAccountId: account.id, count, syncedAt });
+  });
+}
+
+/** Keep uncollected accounts in the result so the assistant cannot report a partial total. */
+export async function listActiveAdCounts(clientId: string) {
+  return getDb().db.select({ count: adAccountActiveAds.count, syncedAt: adAccountActiveAds.syncedAt })
+    .from(adAccounts)
+    .innerJoin(clients, eq(adAccounts.clientId, clients.id))
+    .leftJoin(adAccountActiveAds, eq(adAccounts.id, adAccountActiveAds.adAccountId))
+    .where(and(eq(adAccounts.clientId, clientId), eq(adAccounts.platform, "meta"), eq(adAccounts.active, true), isNull(clients.archivedAt)));
 }
 
 /** Overwrites the last known balance of an account. */

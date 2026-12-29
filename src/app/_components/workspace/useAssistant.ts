@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
-import { askAction, newChatAction } from "@/app/assistant-actions";
+import { useEffect, useState } from "react";
+import type { AskResult } from "@/app/api/assistant/ask/route";
+import { newChatAction, quotaAction } from "@/app/assistant-actions";
 import type { AssistantQuota, Chat } from "@/assistant/history";
 
 const offline = "Não consegui conectar. Atualize a página e tente de novo.";
@@ -30,10 +31,29 @@ export function useAssistant(
   const quota = controlled ? (options?.quota ?? null) : localQuota;
   const busy = pending !== null || resetting;
 
-  function applyQuota(next: AssistantQuota) {
-    if (options?.onQuota) options.onQuota(next);
-    else setLocalQuota(next);
-  }
+  const applyQuota = options?.onQuota ?? setLocalQuota;
+  useEffect(() => {
+    if (!quota || quota.remaining > 0) return;
+    let cancelled = false;
+    const delay = Date.parse(quota.resetAt ?? "") - Date.now();
+    let timer = setTimeout(checkQuota, Number.isFinite(delay) ? Math.max(0, delay) : 30_000);
+
+    async function checkQuota() {
+      // Another tab may already have spent the slot. Only the server can confirm it.
+      const next = await quotaAction().catch(() => null);
+      if (cancelled) return;
+      if (next && (next.remaining > 0 || Date.parse(next.resetAt ?? "") > Date.now())) {
+        applyQuota(next);
+      } else {
+        timer = setTimeout(checkQuota, 30_000);
+      }
+    }
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [quota, applyQuota]);
 
   async function submit(value: string) {
     const question = value.trim();
@@ -49,10 +69,18 @@ export function useAssistant(
     setError(null);
     setDraft("");
     try {
-      const result = await askAction({ question, screen, id: chat.id });
+      // A Server Action would queue task edits behind the model's response.
+      const response = await fetch("/api/assistant/ask", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        redirect: "error",
+        body: JSON.stringify({ question, screen, id: chat.id }),
+      });
+      const result: AskResult = await response.json();
       if (result.quota) applyQuota(result.quota);
       if (!result.id) {
-        setError(result.error ?? offline);
+        if (result.quota?.remaining !== 0) setError(result.error ?? offline);
         setDraft(question);
         return;
       }

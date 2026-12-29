@@ -11,7 +11,7 @@ function joinLines(script: string) {
   return script
     .replace(/^[ \t]*#.*$/gm, "")
     .replace(/\\\r?\n/g, "")
-    .replace(/(?<!\|)\|[ \t]*\r?\n\s*/g, "| ");
+    .replace(/(?<!\|)\|(&?)[ \t]*(?:#.*)?\r?\n\s*/g, "|$1 ");
 }
 
 // With pipefail, even a successful match can fail if the reader closes the pipe early.
@@ -23,8 +23,8 @@ function unsafePipes(script: string, allowed: string[] = []) {
     code = code.replace(pipe, "");
   }
   // In check-docs.sh, |head inside a single-quoted grep pattern is alternation, not a pipe.
-  code = code.replace(/'[^'\n]*'/g, "''");
-  const intoHead = /(?<!\|)\|\s*head\b/;
+  code = code.replace(/\bgrep -Eq '[^'\n]*'/g, "grep -Eq ''");
+  const intoHead = /(?<!\|)\|&?\s*head\b/;
   const fromProducer = /\b(?:docker\s+(?:logs|port)|pg_restore\s+--list)\b.*(?<!\|)\|(?!\|)/;
   return code.split("\n").filter((line) => intoHead.test(line) || fromProducer.test(line));
 }
@@ -61,6 +61,11 @@ it.each([
   "pg_restore --list dump | sed 1q",
   "sort names|head -1",
   "sort names |\n  head -1",
+  "sort names | # first result\n  head -1",
+  "sort names |& head -1",
+  "bash -c 'sort names | head -1'",
+  "echo \"it's here\" | head -1 # it's the first",
+  "bash -c 'docker logs svc | grep -q x'",
 ])("rejects %s", (script) => {
   expect(unsafePipes(script)).toHaveLength(1);
 });
@@ -88,13 +93,15 @@ it.for([
   { name: "a new stop right after the cutoff", log: stop + stop, found: true },
   { name: "no stop", log: "starting\nrunning\n", found: false },
   { name: "missing file", log: null, found: false },
-])("log_contains_after: $name", ({ log, found }, { onTestFinished }) => {
+  { name: "literal backslash", log: stop + "backup: \\t\n", message: "\\t", found: true },
+  { name: "not a tab", log: stop + "backup: \t\n", message: "\\t", found: false },
+])("log_contains_after: $name", ({ log, found, message = "parada solicitada" }, { onTestFinished }) => {
   const work = mkdtempSync(join(tmpdir(), "hub-log-"));
   onTestFinished(() => rmSync(work, { recursive: true, force: true }));
   if (log !== null) writeFileSync(join(work, "last.log"), log);
 
   const lib = fileURLToPath(new URL("../scripts/backup/check-lib.sh", import.meta.url));
-  const result = spawnSync("bash", ["-ec", 'source "$1"; log_contains_after 1 "parada solicitada"', "bash", lib], {
+  const result = spawnSync("bash", ["-ec", 'source "$1"; log_contains_after 1 "$2"', "bash", lib, message], {
     env: { ...process.env, WORK: work },
     encoding: "utf8",
   });

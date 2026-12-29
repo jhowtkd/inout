@@ -1,5 +1,5 @@
 import { and, eq, isNull } from "drizzle-orm";
-import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { closeSharedDb, getDb } from "@/db/client";
 import { tasks } from "@/db/schema";
 import {
@@ -30,6 +30,20 @@ async function advanceThrough(taskId: string, path: readonly TaskStatus[]) {
 }
 
 describe("listWorkspaceTaskGroups and listTaskGroupPage", () => {
+  it("uses one read-only snapshot per response even without a search", async () => {
+    const client = await createClient({ name: fx.name(), slug: fx.slug() });
+    await insertTaskRow({ clientId: client.id, title: "Pendente" });
+    const transaction = vi.spyOn(getDb().db, "transaction");
+    try {
+      await listWorkspaceTaskGroups({ clientId: client.id });
+      await listTaskGroupPage({ clientId: client.id, status: "not_started" });
+      const snapshot = { isolationLevel: "repeatable read", accessMode: "read only" };
+      expect(transaction.mock.calls.map(([, config]) => config)).toEqual([snapshot, snapshot]);
+    } finally {
+      transaction.mockRestore();
+    }
+  });
+
   it("matches getTask displayed status for plain and nested umbrella tasks while omitting done rows by default", async () => {
     const client = await createClient({ name: fx.name(), slug: fx.slug() });
     const plainType = await createActivityType({ name: fx.name("Design"), area: "creative" });

@@ -170,25 +170,25 @@ export function CompanionPanel({
             </Text>
           </VStack>
         </Section>
-      ) : quotaExhausted ? (
-        <Section paddingInline={5} paddingBlock={3}>
-          <VStack gap={2}>
-            <HStack gap={1.5} vAlign="center">
-              <StatusDot variant="warning" label="Cota da hora esgotada" />
-              <Text weight="semibold">Cota da hora esgotada</Text>
-            </HStack>
-            <Text type="supporting" color="secondary">
-              {`${remainingLabel(quota)} A tela Hoje e os alertas seguem funcionando.`}
-            </Text>
-            <QuotaRelease resetAt={quota.resetAt} />
-          </VStack>
-        </Section>
       ) : (
         <StackItem className="inout-agent-chat" size="fill" style={{ minHeight: 0, display: "flex", flexDirection: "column" }}>
           <ChatLayout
             className="inout-agent-chat-layout"
             density="compact"
-            composer={
+            composer={quotaExhausted ? (
+              <Section paddingInline={5} paddingBlock={3}>
+                <VStack gap={2}>
+                  <HStack gap={1.5} vAlign="center">
+                    <StatusDot variant="warning" label="Cota da hora esgotada" />
+                    <Text weight="semibold">Cota da hora esgotada</Text>
+                  </HStack>
+                  <Text type="supporting" color="secondary">
+                    {`${remainingLabel(quota)} A tela Hoje e os alertas seguem funcionando.`}
+                  </Text>
+                  <QuotaRelease resetAt={quota.resetAt} />
+                </VStack>
+              </Section>
+            ) : (
               <VStack className="inout-agent-composer" gap={1.5}>
                 {!hasConversation ? (
                   <VStack gap={2} paddingInline={isDocked ? 3 : 0}>
@@ -221,7 +221,7 @@ export function CompanionPanel({
                   </VStack>
                 ) : null}
               </VStack>
-            }
+            )}
           >
             {hasConversation ? (
               <VStack className="inout-agent-history" gap={1} paddingInline={isDocked ? 3 : 2} paddingBlockStart={3} paddingBlockEnd={2}>

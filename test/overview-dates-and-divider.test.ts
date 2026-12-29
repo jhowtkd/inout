@@ -13,7 +13,7 @@ vi.mock("@/app/actions", () => ({
   })),
   listDeadlineWarningsAction: vi.fn(async () => ({ ok: true as const, data: { warnings: [], total: 0, hasMore: false } })),
 }));
-vi.mock("@/app/assistant-actions", () => ({ askAction: vi.fn(), newChatAction: vi.fn() }));
+vi.mock("@/app/assistant-actions", () => ({ quotaAction: vi.fn(), newChatAction: vi.fn() }));
 
 import { toAgentDayKey } from "@/agent/calendar";
 import { formatDayKeyBR, formatDayKeyShort } from "@/app/_components/workspace/dates";

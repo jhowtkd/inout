@@ -154,8 +154,8 @@ describe("listClients", () => {
 
     const mine = only(await listClients(), [busy.id, idle.id]);
     expect(mine).toHaveLength(2);
-    expect(mine.find((client) => client.id === busy.id)).toMatchObject({ openTaskCount: 5, totalTaskCount: 7 });
-    expect(mine.find((client) => client.id === idle.id)).toMatchObject({ openTaskCount: 0, totalTaskCount: 0 });
+    expect(mine.find((client) => client.id === busy.id)).toMatchObject({ openTaskCount: 5, openRootTaskCount: 5, totalTaskCount: 7 });
+    expect(mine.find((client) => client.id === idle.id)).toMatchObject({ openTaskCount: 0, openRootTaskCount: 0, totalTaskCount: 0 });
   });
 
   it("counts only connected accounts per client without multiplying tasks", async () => {

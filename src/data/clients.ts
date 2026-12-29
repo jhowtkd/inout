@@ -2,7 +2,7 @@ import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { getDb, type Database } from "@/db/client";
 import { activityTypes, adAccounts, clients, tasks } from "@/db/schema";
-import { resolveClientAlerts } from "./agentAlerts";
+import { archiveClientAlerts } from "./agentAlerts";
 import { DataError, pgErrorCode } from "./errors";
 import { taskOpenCondition } from "./tasks";
 import {
@@ -52,13 +52,24 @@ function rethrowConflict(error: unknown): never {
 
 export async function listClients(options: ListClientsOptions = {}): Promise<ClientSummary[]> {
   const { db } = getDb();
-  const open = taskOpenCondition();
+  // Count roots and descendants separately so each task's subtree is checked for open work only once.
+  const counts = db
+    .select({
+      clientId: tasks.clientId,
+      isRoot: isNull(tasks.parentId).as("is_root"),
+      total: sql`count(*)`.as("total"),
+      open: sql`count(*) filter (where ${taskOpenCondition()})`.as("open_count"),
+    })
+    .from(tasks)
+    .leftJoin(activityTypes, eq(tasks.activityTypeId, activityTypes.id))
+    .groupBy(tasks.clientId, isNull(tasks.parentId))
+    .as("task_counts");
   const rows = await db
     .select({
       client: clients,
-      totalTaskCount: sql<number>`count(${tasks.id})::int`,
-      openTaskCount: sql<number>`(count(${tasks.id}) filter (where ${open}))::int`,
-      openRootTaskCount: sql<number>`(count(${tasks.id}) filter (where ${open} and ${tasks.parentId} is null))::int`,
+      totalTaskCount: sql<number>`coalesce(sum(${counts.total}), 0)::int`,
+      openTaskCount: sql<number>`coalesce(sum(${counts.open}), 0)::int`,
+      openRootTaskCount: sql<number>`coalesce(sum(${counts.open}) filter (where ${counts.isRoot}), 0)::int`,
       connectedAdAccountCount: db.$count(
         adAccounts,
         and(
@@ -70,8 +81,7 @@ export async function listClients(options: ListClientsOptions = {}): Promise<Cli
       ),
     })
     .from(clients)
-    .leftJoin(tasks, eq(tasks.clientId, clients.id))
-    .leftJoin(activityTypes, eq(tasks.activityTypeId, activityTypes.id))
+    .leftJoin(counts, eq(counts.clientId, clients.id))
     .where(options.includeArchived ? undefined : isNull(clients.archivedAt))
     .groupBy(clients.id)
     .orderBy(asc(clients.name), asc(clients.slug));
@@ -131,13 +141,16 @@ export async function createClient(input: unknown): Promise<Client> {
   }
 }
 
-export async function updateClient(id: unknown, input: unknown): Promise<Client> {
+export async function updateClient(id: unknown, input: unknown, undoArchiveAt?: Date): Promise<Client> {
   const clientId = parseId(id, "Cliente");
   const reader = new InputReader(input, [...CLIENT_KEYS, "archived"]);
   const fields = readClientFields(reader, "update");
   const archived = reader.has("archived") ? reader.boolean("archived", "Arquivado") : undefined;
   reader.done();
 
+  if (undoArchiveAt !== undefined && (archived !== false || !(undoArchiveAt instanceof Date) || !Number.isFinite(undoArchiveAt.getTime()))) {
+    throw new DataError("invalid_input", "Arquivamento inválido.");
+  }
   const changes: PgUpdateSetSource<typeof clients> = {};
   if (fields.name !== undefined) changes.name = fields.name;
   if (fields.slug !== undefined) changes.slug = fields.slug;
@@ -151,9 +164,12 @@ export async function updateClient(id: unknown, input: unknown): Promise<Client>
   const { db } = getDb();
   try {
     return await db.transaction(async (tx) => {
-      const [client] = await tx.update(clients).set(changes).where(eq(clients.id, clientId)).returning();
+      // A toast from an earlier archive must never undo a later one. JS dates read milliseconds.
+      const sameArchive = undoArchiveAt && sql`date_trunc('milliseconds', ${clients.archivedAt}) = ${undoArchiveAt.toISOString()}::timestamptz`;
+      const [client] = await tx.update(clients).set(changes).where(and(eq(clients.id, clientId), sameArchive)).returning();
+      if (!client && undoArchiveAt) throw new DataError("conflict", "Este arquivamento não está mais em vigor.");
       if (!client) throw new DataError("not_found", "Cliente não encontrado.");
-      if (archived === true) await resolveClientAlerts(client.id, tx);
+      if (archived !== undefined) await archiveClientAlerts(client.id, tx, archived ? "archive" : undoArchiveAt ? "undo" : "discard");
       return client;
     });
   } catch (error) {

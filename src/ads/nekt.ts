@@ -134,7 +134,7 @@ export function assertReadOnlySql(sql: string): string {
 }
 
 // ---------------------------------------------------------------------------------------------------------
-// The two queries
+// Read-only queries
 // ---------------------------------------------------------------------------------------------------------
 
 /**
@@ -287,7 +287,7 @@ export function parseNektSource(slug: string, body: unknown): NektSource {
 }
 
 /** Prefer the literal name, even when the version with an extra underscore also exists. */
-function streamTable(names: ReadonlySet<string>, prefix: string, stream: "adsinsights" | "adaccounts"): string | null {
+function streamTable(names: ReadonlySet<string>, prefix: string, stream: "adsinsights" | "adaccounts" | "ads"): string | null {
   const literal = prefix + stream;
   if (names.has(literal)) return literal;
   const fallback = `${prefix}_${stream}`;
@@ -383,7 +383,7 @@ export class NektAdsClient implements AdsPlatformClient {
 
   async fetchCurrency(externalAccountId: string, sourceSlug?: string | null): Promise<AccountCurrency> {
     const accountId = assertAccountId(externalAccountId);
-    const { dataset, accounts } = await this.#tablesOf(sourceSlug);
+    const { dataset, accounts } = await this.#spendTablesOf(sourceSlug);
     if (!accounts) {
       this.#log("nekt adaccounts ausente: moeda presumida BRL");
       return { code: "BRL", assumed: true };
@@ -415,7 +415,7 @@ export class NektAdsClient implements AdsPlatformClient {
     assertIsoDate(from);
     assertIsoDate(to);
     if (from > to) return [];
-    const { dataset, insights } = await this.#tablesOf(sourceSlug);
+    const { dataset, insights } = await this.#spendTablesOf(sourceSlug);
     const table = await this.#query(
       buildInsightsSql({ dataset, table: insights, accountId, from, to }),
       INSIGHTS_COLUMNS,
@@ -432,6 +432,26 @@ export class NektAdsClient implements AdsPlatformClient {
       rows.push(insight);
     }
     return rows;
+  }
+
+  async fetchActiveAdCount(externalAccountId: string, sourceSlug: string): Promise<number | null> {
+    const accountId = assertAccountId(externalAccountId);
+    const { dataset, names, prefix } = await this.#tablesOf(sourceSlug);
+    const ads = streamTable(names, prefix, "ads");
+    if (!ads) return null;
+    // No account rows, duplicate IDs or unknown statuses cannot establish a count, even zero.
+    const sql = [
+      "SELECT a.account_id AS account_id, COUNTIF(a.effective_status = 'ACTIVE') AS active_ads",
+      `FROM \`${dataset}\`.${assertIdentifier(ads)} a`,
+      `WHERE a.account_id = '${accountId}' GROUP BY a.account_id`,
+      "HAVING COUNT(DISTINCT NULLIF(TRIM(CAST(a.id AS STRING)), '')) = COUNT(*)",
+      "AND COUNTIF(a.effective_status IN ('ACTIVE', 'ADSET_PAUSED', 'ARCHIVED', 'CAMPAIGN_PAUSED', 'DELETED',",
+      "'DISAPPROVED', 'IN_PROCESS', 'PAUSED', 'PENDING_BILLING_INFO', 'PENDING_REVIEW', 'PREAPPROVED', 'WITH_ISSUES')) = COUNT(*)",
+    ].join(" ");
+    const { records } = await this.#query(sql, ["account_id", "active_ads"]);
+    if (records.length !== 1 || records[0].account_id !== accountId) return null;
+    const value = records[0].active_ads;
+    return COUNT_PATTERN.test(value) && Number(value) <= 2_147_483_647 ? Number(value) : null;
   }
 
   /**
@@ -460,7 +480,11 @@ export class NektAdsClient implements AdsPlatformClient {
       listing = this.#loadTables(source.outputFolder);
       this.#tables.set(source.slug, listing);
     }
-    const names = await listing;
+    return { dataset, prefix, names: await listing };
+  }
+
+  async #spendTablesOf(sourceSlug: string | null | undefined) {
+    const { dataset, prefix, names } = await this.#tablesOf(sourceSlug);
     const insights = streamTable(names, prefix, "adsinsights");
     if (!insights) {
       throw new AdsApiError("A fonte da Nekt não tem a tabela de gasto (adsinsights).", { reason: "adsinsights_missing" });

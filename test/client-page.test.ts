@@ -74,7 +74,7 @@ async function page(client: Row, who: PriorityViewer, now = NOW): Promise<Active
   if (result.state !== "active") throw new Error(`the page is ${result.state}`);
   const { overdue, openTasks, topic, oldestTopic, topicCount } = result;
   const late = (filter: Partial<Parameters<typeof listOverdueTasks>[1]> = {}) =>
-    listOverdueTasks(who, { slice: "todas", clientId: client.id, ...filter }, now);
+    listOverdueTasks(who, { slice: "todas", clientId: client.id, ...filter }, now).then((page) => page.lines);
   expect(await late({ holder: "agency" })).toHaveLength(overdue.withAgency);
   expect(await late({ holder: "client" })).toHaveLength(overdue.withClient);
   expect(await late()).toHaveLength(overdue.withAgency + overdue.withClient);

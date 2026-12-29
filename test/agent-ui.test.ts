@@ -49,8 +49,8 @@ import { DirectorSummary } from "@/app/_components/workspace/DirectorSummary";
 import { FrameMenu } from "@/app/_components/workspace/FrameMenu";
 import { useAssistant } from "@/app/_components/workspace/useAssistant";
 import { useOverview } from "@/app/_components/workspace/useOverview";
-import { askAction, newChatAction } from "@/app/assistant-actions";
-vi.mock("@/app/assistant-actions", () => ({ askAction: vi.fn(), newChatAction: vi.fn() }));
+import { newChatAction } from "@/app/assistant-actions";
+vi.mock("@/app/assistant-actions", () => ({ newChatAction: vi.fn() }));
 import { CompanionPanel } from "@/app/_components/workspace/CompanionPanel";
 import { lastSlotBefore } from "@/agent/schedule";
 import type { AuthUser } from "@/auth/users";
@@ -404,18 +404,19 @@ describe("CompanionPanel", () => {
         assistant, lastRun: null, today: "2026-06-08",
       });
     }
-    const waiting = Promise.withResolvers<Awaited<ReturnType<typeof askAction>>>();
-    vi.mocked(askAction).mockReturnValueOnce(waiting.promise);
+    const waiting = Promise.withResolvers<Response>();
+    const post = vi.fn<typeof fetch>(() => waiting.promise);
+    vi.stubGlobal("fetch", post);
     vi.mocked(newChatAction).mockResolvedValueOnce({ id: "nova" });
     await act(async () => root!.render(createElement(Panel)));
     expect(host!.textContent).toContain("Nunca rodou");
     const question = "Tem algum alerta aberto?";
     await act(async () => click(question));
-    expect(askAction).toHaveBeenCalledWith({ question, screen, id: null });
+    expect(JSON.parse(String(post.mock.calls[0][1]?.body))).toEqual({ question, screen, id: null });
     expect(host!.querySelectorAll(".inout-thinking-dots-dot")).toHaveLength(3);
     expect(host!.textContent).toContain("Preparando resposta…");
     expect(host!.textContent).not.toContain("Pensando…");
-    await act(async () => waiting.resolve({ id: "chat", answer: "Não encontrei alertas.", error: null }));
+    await act(async () => waiting.resolve(Response.json({ id: "chat", answer: "Não encontrei alertas.", error: null })));
     expect(host!.textContent).not.toContain("Preparando resposta…");
     expect(host!.textContent).toContain("Não encontrei alertas.");
     await act(async () => click("Nova conversa"));
@@ -831,6 +832,42 @@ describe("AgentAlertsView", () => {
     expect(text).toContain("Aviso antigo resolvido");
     expect(text).toContain("Outro resolvido");
     expect(text).toContain("Aviso vinculado à tarefa");
+  });
+
+  it("scrolls once to a linked alert outside the first page and leaves the keyboard on the new rows", async () => {
+    const linked = alert({ id: "fora", state: "resolved", createdTaskId: "tarefa-1" });
+    const page = Array.from({ length: 50 }, (_, index) => alert({ id: `linha-${index}`, state: "resolved" }));
+    hoisted.listAgentAlertsAction.mockResolvedValueOnce({ ok: true, data: page });
+    const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
+    try {
+      await act(async () => root!.render(createElement(AgentAlertsView, { ...props, alerts: [], focusAlert: linked })));
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+      const linkedRow = host!.querySelector('[data-alert-id="fora"]')!;
+      expect(linkedRow.textContent).toContain("Aviso vinculado à tarefa");
+      expect(scroll.mock.contexts).toEqual([linkedRow]);
+
+      hoisted.listAgentAlertsAction.mockResolvedValueOnce({
+        ok: true, data: [page[49], alert({ id: "nova", state: "resolved" })],
+      });
+      await act(async () => click("Carregar mais"));
+      expect(document.activeElement?.closest("[data-alert-id]")?.getAttribute("data-alert-id")).toBe("nova");
+      expect(scroll).toHaveBeenCalledTimes(1);
+    } finally {
+      scroll.mockRestore();
+    }
+  });
+
+  it("scrolls again only for an explicit return to the same linked alert", async () => {
+    const linked = alert({ id: "aberto", state: "open", createdTaskId: "tarefa-1" });
+    const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
+    try {
+      for (const focusAlert of [linked, linked, { ...linked }]) {
+        await act(async () => root!.render(createElement(AgentAlertsView, { ...props, alerts: [linked], focusAlert })));
+      }
+      expect(scroll).toHaveBeenCalledTimes(2);
+    } finally {
+      scroll.mockRestore();
+    }
   });
 
   it("focuses an open alert without reloading the open list shipped with the page", async () => {

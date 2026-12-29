@@ -77,7 +77,7 @@ const waitingOf = ({ waiting }: ClientsOverview) => waiting.map(({ clientName, t
 async function overview(who: PriorityViewer, now = NOW): Promise<ClientsOverview> {
   const result = await getClientsOverview(who, now);
   const lateWithClient = (clientId?: string) =>
-    listOverdueTasks(who, { slice: "todas", holder: "client", ...(clientId ? { clientId } : {}) }, now);
+    listOverdueTasks(who, { slice: "todas", holder: "client", ...(clientId ? { clientId } : {}) }, now).then((page) => page.lines);
   expect(result.waitingTasks).toBe((await lateWithClient()).length);
   for (const row of [...result.waiting, ...result.mostWaiting]) {
     const listed = await lateWithClient(row.clientId);

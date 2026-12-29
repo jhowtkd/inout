@@ -14,8 +14,7 @@ vi.mock("next/navigation", () => ({
   }),
 }));
 
-vi.mock("@/app/assistant-actions", () => ({ askAction: vi.fn(), newChatAction: vi.fn() }));
-import { askAction } from "@/app/assistant-actions";
+vi.mock("@/app/assistant-actions", () => ({ newChatAction: vi.fn() }));
 import { Workspace } from "@/app/_components/workspace/Workspace";
 import { parseWorkspaceFilter } from "@/app/workspace-filter";
 import type { AuthUser } from "@/auth/users";
@@ -360,7 +359,8 @@ await act(async () => {
     document.body.appendChild(container);
     const root = createRoot(container);
     try {
-      vi.mocked(askAction).mockClear().mockResolvedValueOnce({ id: "chat", answer: "OK", error: null });
+      const post = vi.fn<typeof fetch>(async () => Response.json({ id: "chat", answer: "OK", error: null }));
+      vi.stubGlobal("fetch", post);
       await act(async () => root.render(createElement(Workspace, {
         user, clients: [LOJA], tasks: [], summary, activityTypes: [], workstreams: [FRONT_LOJA],
         initialChat: { id: null, turns: [] },
@@ -374,7 +374,7 @@ await act(async () => {
       }
       const question = "Tem algum alerta aberto?";
       await act(async () => buttonByLabel(container, question).click());
-      expect(askAction).toHaveBeenLastCalledWith({ id: null, question, screen });
+      expect(JSON.parse(String(post.mock.lastCall?.[1]?.body))).toEqual({ id: null, question, screen });
     } finally {
       await act(async () => root.unmount());
       container.remove();

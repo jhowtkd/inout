@@ -2,6 +2,9 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { eq } from "drizzle-orm";
 import { AdsApiError, NektAdsClient, type AdsPlatformClient } from "@/ads";
 import { runMetaAdsRound, SOURCE_RETRY_DELAY_MS } from "@/agent";
+import { generate } from "@/assistant/loop";
+import type { Respond } from "@/assistant/openai";
+import { toolOutput } from "@/assistant/tools";
 import { addDaysKey } from "@/agent/calendar";
 import * as notify from "@/agent/notify";
 import { applyDraft } from "@/agent/notify";
@@ -14,6 +17,7 @@ import {
   listAgentAlerts,
   setAccountBudgetForMonth,
   updateAdAccount,
+  updateClient,
   type AgentAlert,
 } from "@/data";
 import { row, source, stubClient, type SlugSeen } from "./agent-helpers";
@@ -796,6 +800,125 @@ describe("silent corrections to live Nekt alerts", () => {
   });
 });
 
+describe("active ads from Nekt to the assistant", () => {
+  const tables = ["facebook_ads_abc1_ads", "facebook_ads_abc1_adsinsights"];
+  const ask = async (client: string, today = "2026-12-11") =>
+    JSON.parse(await toolOutput("active_ads", JSON.stringify({ client }), { userId: "", today }));
+  const read = (count: number) => fakeNekt({
+    tables,
+    activeAdsFor: id => `account_id,active_ads\n${id},${count}\n`,
+  });
+
+  it("gives a member's chat the confirmed count and distinguishes a client without a Meta account", async () => {
+    const { client } = await newAccount(ACCOUNT);
+    const empty = await createClient({ name: fx.name(), slug: fx.slug() });
+    const member = await fx.createUser();
+    await runMetaAdsRound(nektClient(read(3)), NOW);
+    const usage = { input_tokens: 1, output_tokens: 1 };
+    const send = vi.fn<Respond>()
+      .mockResolvedValueOnce({
+        status: "completed", usage,
+        output: [client, empty].map(c => ({
+          type: "function_call" as const, call_id: c.id, name: "active_ads", arguments: JSON.stringify({ client: c.slug }),
+        })),
+      })
+      .mockResolvedValueOnce({
+        status: "completed", usage,
+        output: [{ type: "message", content: [{ type: "output_text", text: "Resposta fictícia." }] }],
+      });
+    vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+    try {
+      const result = await generate({
+        userId: member.id, question: "Quantos anúncios ativos há no Meta desses clientes?", history: [],
+        model: "fake", effort: "low", screen: { client: null, front: null },
+      }, send);
+      expect(result.error).toBeNull();
+      const request = send.mock.calls[1][0] as { instructions: string; input: { output?: string }[] };
+      expect(request.instructions).toMatch(/active_ads.*Nekt.*data e hora.*sem dar um número/);
+      expect(request.input.flatMap(item => item.output ? [JSON.parse(item.output)] : [])).toEqual([
+        { source: "Nekt", activeAds: 3, syncedAt: ["2026-12-11 06:05"], timeZone: "America/Sao_Paulo" },
+        { source: "Nekt", activeAds: null, error: expect.stringMatching(/sem conta/i) },
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reports only a complete, current total with its source and local sync time, including a confirmed zero", async () => {
+    const { client, account } = await newAccount(ACCOUNT);
+    const fake = read(3);
+    await runMetaAdsRound(nektClient(fake), NOW);
+    expect(fake.sqls.at(-1)).toContain(".facebook_ads_abc1_ads a");
+    expect(fake.sqls.at(-1)).toContain(`a.account_id = '${ACCOUNT}'`);
+    expect(fake.sqls.at(-1)).toContain("a.effective_status = 'ACTIVE'");
+    expect(await ask(client.slug, "2026-12-12")).toMatchObject({ activeAds: null, error: expect.stringMatching(/desatualizada/) });
+    await runMetaAdsRound(nektClient(read(0)), NOW);
+    expect(await ask(client.slug)).toMatchObject({ activeAds: 0 });
+    const other = await createAdAccount({ clientId: client.id, platform: "meta", name: "Segunda", externalAccountId: OTHER_ACCOUNT });
+    expect(await ask(client.slug)).toMatchObject({ activeAds: null });
+    await updateAdAccount(other.id, { nektSourceSlug: SLUG });
+    await runMetaAdsRound(nektClient(read(2)), NOW);
+    expect(await ask(client.slug)).toMatchObject({ activeAds: 4 });
+    await updateAdAccount(account.id, { active: false });
+    expect(await ask(client.slug)).toMatchObject({ activeAds: 2 });
+  });
+
+  it.each([
+    { kind: "unsupported_currency", streams: [...tables, "facebook_ads_abc1_adaccounts"] },
+    { kind: "collection_failed", streams: ["facebook_ads_abc1_ads"] },
+  ])("still counts ads when spend raises $kind", async ({ kind, streams }) => {
+    const { client, account } = await newAccount(ACCOUNT);
+    const fake = fakeNekt({
+      tables: streams,
+      currency: `account_id,currency\n${ACCOUNT},USD\n`,
+      activeAdsFor: id => `account_id,active_ads\n${id},7\n`,
+    });
+    expect(await runMetaAdsRound(nektClient(fake), NOW)).toMatchObject({ run: { status: "failed" } });
+    expect(await alertsOf(account.id)).toMatchObject([{ kind }]);
+    expect(await storedDays(account.id)).toBe(0);
+    expect(await ask(client.slug)).toMatchObject({ activeAds: 7 });
+  });
+
+  it.each(["changed source", "deactivated account", "archived client"])("skips the deferred query after a registration change (%s)", async change => {
+    const { client, account } = await newAccount(ACCOUNT);
+    await newAccount(OTHER_ACCOUNT);
+    const nekt = nektClient(read(2));
+    const count = vi.spyOn(nekt, "fetchActiveAdCount");
+    vi.spyOn(nekt, "fetchDailyInsights").mockImplementation(async id => {
+      if (id === OTHER_ACCOUNT) {
+        if (change === "changed source") await updateAdAccount(account.id, { nektSourceSlug: "other" });
+        if (change === "deactivated account") await updateAdAccount(account.id, { active: false });
+        if (change === "archived client") await updateClient(client.id, { archived: true });
+      }
+      return [];
+    });
+    await runMetaAdsRound(nekt, NOW);
+    expect(count.mock.calls).toEqual([[OTHER_ACCOUNT, SLUG]]);
+  });
+
+  it("drops the reading if the source changes, disappears, fails or returns a partial sync", async () => {
+    const { client, account } = await newAccount(ACCOUNT);
+    await runMetaAdsRound(nektClient(read(5)), NOW);
+    await updateAdAccount(account.id, { nektSourceSlug: "other" });
+    expect(await ask(client.slug)).toMatchObject({ activeAds: null });
+    await updateAdAccount(account.id, { nektSourceSlug: SLUG });
+
+    for (const fake of [
+      fakeNekt({ tables: tables.slice(1) }),
+      fakeNekt({ tables, activeAdsFor: () => insightsCsv() }),
+      fakeNekt({ tables, activeAdsFor: () => `account_id,active_ads\n${OTHER_ACCOUNT},4\n` }),
+      fakeNekt({ tables, activeAdsFor: () => `account_id,active_ads\n${ACCOUNT},-1\n` }),
+      fakeNekt({ tables, source: sourceBody({ last_run: { status: "partial_success", ended_at: SYNCED_TODAY } }) }),
+      fakeNekt({ tables, source: sourceBody({ last_run: { status: "failed", ended_at: SYNCED_TODAY } }) }),
+    ]) {
+      await runMetaAdsRound(nektClient(read(5)), NOW);
+      expect(await ask(client.slug)).toMatchObject({ activeAds: 5 });
+      await runMetaAdsRound(nektClient(fake), NOW);
+      expect(await ask(client.slug)).toMatchObject({ activeAds: null });
+    }
+  });
+});
+
 describe("the round through the real NektAdsClient (fetch simulated)", () => {
   it("stores spend and notes assumed BRL on the alerts when the source has no accounts stream", async () => {
     const { account } = await newAccount(ACCOUNT, { isPrepaid: true });
@@ -809,10 +932,15 @@ describe("the round through the real NektAdsClient (fetch simulated)", () => {
     const result = await runMetaAdsRound(nekt, NOW, { sleep: instantSleep() });
     if (result.status !== "ran") throw new Error("round did not run");
     expect(result.run).toMatchObject({ status: "ok", accountsRead: 1, error: null });
-    expect(fake.sqls).toHaveLength(1);
+    expect(fake.sqls).toHaveLength(2);
+    expect(fake.sqls[1]).toContain(".escola_xads a");
     expect(fake.sqls[0]).toContain(".escola_xadsinsights a");
     expect(fake.sqls[0]).not.toMatch(/currency|adaccounts/);
-    expect(log).toEqual(["nekt adaccounts ausente: moeda presumida BRL", "nekt sql-query data_scanned_in_bytes=4096"]);
+    expect(log).toEqual([
+      "nekt adaccounts ausente: moeda presumida BRL",
+      "nekt sql-query data_scanned_in_bytes=4096",
+      "nekt sql-query data_scanned_in_bytes=4096",
+    ]);
 
     const days = await getDb().db.select().from(adAccountDaily).where(eq(adAccountDaily.adAccountId, account.id)).orderBy(adAccountDaily.day);
     expect(days.map((day) => [day.day, day.spendCents])).toEqual([["2026-12-09", 20000], ["2026-12-10", 40000]]);

@@ -9,11 +9,16 @@ import { eq } from "drizzle-orm";
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), back: vi.fn() }));
 vi.mock("next/cache", () => ({ refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
+vi.mock("@/app/actions", async (original) => ({
+  ...await original<typeof import("@/app/actions")>(),
+  listOverdueTasksAction: vi.fn(),
+}));
 
+import { listOverdueTasksAction } from "@/app/actions";
 import { Workspace } from "@/app/_components/workspace/Workspace";
 import { Providers } from "@/app/providers";
 import { getWorkspaceProps } from "@/app/workspace-props";
-import { createClient, updateClient, type PriorityViewer } from "@/data";
+import { createClient, listOverdueTasks, updateClient, type PriorityViewer } from "@/data";
 import { getDb } from "@/db/client";
 import { agentAlerts, clients, tasks, users } from "@/db/schema";
 import { setupAgentTestDb, teardownAgentTestDb } from "./agent-test-db";
@@ -83,6 +88,9 @@ describe("Hoje", { timeout: 60_000 }, () => {
       removeEventListener: () => undefined,
     })) as unknown as typeof window.matchMedia;
     if (!isLanding) visit += 1;
+    vi.mocked(listOverdueTasksAction).mockReset().mockImplementation(async (input) => ({
+      ok: true, data: await listOverdueTasks(who, input),
+    }));
     const props = await read(address, who);
     await act(async () => root.render(createElement(Providers, null, createElement(Workspace, { key: visit, user: who.user, ...props }))));
     return props;
@@ -373,10 +381,50 @@ describe("Hoje", { timeout: 60_000 }, () => {
     await open("/?atraso=todas", admin);
     expect(rows()).toHaveLength(50);
     await click("Mostrar mais (5)");
+    await waitForBatch(1);
     expect(rows()).toHaveLength(55);
     expect(main().querySelectorAll("ul li")[50].contains(document.activeElement)).toBe(true);
     expect(main().textContent).toContain("5 tarefas carregadas");
     expect(button(/^Mostrar mais/)).toBeUndefined();
+  });
+
+  async function waitForBatch(count: number) {
+    await act(async () => {
+      await vi.waitFor(() => expect(vi.mocked(listOverdueTasksAction).mock.settledResults[count - 1]?.type).toBe("fulfilled"));
+    });
+  }
+
+  it("filters the 351 overdue tasks of Hoje before paging and restores the first 50 on clear", async () => {
+    const member = await person(false);
+    const suggested = await add("Já mostrada", "2026-12-12", { assigneeId: member.userId });
+    const list = await getDb().db.insert(tasks).values(Array.from({ length: 351 }, (_, index) => ({
+      title: `Atrasada ${index}`, clientId, dueAt: new Date("2026-12-03"), assigneeId: member.userId,
+    }))).returning({ code: tasks.code });
+    await open(`/?visao=tarefas&lista=atrasadas&exceto=${suggested.code}`, member, { isPhone: true });
+    expect(rows()).toHaveLength(50);
+    expect(main().textContent).toContain("351 tarefas encontradas");
+    vi.mocked(listOverdueTasksAction).mockResolvedValueOnce({ ok: false, error: "Falhou", fieldErrors: {} });
+    await click("Mostrar mais (301)");
+    await waitForBatch(1);
+    expect(rows()).toHaveLength(50);
+    expect(document.activeElement).toBe(button("Tentar de novo"));
+    await click("Tentar de novo");
+    await waitForBatch(2);
+    expect(rows()).toHaveLength(100);
+    expect(main().querySelectorAll("ul li")[50].contains(document.activeElement)).toBe(true);
+    const field = main().querySelector<HTMLInputElement>('input[type="search"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, list[350].code);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await waitForBatch(3);
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0]).toContain(list[350].code);
+    expect(main().textContent).toContain("1 tarefa encontrada");
+    await click("Limpar filtros");
+    expect(rows()).toHaveLength(50);
+    expect(main().textContent).toContain("351 tarefas encontradas");
+    expect(button("Mostrar mais (301)")).toBeDefined();
   });
 
   it("asks for the day again when it turns with Hoje open, and then shows the new one", async () => {

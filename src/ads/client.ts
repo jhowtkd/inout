@@ -73,6 +73,8 @@ export interface AdsPlatformClient {
     to: string,
     sourceSlug?: string | null,
   ): Promise<DailyInsight[]>;
+  /** The count of effectively active ads, or null when the source cannot confirm it. */
+  fetchActiveAdCount?(externalAccountId: string, sourceSlug: string): Promise<number | null>;
   /** Prepaid funds available, or null when unknown (the platform reports none). Null means "not checked", never zero. */
   fetchBalance(externalAccountId: string, sourceSlug?: string | null): Promise<AccountBalance | null>;
   /**

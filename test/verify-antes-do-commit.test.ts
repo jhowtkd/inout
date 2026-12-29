@@ -1,7 +1,7 @@
 import { execFile, spawn } from "node:child_process";
 import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { globSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { loadavg, tmpdir } from "node:os";
 import { join } from "node:path";
 import { build } from "esbuild";
 import { describe, expect, it, type TestContext } from "vitest";
@@ -63,7 +63,7 @@ async function sandbox({ onTestFinished }: TestContext) {
     "print({0: f'ARVORE={home}/arvore', 1: 'build: 9 s', 3: 'TETO: a verificação passou de 20 min e parou.'}[code])",
     "sys.exit(code)",
   ].join("\n"));
-  await stub(join(programs, "next"), `cat ${home}/server-log\nexec sleep 60`);
+  await stub(join(programs, "next"), `cat "${home}/server-log" && touch "${home}/ready-$PPID"\nexec sleep 60`);
   await stub(join(programs, "tsx"), "exit 0");
   await stub(join(root, "bin/podman"), `case "$1 $2 $3" in
     *Rootless*) echo "true v2" ;;
@@ -72,9 +72,16 @@ async function sandbox({ onTestFinished }: TestContext) {
     wait*) eval "$(cat "$HOME/during")"; cat "$HOME/browser-exit" ;;
     logs*) cat "$HOME/browser-log" ;;
   esac`);
-  for (const name of ["npm", "pnpm", "curl", "ss"]) await stub(join(root, "bin", name), "exit 0");
+  // Report readiness only after this run's server wrote its log, just like the real HTTP probe.
+  await stub(join(root, "bin/curl"), `for ((i=0; i<200; i++)); do
+    [[ -f "${home}/ready-$PPID" ]] && exit 0
+    sleep 0.01
+  done
+  exit 1`);
+  for (const name of ["npm", "pnpm", "ss"]) await stub(join(root, "bin", name), "exit 0");
   await stub(join(root, "bin/df"), `printf 'cabecalho\\nx 1 1 99999999 1%% /\\n'`);
-  await stub(join(root, "bin/awk"), `[[ "\${!#}" != /proc/meminfo ]] || exit "$(cat "$HOME/memory-exit")"\nexec /usr/bin/awk "$@"`);
+  await stub(join(root, "bin/awk"), `if [[ "\${!#}" == /proc/loadavg && ! -r /proc/loadavg ]]; then exec /usr/bin/awk "$1" <<< "${loadavg().join(" ")}"; fi
+[[ "\${!#}" != /proc/meminfo ]] || exit "$(cat "$HOME/memory-exit")"\nexec /usr/bin/awk "$@"`);
   for (const [name, text] of Object.entries({
     "build-exit": "0", "memory-exit": "0", "browser-exit": "0", "browser-log": ALL_OK, "server-log": "Ready", during: "true",
   })) await answer(name, text);

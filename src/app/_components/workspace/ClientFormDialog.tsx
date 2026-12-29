@@ -181,6 +181,7 @@ export function ClientFormDialog({
         />
         <NumberInput
           ref={slaRef}
+          isWheelEnabled={false}
           label="Meta de SLA"
           description="Tempo de resposta combinado com o cliente, em minutos. Mínimo de 1 minuto."
           value={slaTargetMinutes}

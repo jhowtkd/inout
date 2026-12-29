@@ -143,7 +143,7 @@ describe("getTodayOverview", () => {
     expect(overview.totals).toEqual(counts({ upToWeek: 1, overdue: 1 }));
     expect(overview.recent.map((row) => row.title)).toEqual(["Sem filhas"]);
     const listed = await listOverdueTasks(me, { slice: "todas" }, NOW);
-    expect(listed.map((row) => [row.title, row.status])).toEqual([["Sem filhas", "not_started"]]);
+    expect(listed.lines.map((row) => [row.title, row.status])).toEqual([["Sem filhas", "not_started"]]);
   });
 
   it("names the four clients with most overdue tasks and adds the rest up", async () => {
@@ -240,6 +240,36 @@ describe("getTodayOverview", () => {
 });
 
 describe("the list behind the Hoje numbers", () => {
+  it.each([false, true])("filters before paging overdue work 50 at a time (admin: %s)", async (admin) => {
+    const who = await viewer(admin);
+    const client = await newClient("Fila");
+    const rows = await getDb().db.insert(tasks).values(Array.from({ length: 351 }, (_, i) => ({
+      clientId: client.id, title: i === 350 ? "Revisão" : `Atrasada ${i}`, assigneeId: who.userId, dueAt: new Date(LATE_8),
+    }))).returning({ id: tasks.id, code: tasks.code });
+    if (!admin) await task(client.id, "Revisão alheia", LATE_1);
+    await task(client.id, "Revisão futura", TODAY, { assigneeId: who.userId });
+    const props = await getWorkspaceProps({ atraso: "todas" }, who, NOW);
+    expect(props.overduePage?.total).toBe(351);
+    expect(props.overdueList).toHaveLength(50);
+    const ids = props.overdueList!.map((line) => line.id);
+    for (let offset = 50; offset <= 350; offset += 50) {
+      const page = await listOverdueTasks(who, { slice: "todas", offset }, NOW);
+      expect(page.total).toBe(351);
+      expect(page.lines).toHaveLength(offset === 350 ? 1 : 50);
+      ids.push(...page.lines.map((line) => line.id));
+    }
+    expect(ids).toEqual(rows.map((row) => row.id));
+    for (const search of ["revisao", rows[350].code.toLowerCase()]) {
+      const page = await listOverdueTasks(who, { slice: "8a30", clientId: client.id, search }, NOW);
+      expect(page).toMatchObject({ total: 1, lines: [rows[350]] });
+    }
+    const behind = await getWorkspaceProps({ lista: "atrasadas", exceto: rows[350].code, visao: "tarefas" }, who, NOW);
+    expect(behind.linesBehind).toHaveLength(50);
+    expect(behind.overduePage?.total).toBe(350);
+    const omitted = await listOverdueTasks(who, { ...behind.overduePage!.filter, search: "revisao" }, NOW);
+    expect(omitted).toEqual({ lines: [], total: 0 });
+  });
+
   /** The props of the address a click produces, built the same way the screen builds it. */
   async function open(filter: Partial<WorkspaceFilter>, viewerOf: Awaited<ReturnType<typeof viewer>>) {
     const query = workspaceFilterQuery({
@@ -298,7 +328,8 @@ describe("the list behind the Hoje numbers", () => {
     ];
     for (const [overdue, count] of slices) {
       const props = await open({ overdue }, me);
-      expect(props.overdueList, overdue).toHaveLength(count);
+      expect(props.overduePage?.total, overdue).toBe(count);
+      expect(props.overdueList, overdue).toHaveLength(Math.min(count, 50));
     }
 
     let listed = 0;
@@ -313,6 +344,11 @@ describe("the list behind the Hoje numbers", () => {
     expect(listed + rest.length).toBe(overview.totals.overdue);
 
     const all = (await open({ overdue: "todas" }, me)).overdueList!;
+    while (all.length < overview.totals.overdue) {
+      const more = await listOverdueTasks(me, { slice: "todas", offset: all.length });
+      expect(more.lines.length).toBeGreaterThan(0);
+      all.push(...more.lines);
+    }
     const titles = new Set(all.map((item) => item.title));
     expect(titles.has("Filha minha")).toBe(true);
     for (const absent of ["Guarda-chuva", "Feita", "Ainda vence", "Fora"]) expect(titles.has(absent)).toBe(false);

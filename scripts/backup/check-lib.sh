@@ -46,7 +46,7 @@ expect_log() { # <regex> <message>: the last captured log must match
 }
 
 log_contains_after() { # <line count> <literal message> in the last captured log
-  awk -v start="$1" -v message="$2" 'NR > start && index($0, message) { seen = 1 } END { exit !seen }' "$WORK/last.log"
+  MESSAGE="$2" awk -v start="$1" 'NR > start && index($0, ENVIRON["MESSAGE"]) { seen = 1 } END { exit !seen }' "$WORK/last.log"
 }
 
 check_cleanup() {

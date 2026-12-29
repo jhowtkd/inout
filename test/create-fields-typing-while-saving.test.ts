@@ -7,14 +7,19 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { ToastViewport } from "@astryxdesign/core/Toast";
 import { AddChildInput } from "@/app/_components/workspace/ChildTaskList";
 import { WorkstreamDialog } from "@/app/_components/workspace/WorkstreamDialog";
-import { client, failure, task } from "./workspace-helpers";
+import { client, failure, press, task } from "./workspace-helpers";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const actions = vi.hoisted(() => ({ createTaskAction: vi.fn(), createWorkstreamAction: vi.fn() }));
+const actions = vi.hoisted(() => ({ createTaskAction: vi.fn(), createWorkstreamAction: vi.fn(), updateWorkstreamAction: vi.fn() }));
 vi.mock("@/app/actions", () => actions);
 vi.mock("@astryxdesign/core/TextInput", { spy: true });
 vi.mock("react-dom", { spy: true });
+
+const front = {
+  id: "front", clientId: client.id, name: "Frente", position: 0,
+  archivedAt: null, createdAt: new Date(), updatedAt: new Date(),
+};
 
 describe.each([
   {
@@ -25,7 +30,13 @@ describe.each([
     label: "Nova frente", field: "name", action: actions.createWorkstreamAction,
     element: createElement(WorkstreamDialog, { client, workstreams: [], onClose: vi.fn() }),
   },
+  {
+    label: "Renomear frente", field: "name", action: actions.updateWorkstreamAction,
+    element: createElement(WorkstreamDialog, { client, workstreams: [front], onClose: vi.fn() }),
+  },
 ])("$label", ({ action, element, field }) => {
+  const isRename = action === actions.updateWorkstreamAction;
+  const args = (text: string) => [...(isRename ? [front.id] : []), expect.objectContaining({ [field]: text })];
   let root: Root;
   let container: HTMLElement;
   let input: HTMLInputElement;
@@ -33,6 +44,7 @@ describe.each([
 
   function type(value: string) {
     act(() => {
+      input.focus();
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
@@ -50,8 +62,8 @@ describe.each([
     container = document.body.appendChild(document.createElement("div"));
     root = createRoot(container);
     await act(async () => root.render(createElement(ToastViewport, { isTopLayer: false }, element)));
-    input = document.querySelector("input")!;
-    input.focus();
+    if (isRename) await press("Renomear");
+    input = [...document.querySelectorAll("input")].find((field) => !isRename || field.value === front.name)!;
     type("Etapa A");
   });
 
@@ -60,21 +72,30 @@ describe.each([
     container.remove();
   });
 
-  it("clears the submitted text on success", async () => {
+  function expectSaved() {
+    if (isRename) expect(input.isConnected).toBe(false);
+    else {
+      expect(input.value).toBe("");
+      expect(input.getAttribute("aria-invalid")).not.toBe("true");
+    }
+  }
+
+  it("clears or closes the submitted field on success", async () => {
     act(enter);
     await act(async () => finish({ ok: true }));
-    expect(input.value).toBe("");
+    expectSaved();
   });
 
-  it("keeps the next text, focus and caret on success", async () => {
-    act(enter);
+  it.each(isRename ? ["Enter", "Salvar"] : ["Enter"])("keeps the next text, focus and caret on success via %s", async (submit) => {
+    if (submit === "Salvar") await press("Salvar");
+    else act(enter);
     type("Etapa B");
     input.setSelectionRange(2, 2);
     await act(async () => finish({ ok: true }));
     expect(input.value).toBe("Etapa B");
     expect(document.activeElement).toBe(input);
     expect(input.selectionStart).toBe(2);
-    expect(action).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ [field]: "Etapa A" }));
+    expect(action).toHaveBeenCalledExactlyOnceWith(...args("Etapa A"));
   });
 
   const refused = { ...failure, fieldErrors: { [field]: "Valor recusado" } };
@@ -89,8 +110,7 @@ describe.each([
     action.mockResolvedValueOnce({ ok: true });
     await act(async () => enter());
     expect(action).toHaveBeenCalledTimes(2);
-    expect(input.value).toBe("");
-    expect(input.getAttribute("aria-invalid")).not.toBe("true");
+    expectSaved();
   });
 
   it("reports the refused text in a toast without marking the next text", async () => {
@@ -120,7 +140,7 @@ describe.each([
     action.mockResolvedValueOnce({ ok: true });
     await act(async () => enter());
     expect(action).toHaveBeenCalledTimes(2);
-    expect(input.value).toBe("");
+    expectSaved();
   });
 
   it("ignores a second Enter before render and while waiting", async () => {
@@ -131,6 +151,21 @@ describe.each([
     expect(action).toHaveBeenCalledTimes(1);
     await act(async () => enter());
     expect(action).toHaveBeenCalledTimes(2);
-    expect(action).toHaveBeenLastCalledWith(expect.objectContaining({ [field]: "Etapa B" }));
+    expect(action).toHaveBeenLastCalledWith(...args("Etapa B"));
+    expectSaved();
   });
+
+  if (isRename) {
+    it.each(["Escape", "Cancelar"])("does not close a new edit after %s, even for the same text", async (cancel) => {
+      act(enter);
+      if (cancel === "Cancelar") await press(cancel);
+      else act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+      expect(input.isConnected).toBe(false);
+      await press("Renomear");
+      input = [...document.querySelectorAll("input")].find((field) => field.value === front.name)!;
+      type("Etapa A");
+      await act(async () => finish({ ok: true }));
+      expect(document.activeElement).toBe(input);
+    });
+  }
 });

@@ -10,7 +10,7 @@ vi.mock("next/cache", () => ({ refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: (url: string) => void hoisted.replaced.push(url), refresh: () => {} }),
 }));
-vi.mock("@/app/assistant-actions", () => ({ askAction: vi.fn(), newChatAction: vi.fn() }));
+vi.mock("@/app/assistant-actions", () => ({ quotaAction: vi.fn(), newChatAction: vi.fn() }));
 vi.mock("@/app/actions", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/app/actions")>()),
   listAdAccountsAction: vi.fn(),

@@ -16,6 +16,7 @@ import {
   getAgentAlert,
   listAgentAlerts,
   setAccountBudgetForMonth,
+  updateClient,
 } from "@/data";
 import { row, stubClient } from "./agent-helpers";
 import { setupAgentTestDb, teardownAgentTestDb } from "./agent-test-db";
@@ -73,6 +74,31 @@ describe("deleteClient", () => {
       message: "Este cliente tem tarefas, contas de anúncio ou avisos do agente. Arquive o cliente em vez de excluir.",
     });
   });
+});
+
+it("undoes only the current client archive and restores exactly its open and seen alerts", async () => {
+  const client = await createClient({ name: fx.name(), slug: fx.slug() });
+  const viewer = await fx.createUser();
+  const context = { agent: "meta_ads" as const, clientId: client.id, adAccountId: null };
+  const alerts = await getDb().db.insert(agentAlerts).values([
+    { ...context, ...draft("overspend_month", fx.slug()) },
+    { ...context, ...draft("pace_below", fx.slug()), state: "acknowledged", acknowledgedBy: viewer.id },
+    { ...context, ...draft("pace_above", fx.slug()), state: "resolved" },
+  ]).returning();
+  const replaced = draft("pace_above", fx.slug());
+  await applyDraft(replaced, context, new Date());
+  const states = () => Promise.all(alerts.map(async ({ id }) => (await getAgentAlert(id)).state));
+  const { archivedAt } = await updateClient(client.id, { archived: true });
+  expect(await states()).toEqual(["resolved", "resolved", "resolved"]);
+  await applyDraft(replaced, context, new Date());
+  await updateClient(client.id, { archived: false }, archivedAt!);
+  expect(await states()).toEqual(["open", "acknowledged", "resolved"]);
+  expect((await getAgentAlert(alerts[1].id)).acknowledgedBy).toBe(viewer.id);
+
+  await updateClient(client.id, { archived: true });
+  await expect(updateClient(client.id, { archived: false }, archivedAt!)).rejects.toMatchObject({ code: "conflict" });
+  await updateClient(client.id, { archived: false });
+  expect(await states()).toEqual(["resolved", "resolved", "resolved"]);
 });
 
 describe("listAgentAlerts", () => {

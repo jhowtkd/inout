@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { AdsApiError, type AdsPlatformClient } from "@/ads";
 import { getDb } from "@/db/client";
-import { agentRuns, type AgentAlertMetrics } from "@/db/schema";
+import { adAccountActiveAds, agentRuns, type AgentAlertMetrics } from "@/db/schema";
 import { getLastAgentRun, resolveAccountAlerts } from "@/data/agentAlerts";
 import { DataError, pgErrorCode } from "@/data/errors";
 import {
@@ -9,6 +9,7 @@ import {
   isAccountCollectible,
   listActiveAdAccounts,
   listDailyInsights,
+  storeActiveAds,
   storeBalance,
   storeCollectedRange,
 } from "@/data/adAccounts";
@@ -176,6 +177,7 @@ export async function recordMisconfiguredRun(now: Date = new Date(), options: Ro
     const { db } = getDb();
     const todayKey = toAgentDayKey(now);
     const failed = await db.transaction(async (tx) => {
+      await tx.delete(adAccountActiveAds);
       const [run] = await tx
         .insert(agentRuns)
         .values({ agent: "meta_ads", status: "running", startedAt: now, trigger })
@@ -259,9 +261,14 @@ async function collectAndEvaluate(
   // One account, start to finish. Returns "deferred" for an account whose source was still syncing: it
   // waits for the single second look after the others.
   const secondLook = new Set<string>();
+  const countAfterSpend: { account: AdAccount; syncedAt: Date }[] = [];
   const processAccount = async (account: AdAccountWithBudgets, retry: boolean): Promise<"deferred" | "done"> => {
     const collected = await collectAccount(client, account, dataAsOf, monthKey, todayKey, now, retry ? secondLook : null);
     if (collected.sourcePending) return "deferred";
+    // A complete sync can confirm ad status even if the account cannot be evaluated for spend.
+    if (client.fetchActiveAdCount && collected.source && !collected.source.partial) {
+      countAfterSpend.push({ account, syncedAt: collected.source.syncedAt });
+    }
     if (!collected.collected) {
       // The failure (and any balance warning collected on the way) was just published: an account
       // deactivated — or a client archived — during the wait must not keep it.
@@ -313,6 +320,8 @@ async function collectAndEvaluate(
   };
 
   try {
+    // This cache belongs to one round. A failed or partial refresh must never leave a previous count visible.
+    await db.delete(adAccountActiveAds);
     const accounts = await listActiveAdAccounts("meta");
     const deferred: AdAccountWithBudgets[] = [];
     for (const account of accounts) {
@@ -331,6 +340,18 @@ async function collectAndEvaluate(
         // Gone from the active list during the wait: nothing to read, and no live alert left behind.
         if (!current) await resolveAccountAlerts(account.id);
         else await processAccount(current, true);
+      }
+    }
+    // Optional queries run last: a scan over the Nekt limit must not cut short the spend checks.
+    for (const { account, syncedAt } of countAfterSpend) {
+      if (signal?.aborted) throw new RoundAbortedError();
+      if (!client.fetchActiveAdCount || !account.nektSourceSlug) continue;
+      try {
+        if (!(await isAccountCollectible(account.id, account.nektSourceSlug))) continue;
+        const count = await client.fetchActiveAdCount(account.externalAccountId, account.nektSourceSlug);
+        if (count !== null) await storeActiveAds(account, count, syncedAt);
+      } catch (error) {
+        console.warn("active ad count unavailable:", shortError(error));
       }
     }
     if (accountsConsulted > 0 && trigger === "scheduled") {
@@ -508,6 +529,7 @@ async function collectAccount(
   // warning closes; every other one of the account stays until its own condition clears.
   await resolveAccountMissingSource(account.id);
   let currencyAssumed = false;
+  let source: EvaluateSourceInput | null = null;
   try {
     const gate = await checkSource(client, sourceSlug, now, secondLook);
     if (gate.kind === "pending") return { ...NOT_COLLECTED, sourcePending: true };
@@ -523,6 +545,7 @@ async function collectAccount(
         "A rodada atravessou a meia-noite enquanto esperava a fonte da Nekt; a conta fica para a próxima rodada, com a nova data de referência.",
       );
     }
+    source = gate.source;
     // The source is on time again: whatever it raised before is over.
     await resolveAccountSourceAlerts(account.id);
 
@@ -533,7 +556,7 @@ async function collectAccount(
     currencyAssumed = reading.assumed;
     if (currency !== "BRL") {
       await raiseUnsupportedCurrency(account, currency, todayKey, now);
-      return { ...NOT_COLLECTED, collected: true, unsupportedCurrency: true };
+      return { ...NOT_COLLECTED, source, collected: true, unsupportedCurrency: true };
     }
     await resolveAccountUnsupportedCurrency(account.id);
     const { from, to } = await planCollectionRange(account.id, dataAsOf);
@@ -554,7 +577,7 @@ async function collectAccount(
       collected: true,
       collectedMonths: monthsInRange(from, to),
       balance,
-      source: gate.source && { ...gate.source, currencyAssumed },
+      source: source && { ...source, currencyAssumed },
     };
   } catch (error) {
     const draft: AlertDraft = {
@@ -571,7 +594,7 @@ async function collectAccount(
       dedupeKey: `${account.id}:collection_failed:${monthKey}`,
     };
     await applyDraft(draft, { agent: "meta_ads", clientId: account.clientId, adAccountId: account.id }, now);
-    return NOT_COLLECTED;
+    return { ...NOT_COLLECTED, source };
   }
 }
 

@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { healthyServer } from "./healthy-server";
 import { act, createElement } from "react";
 import { createRoot, hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
@@ -11,7 +12,7 @@ const actions = vi.hoisted(() => ({
   logoutAction: vi.fn(),
   searchTasksAction: vi.fn(),
 }));
-const assistantActions = vi.hoisted(() => ({ askAction: vi.fn(), newChatAction: vi.fn() }));
+const assistantActions = vi.hoisted(() => ({ newChatAction: vi.fn() }));
 
 vi.mock("next/cache", () => ({ refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
@@ -127,6 +128,7 @@ describe("three box frame (#166)", { timeout: 20_000 }, () => {
   let root: Root;
   let resize: (width: number) => Promise<void>;
 
+  beforeEach(healthyServer);
   beforeEach(() => {
     window.localStorage.clear();
     vi.clearAllMocks();
@@ -140,6 +142,7 @@ describe("three box frame (#166)", { timeout: 20_000 }, () => {
 
   afterEach(async () => {
     await act(async () => root.unmount());
+    vi.unstubAllGlobals();
     host.remove();
     window.matchMedia = originalMatchMedia;
     document.cookie = "inout-color-mode=; Max-Age=0; Path=/";
@@ -150,9 +153,10 @@ describe("three box frame (#166)", { timeout: 20_000 }, () => {
     view?: WorkspaceView;
     clientSlug?: string | null;
     filter?: Partial<WorkspaceFilter>;
+    withChat?: boolean;
   }
 
-  function screen({ user = member, view = "tasks", clientSlug = null, filter = {} }: Screen = {}) {
+  function screen({ user = member, view = "tasks", clientSlug = null, filter = {}, withChat = false }: Screen = {}) {
     const workspace = createElement(Workspace, {
       user,
       clients: [aurora, vento],
@@ -164,6 +168,7 @@ describe("three box frame (#166)", { timeout: 20_000 }, () => {
       filter: { ...EMPTY_WORKSPACE_FILTER, clientSlug, ...filter },
       pageClientSlug: clientSlug,
       initialView: view,
+      initialChat: withChat ? { id: null, turns: [] } : null,
     });
     return createElement(Providers, null, workspace);
   }
@@ -210,6 +215,153 @@ describe("three box frame (#166)", { timeout: 20_000 }, () => {
       field.dispatchEvent(new Event("input", { bubbles: true }));
     });
   }
+
+  describe("task filter connection check", () => {
+    const health = vi.fn<typeof fetch>();
+    const search = () => host.querySelector<HTMLInputElement>('input[type="search"]')!;
+    const advance = async (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    const retry = () => control("Tentar de novo", document);
+    beforeEach(() => {
+      vi.useFakeTimers();
+      health.mockReset().mockImplementation(async () => Response.json({ status: "ok" }));
+      vi.stubGlobal("fetch", health);
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    });
+
+    it.each(["rejected", "503", "timeout"])("keeps the draft and retries once after %s while online", async (failure) => {
+      expect(navigator.onLine).toBe(true);
+      if (failure === "rejected") health.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+      if (failure === "503") health.mockResolvedValueOnce(new Response(null, { status: 503 }));
+      if (failure === "timeout") health.mockReturnValueOnce(new Promise(() => {}));
+      await render({ clientSlug: aurora.slug });
+      await click(control("Nova tarefa", top()));
+      await type(titleField()!, "Rascunho guardado");
+      await click(control("Fechar", document.querySelector("dialog[open]")!));
+      const screen = main();
+      await type(search(), "arte");
+      await advance(300);
+      if (failure === "timeout") await advance(1500);
+      expect(router.replace).not.toHaveBeenCalled();
+      expect(health).toHaveBeenCalledWith("/api/health", expect.objectContaining({ cache: "no-store" }));
+      if (failure === "timeout") expect(health.mock.calls[0][1]?.signal?.aborted).toBe(true);
+      expect(document.body.textContent).toContain("Não foi possível falar com o servidor. Tente de novo.");
+      expect(main() === screen).toBe(true);
+      expect(search().value).toBe("arte");
+      await advance(600);
+      expect(health).toHaveBeenCalledTimes(1);
+      await click(retry());
+      await advance(600);
+      expect(router.replace).toHaveBeenCalledExactlyOnceWith(`/?cliente=${aurora.slug}&busca=arte`, { scroll: false });
+      expect(router.push).not.toHaveBeenCalled();
+      await click(control("Nova tarefa", top()));
+      expect(titleField()!.value).toBe("Rascunho guardado");
+    });
+
+    it("ignores a late success and retries only the latest failed search", async () => {
+      const first = Promise.withResolvers<Response>();
+      health.mockReturnValueOnce(first.promise).mockRejectedValueOnce(new TypeError());
+      await render();
+      await type(search(), "antiga");
+      await advance(300);
+      await type(search(), "nova");
+      await advance(300);
+      await act(async () => first.resolve(Response.json({})));
+      expect(router.replace).not.toHaveBeenCalled();
+      expect(health.mock.calls[0][1]?.signal?.aborted).toBe(true);
+      await click(retry());
+      expect(router.replace).toHaveBeenCalledExactlyOnceWith("/?busca=nova", { scroll: false });
+    });
+
+    it("keeps later typing and its retry when an earlier navigation finally lands", async () => {
+      await render();
+      await type(search(), "a");
+      await advance(300);
+      health.mockRejectedValueOnce(new TypeError());
+      await type(search(), "arte");
+      await advance(300);
+      await render({ filter: { search: "a" } });
+      expect(search().value).toBe("arte");
+      await click(retry());
+      expect(router.replace).toHaveBeenLastCalledWith("/?busca=arte", { scroll: false });
+    });
+
+    it("keeps the applied search when clearing fails and retries the clear", async () => {
+      await render({ filter: { search: "arte" } });
+      health.mockRejectedValueOnce(new TypeError());
+      await click(control("Limpar filtros"));
+      expect(search().value).toBe("arte");
+      await click(retry());
+      expect(search().value).toBe("");
+      expect(router.replace).toHaveBeenCalledExactlyOnceWith("/?visao=tarefas", { scroll: false });
+    });
+
+    it("drops a failed filter and leaves an open draft untouched when the debounce fires", async () => {
+      await render();
+      health.mockRejectedValueOnce(new TypeError());
+      await click(host.querySelector<HTMLInputElement>('input[role="switch"]')!);
+      expect(router.replace).not.toHaveBeenCalled();
+      expect(retry()).toBeDefined();
+      await type(search(), "texto");
+      await click(control("Nova tarefa", top()));
+      await type(titleField()!, "Em edição");
+      health.mockRejectedValueOnce(new TypeError());
+      await advance(300);
+      expect(titleField()!.value).toBe("Em edição");
+      await click(control("Fechar", document.querySelector("dialog[open]")!));
+      await click(retry());
+      expect(router.replace).toHaveBeenCalledExactlyOnceWith("/?busca=texto", { scroll: false });
+    });
+
+    it("adds only the health round trip to the debounce and keeps the history entry", async () => {
+      health.mockImplementationOnce(() => new Promise((resolve) => setTimeout(() => resolve(Response.json({})), 40)));
+      await render();
+      await type(search(), "arte");
+      await advance(300);
+      await advance(39);
+      expect(router.replace).not.toHaveBeenCalled();
+      await advance(1);
+      expect(router.replace).toHaveBeenCalledExactlyOnceWith("/?busca=arte", { scroll: false });
+      expect(router.push).not.toHaveBeenCalled();
+    });
+
+    it("does not overwrite browser history with a cancelled probe", async () => {
+      const first = Promise.withResolvers<Response>();
+      health.mockReturnValueOnce(first.promise);
+      await render();
+      await type(search(), "arte");
+      await advance(299);
+      expect(health).not.toHaveBeenCalled();
+      await advance(1);
+      expect(health).toHaveBeenCalledTimes(1);
+      await act(async () => { window.dispatchEvent(new PopStateEvent("popstate")); });
+      await act(async () => first.resolve(Response.json({})));
+      await advance(600);
+      expect(router.replace).not.toHaveBeenCalled();
+      expect(health).toHaveBeenCalledTimes(1);
+      expect(search().value).toBe("");
+      await type(search(), "arte");
+      await advance(300);
+      expect(router.replace).toHaveBeenCalledExactlyOnceWith("/?busca=arte", { scroll: false });
+    });
+
+    it("replaces once after a successful probe and ignores an older failure", async () => {
+      const first = Promise.withResolvers<Response>();
+      health.mockReturnValueOnce(first.promise);
+      await render();
+      await type(search(), "a");
+      await advance(300);
+      await type(search(), "arte");
+      await advance(300);
+      await act(async () => first.resolve(new Response(null, { status: 503 })));
+      await advance(600);
+      expect(router.replace).toHaveBeenCalledExactlyOnceWith("/?busca=arte", { scroll: false });
+      expect(retry()).toBeUndefined();
+      expect(health).toHaveBeenCalledTimes(2);
+    });
+  });
 
   async function openProfile(name: string) {
     await click(control(`Perfil de ${name}`, menu()));
@@ -388,15 +540,34 @@ describe("three box frame (#166)", { timeout: 20_000 }, () => {
       expect(control("Abrir assistente")).toBeUndefined();
     });
 
+    it("creates a task while the chat is waiting outside the server action queue", async () => {
+      const answer = Promise.withResolvers<Response>();
+      const post = vi.fn<typeof fetch>(() => answer.promise);
+      vi.stubGlobal("fetch", post);
+      await render({ clientSlug: aurora.slug, withChat: true });
+      await click(control("Tem algum alerta aberto?", agent()));
+      expect(post).toHaveBeenCalledWith("/api/assistant/ask", expect.objectContaining({ method: "POST" }));
+
+      await click(control("Nova tarefa", top()));
+      await type(titleField()!, "Revisar criativos");
+      await click(control("Adicionar", document.querySelector("dialog[open]")!));
+      expect(actions.createTaskAction).toHaveBeenCalledTimes(1);
+      expect(titleField()).toBeNull();
+      expect(agent().textContent).toContain("Preparando resposta…");
+
+      await render({ view: "today", withChat: true });
+      await act(async () => answer.resolve(Response.json({ id: "chat", answer: "Tudo certo", error: null })));
+      expect(agent().textContent).toContain("Tudo certo");
+      expect(post).toHaveBeenCalledTimes(1);
+    });
+
     it("mounts without asking anything", async () => {
       const fetchMock = vi.fn();
       vi.stubGlobal("fetch", fetchMock);
       await render({ view: "today" });
       await renderActivityTypes();
       expect(fetchMock).not.toHaveBeenCalled();
-      expect(assistantActions.askAction).not.toHaveBeenCalled();
       expect(assistantActions.newChatAction).not.toHaveBeenCalled();
-      vi.unstubAllGlobals();
     });
   });
 
@@ -509,7 +680,22 @@ describe("three box frame (#166)", { timeout: 20_000 }, () => {
       expect(addresses().at(-1)).toBe("/?visao=tarefas");
     });
 
+    it("keeps a pending reply when the sheet closes", async () => {
+      const answer = Promise.withResolvers<Response>();
+      vi.stubGlobal("fetch", vi.fn(() => answer.promise));
+      await render({ user: admin, withChat: true });
+      await click(opener());
+      await click(control("Tem algum alerta aberto?", agentSheet()!));
+      await click(control("Fechar agente", agentSheet()!));
+      expect(agentSheet()).toBeNull();
+      await act(async () => answer.resolve(Response.json({ id: "chat", answer: "Resposta guardada", error: null })));
+      await click(opener());
+      expect(agentSheet()!.textContent).toContain("Resposta guardada");
+      expect(fetch).toHaveBeenCalledTimes(1);
+    });
+
     it("opens the conversation from the line of the agent, asks nothing and gives the focus back", async () => {
+      vi.stubGlobal("fetch", vi.fn());
       await render({ view: "director" });
       expect(opener().textContent).toContain("Nunca rodou");
       expect(opener().textContent).toContain("Pergunte ao agente");
@@ -528,7 +714,7 @@ describe("three box frame (#166)", { timeout: 20_000 }, () => {
       await click(control("Fechar agente", agentSheet()!));
       expect(agentSheet()).toBeNull();
       expect(document.activeElement).toBe(opener());
-      expect(assistantActions.askAction).not.toHaveBeenCalled();
+      expect(fetch).not.toHaveBeenCalled();
       expect(assistantActions.newChatAction).not.toHaveBeenCalled();
     });
 

@@ -108,7 +108,7 @@ export interface DirectorSummaryData {
 export type AdAccountDaily = typeof adAccountDaily.$inferSelect;
 export type AdAccountBalance = typeof adAccountBalance.$inferSelect;
 export type AgentRun = typeof agentRuns.$inferSelect;
-export type AgentAlert = typeof agentAlerts.$inferSelect;
+export type AgentAlert = Omit<typeof agentAlerts.$inferSelect, "stateBeforeArchive">;
 export type AgentRunRequest = typeof agentRunRequests.$inferSelect;
 
 /** A run request with the round that answered it, when there is one. */

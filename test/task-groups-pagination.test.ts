@@ -8,7 +8,7 @@ import type { TaskEventsPage } from "@/data/task-events";
 const router = { refresh: vi.fn(), replace: vi.fn() };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 vi.mock("next/cache", () => ({ refresh: vi.fn() }));
-vi.mock("@/app/assistant-actions", () => ({ askAction: vi.fn(), newChatAction: vi.fn() }));
+vi.mock("@/app/assistant-actions", () => ({ quotaAction: vi.fn(), newChatAction: vi.fn() }));
 
 const hoisted = vi.hoisted(() => ({
   listTaskGroupAction: vi.fn(),
@@ -184,6 +184,78 @@ afterEach(() => {
 });
 
 describe("TaskGroups pagination and lazy loading", () => {
+  it("keeps 200 rows and the edited row focused across atomic refreshes, failures and retries", async () => {
+    const items = Array.from({ length: 220 }, () => leanTask());
+    const props = {
+      clients: [CLIENT], today: "2027-01-10", activityTypes: [], workstreams: [],
+      statusCounts: { todo: items.length },
+    };
+    const view = (search = "") => createElement(TaskGroups, {
+      ...props,
+      tasks: items.slice(0, 50),
+      filter: { clientSlug: null, status: null, workstreamId: null, search, taskCode: null },
+    });
+    const page = async ({ offset, limit }: { offset: number; limit: number }) => ({
+      ok: true, data: { tasks: items.slice(offset, offset + limit), hasMore: offset + limit < items.length },
+    });
+    hoisted.listTaskGroupAction.mockImplementation(page);
+    const { container, root, cleanup } = await mounted(view());
+    const rows = () => [...container.querySelectorAll<HTMLElement>("[data-task-row-id]")];
+    try {
+      await act(async () => root.render(view()));
+      expect(hoisted.listTaskGroupAction).not.toHaveBeenCalled();
+      for (let i = 0; i < 3; i++) await click(buttonWithExactText(container, "Carregar mais"));
+      const edit = buttonWithExactText(rows()[189], "Editar");
+      edit.focus();
+      items[189] = { ...items[189], title: "Salva" };
+      await act(async () => root.render(view()));
+      expect(rows()).toHaveLength(200);
+      expect(rows()[189].textContent).toContain("Salva");
+      expect(document.activeElement).toBe(edit);
+
+      const pending = Promise.withResolvers<{ ok: false }>();
+      items[80] = { ...items[80], title: "Primeiro lote" };
+      hoisted.listTaskGroupAction.mockImplementationOnce(page).mockReturnValueOnce(pending.promise);
+      await act(async () => root.render(view()));
+      expect(rows()[80].textContent).not.toContain("Primeiro lote");
+      await act(async () => pending.resolve({ ok: false }));
+      expect(rows()[80].textContent).not.toContain("Primeiro lote");
+      expect(document.activeElement).toBe(edit);
+      await click(buttonWithExactText(container, "Tentar de novo"));
+      expect(rows()[80].textContent).toContain("Primeiro lote");
+      expect(rows().map((row) => row.dataset.taskRowId)).toEqual(items.slice(0, 200).map((item) => item.id));
+      await click(buttonWithExactText(container, "Carregar mais"));
+      expect(rows().map((row) => row.dataset.taskRowId)).toEqual(items.map((item) => item.id));
+
+      const stale = Promise.withResolvers<Awaited<ReturnType<typeof page>>>();
+      hoisted.listTaskGroupAction.mockImplementationOnce(page).mockReturnValueOnce(stale.promise);
+      await act(async () => root.render(view()));
+      await act(async () => root.render(view("outro")));
+      await act(async () => stale.resolve(page({ offset: 150, limit: 70 })));
+      expect(rows()).toHaveLength(50);
+      expect(hoisted.listTaskGroupAction.mock.calls.every(([call]) => call.limit <= 100)).toBe(true);
+    } finally {
+      await cleanup();
+    }
+  }, 30_000);
+
+  it("corrects a stale count when another task arrives at the end of a group", async () => {
+    const onGroupTotal = vi.fn();
+    const { container, cleanup } = await mounted(createElement(TaskGroups, {
+      tasks: [leanTask()], clients: [CLIENT], today: "2027-01-10", activityTypes: [], workstreams: [],
+      statusCounts: { todo: 2 }, onGroupTotal,
+    }));
+    try {
+      hoisted.listTaskGroupAction.mockResolvedValueOnce({ ok: true, data: { tasks: [leanTask(), leanTask()], hasMore: false } });
+      await click(buttonWithExactText(container, "Carregar mais"));
+      expect(container.querySelectorAll("[data-task-row-id]")).toHaveLength(3);
+      expect(buttonContaining(container, "A fazer").textContent).toContain("3");
+      expect(onGroupTotal).toHaveBeenCalledWith("todo", 3);
+    } finally {
+      await cleanup();
+    }
+  });
+
   it("keeps Concluído collapsed until clicked, loads pages on demand, deduplicates and retries", async () => {
     const openTask = leanTask({ title: "Aberta", status: "not_started" });
     const done1 = leanTask({ id: "33333333-3333-4333-8333-000000000001", title: "Concluída 1", status: "done" });

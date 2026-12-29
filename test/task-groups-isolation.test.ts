@@ -6,7 +6,7 @@ import { createRoot, type Root } from "react-dom/client";
 const router = { refresh: vi.fn(), replace: vi.fn() };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 vi.mock("next/cache", () => ({ refresh: vi.fn() }));
-vi.mock("@/app/assistant-actions", () => ({ askAction: vi.fn(), newChatAction: vi.fn() }));
+vi.mock("@/app/assistant-actions", () => ({ quotaAction: vi.fn(), newChatAction: vi.fn() }));
 
 const hoisted = vi.hoisted(() => ({
   deleteTaskAction: vi.fn(async () => ({ ok: true as const, data: null })),

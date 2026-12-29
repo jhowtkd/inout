@@ -30,7 +30,12 @@ function openError(showToast: ShowToastFn, id: string, attempt: number, body: st
       type: "error",
       uniqueID: id,
       onHide: () => {
-        if (errorToasts.get(id)?.attempt === attempt) errorToasts.delete(id);
+        const current = errorToasts.get(id);
+        if (current?.attempt !== attempt) return;
+        // Finish a manual close before a retry can replace the exiting row or move it out of a dialog.
+        const row = rowOf(current);
+        if (row) row.style.transition = "none";
+        errorToasts.delete(id);
       },
     }),
   );
@@ -94,8 +99,8 @@ export function useActionFeedback() {
             // Moving out of a closing dialog can cancel the collapse before Astryx sees transitionend.
             const row = rowOf(previous);
             if (row?.closest("dialog")) row.style.transition = "none";
-            previous.dismiss();
             errorToasts.delete(errorToastId);
+            previous.dismiss();
           }
         }
         if (options.success) showToast({ body: options.success });

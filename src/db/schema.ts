@@ -343,6 +343,15 @@ export const adAccountCollectedDays = pgTable(
   (table) => [primaryKey({ columns: [table.adAccountId, table.day] })],
 );
 
+// Only the latest confirmed count travels from the Nekt worker to the assistant.
+export const adAccountActiveAds = pgTable("ad_account_active_ads", {
+  adAccountId: uuid("ad_account_id")
+    .primaryKey()
+    .references(() => adAccounts.id, { onDelete: "cascade" }),
+  count: integer("count").notNull(),
+  syncedAt: timestamp("synced_at", { withTimezone: true }).notNull(),
+});
+
 // Last known balance per account (prepaid Meta accounts); overwritten on every collection.
 export const adAccountBalance = pgTable("ad_account_balance", {
   adAccountId: uuid("ad_account_id")
@@ -434,6 +443,7 @@ export const agentAlerts = pgTable(
     kind: agentAlertKind("kind").notNull(),
     severity: agentAlertSeverity("severity").notNull(),
     state: agentAlertState("state").notNull().default("open"),
+    stateBeforeArchive: agentAlertState("state_before_archive"),
     title: text("title").notNull(),
     // Portuguese text with the numbers, the data source and date, and what to check
     detail: text("detail").notNull(),

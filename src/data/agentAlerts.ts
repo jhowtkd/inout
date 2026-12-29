@@ -305,12 +305,24 @@ export async function resolveAccountAlerts(
   return resolveAlerts(and(eq(agentAlerts.adAccountId, adAccountId), liveStates()), db);
 }
 
-/** Resolves every live alert of a client, without erasing the history. */
-export async function resolveClientAlerts(
-  clientId: string,
-  db: Database | DbTransaction = getDb().db,
-): Promise<{ resolved: number }> {
-  return resolveAlerts(and(eq(agentAlerts.clientId, clientId), liveStates()), db);
+/** Only undo restores the alerts. Reopening a client later discards the saved states. */
+export async function archiveClientAlerts(clientId: string, tx: DbTransaction, action: "archive" | "undo" | "discard") {
+  if (action === "archive") {
+    await tx.update(agentAlerts)
+      .set({ stateBeforeArchive: sql`${agentAlerts.state}`, state: "resolved" })
+      .where(and(eq(agentAlerts.clientId, clientId), liveStates()));
+    return;
+  }
+  // A newer live alert from a concurrent worker takes precedence over the archived copy.
+  const restore = sql`case when exists (
+    select 1 from agent_alerts newer where newer.dedupe_key = ${agentAlerts.dedupeKey} and newer.state <> 'resolved'
+  ) then ${agentAlerts.state} else ${agentAlerts.stateBeforeArchive} end`;
+  await tx.update(agentAlerts)
+    .set({
+      stateBeforeArchive: null,
+      ...(action === "undo" ? { state: restore } : { updatedAt: sql`${agentAlerts.updatedAt}` }),
+    })
+    .where(and(eq(agentAlerts.clientId, clientId), eq(agentAlerts.state, "resolved"), isNotNull(agentAlerts.stateBeforeArchive)));
 }
 
 function liveStates() {

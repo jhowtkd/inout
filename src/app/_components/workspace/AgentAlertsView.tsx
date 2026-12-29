@@ -162,8 +162,8 @@ export function AgentAlertsView({
   // old filter; the effect below only starts the page load for the non-open states.
   if (focusAlert !== syncedFocus) {
     setSyncedFocus(focusAlert);
-    setOpenId(null);
     if (focusAlert) {
+      setOpenId(null);
       const next = focusAlert.state;
       setStateFilter(next);
       setFetched([]);
@@ -354,15 +354,22 @@ export function AgentAlertsView({
   }, [rows, stateFilter]);
 
   const focusedId = focusAlert?.id ?? null;
+  const scrolledTo = useRef<AgentAlertListItem | null>(null);
   useEffect(() => {
-    if (!focusedId || !rows.some((alert) => alert.id === focusedId)) return;
-    const node = Array.from(document.querySelectorAll("[data-alert-id]")).find(
+    // Wait for the linked row, then leave scrolling to the person as the list changes.
+    if (!focusAlert) {
+      scrolledTo.current = null;
+      return;
+    }
+    if (scrolledTo.current === focusAlert) return;
+    const node = Array.from(listRef.current?.querySelectorAll("[data-alert-id]") ?? []).find(
       (element) => element.getAttribute("data-alert-id") === focusedId,
     );
     if (node && typeof node.scrollIntoView === "function") {
+      scrolledTo.current = focusAlert;
       node.scrollIntoView({ block: "center" });
     }
-  }, [focusedId, rows]);
+  }, [focusAlert, focusedId, rows]);
 
   function loadMore(): void {
     if (showingOpen || isLoading) return;

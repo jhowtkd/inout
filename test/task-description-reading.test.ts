@@ -1,13 +1,14 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import { createRoot } from "react-dom/client";
 
 const router = { refresh: vi.fn() };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
+const update = vi.hoisted(() => vi.fn());
 vi.mock("@/app/actions", () => ({
-  updateTaskAction: () => new Promise(() => {}),
+  updateTaskAction: update,
   deleteTaskAction: () => new Promise(() => {}),
   createTaskAction: () => new Promise(() => {}),
   listTaskEventsAction: () => new Promise(() => {}),
@@ -17,19 +18,6 @@ import { TaskEditor } from "@/app/_components/workspace/TaskEditor";
 import type { TaskWithDetails } from "@/data/types";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
-// Pin the viewport as non-phone so ResponsiveDialog takes the Dialog branch deterministically
-// (happy-dom default matchMedia can match the phone query and render a BottomSheet instead).
-window.matchMedia = ((query: string) => ({
-  matches: false,
-  media: query,
-  onchange: null,
-  addEventListener: () => undefined,
-  removeEventListener: () => undefined,
-  addListener: () => undefined,
-  removeListener: () => undefined,
-  dispatchEvent: () => false,
-})) as typeof window.matchMedia;
 
 // Fictional long description: real line breaks between paragraphs and one unbroken long word.
 const DESCRIPTION = [
@@ -97,9 +85,12 @@ function buttonByLabel(label: string): HTMLButtonElement | undefined {
 }
 
 describe("leitura ampliada da descrição (UX-25)", () => {
-  it("abre a descrição inteira em texto grande que reflui, sem alterar o conteúdo ao fechar", async () => {
+  it.each([390, 1440])("abre a descrição inteira sem gravar ao fechar em %i px", async (width) => {
+    const { happyDOM } = window as unknown as { happyDOM: { setViewport(size: { width: number; height: number }): void } };
+    happyDOM.setViewport({ width, height: 844 });
     const { container, root } = await renderEditor(DESCRIPTION);
     try {
+      expect(container.querySelector("textarea")?.value).toBe(DESCRIPTION);
       const open = buttonByLabel("Ampliar leitura");
       if (!open) throw new Error("botão Ampliar leitura não encontrado");
       await act(async () => {
@@ -107,11 +98,10 @@ describe("leitura ampliada da descrição (UX-25)", () => {
       });
 
       // The whole description as readable text (not only inside the textarea), keeping its real breaks.
-      const constreading = [...document.querySelectorAll("p, span, div")].filter(
+      const reading = [...document.querySelectorAll<HTMLElement>("p, span, div")].find(
         (element) => element.children.length === 0 && element.textContent === DESCRIPTION,
       );
-      expect(constreading.length).toBeGreaterThan(0);
-      const reading = constreading[0] as HTMLElement;
+      if (!reading) throw new Error("leitura ampliada não exibiu a descrição inteira");
       expect(reading.style.whiteSpace).toBe("pre-wrap");
       expect(reading.style.overflowWrap).toBe("anywhere");
 
@@ -131,7 +121,9 @@ describe("leitura ampliada da descrição (UX-25)", () => {
     } finally {
       await act(async () => root.unmount());
       container.remove();
+      happyDOM.setViewport({ width: 1024, height: 768 });
     }
+    expect(update).not.toHaveBeenCalled();
   });
 
   it("exibe código com \\n literal e barras invertidas sem converter nem alterar", async () => {

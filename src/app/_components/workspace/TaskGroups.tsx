@@ -139,6 +139,7 @@ export function TaskGroups({
   activityTypes,
   workstreams,
   statusCounts,
+  onGroupTotal,
   filter,
   selectedClientId,
   animatedLayout,
@@ -150,6 +151,7 @@ export function TaskGroups({
   activityTypes: ActivityType[];
   workstreams: Workstream[];
   statusCounts?: Partial<Record<TaskStatus, number>>;
+  onGroupTotal?: (status: TaskStatus, total: number) => void;
   filter?: WorkspaceFilter;
   selectedClientId?: string | null;
   animatedLayout?: AnimatedLayout;
@@ -200,7 +202,9 @@ export function TaskGroups({
   const [syncedFilterKey, setSyncedFilterKey] = useState(filterKey);
   const [extraPages, setExtraPages] = useState<Partial<Record<TaskStatus, ExtraGroupPage>>>({});
   const [loadingByStatus, setLoadingByStatus] = useState<Partial<Record<TaskStatus, boolean>>>({});
-  const [errorByStatus, setErrorByStatus] = useState<Partial<Record<TaskStatus, boolean>>>({});
+  const [errorByStatus, setErrorByStatus] = useState<
+    Partial<Record<TaskStatus, { offset: number; append: boolean; limit: number }>>
+  >({});
 
   const { announcement, afterBatchLoaded, afterBatchFailed, retryRefFor, clearLoadMoreFocus } =
     useLoadMoreFocus<TaskStatus>();
@@ -248,9 +252,14 @@ export function TaskGroups({
 
   useEffect(() => {
     for (const status of TASK_STATUSES) {
+      const page = extraPages[status];
+      if (page && !page.hasMore && page !== committedExtraRef.current[status] && onGroupTotal) {
+        const base = tasks.filter((task) => (task.derivedStatus ?? task.status) === status);
+        const total = new Set([...base, ...page.items].map((task) => task.id)).size;
+        if (total !== statusCounts?.[status]) onGroupTotal(status, total);
+      }
       const pendingId = pendingAppendRef.current[status];
       if (pendingId === undefined) continue;
-      const page = extraPages[status];
       // A refresh page (its own, newer request) supersedes the click's fetch, which the requestId
       // guard then discards: drop the pending without announcing somebody else's rows.
       if (!page || (page.requestId !== undefined && page.requestId > pendingId)) {
@@ -268,7 +277,7 @@ export function TaskGroups({
       afterBatchLoaded(added[0]?.id ?? null, added.length);
     }
     committedExtraRef.current = extraPages;
-  }, [extraPages, tasks, afterBatchLoaded]);
+  }, [extraPages, tasks, afterBatchLoaded, statusCounts, onGroupTotal]);
 
   useEffect(() => {
     isDoneOpenRef.current = isDoneOpen;
@@ -285,6 +294,7 @@ export function TaskGroups({
     }
   }, [filterKey]);
 
+  const { workstreamId, search } = filter ?? {};
   const fetchGroupPage = useCallback(
     async (
       status: TaskStatus,
@@ -296,54 +306,47 @@ export function TaskGroups({
       const id = (requestIdsRef.current[status] ?? 0) + 1;
       requestIdsRef.current[status] = id;
       if (append) pendingAppendRef.current[status] = id;
-      let result: Awaited<ReturnType<typeof listTaskGroupAction>>;
-      try {
-        result = await listTaskGroupAction({
-          ...(selectedClientId ? { clientId: selectedClientId } : {}),
-          ...(filter?.workstreamId ? { workstreamId: filter.workstreamId } : {}),
-          ...(filter?.search ? { search: filter.search } : {}),
-          status,
-          limit,
-          offset,
-        });
-      } catch {
-        if (
-          !isMountedRef.current ||
-          requestIdsRef.current[status] !== id ||
-          activeFilterKeyRef.current !== capturedFilterKey
-        ) {
+      const isCurrent = () =>
+        isMountedRef.current && requestIdsRef.current[status] === id && activeFilterKeyRef.current === capturedFilterKey;
+      const items: WorkspaceTask[] = [];
+      let hasMore = true;
+      // Keep the old rows mounted until the whole refresh succeeds, even when it takes several requests.
+      while (hasMore && items.length < limit) {
+        const batchSize = Math.min(MAX_REFRESH_LIMIT, limit - items.length);
+        let result: Awaited<ReturnType<typeof listTaskGroupAction>> | null;
+        try {
+          result = await listTaskGroupAction({
+            ...(selectedClientId ? { clientId: selectedClientId } : {}),
+            ...(workstreamId ? { workstreamId } : {}),
+            ...(search ? { search } : {}),
+            status,
+            limit: batchSize,
+            offset: offset + items.length,
+          });
+        } catch {
+          result = null;
+        }
+        if (!isCurrent()) return;
+        if (!result?.ok) {
+          setLoadingByStatus((prev) => ({ ...prev, [status]: false }));
+          setErrorByStatus((prev) => ({ ...prev, [status]: { offset, append, limit } }));
+          if (append) {
+            delete pendingAppendRef.current[status];
+            afterBatchFailed(status);
+          }
           return;
         }
-        setLoadingByStatus((prev) => ({ ...prev, [status]: false }));
-        setErrorByStatus((prev) => ({ ...prev, [status]: true }));
-        if (append) {
-          delete pendingAppendRef.current[status];
-          afterBatchFailed(status);
-        }
-        return;
-      }
-      if (
-        !isMountedRef.current ||
-        requestIdsRef.current[status] !== id ||
-        activeFilterKeyRef.current !== capturedFilterKey
-      ) {
-        return;
+        items.push(...result.data.tasks);
+        hasMore = result.data.hasMore;
+        if (result.data.tasks.length < batchSize) break;
       }
       setLoadingByStatus((prev) => ({ ...prev, [status]: false }));
-      if (!result.ok) {
-        setErrorByStatus((prev) => ({ ...prev, [status]: true }));
-        if (append) {
-          delete pendingAppendRef.current[status];
-          afterBatchFailed(status);
-        }
-        return;
-      }
-      setErrorByStatus((prev) => ({ ...prev, [status]: false }));
+      setErrorByStatus((prev) => ({ ...prev, [status]: undefined }));
       setExtraPages((prev) => {
         const previous = append ? (prev[status]?.items ?? []) : [];
         const seen = new Set(previous.map((item) => item.id));
         const merged = [...previous];
-        for (const item of result.data.tasks) {
+        for (const item of items) {
           if (!seen.has(item.id)) {
             seen.add(item.id);
             merged.push(item);
@@ -353,14 +356,14 @@ export function TaskGroups({
           ...prev,
           [status]: {
             items: merged,
-            nextOffset: offset + result.data.tasks.length,
-            hasMore: result.data.hasMore,
+            nextOffset: offset + items.length,
+            hasMore,
             requestId: id,
           },
         };
       });
     },
-    [selectedClientId, filter?.workstreamId, filter?.search, afterBatchFailed],
+    [selectedClientId, workstreamId, search, afterBatchFailed],
   );
 
   const loadGroupPage = (
@@ -371,7 +374,7 @@ export function TaskGroups({
   ) => {
     activeFilterKeyRef.current = filterKey;
     setLoadingByStatus((prev) => ({ ...prev, [status]: true }));
-    setErrorByStatus((prev) => ({ ...prev, [status]: false }));
+    setErrorByStatus((prev) => ({ ...prev, [status]: undefined }));
     void fetchGroupPage(status, offset, append, limit, filterKey);
   };
 
@@ -391,7 +394,7 @@ export function TaskGroups({
       if (statusCounts && (statusCounts[status] ?? 0) === 0) continue;
       const baseCount = tasks.filter((task) => (task.derivedStatus ?? task.status) === status).length;
       const prevItemsCount = currentExtra[status]?.items.length ?? 0;
-      const reloadLimit = Math.min(MAX_REFRESH_LIMIT, Math.max(TASK_GROUP_PAGE_SIZE, prevItemsCount));
+      const reloadLimit = Math.max(TASK_GROUP_PAGE_SIZE, prevItemsCount);
       void fetchGroupPage(status, baseCount, false, reloadLimit, filterKey);
     }
   }, [filterKey, tasks, filter?.status, filter?.search, statusCounts, fetchGroupPage]);
@@ -451,11 +454,13 @@ export function TaskGroups({
         const pinnedCount = pinned?.length ?? 0;
         const visible = total === 0 && pinnedCount === 0 ? [] : pinLingering([...baseGroup, ...extraItems], pinned);
         if (total === 0 && visible.length === 0) return null;
-        const badgeTotal = Math.max(total, pinnedCount);
+        const badgeTotal = extra && !extra.hasMore
+          ? visible.length
+          : Math.max(total, visible.length);
 
         const isOpen = expansion.isGroupOpen(`status:${status}`, status !== "done" || filter?.status === "done");
         const isLoading = Boolean(loadingByStatus[status]) || (status === "done" && needsDoneRows);
-        const hasError = Boolean(errorByStatus[status]);
+        const failedPage = errorByStatus[status];
         const hasMore = extra ? extra.hasMore : visible.length < total;
         const nextOffset = extra?.nextOffset ?? baseGroup.length;
 
@@ -467,7 +472,7 @@ export function TaskGroups({
             onOpenChange={(next) => {
               expansion.setGroupOpen(`status:${status}`, next);
               // The first completed page has its own effect; a click only repeats one that brought no row.
-              const cameEmpty = hasError || extra?.items.length === 0;
+              const cameEmpty = failedPage || extra?.items.length === 0;
               if (next && visible.length === 0 && total > 0 && !isLoading && (status !== "done" || cameEmpty)) {
                 loadGroupPage(status, 0, false);
               }
@@ -519,7 +524,7 @@ export function TaskGroups({
                       Carregando tarefas…
                     </Text>
                   </Card>
-                ) : hasError ? (
+                ) : failedPage ? (
                   <Card padding={4}>
                     <HStack gap={2} vAlign="center" wrap="wrap">
                       <Text type="supporting" color="secondary">
@@ -540,7 +545,7 @@ export function TaskGroups({
                     </Text>
                   </Card>
                 )}
-                {visible.length > 0 && hasError ? (
+                {visible.length > 0 && failedPage ? (
                   <HStack hAlign="center" gap={2} vAlign="center" paddingBlockStart={1} wrap="wrap">
                     <Text type="supporting" color="secondary">
                       Não foi possível carregar mais tarefas.
@@ -550,7 +555,7 @@ export function TaskGroups({
                       variant="secondary"
                       label="Tentar de novo"
                       ref={retryRefFor(status)}
-                      onClick={() => loadGroupPage(status, nextOffset, true)}
+                      onClick={() => loadGroupPage(status, failedPage.offset, failedPage.append, failedPage.limit)}
                     />
                   </HStack>
                 ) : visible.length > 0 && hasMore ? (

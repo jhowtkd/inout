@@ -318,8 +318,9 @@ expect_equal "$(dump_count "$dir")" 1 "reiniciar o contêiner não faz outro bac
 # The restart already logged a stop. Only lines added by the final stop count.
 read_daemon_log
 before_stop=$(wc -l <"$WORK/last.log")
+has_new_stop() { log_contains_after "$before_stop" 'parada solicitada'; }
 log_contains_after 0 'parada solicitada' || check_fail "o log não registra a parada do docker restart"
-log_contains_after "$before_stop" 'parada solicitada' && check_fail "a parada do docker restart contou como nova"
+has_new_stop && check_fail "a parada do docker restart contou como nova"
 check_ok "a armadilha está armada: a parada do restart já está no log, mas não conta como nova"
 started=$(date +%s)
 docker stop "$daemon" >/dev/null
@@ -328,7 +329,7 @@ elapsed=$(($(date +%s) - started))
 check_ok "docker stop leva ${elapsed}s (o laço atende o sinal na hora)"
 expect_equal "$(docker inspect -f '{{.State.ExitCode}}' "$daemon")" 0 "e sai com status 0"
 read_daemon_log
-log_contains_after "$before_stop" 'parada solicitada' || check_fail "o log não registra a parada do docker stop final"
+has_new_stop || check_fail "o log não registra a parada do docker stop final"
 check_ok "registrando a parada no log"
 
 # ---------------------------------------------------------------------------------------------------------------------

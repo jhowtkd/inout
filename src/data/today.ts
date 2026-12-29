@@ -4,11 +4,12 @@ import { getDb, type Database } from "@/db/client";
 import { activityTypes, agentAlerts, clients, tasks } from "@/db/schema";
 import { DataError } from "./errors";
 import { alertScopeFor } from "./priorities";
-import { TASK_CODE_PATTERN, childlessUmbrellaStatus } from "./tasks";
+import { SEARCH_MAX, TASK_CODE_PATTERN, childlessUmbrellaStatus, findSearchMatches } from "./tasks";
 import {
   CLIENT_WAITING_STATUSES,
   OVERDUE_HOLDERS,
   OVERDUE_SLICES,
+  TASK_GROUP_PAGE_SIZE,
   type OverdueHolder,
   type OverdueSlice,
   type OverdueTask,
@@ -18,7 +19,7 @@ import {
   type TodayCounts,
   type TodayOverview,
 } from "./types";
-import { parseId } from "./validation";
+import { InputReader, parseId } from "./validation";
 
 /** How many clients the "Hoje" view names before adding the rest up in one line. */
 export const TODAY_TOP_CLIENTS = 4;
@@ -192,44 +193,63 @@ export interface OverdueListFilter {
   topicCode?: string;
   /** Only the clients the "Hoje" table adds up as "Outros N clientes". */
   otherClients?: boolean;
-  /** With `otherClients`: the clients the table names, when the caller already has them. */
-  namedClientIds?: readonly string[];
+  /** Suggestions already shown in Hoje. */
+  except?: readonly string[];
+  search?: string;
+  offset?: number;
 }
 
-/**
- * The tasks behind a number of the "Hoje" view, latest miss first: same scope and same age slices as the
- * counts, so the length of this list is the number that was clicked. It comes whole, without pages.
- */
+export interface OverduePage {
+  lines: OverdueTask[];
+  total: number;
+}
+
+/** A page behind a number, latest miss first. Apply every filter to the viewer's work before counting or paging. */
 export async function listOverdueTasks(
   viewer: PriorityViewer,
   filter: OverdueListFilter,
   now: Date = new Date(),
-): Promise<OverdueTask[]> {
-  if (!OVERDUE_SLICES.includes(filter.slice)) throw new DataError("invalid_input", "Recorte inválido.");
-  if (filter.holder !== undefined && !OVERDUE_HOLDERS.includes(filter.holder)) {
+  namedClientIds?: string[],
+): Promise<OverduePage> {
+  const reader = new InputReader(filter, ["slice", "holder", "topicCode", "clientId", "otherClients", "except", "search", "offset"]);
+  const clientId = reader.has("clientId") ? reader.uuid("clientId", "Cliente") : undefined;
+  const otherClients = reader.has("otherClients") && reader.boolean("otherClients", "Outros clientes");
+  const search = reader.has("search") ? reader.nullableText("search", { max: SEARCH_MAX, label: "Busca" }) : null;
+  const offset = reader.has("offset") ? reader.int("offset", { min: 0, max: 1_000_000, label: "Deslocamento" }) : 0;
+  const topicCode = reader.has("topicCode")
+    ? reader.string("topicCode", { max: 12, label: "Assunto", pattern: TASK_CODE_PATTERN })
+    : undefined;
+  reader.done();
+  const { slice, holder: owner, except = [] } = filter;
+  if (!OVERDUE_SLICES.includes(slice) || (owner !== undefined && !OVERDUE_HOLDERS.includes(owner))) {
     throw new DataError("invalid_input", "Recorte inválido.");
   }
-  if (filter.topicCode !== undefined && !TASK_CODE_PATTERN.test(filter.topicCode)) {
-    throw new DataError("invalid_input", "Assunto inválido.");
+  if (!Array.isArray(except) || except.length > 10 || !except.every((code) => typeof code === "string" && TASK_CODE_PATTERN.test(code))) {
+    throw new DataError("invalid_input", "Tarefas inválidas.");
   }
-  const clientId = filter.clientId === undefined ? undefined : parseId(filter.clientId, "Cliente");
   const { openWork, late, holder } = todayScope(viewer, now);
-  const top = !filter.otherClients
-    ? []
-    : [...(filter.namedClientIds ?? (await getTodayOverview(viewer, now)).clients.map((row) => row.clientId))];
-  const lines = await selectTaskLines(
-    getDb().db,
-    and(
+  const top = otherClients ? namedClientIds ?? (await getTodayOverview(viewer, now)).clients.map((row) => row.clientId) : [];
+  return getDb().db.transaction(async (tx) => {
+    const matches = search && !TASK_CODE_PATTERN.test(search) ? await findSearchMatches(tx, search, clientId) : null;
+    const condition = and(
       openWork,
-      late[filter.slice],
-      filter.holder ? holder[filter.holder] : undefined,
+      late[slice],
+      owner ? holder[owner] : undefined,
       clientId ? eq(tasks.clientId, clientId) : undefined,
-      filter.topicCode ? sql`${filter.topicCode.toUpperCase()} = ${rootCode}` : undefined,
+      topicCode ? sql`${topicCode.toUpperCase()} = ${rootCode}` : undefined,
       top.length > 0 ? notInArray(tasks.clientId, top) : undefined,
-    ),
-    desc(tasks.dueAt),
-  );
-  return lines.map((line) => ({ ...line, dueAt: line.dueAt! }));
+      except.length ? notInArray(tasks.code, except.map((code) => code.toUpperCase())) : undefined,
+      matches ? inArray(tasks.id, [...matches.matched]) : search ? eq(tasks.code, search.toUpperCase()) : undefined,
+    );
+    const [{ total }] = await tx
+      .select({ total: sql<number>`count(*)::int` })
+      .from(tasks)
+      .innerJoin(clients, eq(tasks.clientId, clients.id))
+      .leftJoin(activityTypes, eq(tasks.activityTypeId, activityTypes.id))
+      .where(condition);
+    const lines = await selectTaskLines(tx, condition, desc(tasks.dueAt), TASK_GROUP_PAGE_SIZE, offset);
+    return { total, lines: lines.map((line) => ({ ...line, dueAt: line.dueAt! })) };
+  }, { isolationLevel: "repeatable read", accessMode: "read only" });
 }
 
 /** The lines of a list behind a number, for a condition built on todayScope; a tie falls to the task number. */
@@ -238,6 +258,7 @@ export async function selectTaskLines(
   condition: SQL | undefined,
   order: SQL | SQL[],
   limit?: number,
+  offset = 0,
 ): Promise<TaskLine[]> {
   const query = db
     .select({
@@ -259,6 +280,7 @@ export async function selectTaskLines(
     .leftJoin(activityTypes, eq(tasks.activityTypeId, activityTypes.id))
     .where(condition)
     .orderBy(...[order].flat(), asc(tasks.number))
+    .offset(offset)
     .$dynamic();
   const rows = await (limit === undefined ? query : query.limit(limit));
   return rows.map(({ isUmbrella, ...row }) => ({ ...row, status: isUmbrella ? childlessUmbrellaStatus() : row.status }));

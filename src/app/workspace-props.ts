@@ -21,6 +21,7 @@ import {
   getTaskChases,
   listCollectionTopics,
   listOverdueTasks,
+  type OverdueListFilter,
   listPeople,
   listTaskGroupLines,
   listTasksBehind,
@@ -117,6 +118,7 @@ export interface WorkspaceProps {
   directorOverdue: DirectorOverdue | null;
   /** The overdue list asked for in the address (?atraso=); null on any other list. */
   overdueList: OverdueTask[] | null;
+  overduePage?: { filter: OverdueListFilter; total: number };
   /** Title of the topic that cuts that list (?assunto=); null without one. */
   overdueTopicTitle: string | null;
   /** Latest Meta Ads round, null when the agent never ran, or "failed" when that could not be read. */
@@ -175,6 +177,11 @@ export async function getWorkspaceProps(
   const [clients, activityTypes, workstreams] = catalog ?? [[], [], []];
   const selectedClient = filter.clientSlug ? (clients.find((client) => client.slug === filter.clientSlug) ?? null) : null;
 
+  // Never narrow the list by a front that the filter picker can no longer show.
+  if (catalog && filter.workstreamId && !workstreams.some((front) =>
+    front.id === filter.workstreamId && !front.archivedAt && (!selectedClient || front.clientId === selectedClient.id)
+  )) filter.workstreamId = null;
+
   const initialView = parseWorkspaceView(searchParams);
   // A client the address asked for in a shape no slug has is a missing one too, not "every client".
   const askedClient = searchParams[FILTER_PARAMS.client];
@@ -211,6 +218,21 @@ export async function getWorkspaceProps(
   // The groups hold open work only, so the completed ones always come by stage.
   const isByStage = viewer === null || filter.byStage || filter.status === "done";
   const hasNoList = initialView === "tasks" && isClientGone;
+  const overdueFilter: OverdueListFilter | null = filter.overdue
+    ? {
+        slice: filter.overdue,
+        ...(filter.holder ? { holder: filter.holder } : {}),
+        ...(filter.topicCode ? { topicCode: filter.topicCode } : {}),
+        ...(selectedClient ? { clientId: selectedClient.id } : {}),
+        ...(filter.otherClients ? { otherClients: true } : {}),
+      }
+    : filter.behind?.group === "overdue" ? { slice: "todas", holder: "agency", except: filter.behind.except } : null;
+  const overviewPromise = viewer ? getOverdueOverview(viewer, now) : Promise.resolve(null);
+  const readOverdue = async () => {
+    if (!viewer || !overdueFilter || isClientGone) return null;
+    const named = overdueFilter.otherClients ? (await overviewPromise)!.today.clients.map((row) => row.clientId) : undefined;
+    return listOverdueTasks(viewer, overdueFilter, now, named);
+  };
   const readTasks = async () => {
     const [stageGroups, taskGroupList, overdueList, overdueTopicTitle, linesBehind] = await Promise.all([
       isByStage && !hasNoList ? listWorkspaceTaskGroups(taskFilter) : null,
@@ -225,29 +247,11 @@ export async function getWorkspaceProps(
             },
             now,
           ),
-      viewer && filter.overdue ? readOverdueList(viewer, filter.overdue) : null,
+      readOverdue(),
       filter.overdue && filter.topicCode ? titleOf(filter.topicCode) : null,
-      viewer && filter.behind ? listTasksBehind(viewer, filter.behind, now) : null,
+      viewer && filter.behind && !overdueFilter ? listTasksBehind(viewer, filter.behind, now) : null,
     ]);
     return { stageGroups, taskGroupList, overdueList, overdueTopicTitle, linesBehind };
-  };
-  const overviewPromise = viewer ? getOverdueOverview(viewer, now) : Promise.resolve(null);
-  const readOverdueList = async (viewer: PriorityViewer, slice: NonNullable<WorkspaceFilter["overdue"]>) => {
-    // A client in the address that is gone (archived, unknown) must not widen the list to every client.
-    if (isClientGone) return [];
-    return listOverdueTasks(
-      viewer,
-      {
-        slice,
-        ...(filter.holder ? { holder: filter.holder } : {}),
-        ...(filter.topicCode ? { topicCode: filter.topicCode } : {}),
-        ...(selectedClient ? { clientId: selectedClient.id } : {}),
-        ...(filter.otherClients
-          ? { otherClients: true, namedClientIds: (await overviewPromise)!.today.clients.map((row) => row.clientId) }
-          : {}),
-      },
-      now,
-    );
   };
   // Without the clients, a list of one of them would come out as the list of everyone.
   const canListTasks = catalog !== null || (askedSlug === null && opensPlainList(filter));
@@ -307,11 +311,12 @@ export async function getWorkspaceProps(
     directorNotice: director && directorNotice(director),
     todayOverview: overview?.today ?? null,
     directorOverdue: overview?.overdue ?? null,
-    overdueList: lists?.overdueList ?? null,
+    overdueList: filter.overdue && viewer && lists ? lists.overdueList?.lines ?? [] : null,
+    ...(overdueFilter && lists?.overdueList ? { overduePage: { filter: overdueFilter, total: lists.overdueList.total } } : {}),
     overdueTopicTitle: lists?.overdueTopicTitle ?? null,
     agenda,
     todayNotice: todayNotice(failed.has("todayNotice") ? "failed" : worstAlert),
-    linesBehind: lists?.linesBehind ?? null,
+    linesBehind: filter.behind && viewer && lists ? lists.linesBehind ?? lists.overdueList?.lines ?? [] : null,
     agentRun,
     agentRunReadAt: new Date(),
     agentRunRequest,

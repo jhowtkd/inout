@@ -9,7 +9,7 @@ const showToast = vi.hoisted(() => vi.fn());
 vi.mock("next/cache", () => ({ refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 vi.mock("@astryxdesign/core/Toast", () => ({ useToast: () => showToast }));
-vi.mock("@/app/assistant-actions", () => ({ askAction: vi.fn(), newChatAction: vi.fn() }));
+vi.mock("@/app/assistant-actions", () => ({ quotaAction: vi.fn(), newChatAction: vi.fn() }));
 vi.mock("@/app/actions", () => ({
   createTaskAction: vi.fn(async () => ({ ok: true as const, data: null })),
   createClientAction: vi.fn(async () => ({ ok: true as const, data: null })),

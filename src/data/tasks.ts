@@ -155,13 +155,9 @@ interface SearchMatches {
 
 type ListReader = Pick<Database, "select" | "execute">;
 
-/**
- * A search compares the text first and loads the rows after. Both read one snapshot, so an edit in between
- * never leaves a row marked for text it no longer has.
- */
-function readList<T>(search: string | null | undefined, read: (db: ListReader) => Promise<T>): Promise<T> {
-  const { db } = getDb();
-  return search ? db.transaction(read, { isolationLevel: "repeatable read", accessMode: "read only" }) : read(db);
+/** Counts, matches, root ids and details must all describe the same snapshot, even without a search. */
+function readList<T>(read: (db: ListReader) => Promise<T>): Promise<T> {
+  return getDb().db.transaction(read, { isolationLevel: "repeatable read", accessMode: "read only" });
 }
 
 /**
@@ -708,7 +704,7 @@ export async function listWorkspaceTaskGroups(
     : TASK_GROUP_PAGE_SIZE;
   optionsReader.done();
 
-  return readList(search, async (db) => {
+  return readList(async (db) => {
     const matches = search ? await findSearchMatches(db, search, clientId, workstreamId) : null;
     const baseWhere = and(
       ...buildTaskConditions({
@@ -789,7 +785,7 @@ export async function listTaskGroupPage(input: unknown): Promise<TaskGroupPage> 
     : 0;
   reader.done();
 
-  return readList(search, async (db) => {
+  return readList(async (db) => {
     const matches = search ? await findSearchMatches(db, search, clientId, workstreamId) : null;
     const baseWhere = and(
       ...buildTaskConditions({

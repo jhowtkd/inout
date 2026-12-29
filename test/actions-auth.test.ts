@@ -96,6 +96,7 @@ describe("server actions without a session", () => {
       "revertTaskStatusAction",
       "listTaskGroupAction",
       "listTaskGroupLinesAction",
+      "listOverdueTasksAction",
       "searchTasksAction",
       "deleteTaskAction",
       "createActivityTypeAction",
@@ -272,6 +273,14 @@ describe("server actions with a session", () => {
 
     const forged = { group: "undated", isAdmin: true } as Parameters<typeof actions.listTaskGroupLinesAction>[0];
     await expect(actions.listTaskGroupLinesAction(forged)).resolves.toMatchObject({
+      ok: false,
+      fieldErrors: { isAdmin: expect.any(String) },
+    });
+    await getDb().db.update(tasks).set({ dueAt: new Date("2020-01-01") }).where(eq(tasks.clientId, client.id));
+    const overdue = await actions.listOverdueTasksAction({ slice: "todas", clientId: client.id });
+    expect(overdue).toMatchObject({ ok: true, data: { total: 1, lines: [{ title: "Minha" }] } });
+    const forgedOverdue = { slice: "todas" as const, isAdmin: true };
+    await expect(actions.listOverdueTasksAction(forgedOverdue)).resolves.toMatchObject({
       ok: false,
       fieldErrors: { isAdmin: expect.any(String) },
     });

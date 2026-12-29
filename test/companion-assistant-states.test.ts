@@ -4,7 +4,7 @@ import { act, createElement, useState, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
 const hoisted = vi.hoisted(() => ({
-  askAction: vi.fn(),
+  quotaAction: vi.fn(),
   newChatAction: vi.fn(),
   listDeadlineWarningsAction: vi.fn(async () => ({
     ok: true as const,
@@ -15,7 +15,7 @@ const hoisted = vi.hoisted(() => ({
 vi.mock("next/cache", () => ({ refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
 vi.mock("@/app/assistant-actions", () => ({
-  askAction: hoisted.askAction,
+  quotaAction: hoisted.quotaAction,
   newChatAction: hoisted.newChatAction,
 }));
 vi.mock("@/app/actions", () => ({
@@ -31,7 +31,7 @@ import { Button } from "@astryxdesign/core/Button";
 import { CompanionPanel } from "@/app/_components/workspace/CompanionPanel";
 import { WORD_REVEAL_MS } from "@/app/_components/workspace/RevealingMarkdown";
 import { useAssistant } from "@/app/_components/workspace/useAssistant";
-import type { askAction } from "@/app/assistant-actions";
+import type { AskResult } from "@/app/api/assistant/ask/route";
 import type { AssistantQuota, ChatTurn } from "@/assistant/history";
 import type { AgentRun } from "@/data/types";
 
@@ -42,7 +42,13 @@ const originalMatchMedia = window.matchMedia;
 let reducedMotion = false;
 let container: HTMLElement | null = null;
 let root: Root | null = null;
-let fetchMock: ReturnType<typeof vi.fn>;
+const fetchMock = vi.fn<typeof fetch>();
+
+function pendingReply() {
+  const pending = Promise.withResolvers<AskResult>();
+  fetchMock.mockReturnValueOnce(pending.promise.then(result => Response.json(result)));
+  return pending;
+}
 
 function installMatchMedia() {
   window.matchMedia = ((query: string) => ({
@@ -146,10 +152,10 @@ describe("CompanionPanel assistant states (Etapa 9)", () => {
   beforeEach(() => {
     reducedMotion = false;
     installMatchMedia();
-    hoisted.askAction.mockReset();
+    hoisted.quotaAction.mockReset();
     hoisted.newChatAction.mockReset();
     hoisted.listDeadlineWarningsAction.mockClear();
-    fetchMock = vi.fn();
+    fetchMock.mockReset();
     vi.stubGlobal("fetch", fetchMock);
     container = document.createElement("div");
     document.body.appendChild(container);
@@ -213,14 +219,13 @@ describe("CompanionPanel assistant states (Etapa 9)", () => {
 
   it("reveals a new reply after it arrives, updates the quota and never calls the model again", async () => {
     vi.useFakeTimers();
-    const waiting = Promise.withResolvers<Awaited<ReturnType<typeof askAction>>>();
-    hoisted.askAction.mockReturnValueOnce(waiting.promise);
+    const waiting = pendingReply();
     await render(createElement(ChatPanel, { initialQuota: { limit: 30, remaining: 6, resetAt: null } }));
     expect(hasText("perguntas nesta hora")).toBe(false);
 
     await click(container!, "O que vence esta semana?");
-    expect(hoisted.askAction).toHaveBeenCalledTimes(1);
-    expect(hoisted.askAction).toHaveBeenCalledWith({
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({
       question: "O que vence esta semana?",
       screen: { client: null, front: null },
       id: "chat-1",
@@ -255,8 +260,7 @@ describe("CompanionPanel assistant states (Etapa 9)", () => {
     await tick(WORD_REVEAL_MS);
     expect(liveRegion()!.querySelector('[aria-hidden="true"]')).toBeNull();
     expect(liveRegion()!.textContent).toContain("Resposta nova aqui");
-    expect(hoisted.askAction).toHaveBeenCalledTimes(1);
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("keeps persisted history static and outside live regions", async () => {
@@ -268,7 +272,7 @@ describe("CompanionPanel assistant states (Etapa 9)", () => {
     expect(hasText("Resposta antiga")).toBe(true);
     expect((container!.textContent ?? "").match(/Resposta antiga/g)).toHaveLength(1);
     expect(liveRegion()).toBeNull();
-    expect(hoisted.askAction).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("keeps the screen recado apart from an old conversation, with the day in the open", async () => {
@@ -307,8 +311,7 @@ describe("CompanionPanel assistant states (Etapa 9)", () => {
   it("shows the reply in full immediately with prefers-reduced-motion", async () => {
     reducedMotion = true;
     vi.useFakeTimers();
-    const waiting = Promise.withResolvers<Awaited<ReturnType<typeof askAction>>>();
-    hoisted.askAction.mockReturnValueOnce(waiting.promise);
+    const waiting = pendingReply();
     await render(createElement(ChatPanel, {}));
     await click(container!, "Tem algum alerta aberto?");
     await act(async () => {
@@ -326,7 +329,57 @@ describe("CompanionPanel assistant states (Etapa 9)", () => {
     const replyHtml = live!.innerHTML;
     await tick(WORD_REVEAL_MS * 5);
     expect(liveRegion()!.innerHTML).toBe(replyHtml);
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the last answer readable and checks the server before reopening the composer", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-17T12:00:00Z"));
+    fetchMock.mockResolvedValueOnce(Response.json({
+      id: "chat-1",
+      answer: "Última resposta",
+      error: null,
+      quota: { limit: 30, remaining: 0, resetAt: "2026-12-17T12:00:45Z" },
+    }));
+    // Another tab spent the first slot. Only the second one is still free.
+    hoisted.quotaAction
+      .mockResolvedValueOnce({ limit: 30, remaining: 0, resetAt: "2026-12-17T12:01:30Z" })
+      .mockResolvedValueOnce({ limit: 30, remaining: 1, resetAt: null });
+    await render(createElement(ChatPanel, { initialQuota: { limit: 30, remaining: 1, resetAt: null } }));
+    await click(container!, "Tem algum alerta aberto?");
+    expect(liveRegion()?.textContent).toContain("Última resposta");
+    expect(hasText("Cota da hora esgotada")).toBe(true);
+    expect(container!.querySelector(".inout-agent-composer")).toBeNull();
+    await tick(44_999);
+    expect(hoisted.quotaAction).not.toHaveBeenCalled();
+    await tick(1);
+    expect(hoisted.quotaAction).toHaveBeenCalledTimes(1);
+    expect(container!.querySelector(".inout-agent-composer")).toBeNull();
+    await tick(45_000);
+    expect(hasText("Resta 1 de 30")).toBe(true);
+    expect(container!.querySelector(".inout-agent-composer")).not.toBeNull();
+    expect(hasText("Última resposta")).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a rejected draft, retries the quota read and clears the stale limit error", async () => {
+    vi.useFakeTimers();
+    const question = "Tem algum alerta aberto?";
+    const limitError = "Limite de 30 perguntas por hora. Tente mais tarde.";
+    fetchMock.mockResolvedValueOnce(Response.json({
+      error: limitError,
+      quota: { limit: 30, remaining: 0, resetAt: new Date(Date.now() + 1_000).toISOString() },
+    }, { status: 429 }));
+    hoisted.quotaAction.mockRejectedValueOnce(new Error("Sem rede"))
+      .mockResolvedValueOnce({ limit: 30, remaining: 1, resetAt: null });
+    await render(createElement(ChatPanel, {}));
+    await click(container!, question);
+    await tick(1_000);
+    expect(hasText("Cota da hora esgotada")).toBe(true);
+    await tick(30_000);
+    expect(hasText(limitError)).toBe(false);
+    expect(container!.querySelector('[contenteditable="true"]')?.textContent).toContain(question);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("shows the exhausted quota with the time to release, hides the composer and updates the countdown", async () => {
@@ -425,8 +478,7 @@ describe("CompanionPanel assistant states (Etapa 9)", () => {
 
   it("clears the waiting text when the request fails (N-06)", async () => {
     vi.useFakeTimers();
-    const waiting = Promise.withResolvers<Awaited<ReturnType<typeof askAction>>>();
-    hoisted.askAction.mockReturnValueOnce(waiting.promise);
+    const waiting = pendingReply();
     await render(createElement(ChatPanel, {}));
     await click(container!, "Tem algum alerta aberto?");
     expect(hasText("Preparando resposta…")).toBe(true);
@@ -440,8 +492,7 @@ describe("CompanionPanel assistant states (Etapa 9)", () => {
 
   it("keeps the waiting text through a four-second wait until the first chunk (N-06)", async () => {
     vi.useFakeTimers();
-    const waiting = Promise.withResolvers<Awaited<ReturnType<typeof askAction>>>();
-    hoisted.askAction.mockReturnValueOnce(waiting.promise);
+    const waiting = pendingReply();
     await render(createElement(ChatPanel, {}));
     await click(container!, "O que vence esta semana?");
     await tick(4000);
@@ -461,8 +512,7 @@ describe("CompanionPanel assistant states (Etapa 9)", () => {
 
   it("waits again on a retry after a failed question (N-06)", async () => {
     vi.useFakeTimers();
-    const waiting = Promise.withResolvers<Awaited<ReturnType<typeof askAction>>>();
-    hoisted.askAction.mockReturnValueOnce(waiting.promise);
+    const waiting = pendingReply();
     await render(createElement(ChatPanel, {}));
     await click(container!, "Tem algum alerta aberto?");
     await act(async () => {
@@ -471,10 +521,9 @@ describe("CompanionPanel assistant states (Etapa 9)", () => {
     expect(hasText("Preparando resposta…")).toBe(false);
     expect(hasText("Não consegui conectar. Atualize a página e tente de novo.")).toBe(true);
 
-    const retry = Promise.withResolvers<Awaited<ReturnType<typeof askAction>>>();
-    hoisted.askAction.mockReturnValueOnce(retry.promise);
+    const retry = pendingReply();
     await click(container!, "Tem algum alerta aberto?");
-    expect(hoisted.askAction).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(hasText("Preparando resposta…")).toBe(true);
 
     await act(async () => {
@@ -494,8 +543,7 @@ describe("CompanionPanel assistant states (Etapa 9)", () => {
     // Away from the 08:30 slot, where a round from ten minutes ago would count as late.
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-21T15:00:00Z"));
-    const waiting = Promise.withResolvers<Awaited<ReturnType<typeof askAction>>>();
-    hoisted.askAction.mockReturnValueOnce(waiting.promise);
+    const waiting = pendingReply();
     await render(createElement(ChatPanel, { lastRun: run(), turns: [] }));
     const dot = () => container!.querySelector<HTMLElement>('[role="img"][aria-label="Última rodada concluída"]');
     expect(dot()).not.toBeNull();

@@ -14,7 +14,7 @@ vi.mock("next/navigation", () => ({
     refresh: vi.fn(),
   }),
 }));
-vi.mock("@/app/assistant-actions", () => ({ askAction: vi.fn(), newChatAction: vi.fn() }));
+vi.mock("@/app/assistant-actions", () => ({ quotaAction: vi.fn(), newChatAction: vi.fn() }));
 vi.mock("@/app/actions", () => ({
   createTaskAction: vi.fn(async () => ({ ok: true as const, data: null })),
   createClientAction: vi.fn(async () => ({ ok: true as const, data: null })),

@@ -15,7 +15,7 @@ vi.mock("@astryxdesign/core/Toast", async (importOriginal) => ({
   useToast: () => showToast,
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }) }));
-vi.mock("@/app/assistant-actions", () => ({ askAction: vi.fn(), newChatAction: vi.fn() }));
+vi.mock("@/app/assistant-actions", () => ({ quotaAction: vi.fn(), newChatAction: vi.fn() }));
 vi.mock("@/app/actions", () => ({
   createTaskAction: vi.fn(async () => ({ ok: true as const, data: null })),
   listAgentAlertsAction: vi.fn(async () => ({ ok: true as const, data: [] })),

@@ -82,6 +82,18 @@ async function clickSave() {
 }
 
 describe("ClientFormDialog validation", () => {
+  it("altera a meta de SLA com as setas e deixa a roda rolar o formulário", async () => {
+    await render();
+    const sla = field("Meta de SLA");
+    await type(sla, "60");
+    const wheel = new WheelEvent("wheel", { deltaY: 100, bubbles: true, cancelable: true });
+    await act(async () => { sla.dispatchEvent(wheel); });
+    expect(sla.value).toBe("60");
+    expect(wheel.defaultPrevented).toBe(false);
+    await act(async () => { sla.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true })); });
+    expect(sla.value).toBe("61");
+  });
+
   it("preserva -3, 0, 1 e o campo opcional vazio sem ajustar o valor em silêncio", async () => {
     await render();
     const sla = field("Meta de SLA");

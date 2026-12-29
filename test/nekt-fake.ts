@@ -65,7 +65,7 @@ export interface Fake {
 
 /**
  * A Nekt that answers the four routes: the source, its tables, the query (which hands back a link per result) and the
- * result files. `insights` and `currency` are the CSV texts the two queries produce.
+ * result files. Each query gets its own CSV result.
  */
 export function fakeNekt(
   options: {
@@ -73,6 +73,7 @@ export function fakeNekt(
     tables?: string[] | ((folder: string, page: number) => Response);
     insights?: string | Uint8Array | (string | Uint8Array)[];
     currency?: string;
+    activeAdsFor?: (accountId: string) => string;
     /**
      * The CSV of each account's insights query (read off the account filter in the SQL), for rounds with several
      * accounts. The SQL comes as the second argument, so a test can answer by the table (that is, by the source).
@@ -122,6 +123,8 @@ export function fakeNekt(
       const accountId = /a\.account_id = '(\d+)'/.exec(sql)?.[1] ?? "";
       const wanted = sql.includes("adaccounts a")
         ? [options.currencyFor ? options.currencyFor(accountId, sql) : (options.currency ?? "account_id,currency\n")]
+        : sql.includes(" AS active_ads")
+        ? [options.activeAdsFor?.(accountId) ?? "account_id,active_ads\n"]
         : [options.insightsFor ? options.insightsFor(accountId, sql) : (options.insights ?? insightsCsv())].flat();
       const urls = wanted.map((content) => {
         counter += 1;

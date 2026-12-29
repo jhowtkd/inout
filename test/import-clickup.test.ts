@@ -122,6 +122,17 @@ it("updates changed fields and parent without deleting omitted tasks", async () 
     .toMatchObject([{ createdAt: new Date(Number(day(1))) }]);
 });
 
+it("preserves paragraphs, literal escapes and paths from CSV to storage", async () => {
+  const content = 'Primeiro parágrafo.\n\nCódigo: const pausa = "a\\nb";\nAbra C:\\pasta\\arquivo.txt';
+  const row = task({ "Task Content": content });
+  const input = parse(row);
+  expect(input.tasks[0]?.content).toBe(content);
+  await importClickUp(db(), input);
+  expect((await imported()).get(row["Task ID"]!)?.description).toBe(
+    `${content}\n\n---\n\n## Do ClickUp\n\n- Tarefa original: ${row["Task Link"]}`,
+  );
+});
+
 it("keeps a long imported description editable and preserves the edit on reimport", async () => {
   const input = parse(task({ "Task Content": "Texto longo ".repeat(1600) }));
   await importClickUp(db(), input);

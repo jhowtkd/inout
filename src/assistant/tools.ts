@@ -2,7 +2,7 @@ import { z } from "zod";
 import { addDaysKey, AGENT_TIME_ZONE, monthKeyOf, previousDayKey, toAgentDayKey } from "@/agent/calendar";
 import { clip } from "./text";
 import {
-  authorsFor, dailyTotals, getClient, getTask, isDataError, isOpenStatus, listActiveClientRefs, listAdAccounts,
+  authorsFor, dailyTotals, getClient, getTask, isDataError, isOpenStatus, listActiveAdCounts, listActiveClientRefs, listAdAccounts,
   listAgentAlerts, listTaskEvents, listTasksForSearch, listWorkstreams, TASK_PRIORITIES, TASK_STATUSES,
   type TaskForSearch, type TaskStatus, type AdAccountWithBudgets,
 } from "@/data";
@@ -220,6 +220,23 @@ export function accountTotals(
   });
 }
 
+async function activeAds({ client }: { client: string }, { today }: Context) {
+  const owner = await resolveClient(client);
+  if ("error" in owner) return owner;
+  const rows = await listActiveAdCounts(owner.id);
+  const unavailable = { source: "Nekt", activeAds: null };
+  if (!rows.length) return { ...unavailable, error: "Cliente sem conta Meta ativa. Contagem indisponível." };
+  let total = 0;
+  const stamps = new Set<string>();
+  for (const { count, syncedAt } of rows) {
+    if (count === null || !syncedAt) return { ...unavailable, error: "Contagem indisponível na Nekt para uma ou mais contas." };
+    if (toAgentDayKey(syncedAt) !== today) return { ...unavailable, error: "Contagem desatualizada na Nekt." };
+    total += count;
+    stamps.add(formatEventAt(syncedAt));
+  }
+  return { source: "Nekt", activeAds: total, syncedAt: [...stamps].sort(), timeZone: AGENT_TIME_ZONE };
+}
+
 async function adSpend(a: z.infer<typeof spend>, { today }: Context) {
   const c = a.client && await resolveClient(a.client);
   if (c && "error" in c) return c;
@@ -273,6 +290,7 @@ const registry = [
     const c = await resolveClient(a.client);
     return "error" in c ? c : alerts(c.id);
   }),
+  tool("active_ads", "Quantidade de anúncios ativos no Meta Ads do cliente na última sincronização da Nekt.", z.strictObject({ client }), activeAds),
   tool("ad_spend", "Meta Ads em reais por cliente ou conta (informe ao menos um). Datas inclusivas. Verba do mês final. Até ontem.", spend, adSpend),
   tool("today", "Hoje e fuso do Hub.", z.strictObject({}), async (_, ctx) => ({
     today: ctx.today, timeZone: AGENT_TIME_ZONE,

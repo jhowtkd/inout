@@ -142,6 +142,10 @@ git clone <URL-do-repositório> hub && cd hub &&
 git switch main        # ou a tag/commit que você vai publicar
 ```
 
+Os comandos deste roteiro usam `~/hub`, a pasta que o `git clone` acima cria numa instalação nova. **Na VPS que está em
+produção hoje o checkout é `~/hub-prod`** (o projeto do Compose continua `hub`): lá, troque `cd ~/hub` por
+`cd ~/hub-prod`. Em dúvida, `docker compose ls` mostra a pasta que está no ar, na coluna `CONFIG FILES`.
+
 ### 3.2 Criar o `.env`
 
 ```bash
@@ -524,6 +528,8 @@ A migração do banco roda sozinha pelo job `migrate`, **antes** de web e worker
 fora do ar (502) até você corrigir e rodar o `up` de novo. Por isso a atualização roda a migração **à parte**, antes de
 recriar qualquer coisa: se ela falhar, a versão no ar nem foi tocada.
 
+Na VPS em produção hoje a pasta é `~/hub-prod`, e não `~/hub` (seção 3.1): troque a primeira linha do bloco.
+
 ```bash
 cd ~/hub &&
 git pull --ff-only &&                           # a main
@@ -848,11 +854,13 @@ Quem ainda usa o endereço antigo (cache de DNS) recebe um 502, e não consegue 
 
 O dump é o banco em claro: leve-o com modo `600` e apague a cópia do notebook. Troque a primeira linha pelo nome que o
 passo 1 imprimiu. O bloco consulta por SSH a pasta montada em `/backups` no serviço `backup` de cada servidor.
+Se o checkout do antigo não está em `~/hub` (seção 3.1), ajuste só a `CONSULTA_ANTIGO`, como mostra o comentário da linha.
 
 ```bash
 ARQUIVO=hub-AAAAMMDD-HHMMSS.dump        # o nome da linha ARQUIVO= do passo 1
 CONSULTA='cd ~/hub && docker inspect -f "{{range .Mounts}}{{if eq .Destination \"/backups\"}}{{.Source}}{{end}}{{end}}" "$(docker compose ps -q backup)"'
-BACKUP_DIR_ANTIGO=$(ssh deploy@servidor-antigo "$CONSULTA") &&
+CONSULTA_ANTIGO=$CONSULTA               # antigo em ~/hub-prod e novo em ~/hub: CONSULTA_ANTIGO=${CONSULTA/hub/hub-prod}
+BACKUP_DIR_ANTIGO=$(ssh deploy@servidor-antigo "$CONSULTA_ANTIGO") &&
 BACKUP_DIR_NOVO=$(ssh deploy@servidor-novo "$CONSULTA") &&
 : "${BACKUP_DIR_NOVO:?}" &&
 scp "deploy@servidor-antigo:${BACKUP_DIR_ANTIGO:?}/${ARQUIVO:?}" . &&
